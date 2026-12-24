@@ -163,9 +163,11 @@ pub struct StartContext<'a> {
     flags: &'a crate::ops::flags::FeatureFlags,
     /// Importers of every module (`Manifest::importers`) and the handlers registered at start.
     imports: &'a crate::ops::imports::ImportRegistry,
+    /// Exporters of every module (`Manifest::exporters`) and the handlers registered at start.
+    exports: &'a crate::ops::exports::ExportRegistry,
     counters:
         &'a mut std::collections::BTreeMap<&'static str, Arc<dyn crate::entitlement::UsageCounter>>,
-    sync_keep: SignedDuration,
+    pub(crate) sync_keep: SignedDuration,
     /// The module's syncable kinds (`UnstableManifest::sync_resources`): a shareable kind that is also one of them
     /// gets a change row when it is shared, so the new subject's device receives it.
     sync_resources: Vec<crate::sync::SyncResource>,
@@ -241,6 +243,21 @@ impl StartContext<'_> {
         handler: Arc<H>,
     ) -> Result<(), Error> {
         self.imports.register(self.module, importer, crate::ops::imports::erase(handler))
+    }
+
+    /// The exporters of every module and their handlers, for the kernel's export service.
+    pub(crate) fn exports(&self) -> crate::ops::exports::ExportRegistry {
+        self.exports.clone()
+    }
+
+    /// Registers what reads the rows of `exporter`, an exporter this module declares in `Manifest::exporters` (bulk
+    /// export to CSV files, `POST /api/v1/kernel/exports`).
+    pub fn export_handler<H: crate::ops::exports::ExportHandler>(
+        &mut self,
+        exporter: &crate::ops::exports::Exporter,
+        handler: Arc<H>,
+    ) -> Result<(), Error> {
+        self.exports.register(self.module, exporter, handler)
     }
 
     /// Registers a real counter for the quota `limit` of this module (the reconciliation job fixes any

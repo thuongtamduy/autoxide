@@ -68,6 +68,17 @@ pub(crate) use values::{email, template};
 pub mod config;
 pub mod error;
 pub mod event;
+/// Bulk export to CSV files, the counterpart of [`imports`]: a module declares an [`Exporter`](exports::Exporter) in
+/// [`Manifest::exporters`](crate::module::Manifest::exporters) (its columns and the permission it needs) and registers an
+/// [`ExportHandler`](exports::ExportHandler) with
+/// [`StartContext::export_handler`](crate::module::StartContext::export_handler) (read one page of rows as the person
+/// exporting). The job, the permission checks, the file, its download and its deletion are the kernel's
+/// (`/api/v1/kernel/exports`). Column types are [`imports::ColumnKind`].
+pub mod exports {
+    pub use crate::ops::exports::{
+        ExportColumn, ExportContext, ExportHandler, ExportRow, ExportValue, Exporter,
+    };
+}
 pub mod graphql;
 #[cfg(feature = "host")]
 pub mod host;

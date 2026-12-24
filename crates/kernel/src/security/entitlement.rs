@@ -399,6 +399,28 @@ impl EntitlementsHandle {
         }
     }
 
+    /// Refuses as the plan gate of `module`'s own routes does, for kernel routes that work on another module's data
+    /// (bulk import and export): the tenant's plan leaves the module out (`module_not_enabled`), or, when the work
+    /// `writes`, the tenant is read-only by its subscription (`tenant_read_only`).
+    pub(crate) async fn admit_module(
+        &self,
+        tenant: TenantId,
+        module: &str,
+        writes: bool,
+    ) -> Result<(), Error> {
+        if !self.is_enforced() || self.catalog().is_always_enabled(module) {
+            return Ok(());
+        }
+        let snapshot = self.snapshot(tenant).await?;
+        if !snapshot.has_module(module) {
+            return Err(module_not_enabled(module));
+        }
+        if writes && snapshot.access == TenantAccess::ReadOnly {
+            return Err(crate::tenancy::errors::tenant_read_only());
+        }
+        Ok(())
+    }
+
     /// Counts one API request of tenant `tenant` (the HTTP layer calls it). With no provider, or the platform
     /// tenant: no counting. Only a signed-in caller's tenant counts ([`SignedInTenant`](crate::tenancy::SignedInTenant)).
     pub fn count_request(&self, tenant: crate::tenancy::SignedInTenant) {

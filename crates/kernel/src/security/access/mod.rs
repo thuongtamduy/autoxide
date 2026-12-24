@@ -443,6 +443,38 @@ impl Principal {
         }
     }
 
+    /// The branches the caller reaches through a `subtree` grant or their unit fence, the whole tenant left out: what
+    /// they reach there also changes when a unit is moved, with no change to the grants.
+    pub(crate) fn branches(&self) -> Vec<OrgId> {
+        let granted = match &self.grants {
+            Grants::All => Vec::new(),
+            Grants::Only(map) => map
+                .values()
+                .flatten()
+                .filter(|grant| grant.scope == Scope::Subtree)
+                .map(|grant| grant.org)
+                .collect(),
+        };
+        let root = root_of(self.tenant);
+        let mut branches: Vec<OrgId> =
+            granted.into_iter().chain(self.fence).filter(|org| *org != root).collect();
+        branches.sort_by_key(OrgId::as_uuid);
+        branches.dedup();
+        branches
+    }
+
+    /// Whether this caller, narrowed from `other`, lost nothing of it: every grant, the fences, the roles of record shares.
+    pub(super) fn covers_grants_of(&self, other: &Principal) -> bool {
+        let grants = match (&self.grants, &other.grants) {
+            (Grants::All, _) => true,
+            (Grants::Only(_), Grants::All) => false,
+            (Grants::Only(mine), Grants::Only(theirs)) => theirs.iter().all(|(name, list)| {
+                mine.get(name).is_some_and(|kept| list.iter().all(|grant| kept.contains(grant)))
+            }),
+        };
+        grants && self.fence == other.fence && self.keeps_shares_of(other)
+    }
+
     /// Whether the caller works at node `org`: any grant (any permission) at depth
     /// `tenant`, or `unit` / `subtree` covering that node, and `org` inside the fence of a node-bound API key. Used
     /// when the caller names a node for something not tied to one particular permission (e.g. a node-bound API key).

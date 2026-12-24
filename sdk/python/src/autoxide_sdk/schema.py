@@ -1412,6 +1412,13 @@ class CreateEndpointRequest(TypedDict):
     url: str
 
 
+class CreateExport(TypedDict):
+    """What to export."""
+
+    #: Key of the exporter, `<module>.<kind>` (see `GET /kernel/exports/exporters`).
+    exporter: str
+
+
 class CreateGroupRequest(TypedDict):
     """A new unit group."""
 
@@ -2039,6 +2046,13 @@ class Data_EventExampleResponse(TypedDict):
 
     #: An example of the body sent for one kind of event.
     data: EventExampleResponse
+
+
+class Data_Export(TypedDict):
+    """Envelope of a single result."""
+
+    #: A bulk export: the rows of one exporter you could see, as a CSV file.
+    data: Export
 
 
 class Data_FeatureFlag(TypedDict):
@@ -3339,6 +3353,47 @@ class EventTypeResponse(TypedDict):
     payload_schema: NotRequired[Any]
 
 
+class Export(TypedDict):
+    """A bulk export: the rows of one exporter you could see, as a CSV file."""
+
+    created_at: str
+
+    created_by: str
+
+    error: NotRequired[ExportFailure | None]
+
+    #: The export and its file are deleted from this moment.
+    expires_at: str
+
+    exporter: str
+
+    #: Bytes of the file, once made.
+    file_size: NotRequired[int | None]
+
+    finished_at: NotRequired[str | None]
+
+    id: str
+
+    #: Rows in the file so far.
+    rows_written: int
+
+    started_at: NotRequired[str | None]
+
+    #: `queued`, `running`, `succeeded` (download the file) or `failed` (see `error`).
+    status: str
+
+    updated_at: str
+
+
+class ExportFailure(TypedDict):
+    """Why an export failed."""
+
+    code: str
+
+    #: What to fix, in the language of `Accept-Language`.
+    message: str
+
+
 class ExportItem(TypedDict):
     """One item of an exported dossier, in the order of the legal form."""
 
@@ -3354,6 +3409,35 @@ class ExportItem(TypedDict):
 
     #: The text, or the list of lines; `null` when not filled in.
     value: Any
+
+
+class Exporter(TypedDict):
+    """An exporter you may run: what it exports, the permission it needs, the columns it writes."""
+
+    columns: list[ExporterColumn]
+
+    description: str
+
+    #: `<module>.<kind>`.
+    key: str
+
+    #: The module whose data it exports.
+    module: str
+
+    #: The permission a person needs to start it and to download its file.
+    permission: str
+
+
+class ExporterColumn(TypedDict):
+    """A column an exporter writes."""
+
+    description: str
+
+    #: The header of the column in the file.
+    name: str
+
+    #: `text`, `integer`, `boolean`, `date` (`YYYY-MM-DD`), `timestamp` (RFC 3339) or `uuid`.
+    type: str
 
 
 class ExtendRequest(TypedDict):
@@ -3795,6 +3879,7 @@ class ImportFailure(TypedDict):
 
     code: str
 
+    #: What to fix, in the language of `Accept-Language`.
     message: str
 
 
@@ -3806,6 +3891,7 @@ class ImportRowError(TypedDict):
     #: The column of the importer; `null`: the whole row.
     column: NotRequired[str | None]
 
+    #: What to fix, in the language of `Accept-Language`.
     message: str
 
     #: The row in the file (the header is row 1).
@@ -5965,6 +6051,14 @@ Page_EndpointResponse: TypeAlias = 'Page[EndpointResponse]'
 
 # One page of a list.
 Page_EventTypeResponse: TypeAlias = 'Page[EventTypeResponse]'
+
+
+# One page of a list.
+Page_Export: TypeAlias = 'Page[Export]'
+
+
+# One page of a list.
+Page_Exporter: TypeAlias = 'Page[Exporter]'
 
 
 # One page of a list.

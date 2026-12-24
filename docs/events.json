@@ -8719,6 +8719,165 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "A bulk export was started (`export_id`, `exporter`).",
+      "hashed": [],
+      "module": "kernel",
+      "name": "kernel.export_created",
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `kernel.export_created`.",
+        "properties": {
+          "export_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "exporter": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "export_id",
+          "exporter"
+        ],
+        "title": "ExportCreated",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A bulk export and its file were deleted before their time (`export_id`, `exporter`, the `status` it had).",
+      "hashed": [],
+      "module": "kernel",
+      "name": "kernel.export_deleted",
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `kernel.export_deleted`.",
+        "properties": {
+          "export_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "exporter": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "status": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "export_id",
+          "exporter",
+          "status"
+        ],
+        "title": "ExportDeleted",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The file of a bulk export was downloaded (`export_id`, `exporter`).",
+      "hashed": [],
+      "module": "kernel",
+      "name": "kernel.export_downloaded",
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `kernel.export_downloaded`.",
+        "properties": {
+          "export_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "exporter": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "export_id",
+          "exporter"
+        ],
+        "title": "ExportDownloaded",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A bulk export ended (`status` `succeeded` or `failed`, with the rows and bytes of its file).",
+      "hashed": [],
+      "module": "kernel",
+      "name": "kernel.export_finished",
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `kernel.export_finished`.",
+        "properties": {
+          "error_code": {
+            "description": "Why the run failed, if it did.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "export_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "exporter": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "file_size": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "rows_written": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "description": "`succeeded` or `failed`.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "export_id",
+          "exporter",
+          "status",
+          "rows_written"
+        ],
+        "title": "ExportFinished",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "The platform-wide default or rollout percentage of a feature flag changed (`before`, `after`).",
       "hashed": [],
       "module": "kernel",

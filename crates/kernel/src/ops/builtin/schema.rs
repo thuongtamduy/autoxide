@@ -5,6 +5,7 @@
 //! control database) and [`tenant`] (tenant level, on every database of data). The helper tables (`kernel_events`,
 //! `kernel_jobs`, `kernel_throttle`) come from the same functions modules use.
 
+mod bulk;
 mod control;
 mod tenant;
 
@@ -15,6 +16,8 @@ use crate::tenancy::{DEFAULT_TENANT, MAIN_PLACEMENT};
 use crate::time::Timestamp;
 
 use super::NAME;
+
+pub(crate) use bulk::{ImportErrorParams, RowExports};
 
 /// Helper tables of the kernel module itself: `kernel.setting_changed` and the other kernel events, the kernel's jobs
 /// (`kernel.verify_domains`…), the shared rate-limit counters.
@@ -265,33 +268,6 @@ impl Migration for RelocationMerges {
 
     fn down(&self, plan: &mut Plan) {
         plan.drop_table("kernel_relocation_merges");
-    }
-}
-
-/// The values of the sentences bulk import keeps (`kernel_import_errors.params`, `kernel_imports.error_params`, JSON):
-/// the sentence is stored as its template and told in the language of whoever reads it. Rows already there (`NULL`) keep
-/// their finished English sentence.
-pub(crate) struct ImportErrorParams;
-
-impl Migration for ImportErrorParams {
-    fn name(&self) -> &'static str {
-        "m0010_import_error_params"
-    }
-
-    fn up(&self, plan: &mut Plan) {
-        plan.alter_table(
-            Alter::table("kernel_import_errors").add_column(schema::text_null("params")),
-        );
-        plan.alter_table(
-            Alter::table("kernel_imports").add_column(schema::text_null("error_params")),
-        );
-    }
-
-    // Lùi: câu của lượt nhập mới còn lại dạng mẫu chưa điền (`{max}`) tới khi job dọn xoá lượt đó — chỉ là chữ hiển
-    // thị, `code` và cột vẫn đủ.
-    fn down(&self, plan: &mut Plan) {
-        plan.alter_table(Alter::table("kernel_imports").drop_column("error_params"));
-        plan.alter_table(Alter::table("kernel_import_errors").drop_column("params"));
     }
 }
 

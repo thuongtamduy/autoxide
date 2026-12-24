@@ -201,7 +201,7 @@ impl ImportService {
         snapshot: &PrincipalSnapshot,
         found: &CatalogImporter,
     ) -> Result<Principal, Error> {
-        let permission = found.importer.permission();
+        let permission = found.declared.permission();
         snapshot.recheck(tenant, &self.recheck, Rights::Acting, &[&permission]).await
     }
 
@@ -235,31 +235,12 @@ impl ImportService {
         self.create(tenant, principal, input, file.content, language).await
     }
 
-    /// Refuses as the plan gate of `module`'s own routes does: the tenant's plan leaves the module out
-    /// (`module_not_enabled`), or, when the import `writes`, the tenant is read-only by its subscription
-    /// (`tenant_read_only`).
-    pub(crate) async fn plan_allows(
-        &self,
-        tenant: crate::tenancy::TenantId,
-        module: &str,
-        writes: bool,
-    ) -> Result<(), Error> {
-        let entitlements = &self.entitlements;
-        if !entitlements.is_enforced() || entitlements.catalog().is_always_enabled(module) {
-            return Ok(());
-        }
-        let snapshot = entitlements.snapshot(tenant).await?;
-        if !snapshot.has_module(module) {
-            return Err(crate::entitlement::module_not_enabled(module));
-        }
-        if writes && snapshot.access == crate::entitlement::TenantAccess::ReadOnly {
-            return Err(crate::tenancy::errors::tenant_read_only());
-        }
-        Ok(())
-    }
-
     pub(crate) fn settings(&self) -> &ImportSettings {
         &self.settings
+    }
+
+    pub(crate) fn entitlements(&self) -> &crate::entitlement::EntitlementsHandle {
+        &self.entitlements
     }
 
     pub(crate) fn registry(&self) -> &ImportRegistry {
@@ -279,8 +260,8 @@ impl ImportService {
         writes: bool,
     ) -> Result<CatalogImporter, Error> {
         let (found, _) = self.registry.get(key)?.ok_or_else(|| importer_not_found(key))?;
-        principal.require(&found.importer.permission())?;
-        self.plan_allows(tenant.id(), found.module, writes).await?;
+        principal.require(&found.declared.permission())?;
+        self.entitlements.admit_module(tenant.id(), found.module, writes).await?;
         Ok(found)
     }
 
@@ -293,8 +274,8 @@ impl ImportService {
     ) -> Result<Page<ImporterView>, Error> {
         let mut views = Vec::new();
         for found in self.registry.ready() {
-            if principal.has(&found.importer.permission())
-                && self.plan_allows(tenant.id(), found.module, false).await.is_ok()
+            if principal.has(&found.declared.permission())
+                && self.entitlements.admit_module(tenant.id(), found.module, false).await.is_ok()
             {
                 views.push(ImporterView::from(&found));
             }
@@ -310,7 +291,7 @@ impl ImportService {
         key: &str,
     ) -> Result<String, Error> {
         let found = self.importer(tenant, principal, key, false).await?;
-        Ok(super::csv::line(found.importer.columns().iter().map(|column| column.name())))
+        Ok(super::csv::line(found.declared.columns().iter().map(|column| column.name())))
     }
 
     /// Checks `mapping` against the columns of `found`: every target is a declared column, at most once.
@@ -328,7 +309,7 @@ impl ImportService {
                     "a header must have 1 to 255 characters",
                 ));
             }
-            if !found.importer.columns().iter().any(|declared| declared.name() == column) {
+            if !found.declared.columns().iter().any(|declared| declared.name() == column) {
                 problems.push(
                     FieldError::new(
                         "mapping",
@@ -406,7 +387,7 @@ impl ImportService {
         let mut row = ImportRunRow {
             id: Uuid::now_v7(),
             tenant_id: TenantKey::new(tenant.id()),
-            importer: found.importer.key().to_owned(),
+            importer: found.declared.key().to_owned(),
             status: "uploading".to_owned(),
             dry_run: input.dry_run,
             format: format.as_str().to_owned(),

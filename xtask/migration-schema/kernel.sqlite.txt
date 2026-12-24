@@ -754,3 +754,67 @@
     column tables text NOT NULL
     column created_at timestamp_with_timezone_text NOT NULL
     UNIQUE index (auto) (tenant_id, relocation_id)
+
+## m0010_import_error_params
+~ table kernel_import_errors
+    column tenant_id uuid_text NOT NULL
+    column import_id uuid_text NOT NULL
+    column seq integer NOT NULL
+    column row_number integer NOT NULL
+    column column_name varchar(128) NULL
+    column code varchar(128) NOT NULL
+    column message text NOT NULL
+    column params text NULL
+    UNIQUE index (auto) (tenant_id, import_id, seq)
+~ table kernel_imports
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column importer varchar(128) NOT NULL
+    column status varchar(16) NOT NULL
+    column dry_run boolean NOT NULL
+    column format varchar(8) NOT NULL
+    column file_name varchar(255) NULL
+    column file_size integer NOT NULL
+    column mapping text NOT NULL
+    column created_by uuid_text NOT NULL
+    column total_rows integer NULL
+    column rows_read integer NOT NULL
+    column rows_valid integer NOT NULL
+    column rows_failed integer NOT NULL
+    column rows_written integer NOT NULL
+    column errors_stored integer NOT NULL
+    column error_code varchar(128) NULL
+    column error_message text NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    column started_at timestamp_with_timezone_text NULL
+    column finished_at timestamp_with_timezone_text NULL
+    column error_params text NULL
+    UNIQUE index (auto) (id)
+    index kernel_imports_creator_idx (tenant_id, created_by, id)
+    index kernel_imports_tenant_idx (tenant_id, id)
+    index kernel_imports_updated_idx (tenant_id, updated_at, id)
+
+## m0011_row_exports
++ table kernel_exports
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column exporter varchar(128) NOT NULL
+    column status varchar(16) NOT NULL
+    column created_by uuid_text NOT NULL
+    column attempt uuid_text NULL
+    column reach text NULL
+    column rows_written integer NOT NULL
+    column file_size integer NULL
+    column error_code varchar(128) NULL
+    column error_message text NULL
+    column error_params text NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    column started_at timestamp_with_timezone_text NULL
+    column finished_at timestamp_with_timezone_text NULL
+    column expires_at timestamp_with_timezone_text NOT NULL
+    UNIQUE index (auto) (id)
+    index kernel_exports_creator_idx (tenant_id, created_by, id)
+    index kernel_exports_expires_idx (tenant_id, expires_at, id)
+    index kernel_exports_tenant_idx (tenant_id, id)

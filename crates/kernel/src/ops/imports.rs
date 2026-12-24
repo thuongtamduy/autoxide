@@ -17,17 +17,13 @@
 //! - **Who sees a run**: the person who created it, and the tenant's import administrators (`kernel.imports.manage`).
 //!   Creating, finishing and cancelling a run record events (`kernel.import_*`) the audit log keeps.
 
-use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock, PoisonError, RwLock};
-
 use crate::access::Permission;
-use crate::error::Error;
+use crate::ops::bulk::{Declared, Found, Registry, problems_of};
 
 mod clean;
-mod csv;
+pub(crate) mod csv;
 mod handler;
-mod message;
+pub(crate) mod message;
 mod rest;
 pub(crate) mod rows;
 mod run;
@@ -174,154 +170,24 @@ impl Importer {
     pub const fn columns(&self) -> &'static [ImportColumn] {
         self.columns
     }
+}
 
-    /// The declaration problems of this importer of module `module`.
+impl Declared for Importer {
+    const NAME: &'static str = "importer";
+    const MANIFEST: &'static str = "importers";
+
+    fn key(&self) -> &'static str {
+        self.key
+    }
+
     fn problems(&self, module: &str) -> Vec<String> {
-        let mut problems: Vec<String> =
-            crate::entitlement::key_problem(module, self.key, "importer").into_iter().collect();
-        let key = self.key;
-        if self.description.trim().is_empty() {
-            problems.push(format!("importer `{key}` has no description"));
-        }
-        if !self.permission.name().starts_with(&format!("{module}.")) {
-            problems.push(format!(
-                "importer `{key}` needs permission `{}`, which is not of module `{module}`: an importer writes \
-                 into its own module",
-                self.permission.name()
-            ));
-        }
-        if self.columns.is_empty() {
-            problems.push(format!("importer `{key}` declares no column"));
-        }
-        let mut seen = std::collections::BTreeSet::new();
-        for column in self.columns {
-            if !crate::module::is_identifier(column.name) {
-                problems.push(format!(
-                    "importer `{key}` has column `{}`: use lowercase letters, digits and `_`",
-                    column.name
-                ));
-            }
-            if column.description.trim().is_empty() {
-                problems.push(format!(
-                    "importer `{key}` has column `{}` without a description",
-                    column.name
-                ));
-            }
-            if !seen.insert(column.name) {
-                problems.push(format!("importer `{key}` declares column `{}` twice", column.name));
-            }
-        }
-        problems
+        let columns = self.columns.iter().map(|column| (column.name, column.description));
+        problems_of(Self::NAME, module, self.key, self.description, self.permission, columns)
     }
 }
 
 /// A declared importer, with the module that declared it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct CatalogImporter {
-    pub module: &'static str,
-    pub importer: Importer,
-}
+pub(crate) type CatalogImporter = Found<Importer>;
 
-/// A declared importer and the handler its module registered.
-pub(crate) type Ready = (CatalogImporter, Arc<dyn Erased>);
-
-/// Every declared importer and the handlers the modules registered at start. Cheap to clone.
-///
-/// Built with the registry of modules; each module adds its handlers at its start (`StartContext::import_handler`),
-/// the kernel's import service reads them. Dropping the registry of modules releases the handlers (they hold the
-/// modules' services): a run asked after that fails with `shutting_down`.
-#[derive(Clone, Default)]
-pub(crate) struct ImportRegistry {
-    inner: Arc<Slots>,
-}
-
-#[derive(Default)]
-struct Slots {
-    catalog: OnceLock<BTreeMap<&'static str, CatalogImporter>>,
-    // `RwLock` chuẩn: chỉ giữ trong vài phép tính, không qua `.await`.
-    handlers: RwLock<BTreeMap<&'static str, Arc<dyn Erased>>>,
-    released: AtomicBool,
-}
-
-impl std::fmt::Debug for ImportRegistry {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ImportRegistry").finish_non_exhaustive()
-    }
-}
-
-impl ImportRegistry {
-    /// The registry of the importers the modules declare, with the declaration errors (a key without the module's
-    /// prefix, a key declared twice, a column without a name…).
-    pub(crate) fn build(declared: Vec<(&'static str, Vec<Importer>)>) -> (Self, Vec<String>) {
-        let mut problems = Vec::new();
-        let mut catalog = BTreeMap::new();
-        for (module, importers) in declared {
-            for importer in importers {
-                problems.extend(importer.problems(module));
-                if catalog.insert(importer.key, CatalogImporter { module, importer }).is_some() {
-                    problems.push(format!("importer `{}` is declared twice", importer.key));
-                }
-            }
-        }
-        let registry = ImportRegistry::default();
-        let _ = registry.inner.catalog.set(catalog);
-        (registry, problems)
-    }
-
-    /// Every declared importer whose module registered its handler, by key.
-    pub(crate) fn ready(&self) -> Vec<CatalogImporter> {
-        let handlers = self.inner.handlers.read().unwrap_or_else(PoisonError::into_inner);
-        self.inner
-            .catalog
-            .get()
-            .into_iter()
-            .flat_map(|catalog| catalog.values())
-            .filter(|found| handlers.contains_key(found.importer.key))
-            .copied()
-            .collect()
-    }
-
-    /// The declared importer `key` and its handler; `None` when no started module serves it.
-    pub(crate) fn get(&self, key: &str) -> Result<Option<Ready>, Error> {
-        if self.inner.released.load(Ordering::SeqCst) {
-            return Err(crate::module::stopped());
-        }
-        let Some(found) = self.inner.catalog.get().and_then(|catalog| catalog.get(key)).copied()
-        else {
-            return Ok(None);
-        };
-        let handlers = self.inner.handlers.read().unwrap_or_else(PoisonError::into_inner);
-        Ok(handlers.get(key).map(|handler| (found, handler.clone())))
-    }
-
-    /// Registers the handler of `importer` for module `module` (at its start).
-    pub(crate) fn register(
-        &self,
-        module: &'static str,
-        importer: &Importer,
-        handler: Arc<dyn Erased>,
-    ) -> Result<(), Error> {
-        let declared = self.inner.catalog.get().and_then(|catalog| catalog.get(importer.key));
-        if declared.is_none_or(|found| found.module != module || found.importer != *importer) {
-            return Err(Error::internal(format!(
-                "module `{module}` registers a handler for importer `{}` it does not declare: list it in the \
-                 module's `Manifest::importers`",
-                importer.key
-            )));
-        }
-        let mut handlers = self.inner.handlers.write().unwrap_or_else(PoisonError::into_inner);
-        if handlers.insert(importer.key, handler).is_some() {
-            return Err(Error::internal(format!(
-                "module `{module}` registers a handler for importer `{}` twice",
-                importer.key
-            )));
-        }
-        Ok(())
-    }
-
-    /// Drops the handlers (with the registry of modules), so the modules' services they hold are freed.
-    pub(crate) fn release(&self) {
-        self.inner.released.store(true, Ordering::SeqCst);
-        self.inner.handlers.write().unwrap_or_else(PoisonError::into_inner).clear();
-    }
-}
+/// Every declared importer and the handlers the modules registered at start (`StartContext::import_handler`).
+pub(crate) type ImportRegistry = Registry<Importer, dyn Erased>;

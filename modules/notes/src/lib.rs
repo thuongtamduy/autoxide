@@ -10,6 +10,7 @@ pub mod api;
 mod config;
 mod entity;
 mod events;
+mod export;
 mod http;
 mod import;
 mod listing;
@@ -21,6 +22,8 @@ mod tools;
 
 #[cfg(test)]
 mod branch_tests;
+#[cfg(test)]
+mod export_tests;
 #[cfg(test)]
 mod flag_tests;
 #[cfg(test)]
@@ -115,6 +118,8 @@ impl Module for NotesModule {
         .flags([service::NOTE_STATS])
         // Nhập hàng loạt từ CSV / Excel qua `/api/v1/kernel/imports`: khai cột ở đây, phần kiểm và ghi đăng ký ở `start`.
         .importers([import::NOTES_IMPORT])
+        // Xuất ra CSV chạy nền qua `/api/v1/kernel/exports`: khai cột ở đây, phần đọc từng trang đăng ký ở `start`.
+        .exporters([export::NOTES_EXPORT])
         // Thùng rác: job dọn hằng ngày (kernel cài sẵn), với lý do xuyên khách của nó.
         .schedules([Trash::schedule(PURGE_TRASH)])
         .cross_tenant([PURGE_TRASH_REASON])
@@ -174,6 +179,10 @@ impl Module for NotesModule {
         context.import_handler(
             &import::NOTES_IMPORT,
             Arc::new(import::NotesImport(service.clone())),
+        )?;
+        context.export_handler(
+            &export::NOTES_EXPORT,
+            Arc::new(export::NotesExport(service.clone())),
         )?;
         context.routes(http::routes(service.clone()))?;
         context.tools(tools::all(&service))?;

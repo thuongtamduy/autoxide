@@ -46,7 +46,7 @@ pub(crate) struct ImporterView {
 
 impl From<&CatalogImporter> for ImporterView {
     fn from(found: &CatalogImporter) -> Self {
-        let importer = &found.importer;
+        let importer = &found.declared;
         ImporterView {
             key: importer.key().to_owned(),
             module: found.module.to_owned(),

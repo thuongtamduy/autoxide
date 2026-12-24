@@ -1960,6 +1960,16 @@ input CreateEndpointRequestInput {
 }
 
 """
+What to export.
+"""
+input CreateExportInput {
+	"""
+	Key of the exporter, `<module>.<kind>` (see `GET /kernel/exports/exporters`).
+	"""
+	exporter: String!
+}
+
+"""
 A new unit group.
 """
 input CreateGroupRequestInput {
@@ -2913,6 +2923,71 @@ type EventTypeResponseEdge {
 }
 
 """
+A bulk export: the rows of one exporter you could see, as a CSV file.
+"""
+type Export {
+	created_at: String
+	created_by: ID
+	error: ExportFailure
+	"""
+	The export and its file are deleted from this moment.
+	"""
+	expires_at: String
+	exporter: String
+	"""
+	Bytes of the file, once made.
+	"""
+	file_size: Int64
+	finished_at: String
+	id: ID
+	"""
+	Rows in the file so far.
+	"""
+	rows_written: Int64
+	started_at: String
+	"""
+	`queued`, `running`, `succeeded` (download the file) or `failed` (see `error`).
+	"""
+	status: String
+	updated_at: String
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type ExportConnection {
+	edges: [ExportEdge!]!
+	nodes: [Export]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type ExportEdge {
+	node: Export
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
+}
+
+"""
+Why an export failed.
+"""
+type ExportFailure {
+	code: String
+	"""
+	What to fix, in the language of `Accept-Language`.
+	"""
+	message: String
+}
+
+"""
 One item of an exported dossier, in the order of the legal form.
 """
 type ExportItem {
@@ -2930,6 +3005,65 @@ type ExportItem {
 	The text, or the list of lines; `null` when not filled in.
 	"""
 	value: JSON
+}
+
+"""
+An exporter you may run: what it exports, the permission it needs, the columns it writes.
+"""
+type Exporter {
+	columns: [ExporterColumn]
+	description: String
+	"""
+	`<module>.<kind>`.
+	"""
+	key: String
+	"""
+	The module whose data it exports.
+	"""
+	module: String
+	"""
+	The permission a person needs to start it and to download its file.
+	"""
+	permission: String
+}
+
+"""
+A column an exporter writes.
+"""
+type ExporterColumn {
+	description: String
+	"""
+	The header of the column in the file.
+	"""
+	name: String
+	"""
+	`text`, `integer`, `boolean`, `date` (`YYYY-MM-DD`), `timestamp` (RFC 3339) or `uuid`.
+	"""
+	type: String
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type ExporterConnection {
+	edges: [ExporterEdge!]!
+	nodes: [Exporter]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type ExporterEdge {
+	node: Exporter
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
 }
 
 """
@@ -3448,6 +3582,9 @@ Why a whole import failed.
 """
 type ImportFailure {
 	code: String
+	"""
+	What to fix, in the language of `Accept-Language`.
+	"""
 	message: String
 }
 
@@ -3460,6 +3597,9 @@ type ImportRowError {
 	The column of the importer; `null`: the whole row.
 	"""
 	column: String
+	"""
+	What to fix, in the language of `Accept-Language`.
+	"""
 	message: String
 	"""
 	The row in the file (the header is row 1).
@@ -7289,6 +7429,23 @@ type Mutation {
 		idempotency_key: String!
 	): TenantExport
 	"""
+	Start a bulk export.
+	
+	Needs the permission of the exporter. Writes the rows you may see into a CSV file (UTF-8 with a BOM, `,` between
+	cells, column names in the first row) in the background, at most `AUTOXIDE_EXPORT_MAX_ROWS` rows: follow it with
+	`GET /kernel/exports/{id}`, then download the file. Your permissions are checked again while it runs. A text cell a
+	spreadsheet would run as a formula starts with `'`; bulk import takes it off again. Retry safely with an
+	`Idempotency-Key` header.
+	
+	REST: `POST /api/v1/kernel/exports`.
+	"""
+	kernel_create_export(
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,		input: CreateExportInput!
+	): Export
+	"""
 	Create a plan.
 	
 	Requires `kernel.plans.manage` and an account of the platform tenant. Modules and features default to
@@ -7404,6 +7561,28 @@ type Mutation {
 		"""
 		idempotency_key: String!,		input: NewSandboxInput!
 	): JSON
+	"""
+	Delete a bulk export.
+	
+	Your own export, or any with `kernel.exports.manage`: its file is deleted now instead of at `expires_at`, and an
+	export still running stops. An AI agent's call waits for a person's approval (202, see `x-approval`).
+	
+	REST: `DELETE /api/v1/kernel/exports/{id}`.
+	"""
+	kernel_delete_export(
+		"""
+		Id of the export.
+		"""
+		id: ID!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID
+	): Boolean
 	"""
 	Delete a plan.
 	
@@ -14063,6 +14242,19 @@ type Query {
 	"""
 	kernel_get_current_tenant: CurrentTenant
 	"""
+	Get a bulk export.
+	
+	Your own export, or any export of your tenant with `kernel.exports.manage`: its status and progress.
+	
+	REST: `GET /api/v1/kernel/exports/{id}`.
+	"""
+	kernel_get_export(
+		"""
+		Id of the export.
+		"""
+		id: ID!
+	): Export
+	"""
 	Get a bulk import.
 	
 	Your own import, or any import of your tenant with `kernel.imports.manage`: its status and progress.
@@ -14438,6 +14630,57 @@ type Query {
 		count: Boolean
 	): DeadJobViewConnection
 	"""
+	List the exporters you may run.
+	
+	Any signed-in caller: the exporters of the installed modules whose permission you have, by key, with the columns
+	each writes.
+	
+	REST: `GET /api/v1/kernel/exports/exporters`.
+	"""
+	kernel_list_exporters(
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): ExporterConnection
+	"""
+	List bulk exports.
+	
+	Any signed-in caller: your own exports, or every export of your tenant with `kernel.exports.manage`; newest first.
+	
+	REST: `GET /api/v1/kernel/exports`.
+	"""
+	kernel_list_exports(
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): ExportConnection
+	"""
 	List the feature flags.
 	
 	Requires `kernel.flags.read`. Every flag the installed modules declare, by key, with its platform-wide
@@ -14467,6 +14710,7 @@ type Query {
 	List the row errors of a bulk import.
 	
 	Your own import, or any with `kernel.imports.manage`. In row order; at most `AUTOXIDE_IMPORT_MAX_ERRORS` are kept.
+	Each `message` is in the language of `Accept-Language`, whatever the language of the person who imported.
 	
 	REST: `GET /api/v1/kernel/imports/{id}/errors`.
 	"""

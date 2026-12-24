@@ -79,12 +79,9 @@ impl StoredMessage {
 
     fn field(&self, translations: &Translations, language: Language) -> String {
         let Some(values) = self.values() else { return self.message.clone() };
-        let field = values
-            .into_iter()
-            .fold(FieldError::new("", "", self.message.clone()), |field, (name, value)| {
-                field.with_param(name, value)
-            });
-        translations.field_message(&field, language)
+        let values: Vec<(&str, &str)> =
+            values.iter().map(|(name, value)| (name.as_str(), value.as_str())).collect();
+        translations.field_sentence(&self.message, &values, language)
     }
 }
 

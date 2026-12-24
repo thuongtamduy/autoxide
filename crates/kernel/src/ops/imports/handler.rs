@@ -157,7 +157,7 @@ impl ImportBatch {
 }
 
 /// One row of the file, by declared column name, after the kernel checked the declared types and required values.
-/// Values are trimmed; an empty cell has no value.
+/// Values are trimmed, without the `'` bulk export puts before a formula; an empty cell has no value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImportRow {
     number: u64,
@@ -176,8 +176,10 @@ impl ImportRow {
         let mut values = BTreeMap::new();
         let mut problems = Vec::new();
         for (column, value) in columns.iter().zip(raw) {
-            let value =
-                value.map(|value| value.trim().to_owned()).filter(|value| !value.is_empty());
+            // Gỡ dấu `'` mà khung xuất đặt trước công thức, để nhập lại file đã xuất ra đúng giá trị cũ.
+            let value = value
+                .map(|value| super::csv::unguarded(value.trim()).trim().to_owned())
+                .filter(|value| !value.is_empty());
             let Some(value) = value else {
                 if column.is_required() {
                     problems.push(FieldError::new(column.name(), "required", "is required"));

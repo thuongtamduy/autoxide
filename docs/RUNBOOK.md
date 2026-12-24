@@ -243,7 +243,7 @@ No command restores one tenant into a live shared database (it would overwrite n
 - **Shared database**: restore into a temporary installation (empty database and storage, same `AUTOXIDE_SECRET_KEY`):
   `autoxide restore ./restore-dir`, `autoxide doctor`, `autoxide serve`. Read the tenant's data there (API, or
   `POST /api/v1/kernel/tenants/{id}/exports` with `kernel.data.export`, then `GET …/exports/{export_id}/content`) and put
-  back what was lost through the live API (records, revisions, trash, CSV imports where the module has them). After a
+  back what was lost through the live API (records, revisions, trash, CSV [imports](guides/bulk-import.md) where the module has them). After a
   large loss, [move the tenant](OPERATIONS.md#moving-a-tenant-to-another-database) to its own placement.
 - Run the module's checks (`autoxide task <module>.<task>`) and tell the tenant what was restored and what is lost.
 

@@ -88,6 +88,8 @@ pub struct Modules {
     flags: crate::ops::flags::FeatureFlags,
     /// Importers of every module (`Manifest::importers`) and the handlers modules register at start.
     imports: crate::ops::imports::ImportRegistry,
+    /// Exporters of every module (`Manifest::exporters`) and the handlers modules register at start.
+    exports: crate::ops::exports::ExportRegistry,
     /// The DNS lookup for a tenant's custom domains: the one a module publishes (`dyn DnsTxtLookup`),
     /// otherwise the operating system's resolver; filled in after every module has started.
     dns: crate::tenancy::domains::DnsSlot,
@@ -272,6 +274,10 @@ impl Modules {
             modules.iter().map(|module| (module.name(), module.manifest().importers)).collect();
         let (imports, import_problems) = crate::ops::imports::ImportRegistry::build(declared);
         problems.extend(import_problems);
+        let declared =
+            modules.iter().map(|module| (module.name(), module.manifest().exporters)).collect();
+        let (exports, export_problems) = crate::ops::exports::ExportRegistry::build(declared);
+        problems.extend(export_problems);
         for module in &modules {
             for deprecation in module.manifest().deprecations {
                 problems.extend(deprecation.problems(module.name()));
@@ -333,6 +339,7 @@ impl Modules {
                 entitlements,
                 flags,
                 imports,
+                exports,
                 dns,
                 orgs,
                 moves,
@@ -531,6 +538,7 @@ impl Drop for Modules {
         self.personal_data.release();
         self.processors.release();
         self.imports.release();
+        self.exports.release();
     }
 }
 

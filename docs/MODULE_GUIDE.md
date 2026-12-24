@@ -72,9 +72,9 @@ impl Module for NotesModule {
 
 | Function | Holds |
 | --- | --- |
-| `manifest` | Plain data known before start, read without starting anything (migrations, `.env.example`, module selection, docs). One `Manifest` builder function per concept: `stability`, `essential`, `always_enabled`, `depends_on`, `migrations`, `upgrades`, `records`, `tenant_settings`, `org_settings`, `retained_tables`, `secret_columns`, `unexported_tables`, `retention`, `control_plane_tables`, `cross_tenant`, `features`, `limits`, `flags`, `importers`, `permissions`, `events`, `resource_events`, `schedules`, `deprecations`, `graphql`, `translation`, `error_docs`, `navigation`, `relocation`; experimental ones under `unstable(…)` (`sync_resources`) |
+| `manifest` | Plain data known before start, read without starting anything (migrations, `.env.example`, module selection, docs). One `Manifest` builder function per concept: `stability`, `essential`, `always_enabled`, `depends_on`, `migrations`, `upgrades`, `records`, `tenant_settings`, `org_settings`, `retained_tables`, `secret_columns`, `unexported_tables`, `retention`, `control_plane_tables`, `cross_tenant`, `features`, `limits`, `flags`, `importers`, `exporters`, `permissions`, `events`, `resource_events`, `schedules`, `deprecations`, `graphql`, `translation`, `error_docs`, `navigation`, `relocation`; experimental ones under `unstable(…)` (`sync_resources`) |
 | `configure` | Reads the module's settings (`ConfigReader`) |
-| `start` | Builds the services and registers on `StartContext` what needs them: `subscribe`, `routes`, `tools`, `job`, `task`, `check`, `prompt`, `mcp_resource`, `client_config`, `usage_counter`, `resource_type`, `badge_source`, `shareable`, `import_handler`; `provide` / `require` traits between modules |
+| `start` | Builds the services and registers on `StartContext` what needs them: `subscribe`, `routes`, `tools`, `job`, `task`, `check`, `prompt`, `mcp_resource`, `client_config`, `usage_counter`, `resource_type`, `badge_source`, `shareable`, `import_handler`, `export_handler`; `provide` / `require` traits between modules |
 | `dormant` | Personal-data duties of a module that is compiled in but turned off ([below](#personal-data)) |
 
 - **Kernel handles**: `context.kernel::<H>()` — `Outbox`, `JobQueue`, `SyncLog`, `EntitlementsHandle`, `Trash`,
@@ -875,6 +875,8 @@ Device batches go through `POST /api/v1/kernel/sync/batch` with no extra code. E
 - **Tasks** (`context.task`): operator jobs run with `autoxide task <module>.<task> name=value`
   (`modules/address/src/import.rs`).
 - **Bulk import**: `Manifest::importers` + `context.import_handler` ([guide](guides/bulk-import.md)).
+- **Bulk export** to a CSV file built in the background: `Manifest::exporters` + `context.export_handler`
+  ([guide](guides/bulk-export.md)). The core runs the job, checks the person again, keeps, serves and deletes the file.
 - **Work that runs later as a person** (a post scheduled for 8:00 tomorrow): store `principal.snapshot()`
   (`PrincipalSnapshot`, JSON) with the job; call `context.recheck()` in `start` and keep the `Recheck` in the job
   handler. When the job runs, `snapshot.recheck(&tenant, &recheck, Rights::Acting, &[&POSTS_PUBLISH])` returns the
@@ -1138,7 +1140,7 @@ A module is finished when it covers each row, or its docs say why it does not ne
 | MCP | What REST can do has a tool with the same permission and service | [MCP tools](#mcp-tools) |
 | AI | Each field a user fills in is marked: scanned by AI, by keywords only, or not scanned and why (personal data, secrets) | none yet: keep the list in the module docs |
 | Notifications | Important automatic changes, and work waiting for someone, reach the people allowed to act | the `notifications` module |
-| Files | Main records can be imported from a file and exported again, within the caller's permissions | import: [bulk import](guides/bulk-import.md); export: the module's own route |
+| Files | Main records can be imported from a file and exported again, within the caller's permissions | [bulk import](guides/bulk-import.md), [bulk export](guides/bulk-export.md) |
 | Global search | Records people look for are found, within the caller's permissions | `FinderSource` |
 | Overview | A few key figures, limited to the caller's permissions and units | none yet: the module's own route |
 

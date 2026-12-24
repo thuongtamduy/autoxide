@@ -4094,6 +4094,25 @@ class Operations:
             self._call('get', '/api/v1/kernel/work/counts', query={'org_id': org_id, 'limit': limit}),
         )
 
+    def kernel_create_export(
+        self,
+        *,
+        body: CreateExport,
+        idempotency_key: str | None = None,
+    ) -> Export:
+        """`POST /api/v1/kernel/exports`: Start a bulk export.
+
+        Needs the permission of the exporter. Writes the rows you may see into a CSV file (UTF-8 with a BOM, `,` between
+        cells, column names in the first row) in the background, at most `AUTOXIDE_EXPORT_MAX_ROWS` rows: follow it with
+        `GET /kernel/exports/{id}`, then download the file. Your permissions are checked again while it runs. A text cell a
+        spreadsheet would run as a formula starts with `'`; bulk import takes it off again. Retry safely with an
+        `Idempotency-Key` header.
+        """
+        return cast(
+            'Export',
+            self._call('post', '/api/v1/kernel/exports', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def kernel_create_import(
         self,
         *,
@@ -4229,6 +4248,22 @@ class Operations:
             self._call('post', '/api/v1/kernel/tenants/{id}/sandboxes', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
+    def kernel_delete_export(
+        self,
+        id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any] | None:
+        """`DELETE /api/v1/kernel/exports/{id}`: Delete a bulk export.
+
+        Your own export, or any with `kernel.exports.manage`: its file is deleted now instead of at `expires_at`, and an
+        export still running stops. An AI agent's call waits for a person's approval (202, see `x-approval`).
+        """
+        return cast(
+            'dict[str, Any] | None',
+            self._call('delete', '/api/v1/kernel/exports/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
     def kernel_delete_plan(
         self,
         plan: str,
@@ -4319,14 +4354,28 @@ class Operations:
             self._call('delete', '/api/v1/kernel/settings/{name}', path_params={'name': name}, headers={'Idempotency-Key': idempotency_key}),
         )
 
+    def kernel_download_export(
+        self,
+        id: str,
+    ) -> str:
+        """`GET /api/v1/kernel/exports/{id}/download`: Download the file of a bulk export.
+
+        Only the person who started the export, with the permission of the exporter, while they still see everything they saw
+        when the file was made. Each download is recorded in the audit log.
+        """
+        return cast(
+            'str',
+            self._call('get', '/api/v1/kernel/exports/{id}/download', path_params={'id': id}),
+        )
+
     def kernel_download_import_errors(
         self,
         id: str,
     ) -> str:
         """`GET /api/v1/kernel/imports/{id}/errors/download`: Download the row errors of a bulk import as CSV.
 
-        Your own import, or any with `kernel.imports.manage`. Columns `row`, `column`, `code`, `message`; a cell a
-        spreadsheet would run as a formula starts with `'`.
+        Your own import, or any with `kernel.imports.manage`. Columns `row`, `column`, `code`, `message` (in the
+        language of `Accept-Language`); a cell a spreadsheet would run as a formula starts with `'`.
         """
         return cast(
             'str',
@@ -4478,6 +4527,19 @@ class Operations:
         return cast(
             'CurrentTenant',
             self._call('get', '/api/v1/kernel/tenant'),
+        )
+
+    def kernel_get_export(
+        self,
+        id: str,
+    ) -> Export:
+        """`GET /api/v1/kernel/exports/{id}`: Get a bulk export.
+
+        Your own export, or any export of your tenant with `kernel.exports.manage`: its status and progress.
+        """
+        return cast(
+            'Export',
+            self._call('get', '/api/v1/kernel/exports/{id}', path_params={'id': id}),
         )
 
     def kernel_get_import(
@@ -4792,6 +4854,41 @@ class Operations:
             self._call('get', '/api/v1/kernel/dead-letter/jobs', query={'module': module, 'kind': kind, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
+    def kernel_list_exporters(
+        self,
+        *,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_Exporter:
+        """`GET /api/v1/kernel/exports/exporters`: List the exporters you may run.
+
+        Any signed-in caller: the exporters of the installed modules whose permission you have, by key, with the columns
+        each writes.
+        """
+        return cast(
+            'Page_Exporter',
+            self._call('get', '/api/v1/kernel/exports/exporters', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
+    def kernel_list_exports(
+        self,
+        *,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_Export:
+        """`GET /api/v1/kernel/exports`: List bulk exports.
+
+        Any signed-in caller: your own exports, or every export of your tenant with `kernel.exports.manage`; newest first.
+        """
+        return cast(
+            'Page_Export',
+            self._call('get', '/api/v1/kernel/exports', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
     def kernel_list_feature_flags(
         self,
         *,
@@ -4822,6 +4919,7 @@ class Operations:
         """`GET /api/v1/kernel/imports/{id}/errors`: List the row errors of a bulk import.
 
         Your own import, or any with `kernel.imports.manage`. In row order; at most `AUTOXIDE_IMPORT_MAX_ERRORS` are kept.
+        Each `message` is in the language of `Accept-Language`, whatever the language of the person who imported.
         """
         return cast(
             'Page_ImportRowError',

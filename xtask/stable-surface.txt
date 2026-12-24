@@ -176,6 +176,14 @@ autoxide_kernel::imports::ImportContext
 autoxide_kernel::imports::ImportBatch
 autoxide_kernel::imports::ImportRow
 
+# ---- xuất hàng loạt (kiểu cột dùng chung `imports::ColumnKind`) ----
+autoxide_kernel::exports::Exporter
+autoxide_kernel::exports::ExportColumn
+autoxide_kernel::exports::ExportHandler
+autoxide_kernel::exports::ExportContext
+autoxide_kernel::exports::ExportRow
+autoxide_kernel::exports::ExportValue
+
 # ---- event, job ----
 autoxide_kernel::event::Outbox
 autoxide_kernel::event::Event

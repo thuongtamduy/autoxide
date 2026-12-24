@@ -368,15 +368,18 @@ impl<'a> Run<'a> {
         };
         let mapping: BTreeMap<String, String> =
             serde_json::from_str(&self.row.mapping).unwrap_or_default();
-        let columns = resolve(self.found.importer.columns(), &header, &mapping)?;
+        let columns = resolve(self.found.declared.columns(), &header, &mapping)?;
         Ok((reader, columns))
     }
 
     /// The tenant's plan still has the importer's module (and the tenant is not read-only, when writing); a blocked
     /// run is put off without counting an attempt, like a job of the module itself.
     async fn plan_allows(&self) -> Result<(), Stop> {
-        let allowed =
-            self.service.plan_allows(self.tenant.id(), self.found.module, !self.row.dry_run).await;
+        let allowed = self
+            .service
+            .entitlements()
+            .admit_module(self.tenant.id(), self.found.module, !self.row.dry_run)
+            .await;
         match allowed {
             Ok(()) => Ok(()),
             Err(error) if matches!(error.code(), "module_not_enabled" | "tenant_read_only") => {
@@ -486,7 +489,7 @@ impl<'a> Run<'a> {
         columns: &[Option<usize>],
         batch: Vec<SourceRow>,
     ) -> Result<Vec<Entry>, Stop> {
-        let declared = self.found.importer.columns();
+        let declared = self.found.declared.columns();
         let mut entries = Vec::with_capacity(batch.len());
         for (number, mut cells) in batch {
             let raw = columns

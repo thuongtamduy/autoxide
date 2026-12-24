@@ -108,6 +108,9 @@ entered by staff.
 
   `privacy.consent_recorded` carries `subject_id` and `subject_kind`; `api::subject_withdrawal(&event)` reads a
   withdrawal of any subject (`api::withdrawal` keeps returning users only).
+- **Exported files**: a [bulk export](guides/bulk-export.md) made by a member of staff may name people. Deleting an account
+  deletes the files that person made; erasing someone does not reach into files others made, which is why the server
+  keeps them only `AUTOXIDE_EXPORT_RETENTION_DAYS` days (7).
 - **Withdrawing without an account**: put a withdrawal link in every mail. Its token comes from
   `SubjectConsents::withdrawal_token` or `GET /subjects/{id}/withdrawal-token?purpose_id=…`; the page behind the link
   sends it to the public `POST /withdrawals`. The token is signed per tenant, never expires and can only withdraw, so a
