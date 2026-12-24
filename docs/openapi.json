@@ -7008,7 +7008,7 @@
                 ]
               },
               "status": {
-                "description": "`queued` (in the queue), `waiting` (held by the tenant's sending limit, goes out when the limit allows),\n`sent`, `failed` (every attempt failed), `bounced` (refused for good by the receiving server, or reported as\nbounced by the mail provider), `complained` (the recipient reported it as spam) or `skipped` (not sent: the\naddress is suppressed).",
+                "description": "`queued` (in the queue), `waiting` (held by the tenant's sending limit, goes out when the limit allows),\n`sent`, `failed` (every attempt failed), `bounced` (refused for good by the receiving server, or reported as\nbounced by the mail provider), `complained` (the recipient reported it as spam), `skipped` (not sent: the\naddress is suppressed) or `withdrawn` (not sent: the module that queued it said it was no longer wanted, e.g. the\nperson unsubscribed meanwhile).",
                 "example": "sent",
                 "type": "string",
                 "x-autoxide-untrusted": true
@@ -15718,7 +15718,7 @@
             ]
           },
           "status": {
-            "description": "`queued` (in the queue), `waiting` (held by the tenant's sending limit, goes out when the limit allows),\n`sent`, `failed` (every attempt failed), `bounced` (refused for good by the receiving server, or reported as\nbounced by the mail provider), `complained` (the recipient reported it as spam) or `skipped` (not sent: the\naddress is suppressed).",
+            "description": "`queued` (in the queue), `waiting` (held by the tenant's sending limit, goes out when the limit allows),\n`sent`, `failed` (every attempt failed), `bounced` (refused for good by the receiving server, or reported as\nbounced by the mail provider), `complained` (the recipient reported it as spam), `skipped` (not sent: the\naddress is suppressed) or `withdrawn` (not sent: the module that queued it said it was no longer wanted, e.g. the\nperson unsubscribed meanwhile).",
             "example": "sent",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -22687,7 +22687,7 @@
                   ]
                 },
                 "status": {
-                  "description": "`queued` (in the queue), `waiting` (held by the tenant's sending limit, goes out when the limit allows),\n`sent`, `failed` (every attempt failed), `bounced` (refused for good by the receiving server, or reported as\nbounced by the mail provider), `complained` (the recipient reported it as spam) or `skipped` (not sent: the\naddress is suppressed).",
+                  "description": "`queued` (in the queue), `waiting` (held by the tenant's sending limit, goes out when the limit allows),\n`sent`, `failed` (every attempt failed), `bounced` (refused for good by the receiving server, or reported as\nbounced by the mail provider), `complained` (the recipient reported it as spam), `skipped` (not sent: the\naddress is suppressed) or `withdrawn` (not sent: the module that queued it said it was no longer wanted, e.g. the\nperson unsubscribed meanwhile).",
                   "example": "sent",
                   "type": "string",
                   "x-autoxide-untrusted": true
@@ -73959,7 +73959,7 @@
         "operationId": "mail_list_mail_messages",
         "parameters": [
           {
-            "description": "Only mail with this status: `queued`, `waiting`, `sent`, `failed`, `bounced`, `complained` or `skipped`.",
+            "description": "Only mail with this status: `queued`, `waiting`, `sent`, `failed`, `bounced`, `complained`, `skipped` or\n`withdrawn`.",
             "in": "query",
             "name": "status",
             "required": false,

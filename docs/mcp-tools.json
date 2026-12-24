@@ -34486,7 +34486,7 @@
                 ]
               },
               "status": {
-                "description": "`queued` (in the queue), `waiting` (held by the tenant's sending limit, goes out when the limit allows),\n`sent`, `failed` (every attempt failed), `bounced` (refused for good by the receiving server, or reported as\nbounced by the mail provider), `complained` (the recipient reported it as spam) or `skipped` (not sent: the\naddress is suppressed).",
+                "description": "`queued` (in the queue), `waiting` (held by the tenant's sending limit, goes out when the limit allows),\n`sent`, `failed` (every attempt failed), `bounced` (refused for good by the receiving server, or reported as\nbounced by the mail provider), `complained` (the recipient reported it as spam), `skipped` (not sent: the\naddress is suppressed) or `withdrawn` (not sent: the module that queued it said it was no longer wanted, e.g. the\nperson unsubscribed meanwhile).",
                 "example": "sent",
                 "type": "string"
               },
@@ -34795,7 +34795,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List this tenant's outgoing mail, newest first: masked recipient, template, status (`queued`, `waiting` for the sending limit, `sent`, `failed`, `bounced`, `complained`, `skipped`) and provider code — never the subject or body; mail whose sender marked its recipient private is not listed. Filter by `email` to answer \"did the mail to this person go out\". Follow `pagination.next_cursor` for more.",
+      "description": "List this tenant's outgoing mail, newest first: masked recipient, template, status (`queued`, `waiting` for the sending limit, `sent`, `failed`, `bounced`, `complained`, `skipped`, `withdrawn`) and provider code — never the subject or body; mail whose sender marked its recipient private is not listed. Filter by `email` to answer \"did the mail to this person go out\". Follow `pagination.next_cursor` for more.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Filters and paging of the mail log.",
@@ -34848,7 +34848,7 @@
             ]
           },
           "status": {
-            "description": "Only mail with this status: `queued`, `waiting`, `sent`, `failed`, `bounced`, `complained` or `skipped`.",
+            "description": "Only mail with this status: `queued`, `waiting`, `sent`, `failed`, `bounced`, `complained`, `skipped` or\n`withdrawn`.",
             "type": [
               "string",
               "null"
@@ -34915,7 +34915,7 @@
                 ]
               },
               "status": {
-                "description": "`queued` (in the queue), `waiting` (held by the tenant's sending limit, goes out when the limit allows),\n`sent`, `failed` (every attempt failed), `bounced` (refused for good by the receiving server, or reported as\nbounced by the mail provider), `complained` (the recipient reported it as spam) or `skipped` (not sent: the\naddress is suppressed).",
+                "description": "`queued` (in the queue), `waiting` (held by the tenant's sending limit, goes out when the limit allows),\n`sent`, `failed` (every attempt failed), `bounced` (refused for good by the receiving server, or reported as\nbounced by the mail provider), `complained` (the recipient reported it as spam), `skipped` (not sent: the\naddress is suppressed) or `withdrawn` (not sent: the module that queued it said it was no longer wanted, e.g. the\nperson unsubscribed meanwhile).",
                 "example": "sent",
                 "type": "string"
               },

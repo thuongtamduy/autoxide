@@ -4174,8 +4174,9 @@ class MailMessageResponse(TypedDict):
 
     #: `queued` (in the queue), `waiting` (held by the tenant's sending limit, goes out when the limit allows),
     #: `sent`, `failed` (every attempt failed), `bounced` (refused for good by the receiving server, or reported as
-    #: bounced by the mail provider), `complained` (the recipient reported it as spam) or `skipped` (not sent: the
-    #: address is suppressed).
+    #: bounced by the mail provider), `complained` (the recipient reported it as spam), `skipped` (not sent: the
+    #: address is suppressed) or `withdrawn` (not sent: the module that queued it said it was no longer wanted, e.g. the
+    #: person unsubscribed meanwhile).
     status: str
 
     #: What the mail was, from the sender's key, e.g. `auth.password_reset`; `null` when the sender gave no key.
