@@ -13,7 +13,7 @@ use super::service::{ImportService, NewImport};
 use crate::access::Principal;
 use crate::error::{Error, FieldError};
 use crate::http::Validate;
-use crate::mcp::{PageInput, Tool};
+use crate::mcp::{PageInput, Tool, language};
 use crate::tenancy::TenantContext;
 
 /// A file to import and how.
@@ -177,14 +177,14 @@ pub(crate) fn all(service: Arc<ImportService>) -> Vec<Tool> {
                     };
                     match source {
                         Source::Upload(id) => {
-                            create.create_from_upload(&tenant, &principal, request, id).await
+                            create.create_from_upload(&tenant, &principal, request, id, language()).await
                         }
                         Source::Bytes(bytes) => {
                             let stream: crate::stream::ByteStream = futures_util::stream::once(
                                 async move { Ok(bytes::Bytes::from(bytes)) },
                             )
                             .boxed();
-                            create.create(&tenant, &principal, request, stream).await
+                            create.create(&tenant, &principal, request, stream, language()).await
                         }
                     }
                 }
@@ -196,7 +196,7 @@ pub(crate) fn all(service: Arc<ImportService>) -> Vec<Tool> {
             "List bulk imports, newest first: your own, or every one of your tenant with `kernel.imports.manage`.",
             move |tenant: TenantContext, principal: Principal, input: PageInput| {
                 let list = list.clone();
-                async move { list.list(&tenant, &principal, &input.page()?).await }
+                async move { list.list(&tenant, &principal, &input.page()?, language()).await }
             },
         )
         .for_any_signed_in()
@@ -206,7 +206,7 @@ pub(crate) fn all(service: Arc<ImportService>) -> Vec<Tool> {
             "Get a bulk import: its status and progress (rows read, valid, failed, written).",
             move |tenant: TenantContext, principal: Principal, input: ImportRef| {
                 let get = get.clone();
-                async move { get.get(&tenant, &principal, input.id).await }
+                async move { get.get(&tenant, &principal, input.id, language()).await }
             },
         )
         .for_any_signed_in()
@@ -216,7 +216,7 @@ pub(crate) fn all(service: Arc<ImportService>) -> Vec<Tool> {
             "Cancel a bulk import that has not ended: it stops before its next batch (rows already written stay).",
             move |tenant: TenantContext, principal: Principal, input: ImportRef| {
                 let cancel = cancel.clone();
-                async move { cancel.cancel(&tenant, &principal, input.id).await }
+                async move { cancel.cancel(&tenant, &principal, input.id, language()).await }
             },
         )
         .for_any_signed_in()
@@ -230,7 +230,7 @@ pub(crate) fn all(service: Arc<ImportService>) -> Vec<Tool> {
                     let page = PageInput::new(input.limit, input.cursor, None)
                         .with_count(input.count.unwrap_or(false))
                         .natural_page()?;
-                    errors.errors(&tenant, &principal, input.id, &page).await
+                    errors.errors(&tenant, &principal, input.id, &page, language()).await
                 }
             },
         )

@@ -27,6 +27,7 @@ use crate::error::Error;
 mod clean;
 mod csv;
 mod handler;
+mod message;
 mod rest;
 pub(crate) mod rows;
 mod run;

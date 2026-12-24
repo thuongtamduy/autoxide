@@ -607,6 +607,7 @@ pub(crate) fn migrations() -> Vec<Box<dyn crate::migration::Migration>> {
         Box::new(schema::RetainedDataKeys),
         Box::new(schema::ShareLifecycle),
         Box::new(schema::RelocationMerges),
+        Box::new(schema::ImportErrorParams),
     ]
 }
 

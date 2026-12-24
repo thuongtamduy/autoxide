@@ -35,7 +35,8 @@ image, and the examples need a source build. To try them, build from source
   `413 import_too_large`, `422` (empty file, bad parameter). Resend with the same `Idempotency-Key` after a network
   failure to get the same import.
 - **Errors:** `GET …/imports/{id}/errors` (row 1 is the header; `column` is `null` when the whole row was refused) or
-  `…/errors/download` as CSV; cells a spreadsheet would run as a formula get a leading `'`.
+  `…/errors/download` as CSV; cells a spreadsheet would run as a formula get a leading `'`. Every `message` (and
+  the `error` of a failed import) is in the language of the reader's `Accept-Language`.
 - **Visibility:** your own imports; all of the tenant's with `kernel.imports.manage`.
 - **The starter is checked again** before each batch: a revoked API key or OAuth grant (`credential_revoked`), an
   account deleted or locked (`actor_revoked`), or a lost importer permission (`permission_revoked`) stops the run
@@ -96,7 +97,9 @@ Reference: `modules/notes/src/import.rs` (`Importer::new`, `ImportHandler`), dec
 - A wrong declaration (key not `<module>.<kind>`, a permission of another module, non-lowercase column) stops the
   server at startup.
 - `check` runs outside any transaction: return `Error::validation` with one `FieldError` per column (field = column
-  name), or another error for the whole row. A 5xx makes the job retry later.
+  name), or another error for the whole row. A 5xx makes the job retry later. The core keeps the English
+  template with its `with_param` values and translates it when someone reads it (`field:<template>`, or the error code, in
+  `locales/vi.json`): never build the sentence with `format!`.
 - `write` runs in the kernel's transaction: don't commit it, don't call the network; write through the same service
   functions as the endpoints, and re-check the permission at the row's unit.
 - `context.principal()` is the starter, with the permissions they had then and still have (checked again before
