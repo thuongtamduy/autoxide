@@ -6,6 +6,7 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::job::EnqueueOptions;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::{Duration, Timestamp};
 use uuid::Uuid;
 
 use crate::api::{Channel, Notification, Outcome, Reason, Recipient};
@@ -28,6 +29,15 @@ pub(crate) fn message_busy() -> Error {
     Error::conflict(
         "notifications.message_busy",
         "The last delivery attempt of this message is still finishing; try again in a minute.",
+    )
+}
+
+/// Tin quá hạn lưu: nội dung đã bị xoá (`crate::purge`), gửi lại thì người nhận thấy câu chữ trống giá trị.
+pub(crate) fn message_expired() -> Error {
+    Error::conflict(
+        "notifications.message_expired",
+        "The content of this message was removed after its retention time, so it cannot be sent again; send a new \
+         notification.",
     )
 }
 
@@ -179,7 +189,12 @@ impl NotificationsService {
             {
                 return Err(crate::registry::server_only_refused());
             }
-            "failed" => {}
+            "failed" => {
+                let kept = Duration::from_days(self.config.retention_days);
+                if row.created_at < Timestamp::now() - kept {
+                    return Err(message_expired());
+                }
+            }
             "queued" | "batched" => {
                 transaction.commit().await?;
                 return Ok(row);

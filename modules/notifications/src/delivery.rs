@@ -16,11 +16,14 @@ use autoxide_kernel::unstable::sms::{SmsMessage, SmsPurpose};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::api::{Channel, NotificationKind, SkipReason};
+use crate::api::{Category, Channel, NotificationKind, SkipReason};
 use crate::entity::{DeviceToken as DeviceRow, Inbox, Message, PushSubscription};
 use crate::mail_extras::EmailContent;
 use crate::service::NotificationsService;
 use crate::templates::Rendered;
+
+/// `error_code` của tin chờ quá hạn lưu nên không gửi nữa.
+pub(crate) const MESSAGE_EXPIRED: &str = "message_expired";
 
 /// Mục đích mã hoá secret `auth` của đăng ký web push.
 pub(crate) const PUSH_AUTH_PURPOSE: &str = "notifications.push_auth";
@@ -44,6 +47,28 @@ fn is_permanent(error: &Error) -> bool {
     )
 }
 
+/// Độ dài tối đa của cột `provider_reference` và `error_code`, theo ký tự.
+const REFERENCE_MAX: usize = 200;
+const CODE_MAX: usize = 64;
+
+/// Mã tham chiếu của nhà cung cấp như lưu ở nhật ký gửi: vừa cột thì giữ nguyên, dài hơn (web push hay trả cả một URL) thì phần
+/// đầu cộng SHA-256 của cả mã — vẫn nhận ra và so được. Ghi nguyên mã dài thì PostgreSQL từ chối câu `UPDATE` SAU KHI tin đã đi:
+/// job chạy lại và người nhận nhận lần nữa. Ký tự NUL (cột chữ của PostgreSQL cũng từ chối) bị bỏ.
+pub(crate) fn stored_reference(raw: String) -> String {
+    let clean = if raw.contains('\0') { raw.replace('\0', "") } else { raw };
+    if clean.chars().count() <= REFERENCE_MAX {
+        return clean;
+    }
+    let digest = autoxide_kernel::secret::sha256(&clean);
+    let head: String = clean.chars().take(REFERENCE_MAX - digest.len() - 1).collect();
+    format!("{head}#{digest}")
+}
+
+/// Mã lỗi như lưu ở nhật ký gửi (mã của module bộ nối có thể dài hơn cột).
+fn stored_code(code: &str) -> String {
+    code.chars().filter(|c| *c != '\0').take(CODE_MAX).collect()
+}
+
 /// Kết quả gửi một tin.
 pub(crate) enum Sent {
     Done(Option<String>),
@@ -65,7 +90,7 @@ impl NotificationsService {
             Sent::Done(reference) => update
                 .set(Message::STATUS, "sent".to_owned())
                 .set(Message::SENT_AT, Some(at))
-                .set(Message::PROVIDER_REFERENCE, reference),
+                .set(Message::PROVIDER_REFERENCE, reference.map(stored_reference)),
             Sent::Skipped(reason) => update
                 .set(Message::STATUS, "skipped".to_owned())
                 .set(Message::SKIP_REASON, reason.as_str().to_owned()),
@@ -73,7 +98,7 @@ impl NotificationsService {
                 tracing::warn!(message_id = %row.id, channel = row.channel.as_str(), error_code = code.as_str(), "notification failed");
                 update
                     .set(Message::STATUS, "failed".to_owned())
-                    .set(Message::ERROR_CODE, Some(code))
+                    .set(Message::ERROR_CODE, Some(stored_code(&code)))
             }
         };
         update.exec().await?;
@@ -92,7 +117,7 @@ impl NotificationsService {
         transaction
             .update::<Message>()
             .set(Message::STATUS, "failed".to_owned())
-            .set(Message::ERROR_CODE, Some(code.chars().take(64).collect::<String>()))
+            .set(Message::ERROR_CODE, Some(stored_code(code)))
             .filter(Message::ID.eq(id))
             .filter(Message::STATUS.eq("queued".to_owned()))
             .exec()
@@ -119,11 +144,22 @@ impl NotificationsService {
         else {
             return self.finish(tenant, &row, Sent::Failed("kind_unknown".to_owned())).await;
         };
+        // Tin chờ quá hạn lưu (worker dừng lâu): giá trị đã hay sắp bị dọn, gửi ra là một tin rỗng.
+        let kept = autoxide_kernel::time::Duration::from_days(self.config.retention_days);
+        if row.created_at < Timestamp::now() - kept {
+            return self.finish(tenant, &row, Sent::Failed(MESSAGE_EXPIRED.to_owned())).await;
+        }
         // Đồng ý có thể bị rút trong lúc tin chờ (và giữa các lần thử lại): hỏi lại ngay trước mỗi lần gửi
         // (`crate::consent`). Cũng chặn tin cũ đã lưu trước luật về bản sao.
         if !self.message_allows(tenant, &kind, &row).await? {
             tracing::info!(message_id = %row.id, kind = row.kind.as_str(), "notification skipped at sending: the recipient's consent does not count");
             return self.finish(tenant, &row, Sent::Skipped(SkipReason::NoConsent)).await;
+        }
+        // Người nhận tắt loại tin (hay nhóm của nó) trên kênh này trong lúc tin chờ: không gửi nữa. Tin bảo mật không theo
+        // tuỳ chọn, nên vẫn gửi.
+        if self.turned_off(tenant, &kind, &row).await? {
+            tracing::info!(message_id = %row.id, kind = row.kind.as_str(), "notification skipped at sending: the recipient turned it off");
+            return self.finish(tenant, &row, Sent::Skipped(SkipReason::PreferenceOff)).await;
         }
         // Email theo tài khoản: địa chỉ chụp lúc xếp hàng có thể đã không còn dùng được (tin chờ giờ yên lặng / mail tổng
         // hợp, tin hỏng được gửi lại, tin ghi trước luật "chỉ email đã xác minh", tài khoản đổi email hay bị khoá):
@@ -177,6 +213,19 @@ impl NotificationsService {
                 Err(error)
             }
         }
+    }
+
+    /// Người nhận tin `row` (loại `kind`) đã tắt loại đó trên kênh của tin. Tin bảo mật và tin tới địa chỉ thô: không bao giờ.
+    async fn turned_off(
+        &self,
+        tenant: &TenantContext,
+        kind: &NotificationKind,
+        row: &Message,
+    ) -> Result<bool, Error> {
+        let Some(user) = row.user_id.filter(|_| kind.category != Category::Security) else {
+            return Ok(false);
+        };
+        Ok(self.preferences_for(tenant, user, kind).await?.get(&row.channel) == Some(&false))
     }
 
     /// Địa chỉ của tin gửi theo tài khoản (`user_id`) còn là email đã xác minh của tài khoản đang hoạt động đó. Tin

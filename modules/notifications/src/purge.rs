@@ -1,10 +1,11 @@
-//! Dọn theo hạn lưu (job `notifications.purge`, chạy hằng ngày, một job cho cả database): xoá địa chỉ, tham số, cc /
-//! bcc / đính kèm và khoá người nhận của địa chỉ thô trong nhật ký gửi cũ; xoá dòng hộp thư quá hạn và tin đã xong quá [`DONE_RETENTION_DAYS`] ngày. Tin người nhận đã
+//! Dọn theo hạn lưu (job `notifications.purge`, chạy hằng ngày, một job cho cả database): xoá địa chỉ, tham số, link, cc /
+//! bcc / đính kèm của mọi kênh (tin trong ứng dụng và tin đẩy không có địa chỉ nhưng tham số vẫn là dữ liệu cá nhân) và khoá
+//! người nhận của địa chỉ thô trong nhật ký gửi cũ; xoá dòng hộp thư quá hạn và tin đã xong quá [`DONE_RETENTION_DAYS`] ngày. Tin người nhận đã
 //! lưu (`saved`) được giữ. Chạy lại vô hại: chỉ so cột thời gian của từng dòng.
 
 use std::sync::Arc;
 
-use autoxide_kernel::db::{AllTenants, Queries as _};
+use autoxide_kernel::db::{AllTenants, Cond, Queries as _};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::time::{Duration, Timestamp};
@@ -12,13 +13,17 @@ use autoxide_kernel::time::{Duration, Timestamp};
 use crate::config::NotificationsConfig;
 use crate::entity::{Inbox, Message};
 use crate::service::NotificationsService;
+use uuid::Uuid;
 
 pub(crate) const PURGE: &str = "notifications.purge";
 
 /// Số ngày giữ tin người nhận đã đánh dấu xong, tính từ lúc đánh dấu.
 pub(crate) const DONE_RETENTION_DAYS: i64 = 90;
 
-/// Số dòng mỗi lô (một transaction) khi thay khoá người nhận của địa chỉ thô quá hạn; test dùng lô nhỏ để đi qua nhiều lô.
+/// Tham số của tin đã dọn (cũng là của tin không có tham số nào).
+pub(crate) const BLANK_PARAMS: &str = "{}";
+
+/// Số dòng mỗi lô (một transaction) khi xoá nội dung và khi thay khoá người nhận của địa chỉ thô quá hạn; test dùng lô nhỏ để đi qua nhiều lô.
 const PURGE_BATCH: u64 = if cfg!(test) { 2 } else { 500 };
 
 /// Số dòng job đã đổi.
@@ -53,37 +58,68 @@ async fn purge(
     sweep: AllTenants<'_>,
     at: Timestamp,
 ) -> Result<Purged, Error> {
-    {
-        let transaction = sweep.begin_write().await?;
-        let blanked = transaction
-            .update::<Message>()
-            .set(Message::ADDRESS, None)
-            .set(Message::PARAMS, "{}".to_owned())
-            .set(Message::LINK, None)
-            // Đủ cho `mail_extras`: cột chỉ có ở tin email không bị bỏ qua, mà tin đó luôn có địa chỉ; nơi xoá địa chỉ
-            // khác (xoá tài khoản) xoá cả cột trong cùng câu lệnh.
-            .set(Message::MAIL_EXTRAS, None)
-            .filter(Message::CREATED_AT.lt(at - Duration::from_days(config.retention_days)))
-            .filter(Message::ADDRESS.is_not_null())
-            .exec()
-            .await?;
-        let expired = transaction
-            .delete::<Inbox>()
-            .filter(Inbox::CREATED_AT.lt(at - Duration::from_days(config.inbox_retention_days)))
-            .filter(Inbox::SAVED.eq(false))
-            .exec()
-            .await?;
-        let done = transaction
-            .delete::<Inbox>()
-            .filter(Inbox::DONE.eq(true))
-            .filter(Inbox::DONE_AT.lt(Some(at - Duration::from_days(DONE_RETENTION_DAYS))))
-            .filter(Inbox::SAVED.eq(false))
-            .exec()
-            .await?;
-        transaction.commit().await?;
-        let rekeyed =
-            rekey_raw_recipients(sweep, at - Duration::from_days(config.retention_days)).await?;
-        Ok(Purged { blanked, expired, done, rekeyed })
+    let cutoff = at - Duration::from_days(config.retention_days);
+    let transaction = sweep.begin_write().await?;
+    let expired = transaction
+        .delete::<Inbox>()
+        .filter(Inbox::CREATED_AT.lt(at - Duration::from_days(config.inbox_retention_days)))
+        .filter(Inbox::SAVED.eq(false))
+        .exec()
+        .await?;
+    let done = transaction
+        .delete::<Inbox>()
+        .filter(Inbox::DONE.eq(true))
+        .filter(Inbox::DONE_AT.lt(Some(at - Duration::from_days(DONE_RETENTION_DAYS))))
+        .filter(Inbox::SAVED.eq(false))
+        .exec()
+        .await?;
+    transaction.commit().await?;
+    let blanked = blank_messages(sweep, cutoff).await?;
+    let rekeyed = rekey_raw_recipients(sweep, cutoff).await?;
+    Ok(Purged { blanked, expired, done, rekeyed })
+}
+
+/// Xoá nội dung (địa chỉ, tham số, link, phần thêm của email) của tin ghi trước `cutoff`, mọi kênh và mọi trạng thái; dòng
+/// nhật ký ở lại. Mỗi lô đọc ID ngoài transaction ghi (lô cuối đi qua mọi dòng cũ đã dọn, trên SQLite không được giữ khoá ghi
+/// suốt lúc đó) rồi xoá trong một transaction ngắn, đi tiếp theo `id`: lần chạy đầu sau nâng cấp có thể phải dọn cả nhật ký cũ
+/// mà không giữ khoá ghi của database suốt lượt. Dừng giữa chừng thì lượt sau làm tiếp.
+async fn blank_messages(sweep: AllTenants<'_>, cutoff: Timestamp) -> Result<u64, Error> {
+    let mut blanked = 0;
+    let mut after = None;
+    loop {
+        let read = sweep.read_latest();
+        let mut query = read.find::<Message>().filter(Message::CREATED_AT.lt(cutoff)).filter(
+            Cond::any()
+                .with(Message::ADDRESS.is_not_null())
+                .with(Message::PARAMS.ne(BLANK_PARAMS.to_owned()))
+                .with(Message::LINK.is_not_null())
+                .with(Message::MAIL_EXTRAS.is_not_null()),
+        );
+        if let Some(after) = after {
+            query = query.filter(Message::ID.gt(after));
+        }
+        let ids: Vec<(Uuid,)> =
+            query.order_asc(Message::ID).select((Message::ID,)).limit(PURGE_BATCH).all().await?;
+        let ids: Vec<Uuid> = ids.into_iter().map(|(id,)| id).collect();
+        let last = ids.last().copied();
+        let full = ids.len() as u64 == PURGE_BATCH;
+        if last.is_some() {
+            let transaction = sweep.begin_write().await?;
+            blanked += transaction
+                .update::<Message>()
+                .set(Message::ADDRESS, None)
+                .set(Message::PARAMS, BLANK_PARAMS.to_owned())
+                .set(Message::LINK, None)
+                .set(Message::MAIL_EXTRAS, None)
+                .filter(Message::ID.is_in(ids))
+                .exec()
+                .await?;
+            transaction.commit().await?;
+        }
+        if !full {
+            return Ok(blanked);
+        }
+        after = last;
     }
 }
 

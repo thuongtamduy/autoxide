@@ -13,6 +13,9 @@ pub(crate) fn kind_unknown(kind: &str) -> Error {
     .with_param("kind", kind)
 }
 
+/// Mã của [`recipient_unknown`].
+pub(crate) const RECIPIENT_UNKNOWN: &str = "notifications.recipient_unknown";
+
 pub(crate) fn recipient_unknown() -> Error {
     Error::new(
         ErrorKind::Validation,

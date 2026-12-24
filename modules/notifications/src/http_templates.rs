@@ -14,12 +14,13 @@ use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::version::{IfMatch, Tagged, etag};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::api::Channel;
 use crate::branding::BrandingInput;
-use crate::custom::{Content, Preview, Source, sample_of, schema_of};
+use crate::custom::{Content, Live, Preview, Source, sample_of, schema_of};
 use crate::entity::{Branding, TemplateDraft, TemplateVersion};
 use crate::service::{NotificationsService, kind_unknown};
 
@@ -123,11 +124,26 @@ pub(crate) struct DraftResponse {
     body_html: Option<String>,
     short: String,
     updated_at: Timestamp,
+    /// Version of the draft (it changes with every save): the `ETag` of the REST responses. Send it back as `version`
+    /// (MCP tool) or `If-Match` (REST) when throwing the draft away.
+    #[schema(example = "1795000000000000")]
+    version: String,
+}
+
+/// Phiên bản dạng chữ trong thân câu trả lời: `ETag` không kèm dấu nháy.
+fn version_text(at: Timestamp) -> String {
+    etag(at).trim_matches(|c: char| !c.is_ascii_alphanumeric()).to_owned()
+}
+
+/// Bản nháp kèm `ETag`.
+fn tagged_draft(row: TemplateDraft) -> Tagged<DraftResponse> {
+    Tagged { version: row.updated_at, data: row.into() }
 }
 
 impl From<TemplateDraft> for DraftResponse {
     fn from(row: TemplateDraft) -> Self {
         DraftResponse {
+            version: version_text(row.updated_at),
             kind: row.kind,
             channel: row.channel,
             locale: row.locale,
@@ -187,7 +203,7 @@ impl From<DraftRequest> for Content {
         ("locale" = String, Path, description = "`en` or `vi`."),
     ),
     responses(
-        (status = 200, description = "The draft.", body = Data<DraftResponse>),
+        (status = 200, description = "The draft.", body = Data<DraftResponse>, etag),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `notifications.templates.read`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No draft; code `notifications.template_draft_not_found`.", body = Problem),
@@ -199,9 +215,9 @@ async fn get_draft(
     tenant: TenantContext,
     principal: Principal,
     Path((kind, channel, locale)): Path<(String, String, String)>,
-) -> Result<Data<DraftResponse>, Error> {
+) -> Result<Tagged<DraftResponse>, Error> {
     let row = service.get_draft(&tenant, &principal, (&kind, &channel, &locale)).await?;
-    Ok(Data { data: row.into() })
+    Ok(tagged_draft(row))
 }
 
 /// Save the draft of a template.
@@ -220,7 +236,7 @@ async fn get_draft(
     ),
     request_body = DraftRequest,
     responses(
-        (status = 200, description = "The saved draft.", body = Data<DraftResponse>),
+        (status = 200, description = "The saved draft.", body = Data<DraftResponse>, etag),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `notifications.templates.manage`; code `permission_denied`.", body = Problem),
         (status = 422, description = "Unknown kind (`notifications.kind_unknown`), a kind that always uses its default text — the opt-out confirmation, every `security` message and `notifications.platform_notice` (`notifications.template_locked`), a template too big (`template.limit_exceeded`), or invalid fields (`validation_failed`; each problem has code `template.syntax_error`, `template.unknown_variable`, `template.required_variable_missing` or a length rule).", body = Problem),
@@ -232,10 +248,10 @@ async fn put_draft(
     principal: Principal,
     Path((kind, channel, locale)): Path<(String, String, String)>,
     ValidJson(input): ValidJson<DraftRequest>,
-) -> Result<Data<DraftResponse>, Error> {
+) -> Result<Tagged<DraftResponse>, Error> {
     let row =
         service.put_draft(&tenant, &principal, (&kind, &channel, &locale), input.into()).await?;
-    Ok(Data { data: row.into() })
+    Ok(tagged_draft(row))
 }
 
 /// Throw the draft of a template away.
@@ -253,12 +269,14 @@ async fn put_draft(
         ("kind" = String, Path, description = "Key of the kind."),
         ("channel" = String, Path, description = "Channel."),
         ("locale" = String, Path, description = "`en` or `vi`."),
+        ("If-Match" = Option<String>, Header, description = "The `ETag` of the draft you read. When given, the draft is thrown away only if nobody saved it since; otherwise `412`."),
     ),
     responses(
         (status = 204, description = "Removed."),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `notifications.templates.manage`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No draft; code `notifications.template_draft_not_found`.", body = Problem),
+        (status = 412, description = "`If-Match` does not match: someone saved the draft since you read it. Get it again and retry; code `precondition_failed`.", body = Problem),
         (status = 422, description = "Unknown kind, channel or language.", body = Problem),
     )
 )]
@@ -267,8 +285,10 @@ async fn delete_draft(
     tenant: TenantContext,
     principal: Principal,
     Path((kind, channel, locale)): Path<(String, String, String)>,
+    if_match: IfMatch,
 ) -> Result<NoContent, Error> {
-    service.delete_draft(&tenant, &principal, (&kind, &channel, &locale)).await?;
+    let target = (kind.as_str(), channel.as_str(), locale.as_str());
+    service.delete_draft(&tenant, &principal, target, if_match.expected()?).await?;
     Ok(NoContent)
 }
 
@@ -284,6 +304,10 @@ pub(crate) struct VersionResponse {
     version: i32,
     /// This version is the one in use.
     live: bool,
+    /// With `live`: the `ETag` to send in `If-Match` when you stop using it (`DELETE …/published`); it changes each time
+    /// a version is published or used again. `null` on the other versions.
+    #[schema(example = "\"1795000000000000\"")]
+    live_etag: Option<String>,
     subject: String,
     body_text: String,
     body_html: Option<String>,
@@ -291,9 +315,11 @@ pub(crate) struct VersionResponse {
     published_at: Timestamp,
 }
 
-pub(crate) fn describe_version(row: TemplateVersion, live: Option<i32>) -> VersionResponse {
+pub(crate) fn describe_version(row: TemplateVersion, live: Option<Live>) -> VersionResponse {
+    let live = live.filter(|live| live.version == row.version);
     VersionResponse {
-        live: live == Some(row.version),
+        live: live.is_some(),
+        live_etag: live.map(|live| etag(live.since)),
         kind: row.kind,
         channel: row.channel,
         locale: row.locale,
@@ -360,7 +386,7 @@ async fn list_versions(
         ("locale" = String, Path, description = "`en` or `vi`."),
     ),
     responses(
-        (status = 200, description = "The new version, now in use.", body = Data<VersionResponse>),
+        (status = 200, description = "The new version, now in use.", body = Data<VersionResponse>, etag),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `notifications.templates.manage`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No draft; code `notifications.template_draft_not_found`.", body = Problem),
@@ -372,10 +398,10 @@ async fn publish(
     tenant: TenantContext,
     principal: Principal,
     Path((kind, channel, locale)): Path<(String, String, String)>,
-) -> Result<Data<VersionResponse>, Error> {
-    let row = service.publish_template(&tenant, &principal, (&kind, &channel, &locale)).await?;
-    let version = row.version;
-    Ok(Data { data: describe_version(row, Some(version)) })
+) -> Result<Tagged<VersionResponse>, Error> {
+    let (row, live) =
+        service.publish_template(&tenant, &principal, (&kind, &channel, &locale)).await?;
+    Ok(Tagged { version: live.since, data: describe_version(row, Some(live)) })
 }
 
 /// Which version to use again.
@@ -403,7 +429,7 @@ pub(crate) struct RollbackRequest {
     ),
     request_body = RollbackRequest,
     responses(
-        (status = 200, description = "The version now in use.", body = Data<VersionResponse>),
+        (status = 200, description = "The version now in use.", body = Data<VersionResponse>, etag),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `notifications.templates.manage`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No such version; code `notifications.template_version_not_found`.", body = Problem),
@@ -416,12 +442,11 @@ async fn rollback(
     principal: Principal,
     Path((kind, channel, locale)): Path<(String, String, String)>,
     ValidJson(input): ValidJson<RollbackRequest>,
-) -> Result<Data<VersionResponse>, Error> {
-    let row = service
+) -> Result<Tagged<VersionResponse>, Error> {
+    let (row, live) = service
         .rollback_template(&tenant, &principal, (&kind, &channel, &locale), input.version)
         .await?;
-    let version = row.version;
-    Ok(Data { data: describe_version(row, Some(version)) })
+    Ok(Tagged { version: live.since, data: describe_version(row, Some(live)) })
 }
 
 /// Stop using the published template.
@@ -440,12 +465,14 @@ async fn rollback(
         ("kind" = String, Path, description = "Key of the kind."),
         ("channel" = String, Path, description = "Channel."),
         ("locale" = String, Path, description = "`en` or `vi`."),
+        ("If-Match" = Option<String>, Header, description = "The `live_etag` of the version in use (`GET …/versions`), or the `ETag` answered when it was published. When given, it stops being used only if it is still the one in use; otherwise `412`."),
     ),
     responses(
         (status = 204, description = "No longer in use."),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `notifications.templates.manage`; code `permission_denied`.", body = Problem),
         (status = 404, description = "Nothing published in use; code `notifications.template_not_published`.", body = Problem),
+        (status = 412, description = "`If-Match` does not match: another version came into use since you read it. List the versions again and retry; code `precondition_failed`.", body = Problem),
         (status = 422, description = "Unknown kind, channel or language.", body = Problem),
     )
 )]
@@ -454,8 +481,10 @@ async fn unpublish(
     tenant: TenantContext,
     principal: Principal,
     Path((kind, channel, locale)): Path<(String, String, String)>,
+    if_match: IfMatch,
 ) -> Result<NoContent, Error> {
-    service.unpublish_template(&tenant, &principal, (&kind, &channel, &locale)).await?;
+    let target = (kind.as_str(), channel.as_str(), locale.as_str());
+    service.unpublish_template(&tenant, &principal, target, if_match.expected()?).await?;
     Ok(NoContent)
 }
 

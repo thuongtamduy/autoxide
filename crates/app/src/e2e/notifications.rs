@@ -1,7 +1,7 @@
 //! Thông báo trên chương trình thật: thông báo của nền tảng tới quản trị viên
 //! mọi khách (quản trị viên thật của `auth`), module khác báo quản trị viên của một khách nêu bằng ID qua
 //! `Notifier`, xoá tài khoản thì xoá hộp thư, hộp thư realtime qua luồng SSE (chỉ người nhận, đúng khách, nối lại bù
-//! tin lỡ, không vào audit). Chạy trên cả SQLite và Postgres.
+//! tin lỡ, không vào audit), việc chờ người xử lý tới đúng người giữ quyền thật của `auth`. Chạy trên cả SQLite và Postgres.
 
 use autoxide_auth::api::{Accounts, NewAccount};
 use autoxide_kernel::tenancy::TenantContext;
@@ -17,6 +17,26 @@ use uuid::Uuid;
 
 const OPS: [&str; 2] = ["notifications.platform_notices.send", "kernel.tenants.read"];
 
+/// Tạo được đơn vị (phải chờ duyệt: không có `organizations.units.manage`), ghi sự cố, nhận và giao yêu cầu dữ liệu.
+const CLERK: [&str; 5] = [
+    "organizations.types.manage",
+    "organizations.units.read",
+    "organizations.units.write",
+    "privacy.breaches.manage",
+    "privacy.requests.manage",
+];
+
+/// Dựng cây đơn vị và gán role.
+const CHIEF: [&str; 7] = [
+    "organizations.types.manage",
+    "organizations.units.read",
+    "organizations.units.write",
+    "organizations.units.manage",
+    "auth.roles.manage",
+    "auth.users.read",
+    "auth.users.manage",
+];
+
 async fn app(test: &TestDatabase) -> TestApp {
     let dir = std::env::temp_dir().join(format!("autoxide-notifications-{}", Uuid::now_v7()));
     let mut builder = TestApp::builder(test)
@@ -24,7 +44,9 @@ async fn app(test: &TestDatabase) -> TestApp {
         .tenant("acme")
         .tenant("beta")
         .user("ops", 1, &OPS)
-        .user_in("acme", "owner", 2, &["notifications.platform_notices.send"]);
+        .user_in("acme", "owner", 2, &["notifications.platform_notices.send"])
+        .user_in("acme", "clerk", 3, &CLERK)
+        .user_in("acme", "chief", 4, &CHIEF);
     for module in crate::modules::all() {
         builder = builder.boxed_module(module);
     }
@@ -369,6 +391,102 @@ async fn hop_thu_realtime_chi_toi_nguoi_nhan() {
         // Audit có ghi (tạo tài khoản…), nhưng không có dòng nào của hộp thư.
         assert!(!actions.is_empty());
         assert!(!actions.iter().any(|action| action.contains("inbox")), "{actions:?}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Việc chờ người xử lý, phát bởi module thật, tới đúng người giữ quyền (người tra là `auth` thật): đơn vị chờ duyệt, sự cố
+/// dữ liệu vừa ghi, yêu cầu dữ liệu cá nhân vừa giao. Nhân viên không giữ quyền không nhận gì.
+#[tokio::test]
+async fn viec_cho_xu_ly_toi_dung_nguoi_giu_quyen() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let tenant = app.tenant("acme").await.unwrap();
+        let admin = account(&app, &tenant, "admin@acme.example", true).await;
+        let staff = account(&app, &tenant, "staff@acme.example", false).await;
+        let send = async |method: Method, uri: &str, body: Value| {
+            let (status, answer) = call(&app, method, uri, "clerk", Some(body)).await;
+            assert!(status.is_success(), "{uri}: {status} {answer}");
+            answer["data"]["id"].as_str().unwrap_or_default().to_owned()
+        };
+        send(Method::POST, "/organizations/unit-types", json!({"code": "store", "name": "Store"}))
+            .await;
+        let unit =
+            json!({"parent_id": tenant.id().as_uuid(), "unit_type": "store", "name": "North"});
+        send(Method::POST, "/organizations/units", unit).await;
+        let breach = json!({"title": "Lost laptop", "description": "A laptop was lost.",
+                            "severity": "medium", "contact": "dpo@example.com"});
+        send(Method::POST, "/privacy/breaches", breach).await;
+        let request = json!({"user_id": staff, "kind": "access", "channel": "call"});
+        let request = send(Method::POST, "/privacy/requests", request).await;
+        let assign = json!({"assignee_id": admin});
+        send(Method::PATCH, &format!("/privacy/requests/{request}"), assign).await;
+        settle(&app).await;
+
+        let mut told = inbox(&tenant).await;
+        told.sort();
+        let mut expected = ["privacy_breach_recorded", "privacy_request_assigned", "unit_pending"]
+            .map(|kind| (admin, format!("notifications.{kind}")));
+        expected.sort();
+        assert_eq!(told, expected);
+    })
+    .await
+    .unwrap();
+}
+
+/// Event `auth.role_activation_requested` dựng tay: xin role thật cần cả phiên đăng nhập, MFA, lý do.
+#[derive(serde::Serialize)]
+#[serde(transparent)]
+struct RoleRequested(Value);
+
+impl autoxide_kernel::event::Event for RoleRequested {
+    const NAME: &'static str = "auth.role_activation_requested";
+}
+
+/// `auth.roles.manage` không theo nút, nhưng `auth` coi người nhánh khác duyệt là từ chối: chỉ người giữ quyền ở đơn vị của
+/// yêu cầu hay trên nó nhận tin. Người giữ quyền tra từ `auth` thật.
+#[tokio::test]
+async fn role_cho_duyet_khong_bao_nguoi_quan_ly_nhanh_khac() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let tenant = app.tenant("acme").await.unwrap();
+        let north_boss = account(&app, &tenant, "north@acme.example", false).await;
+        let south_boss = account(&app, &tenant, "south@acme.example", false).await;
+        let send = async |method: Method, uri: &str, body: Value| {
+            let (status, answer) = call(&app, method, uri, "chief", Some(body)).await;
+            assert!(status.is_success(), "{uri}: {status} {answer}");
+            answer["data"]["id"].as_str().unwrap_or_default().to_owned()
+        };
+        let root = tenant.id().as_uuid();
+        send(Method::POST, "/organizations/unit-types", json!({"code": "store", "name": "Store"}))
+            .await;
+        let mut units = Vec::new();
+        for name in ["North", "South"] {
+            let unit = json!({"parent_id": root, "unit_type": "store", "name": name});
+            units.push(send(Method::POST, "/organizations/units", unit).await);
+        }
+        let role = json!({"name": "role_keeper", "permissions": ["auth.roles.manage"]});
+        let role = send(Method::POST, "/auth/roles", role).await;
+        for (boss, unit) in [(north_boss, &units[0]), (south_boss, &units[1])] {
+            let body = json!({"memberships": [{"org_id": unit, "role_ids": [role]}]});
+            send(Method::PUT, &format!("/auth/users/{boss}/memberships"), body).await;
+        }
+        settle(&app).await;
+        let before = inbox(&tenant).await.len();
+
+        let request = json!({"after": {
+            "approval_id": Uuid::now_v7(), "user_id": Uuid::now_v7(), "role_id": Uuid::now_v7(),
+            "role": "Night shift", "org_id": units[0], "minutes": 45, "status": "pending",
+        }});
+        let outbox = autoxide_kernel::event::Outbox::standalone("auth", []);
+        let transaction = tenant.db().begin_write().await.unwrap();
+        let actor = autoxide_kernel::event::Actor::system();
+        outbox.record(&transaction, &tenant, actor, None, &RoleRequested(request)).await.unwrap();
+        transaction.commit().await.unwrap();
+        settle(&app).await;
+        let told = inbox(&tenant).await.split_off(before);
+        assert_eq!(told, [(north_boss, "notifications.role_activation_requested".to_owned())]);
     })
     .await
     .unwrap();

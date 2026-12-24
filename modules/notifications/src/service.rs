@@ -36,8 +36,8 @@ use crate::registry::Kinds;
 
 mod errors;
 pub(crate) use errors::{
-    check_notification, kind_unknown, message_not_found, notification_problems, parse_skip_reason,
-    recipient_unknown,
+    RECIPIENT_UNKNOWN, check_notification, kind_unknown, message_not_found, notification_problems,
+    parse_skip_reason, recipient_unknown,
 };
 
 /// Số lần chạy tối đa của job gửi một tin; hết lượt mà vẫn lỗi tạm thời thì tin thành `failed`.
@@ -244,7 +244,11 @@ impl NotificationsService {
             let mut one = notification.clone();
             one.recipient = Recipient::User(admin.id);
             one.dedupe_key = format!("{ADMINS_KEY_PREFIX}{}", notification.dedupe_key);
-            let got = self.notify_one(tenant, &kind, one, None).await?;
+            let got = match self.notify_one(tenant, &kind, one, None).await {
+                // Quản trị viên vừa bị xoá sau khi đọc danh sách: bỏ người đó, những người sau vẫn nhận.
+                Err(error) if error.code() == RECIPIENT_UNKNOWN => continue,
+                other => other?,
+            };
             outcome.message_ids.extend(got.message_ids);
             outcome.skipped.extend(got.skipped);
         }
@@ -371,6 +375,39 @@ impl NotificationsService {
             enabled.insert(row.channel.clone(), row.enabled);
         }
         Ok(enabled)
+    }
+
+    /// Các loại tin (trừ bảo mật) mà `user` đã tắt trên kênh `channel`, theo loại hay theo nhóm: một câu đọc cho mọi loại.
+    pub(crate) async fn kinds_turned_off(
+        &self,
+        tenant: &TenantContext,
+        user: Uuid,
+        channel: Channel,
+    ) -> Result<Vec<String>, Error> {
+        let rows = tenant
+            .db()
+            .read_latest()
+            .find::<Preference>()
+            .filter(Preference::USER_ID.eq(user))
+            .filter(Preference::CHANNEL.eq(channel.as_str().to_owned()))
+            .all()
+            .await?;
+        let chosen: HashMap<String, bool> =
+            rows.into_iter().map(|row| (row.target, row.enabled)).collect();
+        let off = |kind: &NotificationKind| {
+            // Dòng theo loại thắng dòng theo nhóm, như `preferences_for`.
+            chosen
+                .get(&format!("kind:{}", kind.key()))
+                .or_else(|| chosen.get(&format!("category:{}", kind.category.as_str())))
+                == Some(&false)
+        };
+        Ok(self
+            .kinds
+            .all()
+            .iter()
+            .filter(|kind| kind.category != Category::Security && off(kind))
+            .map(|kind| kind.key().to_owned())
+            .collect())
     }
 
     /// Kênh `channel` có bên gửi trên máy chủ này không.

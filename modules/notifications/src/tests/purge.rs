@@ -80,6 +80,14 @@ async fn job_don_quet_moi_khach_chi_bo_dong_qua_han() {
             skipped.channel = "sms".to_owned();
             skipped.recipient_key = "phone:hash-of-number".to_owned();
             transaction.insert(skipped).exec().await.unwrap();
+            // Tin trong ứng dụng và tin đẩy không bao giờ có địa chỉ, chỉ có tham số và link: cũng hết hạn như email.
+            for channel in ["in_app", "web_push"] {
+                let mut unaddressed = message(tenant, &format!("old-user-{channel}-{tenant}"), old);
+                unaddressed.address = None;
+                unaddressed.channel = channel.to_owned();
+                unaddressed.recipient_key = "user:00000000-0000-0000-0000-000000000002".to_owned();
+                transaction.insert(unaddressed).exec().await.unwrap();
+            }
             // Tin tới tài khoản: `user:<id>` không phải địa chỉ, giữ nguyên (chống trùng vẫn đúng sau hạn).
             let mut user = message(tenant, &format!("old-user-{tenant}"), old);
             user.recipient_key = "user:00000000-0000-0000-0000-000000000002".to_owned();
@@ -102,7 +110,7 @@ async fn job_don_quet_moi_khach_chi_bo_dong_qua_han() {
             let key = autoxide_kernel::db::TenantKey::new(TenantId::from_uuid(tenant));
             let rows =
                 read.find::<Message>().filter(Message::TENANT_ID.eq(key)).all().await.unwrap();
-            assert_eq!(rows.len(), 7, "the log rows stay");
+            assert_eq!(rows.len(), 9, "the log rows stay");
             for row in rows {
                 if row.dedupe_key.starts_with("old-user-") {
                     assert!(row.recipient_key.starts_with("user:"), "{row:?}");
@@ -111,9 +119,7 @@ async fn job_don_quet_moi_khach_chi_bo_dong_qua_han() {
                 } else {
                     assert_eq!(row.recipient_key, "email:hash-of-someone", "{row:?}");
                 }
-                if row.dedupe_key.starts_with("old-skipped-") {
-                    // Dòng không địa chỉ: chỉ khoá người nhận bị thay (ở trên).
-                } else if row.dedupe_key.starts_with("old-") {
+                if row.dedupe_key.starts_with("old-") {
                     assert_eq!(row.address, None, "{tenant}");
                     assert_eq!(row.params, "{}");
                     assert_eq!(row.link, None);
