@@ -101,6 +101,13 @@ async fn infected_events(database: &Database) -> i64 {
     count(database, "SELECT COUNT(*) FROM files_events WHERE name = 'files.file_infected'").await
 }
 
+/// Payload của mọi event `files.scan_failed`, theo thứ tự.
+async fn failed_events(database: &Database) -> Vec<serde_json::Value> {
+    let sql = "SELECT CAST(payload AS TEXT) FROM files_events WHERE name = 'files.scan_failed' ORDER BY id";
+    let rows = autoxide_testkit::all_tenants(database).read().sql(sql).all::<(String,)>().await;
+    rows.unwrap().iter().map(|(payload,)| serde_json::from_str(payload).unwrap()).collect()
+}
+
 /// Job quét lần quét `scan_id` của file `id`.
 fn job(tenant: &TenantContext, id: Uuid, scan_id: Uuid, attempt: i32) -> JobContext {
     let payload = json!({"file_id": id, "scan_id": scan_id});
@@ -342,6 +349,8 @@ async fn may_quet_loi_cham_hay_tu_choi() {
         fake.set(Mode::Slow);
         let slow = run(&files, &tenant, file.id).await.unwrap_err();
         assert!(slow.to_string().contains("took longer"), "{slow}");
+        // Còn lượt thử thì chưa báo gì.
+        assert!(failed_events(&database).await.is_empty());
         assert_eq!(status(&files, &tenant, file.id).await.scan_status, "pending_scan");
 
         let first = scan_id(&tenant, file.id).await;
@@ -351,6 +360,8 @@ async fn may_quet_loi_cham_hay_tu_choi() {
         let failed = status(&files, &tenant, file.id).await;
         assert_eq!(failed.scan_status, "scan_failed");
         assert!(failed.scan_threat.is_some());
+        // Chỉ ID: tên file và lý do đọc từ file, theo quyền của người đọc.
+        assert_eq!(failed_events(&database).await, [json!({"file_id": file.id})]);
         assert_eq!(
             download_error(&files, &tenant, &ada, file.id).await.code(),
             "files.scan_failed"
@@ -368,6 +379,7 @@ async fn may_quet_loi_cham_hay_tu_choi() {
         ScanFile { service: files.clone() }
             .gave_up(&job(&tenant, file.id, first, 10), "late")
             .await;
+        assert_eq!(failed_events(&database).await.len(), 1);
         assert_eq!(status(&files, &tenant, file.id).await.scan_status, "pending_scan");
         fake.set(Mode::Clean);
         run(&files, &tenant, file.id).await.unwrap();
@@ -387,6 +399,8 @@ async fn may_quet_loi_cham_hay_tu_choi() {
         let refused = status(&files, &tenant, big.id).await;
         assert_eq!(refused.scan_status, "scan_failed");
         assert_eq!(refused.scan_threat.as_deref(), Some("too large for clamd"));
+        let failed = failed_events(&database).await;
+        assert_eq!(failed, [json!({"file_id": file.id}), json!({"file_id": big.id})]);
     })
     .await
     .unwrap();

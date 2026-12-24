@@ -944,7 +944,7 @@
     },
     "/api/v1/notes/trash": {
       "get": {
-        "description": "Notes you deleted that are in your scope of `notes.read`, most recently created first unless\n`order=asc`. Each item tells when the daily purge deletes it for good (`trash.purge_after`).\nRequires `notes.read`.",
+        "description": "The deleted notes in your scope of `notes.read`, whoever deleted them, most recently created first unless\n`order=asc`. Each item tells when the daily purge deletes it for good (`trash.purge_after`). A share does not open the\ntrash: a note shared with you leaves your lists when it is deleted, and comes back if it is restored.\nRequires `notes.read`.",
         "operationId": "notes_list_trashed_notes",
         "parameters": [
           {
@@ -1536,7 +1536,7 @@
     },
     "/api/v1/notes/{id}/restore": {
       "post": {
-        "description": "The note comes back as it was. Requires `notes.write` covering the note; its unit must be\nactive, and the tenant must have room in its note quota.",
+        "description": "The note comes back as it was. Requires `notes.write` covering the note; its unit must be\nactive. A trashed note still counts against the note quota, so restoring needs no room in it.",
         "operationId": "notes_restore_note",
         "parameters": [
           {

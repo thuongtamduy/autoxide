@@ -207,6 +207,11 @@ async fn file_ket_cho_quet_duoc_danh_dau() {
         let stale = files.get(&tenant, &ada, file.id).await.unwrap();
         assert_eq!(stale.scan_status, "scan_failed");
         assert!(stale.scan_threat.unwrap().contains("did not finish in time"));
+        use autoxide_kernel::unstable::db::SqlQueries as _;
+        let sql = "SELECT subject FROM files_events WHERE name = 'files.scan_failed'";
+        let read = autoxide_testkit::all_tenants(&database).read();
+        let failed = read.sql(sql).all::<(Option<String>,)>().await.unwrap();
+        assert_eq!(failed, [(Some(format!("files.file:{}", file.id)),)]);
         assert_eq!(files.get(&tenant, &ada, other.id).await.unwrap().scan_status, "pending_scan");
     })
     .await

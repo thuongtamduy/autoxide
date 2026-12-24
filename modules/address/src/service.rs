@@ -40,6 +40,12 @@ impl AddressService {
             .await
     }
 
+    /// Nội dung `sha256` (của `units.csv`) đã từng nhập, dù sau đó bị bộ khác thay.
+    pub(crate) async fn dataset_known(&self, sha256: &str) -> Result<bool, Error> {
+        let read = self.control.read_latest();
+        read.find::<Dataset>().filter(Dataset::SHA256.eq(sha256.to_owned())).exists().await
+    }
+
     /// Phiên bản dữ liệu của `country` cho `ETag` của câu hỏi ngày `as_of`: ghép hai thứ.
     /// - Bộ đang hiệu lực ngày `as_of` (ngày hiệu lực muộn nhất không quá `as_of`; cùng ngày thì bộ nhập sau): tới ngày
     ///   hiệu lực của bộ mới thì dữ liệu đổi và `ETag` đổi cùng lúc (client giữ `ETag` cũ nhận 200, không phải 304).

@@ -39,7 +39,9 @@ use crate::entity::{
     UPLOAD_FAILED, UPLOAD_PENDING, UploadRow, part_key,
 };
 use crate::permissions::{FILES_MANAGE, FILES_UPLOAD};
-use crate::service::{FileRecord, FileService, STORAGE_LIMIT, check_name, storage_reference};
+use crate::service::{
+    FileRecord, FileService, STORAGE_LIMIT, check_name, reaches, storage_reference,
+};
 
 mod cleanup;
 mod complete;
@@ -296,10 +298,10 @@ impl FileService {
                     .filter(FileRow::ID.eq(file_id))
                     .one()
                     .await?;
-                found.filter(|file| {
-                    principal.has(&FILES_MANAGE)
-                        || (file.owner_id == principal.user_id() && principal.has(&FILES_UPLOAD))
-                })
+                match found {
+                    Some(file) if reaches(principal, file.owner_id)? => Some(file),
+                    _ => None,
+                }
             }
             None => None,
         };
@@ -430,12 +432,10 @@ impl FileService {
             .filter(UploadRow::ID.eq(id))
             .one()
             .await?;
-        upload
-            .filter(|upload| {
-                principal.has(&FILES_MANAGE)
-                    || (upload.owner_id == principal.user_id() && principal.has(&FILES_UPLOAD))
-            })
-            .ok_or_else(|| upload_not_found(id))
+        match upload {
+            Some(upload) if reaches(principal, upload.owner_id)? => Ok(upload),
+            _ => Err(upload_not_found(id)),
+        }
     }
 
     /// Như [`visible_upload`](Self::visible_upload), và lượt còn nhận nội dung.

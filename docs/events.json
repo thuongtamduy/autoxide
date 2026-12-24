@@ -8405,6 +8405,34 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "The virus scan of a file failed for good (every attempt failed, the scanner refused the file, or the scan did not finish in time); nobody can download the file until someone with `files.manage` scans it again or deletes it.",
+      "hashed": [],
+      "module": "files",
+      "name": "files.scan_failed",
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `files.scan_failed`: only the id. Read the file for its name and the reason (`scan_threat`).",
+        "properties": {
+          "file_id": {
+            "description": "Id of the file that could not be scanned.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file_id"
+        ],
+        "title": "ScanFailed",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "A public share link of a file was created (the link itself is never in the event).",
       "hashed": [],
       "module": "files",

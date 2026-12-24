@@ -370,8 +370,9 @@ async fn delete_note(
 
 /// List the notes in the trash.
 ///
-/// Notes you deleted that are in your scope of `notes.read`, most recently created first unless
-/// `order=asc`. Each item tells when the daily purge deletes it for good (`trash.purge_after`).
+/// The deleted notes in your scope of `notes.read`, whoever deleted them, most recently created first unless
+/// `order=asc`. Each item tells when the daily purge deletes it for good (`trash.purge_after`). A share does not open the
+/// trash: a note shared with you leaves your lists when it is deleted, and comes back if it is restored.
 /// Requires `notes.read`.
 #[endpoint(
     get,
@@ -397,7 +398,7 @@ async fn list_trashed_notes(
 /// Restore a note from the trash.
 ///
 /// The note comes back as it was. Requires `notes.write` covering the note; its unit must be
-/// active, and the tenant must have room in its note quota.
+/// active. A trashed note still counts against the note quota, so restoring needs no room in it.
 #[endpoint(
     post,
     path = "/{id}/restore",

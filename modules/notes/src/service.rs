@@ -17,9 +17,9 @@ use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::trash::{Purge, Trash};
 use autoxide_kernel::db::{Queries as _, TenantKey, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::{Actor, Change, Delivered, EventHandler, Outbox};
+use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::privacy::{MASK, PersonalData, deleted_user};
+use autoxide_kernel::privacy::MASK;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Timestamp;
 // Nâng cao, hạng thử nghiệm (feature `unstable`): chia sẻ, cờ tính năng, tìm kiếm bỏ dấu, đồng bộ ngoại tuyến, hạn mức
@@ -28,7 +28,6 @@ use autoxide_kernel::search::fold;
 use autoxide_kernel::unstable::access::{ShareTarget, Shares};
 use autoxide_kernel::unstable::flags::{FeatureFlags, Flag};
 use autoxide_kernel::unstable::sync::{SyncLog, SyncResource};
-use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::{NoteSummary, Notes};
@@ -37,9 +36,11 @@ use crate::events::{self, NoteRef};
 use crate::permissions::{NOTE_SHARES, NOTES_READ, NOTES_WRITE};
 use crate::personal::{self, Viewed};
 
+mod privacy;
 mod sync;
 
 pub(crate) use crate::entity::Note;
+pub(crate) use privacy::DormantNotes;
 
 /// Dữ liệu để tạo ghi chú (đã qua kiểm độ dài ở REST / MCP).
 #[derive(Debug, Clone)]
@@ -393,21 +394,16 @@ impl NoteService {
         transaction.commit().await
     }
 
-    /// Một trang thùng rác trong phạm vi `notes.read` của người gọi, mới xoá trước theo ID (mặc định).
+    /// Một trang thùng rác trong phạm vi `notes.read` của người gọi, mới tạo trước theo ID (mặc định). Chỉ theo phạm vi
+    /// (`scope`, không `scope_on`): chia sẻ cho xem ghi chú đang sống, mà ghi chú đã xoá thì chủ không thu hồi chia sẻ của
+    /// nó được nữa — người được chia mất ghi chú khi nó vào thùng rác, thấy lại khi nó được khôi phục.
     pub(crate) async fn list_trash(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         page: &PageRequest,
     ) -> Result<Page<Note>, Error> {
-        let scope = principal.scope_on(
-            tenant,
-            &NOTES_READ,
-            &NOTE_SHARES,
-            Note::ID,
-            Note::ORG_ID,
-            Some(Note::OWNER_ID),
-        )?;
+        let scope = principal.scope(&NOTES_READ, Note::ORG_ID, Some(Note::OWNER_ID))?;
         let mut page = tenant
             .db()
             .read()
@@ -416,11 +412,12 @@ impl NoteService {
             .filter(scope)
             .page(Note::ID, page)
             .await?;
-        self.mask_all(tenant, principal, &mut page.data).await?;
+        personal::mask_trashed(principal, &mut page.data)?;
         Ok(page)
     }
 
-    /// Khôi phục ghi chú `id` từ thùng rác. Cần `notes.write` phủ ghi chú như sửa; tên đã bị ghi chú sống khác lấy
+    /// Khôi phục ghi chú `id` từ thùng rác. Cần phạm vi `notes.write` phủ ghi chú (chia sẻ không tính, như danh sách thùng
+    /// rác); tên đã bị ghi chú sống khác lấy
     /// thì `notes.title_taken`. Không đụng hạn mức: ghi chú trong thùng rác vẫn đang được tính.
     pub(crate) async fn restore(
         &self,
@@ -437,7 +434,7 @@ impl NoteService {
             .one()
             .await?
             .ok_or_else(|| not_found(id))?;
-        writable(principal, &transaction, &note).await?;
+        writable_in_trash(principal, &transaction, &note).await?;
         let restored = transaction
             .restore::<Note>()
             .filter(Note::ID.eq(id))
@@ -460,7 +457,7 @@ impl NoteService {
         self.view(tenant, principal, after).await
     }
 
-    /// Xoá vĩnh viễn ghi chú `id` đang ở thùng rác. Cần `notes.write` phủ ghi chú; ghi chú còn sống thì
+    /// Xoá vĩnh viễn ghi chú `id` đang ở thùng rác. Cần phạm vi `notes.write` phủ ghi chú, như khôi phục; ghi chú còn sống thì
     /// `notes.note_not_found` (đưa vào thùng rác trước).
     pub(crate) async fn purge(
         &self,
@@ -477,7 +474,7 @@ impl NoteService {
             .one()
             .await?
             .ok_or_else(|| not_found(id))?;
-        writable(principal, &transaction, &note).await?;
+        writable_in_trash(principal, &transaction, &note).await?;
         let purged = transaction.purge::<Note>().filter(Note::ID.eq(id)).exec().await?;
         if purged == 0 {
             transaction.rollback().await?;
@@ -540,106 +537,6 @@ impl Purge for NoteService {
     }
 }
 
-/// Mọi ghi chú của người dùng, cho bản xuất dữ liệu cá nhân.
-#[autoxide_kernel::async_trait]
-impl PersonalData for NoteService {
-    async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
-        export_notes(tenant, user_id).await
-    }
-}
-
-/// Tài khoản bị xoá thì xoá mọi ghi chú của người đó.
-#[autoxide_kernel::async_trait]
-impl EventHandler for NoteService {
-    async fn handle(&self, event: &Delivered) -> Result<(), Error> {
-        let removed = forget_user(&self.sync, event).await?;
-        // Trả lại hạn mức như xoá từng ghi chú (không chờ job đối soát `NoteCounter`).
-        for id in removed {
-            self.entitlements.release(event.tenant.id(), &NOTES_LIMIT, &note_reference(id)).await?;
-        }
-        Ok(())
-    }
-}
-
-/// Phần dữ liệu cá nhân của module khi nó đang tắt (chế độ "nghỉ"): cùng bản xuất và cùng
-/// việc xoá như khi bật, chỉ cần luồng thay đổi — không cần cả service.
-pub(crate) struct DormantNotes {
-    pub sync: SyncLog,
-}
-
-#[autoxide_kernel::async_trait]
-impl PersonalData for DormantNotes {
-    async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
-        export_notes(tenant, user_id).await
-    }
-}
-
-#[autoxide_kernel::async_trait]
-impl EventHandler for DormantNotes {
-    async fn handle(&self, event: &Delivered) -> Result<(), Error> {
-        // Module tắt: không có sổ hạn mức; job đối soát đếm lại khi bật.
-        forget_user(&self.sync, event).await.map(|_| ())
-    }
-}
-
-/// Mọi ghi chú của người dùng, KỂ CẢ ghi chú trong thùng rác (vẫn là dữ liệu đang lưu về họ; `deleted_at` cho biết).
-async fn export_notes(tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
-    let notes = tenant
-        .db()
-        .read()
-        .find::<Note>()
-        .with_deleted()
-        .filter(Note::OWNER_ID.eq(user_id))
-        .order_asc(Note::ID)
-        .all()
-        .await?;
-    let notes: Vec<Value> = notes
-        .iter()
-        .map(|note| {
-            json!({
-                "id": note.id,
-                "title": note.title,
-                "body": note.body,
-                "created_at": note.created_at,
-                "updated_at": note.updated_at,
-                "deleted_at": note.deleted_at,
-            })
-        })
-        .collect();
-    Ok(Value::Array(notes))
-}
-
-/// Xoá vĩnh viễn mọi ghi chú của người bị xoá tài khoản, kể cả ghi chú trong thùng rác — trong khách của event (cùng
-/// người ở khách khác là tài khoản khác). Nhận lại event cũng không sao: lần sau không còn gì để xoá. Trả ID các ghi
-/// chú đã xoá (để trả hạn mức: ghi chú trong thùng rác cũng đang được tính).
-async fn forget_user(sync: &SyncLog, event: &Delivered) -> Result<Vec<Uuid>, Error> {
-    let Some(user_id) = deleted_user(event) else {
-        return Ok(Vec::new());
-    };
-    let tenant = &event.tenant;
-    let transaction = tenant.db().begin_write().await?;
-    let notes =
-        transaction.find::<Note>().with_deleted().filter(Note::OWNER_ID.eq(user_id)).all().await?;
-    // `delete` xoá mọi dòng khớp, cả dòng trong thùng rác.
-    let deleted = transaction.delete::<Note>().filter(Note::OWNER_ID.eq(user_id)).exec().await?;
-    for note in &notes {
-        // App ngoại tuyến của người khác (vd quản lý thấy ghi chú cả nút) nhận dấu xoá; ghi chú trong thùng rác đã
-        // có dấu xoá lúc vào thùng rác. Dấu xoá ghi theo nút, không mang id người đã xoá.
-        if note.deleted_at.is_none() {
-            let at = OrgTarget::unowned(OrgId::from_uuid(note.org_id));
-            sync.deleted(&transaction, tenant, &NOTES_SYNC, note.id, at).await?;
-        }
-    }
-    // Chia sẻ của các ghi chú đi cùng ghi chú, như xoá vĩnh viễn: một lần cho mọi ghi chú.
-    let ids: Vec<Uuid> = notes.iter().map(|note| note.id).collect();
-    Shares::forget_objects(&transaction, tenant, &NOTE_SHARES, &ids).await?;
-    // Dòng thay đổi cũ của ghi chú họ (và dòng của ghi chú họ từng sở hữu) không giữ id người đã xoá.
-    sync.forget_owner(&transaction, tenant, user_id).await?;
-    transaction.commit().await?;
-    tracing::info!(user_id = %user_id, notes = deleted, "notes of a deleted user removed");
-    Ok(notes.into_iter().map(|note| note.id).collect())
-}
-
 /// Nút và người sở hữu của một ghi chú, để kernel kiểm người chia sẻ có quyền trên nó.
 #[autoxide_kernel::async_trait]
 impl ShareTarget for NoteService {
@@ -699,6 +596,22 @@ async fn writable(
         return Err(not_found(id));
     }
     principal.require_write_on(transaction, &NOTES_WRITE, &NOTE_SHARES, id, target).await
+}
+
+/// Khôi phục / xoá vĩnh viễn ghi chú trong thùng rác: như [`writable`] nhưng chỉ xét phạm vi, không xét chia sẻ — cùng tập
+/// ghi chú với [`NoteService::list_trash`]. Người được chia (kể cả `editor`) nhận 404.
+async fn writable_in_trash(
+    principal: &Principal,
+    transaction: &autoxide_kernel::db::TenantTx,
+    note: &Note,
+) -> Result<(), Error> {
+    let target = target(note);
+    if principal.require_at(transaction, &NOTES_READ, target).await.is_err()
+        && principal.require_at(transaction, &NOTES_WRITE, target).await.is_err()
+    {
+        return Err(not_found(note.id));
+    }
+    principal.require_write_at(transaction, &NOTES_WRITE, target).await
 }
 
 /// Ghi chú ngoài phạm vi đọc báo như không có.

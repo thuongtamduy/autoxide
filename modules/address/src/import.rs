@@ -8,15 +8,16 @@
 //! - `units.csv` (UTF-8, dấu phẩy, dòng đầu là tên cột): `level,code,name,kind,parent_code` —
 //!   `level` 1 (tỉnh) hay 2 (xã); mã giữ số 0 đầu; `parent_code` của xã là mã tỉnh.
 //!
-//! Nhập lại cùng một bộ (cùng SHA-256 của `units.csv`) không đổi gì. Bộ mới: đơn vị không còn hay
+//! Nhập lại đúng bộ đang dùng (cùng SHA-256 của `units.csv`) không đổi gì. Bộ mới: đơn vị không còn hay
 //! đổi tên / loại / cấp trên thì đóng (`valid_to` = ngày hiệu lực của bộ mới) và mở dòng mới;
 //! đơn vị giữ nguyên thì giữ dòng cũ.
 //!
 //! Ngày hiệu lực không được lùi: bộ cũ hơn bộ đang dùng bị từ chối (`address.import_older`). Bộ CÙNG
 //! ngày hiệu lực với bộ đang dùng là bộ đính chính: nó thay cho bộ trước cùng ngày (sửa dòng đã mở
-//! ngày đó tại chỗ, mở lại đơn vị mà bộ trước đã đóng nhầm).
+//! ngày đó tại chỗ, mở lại đơn vị mà bộ trước đã đóng nhầm). Đính chính sai thì nhập lại bộ trước đó để quay về: chỉ
+//! bộ ĐANG DÙNG mới được coi là "đã nhập", không phải mọi bộ từng nhập.
 
-use autoxide_kernel::time::{Date, Timestamp};
+use autoxide_kernel::time::{Date, Duration, Timestamp};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -100,7 +101,7 @@ pub(crate) struct Row {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Imported {
     pub dataset_id: Uuid,
-    /// `false`: bộ này đã nhập trước đó, không đổi gì.
+    /// `false`: bộ này đang được dùng, không đổi gì.
     pub changed: bool,
     pub opened: usize,
     pub closed: usize,
@@ -220,6 +221,17 @@ fn check_manifest(manifest: &Manifest) -> Result<(), Error> {
     if problems.is_empty() { Ok(()) } else { Err(invalid(problems)) }
 }
 
+/// Mã ghi vào `address_dataset.sha256` cho nội dung `sha256` có hiệu lực từ `from`, khi chính `sha256` đã thuộc một bộ
+/// của ngày khác (cột đó không được trùng).
+fn dated(sha256: &str, from: &str) -> String {
+    autoxide_kernel::secret::sha256(&format!("{sha256} {from}"))
+}
+
+/// Bộ `dataset` có đúng nội dung `sha256` không.
+pub(crate) fn holds(dataset: &Dataset, sha256: &str) -> bool {
+    dataset.sha256 == sha256 || dataset.sha256 == dated(sha256, &dataset.effective_from)
+}
+
 impl AddressService {
     /// Nhập bộ `rows` (đã đọc từ `units.csv` có SHA-256 `sha256`) theo `manifest`.
     pub(crate) async fn import(
@@ -231,41 +243,51 @@ impl AddressService {
         check_manifest(manifest)?;
         let provinces = rows.iter().filter(|row| row.level == 1).count();
         let communes = rows.len() - provinces;
-        let control = &self.control;
-        if let Some(existing) = control
-            .read()
-            .find::<Dataset>()
-            .filter(Dataset::SHA256.eq(sha256.to_owned()))
-            .one()
-            .await?
-        {
-            return Ok(Imported {
-                dataset_id: existing.id,
-                changed: false,
-                opened: 0,
-                closed: 0,
-                provinces,
-                communes,
-            });
-        }
         let country = manifest.country.as_str();
         // Ngày chuẩn `YYYY-MM-DD` (`check_manifest` đã kiểm đọc được): so chuỗi mới đúng thứ tự ngày.
         let from = Date::parse_from_str(&manifest.effective_from, "%Y-%m-%d")
             .map_err(Error::internal)?
             .format("%Y-%m-%d");
         let from = from.as_str();
-        let transaction = control.begin_write().await?;
-        // Không nhập lùi: bộ cũ hơn bộ đang dùng sẽ đóng đơn vị hiện hành bằng một ngày đã qua. Cùng ngày thì
-        // được (bộ đính chính, xem dưới). Kiểm trong transaction ghi để cùng chỗ với lần ghi.
+        let transaction = self.control.begin_write().await?;
+        // Bộ đang dùng (như `AddressService::latest`), đọc trong transaction ghi để cùng chỗ với lần ghi.
         let newest: Option<Dataset> = transaction
             .find::<Dataset>()
             .filter(Dataset::COUNTRY.eq(country.to_owned()))
             .order_desc(Dataset::EFFECTIVE_FROM)
+            .order_desc(Dataset::IMPORTED_AT)
             .one()
             .await?;
-        if let Some(newest) = newest.filter(|newest| newest.effective_from.as_str() > from) {
-            return Err(import_older(from, &newest.effective_from));
+        let mut imported_at = Timestamp::now();
+        if let Some(newest) = newest {
+            if holds(&newest, sha256) {
+                transaction.rollback().await?;
+                return Ok(Imported {
+                    dataset_id: newest.id,
+                    changed: false,
+                    opened: 0,
+                    closed: 0,
+                    provinces,
+                    communes,
+                });
+            }
+            // Không nhập lùi: bộ cũ hơn bộ đang dùng sẽ đóng đơn vị hiện hành bằng một ngày đã qua. Cùng ngày thì được
+            // (bộ đính chính, xem dưới).
+            if newest.effective_from.as_str() > from {
+                transaction.rollback().await?;
+                return Err(import_older(from, &newest.effective_from));
+            }
+            // Cùng ngày thì bộ nhập sau là bộ đang dùng: luôn đứng sau bộ trước, kể cả khi đồng hồ máy bị chỉnh lùi.
+            imported_at = imported_at.max(newest.imported_at + Duration::from_micros(1));
         }
+        // Nội dung này từng nhập (rồi bị bộ khác thay): `sha256` không được trùng trong bảng. Cùng ngày hiệu lực thì dùng
+        // lại dòng cũ của nó; khác ngày (danh mục quay về như một bộ trước) là một bộ mới, ghi mã kèm ngày.
+        let known: Vec<Dataset> = transaction
+            .find::<Dataset>()
+            .filter(Dataset::SHA256.is_in([sha256.to_owned(), dated(sha256, from)]))
+            .all()
+            .await?;
+        let again = known.iter().find(|row| row.effective_from == from);
         // Mọi dòng có thể đụng tới: `base` là phiên bản đang có TRƯỚC ngày `from` (còn mở, hay đã bị một bộ
         // cùng ngày `from` đóng); `same_day` là dòng một bộ nhập trước, cùng ngày `from`, đã mở. Bộ đính chính
         // cùng ngày thay cho bộ đó: không đóng dòng cũ bằng chính ngày nó bắt đầu (khoảng rỗng, và trùng khoá
@@ -289,22 +311,35 @@ impl AddressService {
             same_day.into_iter().map(|row| (row.code.as_str(), row)).collect();
         let wanted: BTreeMap<&str, &Row> =
             rows.iter().map(|row| (row.code.as_str(), row)).collect();
-        let dataset_id = Uuid::now_v7();
-        transaction
-            .insert(Dataset {
-                id: dataset_id,
-                country: country.to_owned(),
-                effective_from: from.to_owned(),
-                title: manifest.title.trim().to_owned(),
-                source_url: manifest.source_url.trim().to_owned(),
-                retrieved_on: manifest.retrieved_on.clone(),
-                sha256: sha256.to_owned(),
-                province_count: i32::try_from(provinces).map_err(Error::internal)?,
-                commune_count: i32::try_from(communes).map_err(Error::internal)?,
-                imported_at: Timestamp::now(),
-            })
-            .exec()
-            .await?;
+        let dataset_id = again.map_or_else(Uuid::now_v7, |row| row.id);
+        if again.is_some() {
+            transaction
+                .update::<Dataset>()
+                .set(Dataset::TITLE, manifest.title.trim().to_owned())
+                .set(Dataset::SOURCE_URL, manifest.source_url.trim().to_owned())
+                .set(Dataset::RETRIEVED_ON, manifest.retrieved_on.clone())
+                .set(Dataset::IMPORTED_AT, imported_at)
+                .filter(Dataset::ID.eq(dataset_id))
+                .exec()
+                .await?;
+        } else {
+            let sha256 = if known.is_empty() { sha256.to_owned() } else { dated(sha256, from) };
+            transaction
+                .insert(Dataset {
+                    id: dataset_id,
+                    country: country.to_owned(),
+                    effective_from: from.to_owned(),
+                    title: manifest.title.trim().to_owned(),
+                    source_url: manifest.source_url.trim().to_owned(),
+                    retrieved_on: manifest.retrieved_on.clone(),
+                    sha256,
+                    province_count: i32::try_from(provinces).map_err(Error::internal)?,
+                    commune_count: i32::try_from(communes).map_err(Error::internal)?,
+                    imported_at,
+                })
+                .exec()
+                .await?;
+        }
         let same = |old: &Unit, new: &Row| {
             old.name == new.name
                 && old.kind == new.kind
@@ -406,8 +441,8 @@ pub(crate) fn task(service: Arc<AddressService>) -> Task {
     Task::new(
         "import",
         "Import an official list of administrative units from a directory holding `manifest.json` \
-         and `units.csv` (see the module guide). Importing the same list again changes nothing; a \
-         new list closes the units it no longer has and opens the new ones.",
+         and `units.csv` (see the module guide). Importing the list in use again changes nothing; \
+         another list closes the units it no longer has and opens the new ones.",
         Arc::new(ImportTask(service)),
     )
     .argument(TaskArgument::optional(
@@ -442,8 +477,9 @@ async fn import_mappings(
     Ok(crate::mapping::report(&imported, &rows))
 }
 
-/// Nhập mọi bộ đóng gói theo thứ tự ngày, rồi bảng đổi cũ → mới; trả một dòng báo cáo mỗi bộ. Bộ đã nhập thì bỏ qua (cùng
-/// SHA-256); bộ cũ hơn bộ đang dùng (người vận hành đã nhập một bộ mới hơn từ nguồn chính thức) cũng bỏ qua, không lỗi.
+/// Nhập mọi bộ đóng gói theo thứ tự ngày, rồi bảng đổi cũ → mới; trả một dòng báo cáo mỗi bộ. Bộ đã từng nhập thì bỏ qua
+/// (cùng SHA-256), kể cả khi người vận hành đã thay nó bằng một bộ đính chính cùng ngày: muốn quay về thì nhập đích danh
+/// bằng `path`; bộ cũ hơn bộ đang dùng (người vận hành đã nhập một bộ mới hơn từ nguồn chính thức) cũng bỏ qua, không lỗi.
 pub(crate) async fn import_bundled(service: &AddressService) -> Result<Vec<String>, Error> {
     let mut lines = Vec::new();
     for (manifest, sha256, units) in bundled_sets()? {
@@ -455,20 +491,41 @@ pub(crate) async fn import_bundled(service: &AddressService) -> Result<Vec<Strin
             ));
             continue;
         }
+        if service.dataset_known(&sha256).await? {
+            lines.push(ALREADY_IMPORTED.to_owned());
+            continue;
+        }
         let imported = service.import(&manifest, &parse(units)?, &sha256).await?;
         lines.push(report(&manifest, &imported));
     }
     // Bảng đổi cũ → mới: dữ liệu của chính bộ 2025-07-01, nhập sau các bộ danh mục.
-    let (manifest, csv) = crate::mapping::BUNDLED;
-    let manifest = serde_json::from_str(manifest).map_err(Error::internal)?;
-    lines.push(import_mappings(service, &manifest, csv).await?);
+    lines.push(import_bundled_mappings(service).await?.unwrap_or_else(|| {
+        "The shipped conversion table was already imported, or a later one is in use; nothing changed."
+            .to_owned()
+    }));
     Ok(lines)
+}
+
+/// Nhập bảng đổi đóng gói nếu nó chưa từng được nhập và không có bảng nào mới bằng nó (theo ngày tải) đang dùng: không đè
+/// bảng người vận hành tự nhập. `None`: không cần nhập.
+async fn import_bundled_mappings(service: &AddressService) -> Result<Option<String>, Error> {
+    let (manifest, csv) = crate::mapping::BUNDLED;
+    let manifest: crate::mapping::MappingManifest =
+        serde_json::from_str(manifest).map_err(Error::internal)?;
+    let current = service.current_mapping(&manifest.country).await?;
+    if current.is_some_and(|current| current.retrieved_on >= manifest.retrieved_on)
+        || service.mapping_known(&autoxide_kernel::secret::sha256(csv)).await?
+    {
+        return Ok(None);
+    }
+    import_mappings(service, &manifest, csv).await.map(Some)
 }
 
 /// Job `address.import_bundled`: bản cài mới (chưa nhập danh mục nào) hay vừa nâng lên bản đóng gói danh mục mới hơn
 /// tự nhập bộ đóng gói, không chờ người vận hành chạy `autoxide task address.import` — trước đó địa chỉ không kiểm được.
 /// Chạy theo lịch mỗi giờ trên database điều khiển (bảng danh mục là của nền tảng), lần đầu ngay sau khi khởi động;
-/// danh mục đã đủ mới thì chỉ tốn một câu đọc.
+/// danh mục và bảng đổi đã đủ mới thì chỉ tốn vài câu đọc. Mỗi bộ là một transaction riêng, nên lượt trước hỏng giữa chừng
+/// (danh mục xong, bảng đổi chưa) thì lượt này nhập nốt phần thiếu.
 pub(crate) const IMPORT_JOB: &str = "address.import_bundled";
 
 pub(crate) fn schedule() -> Schedule {
@@ -482,10 +539,13 @@ impl JobHandler for ImportJob {
     async fn run(&self, _job: &JobContext) -> Result<(), Error> {
         let (bundled, _) = bundled()?;
         let newest = self.0.latest(&bundled.country).await?;
-        if newest.is_some_and(|newest| newest.effective_from >= bundled.effective_from) {
-            return Ok(());
-        }
-        for line in import_bundled(&self.0).await? {
+        let lines = if newest.is_some_and(|newest| newest.effective_from >= bundled.effective_from)
+        {
+            import_bundled_mappings(&self.0).await?.into_iter().collect()
+        } else {
+            import_bundled(&self.0).await?
+        };
+        for line in lines {
             tracing::info!(report = %line, "shipped administrative units imported");
         }
         Ok(())
@@ -541,6 +601,8 @@ fn report(manifest: &Manifest, imported: &Imported) -> String {
             imported.closed
         )
     } else {
-        "This list was already imported; nothing changed.".to_owned()
+        ALREADY_IMPORTED.to_owned()
     }
 }
+
+const ALREADY_IMPORTED: &str = "This list was already imported; nothing changed.";
