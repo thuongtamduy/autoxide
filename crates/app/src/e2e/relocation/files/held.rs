@@ -159,3 +159,42 @@ async fn a_borrowed_file_moves_on_with_its_record() {
     .await
     .unwrap();
 }
+
+/// Ở khách mới, người xem được bản chép gắn lại và giữ nó: có hiệu lực ở đó, nhưng không thành quyền trên file gốc. Gộp về thì
+/// người tải lên vẫn rút lại, xoá được; ai xem được file gốc gắn lại ở đó thì mới là gắn thật.
+#[tokio::test]
+async fn attaching_the_copy_again_gives_no_right_on_the_original() {
+    TestDatabase::run(async |test| {
+        let site = Site::new(test).await;
+        let going = &site.going;
+        let (lent, again) = (site.file("lent", &[]).await, site.file("again", &[]).await);
+        for id in [lent, again] {
+            site.publish(id).await;
+            borrow(&site, id, going).await;
+        }
+        site.split().await;
+        for id in [lent, again] {
+            site.attach("a-north", id, &[going]).await;
+        }
+        let north = site.tenant("a-north").await;
+        let files = site.blog.files();
+        let kept = files.keep(&north, Actor::system(), going, Which::All).await.unwrap();
+        assert_eq!(kept.kept.len(), 2);
+
+        site.merge().await;
+        let a = site.tenant("a").await;
+        let kept = files.keep(&a, Actor::system(), going, Which::All).await.unwrap();
+        assert_eq!((kept.kept.len(), kept.borrowed.len()), (0, 2));
+        let request = site.app.delete(&format!("/api/v1/files/{lent}/public"));
+        assert_eq!(site.send(request).await.status_code(), 204);
+        assert_eq!(site.held("a", going).await, contents(&["again"]));
+        assert_eq!(delete(&site, "a", lent).await, None);
+
+        site.attach("a", again, &[going]).await;
+        let kept = files.keep(&a, Actor::system(), going, Which::Only(&[again])).await.unwrap();
+        assert_eq!(kept.kept, [again]);
+        assert_eq!(delete(&site, "a", again).await.as_deref(), Some("files.file_kept"));
+    })
+    .await
+    .unwrap();
+}

@@ -328,6 +328,9 @@ impl std::fmt::Display for RecordKey {
 ///   records that borrow it lose it, and it stops being public. Do not attach a shared picture, such as a default portrait,
 ///   to each person's record.
 /// - Attached again by someone who may view it, it is borrowed no more.
+/// - After a split without its uploader, the record has its own copy at the new tenant and borrows it no more there. Merged
+///   back to a tenant where the uploader still has the file, it borrows again, whatever was attached or kept meanwhile:
+///   attach and keep it again there, by someone who may view it.
 ///
 /// Lifecycle:
 ///

@@ -98,7 +98,11 @@ impl FileService {
                 .await?;
             tracing::info!(file_id = %file_id, record = %record, borrowed, "file attached");
         } else if !borrowed {
-            // Đã gắn từ trước, có thể chỉ là mượn: người này xem được file nên từ nay là gắn thật.
+            // Đã gắn từ trước, có thể chỉ là mượn: người này xem được file nên từ nay là gắn thật. Cố ý để nguyên
+            // `lent_elsewhere`: ở khách mới sau lượt tách, người này xem được BẢN CHÉP của khách mình, không vì thế mà có quyền
+            // trên file gốc của người tải lên ở khách cũ. Xoá dấu đó thì gộp về bản ghi giữ được file gốc: người tải lên không
+            // xoá, không rút lại được, và file họ đã bỏ vào thùng rác bị khôi phục. Muốn gắn thật vào file gốc thì gắn lại sau
+            // khi gộp, bởi người xem được nó ở đó.
             transaction
                 .update::<AttachmentRow>()
                 .set(AttachmentRow::BORROWED, None)
