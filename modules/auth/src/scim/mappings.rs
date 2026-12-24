@@ -14,7 +14,7 @@ use autoxide_kernel::db::{
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
 use autoxide_kernel::unstable::work::{Severity, WorkItem, WorkSource};
 use uuid::Uuid;
 
@@ -177,6 +177,12 @@ impl ScimService {
             .await?;
         }
         if let Err(error) = crate::role::refuse_grants(problems) {
+            transaction.rollback().await?;
+            return Err(error);
+        }
+        // Nút ngừng hoạt động: không đặt luật cấp role ở đó (`org_frozen`), như khi gán tay.
+        let unit = OrgId::from_uuid(org_id);
+        if let Err(error) = OrgTree::ensure_writable(&transaction, tenant.id(), unit).await {
             transaction.rollback().await?;
             return Err(error);
         }

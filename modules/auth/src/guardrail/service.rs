@@ -14,6 +14,7 @@ use autoxide_kernel::tenancy::TenantDirectory;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::access::PermissionCatalog;
 use autoxide_kernel::unstable::tenancy::TenancyMode;
+use autoxide_kernel::unstable::version::Precondition;
 use uuid::Uuid;
 
 use super::entity::GuardrailRow;
@@ -60,7 +61,15 @@ pub(crate) struct GuardrailService {
     catalog: PermissionCatalog,
     outbox: Outbox,
     // `Mutex` của std: giữ rất ngắn, không qua `.await`.
-    cache: Mutex<HashMap<TenantId, (Instant, Allowed)>>,
+    cache: Mutex<Cache>,
+}
+
+/// Rào đã tính của từng khách, và số lần rào đổi ở tiến trình này: kết quả đọc xong sau một lần đổi có thể dựng từ bản trước
+/// lần đổi đó, nên không được giữ lại.
+#[derive(Default)]
+struct Cache {
+    changes: u64,
+    entries: HashMap<TenantId, (Instant, Allowed)>,
 }
 
 impl GuardrailService {
@@ -90,19 +99,21 @@ impl GuardrailService {
         if self.tenants.tenancy_mode() == TenancyMode::Single {
             return Ok(None);
         }
-        let ttl = Duration::from_secs(CACHE_SECONDS);
-        if let Some((at, allowed)) =
-            self.cache.lock().unwrap_or_else(PoisonError::into_inner).get(&tenant)
-            && at.elapsed() < ttl
-        {
-            return Ok(allowed.clone());
+        let changes = {
+            let cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some((at, allowed)) = cache.entries.get(&tenant)
+                && at.elapsed() < Duration::from_secs(CACHE_SECONDS)
+            {
+                return Ok(allowed.clone());
+            }
+            cache.changes
+        };
+        // Bản vừa commit: bản sao trễ mà giữ lại thì rào cũ còn dùng tới hết hạn cache, cả ở tiến trình vừa đổi rào.
+        let allowed = self.latest(tenant).await?;
+        let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
+        if cache.changes == changes {
+            cache.entries.insert(tenant, (Instant::now(), allowed.clone()));
         }
-        let rails = self.rails_over(tenant).await?;
-        let allowed = intersect(&rails);
-        self.cache
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(tenant, (Instant::now(), allowed.clone()));
         Ok(allowed)
     }
 
@@ -149,7 +160,9 @@ impl GuardrailService {
     pub(crate) async fn carry_on_split(&self, source: Uuid, target: Uuid) -> Result<(), Error> {
         let transaction = self.rails()?.begin_write().await?;
         self.carry_on_split_in(&transaction, source, target).await?;
-        transaction.commit().await
+        transaction.commit().await?;
+        self.forget();
+        Ok(())
     }
 
     /// Như [`carry_on_split`](Self::carry_on_split), ghi qua `control` — chính transaction của bước chuyển khi
@@ -176,8 +189,11 @@ impl GuardrailService {
         Ok(())
     }
 
+    /// Rào vừa đổi (gọi SAU commit; bước chuyển khi tách gọi trước commit của kernel, rồi [`ForgetAfterRelocation`] gọi lại): bỏ mọi kết quả đang giữ và không giữ kết quả của lần đọc đang chạy dở.
     fn forget(&self) {
-        self.cache.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
+        cache.changes = cache.changes.wrapping_add(1);
+        cache.entries.clear();
     }
 
     /// Bên gọi làm việc ở chính khách của mình (không qua uỷ quyền / hỗ trợ) và có
@@ -197,7 +213,7 @@ impl GuardrailService {
         // nhánh của nó (rào được chép theo khi tách, xem `carry_on_split`).
         let own = self
             .rails()?
-            .read()
+            .read_latest()
             .find::<GuardrailRow>()
             .filter(GuardrailRow::TENANT_ID.eq(TenantKey::new(TenantId::from_uuid(child))))
             .filter(GuardrailRow::SET_BY_TENANT_ID.eq(caller.tenant_id().as_uuid()))
@@ -206,13 +222,14 @@ impl GuardrailService {
         if own { Ok(()) } else { Err(not_a_child(child)) }
     }
 
-    /// Đặt (hay thay) rào của khách bên gọi cho khách `child`.
+    /// Đặt (hay thay) rào của khách bên gọi cho khách `child`. `seen`: điều người gọi đã thấy; không còn đúng thì 412.
     pub(crate) async fn set(
         &self,
         tenant: &TenantContext,
         caller: &Principal,
         child: Uuid,
         permissions: Vec<String>,
+        seen: Precondition,
     ) -> Result<GuardrailView, Error> {
         self.require_parent_of(caller, child).await?;
         let mut problems = Vec::new();
@@ -242,6 +259,10 @@ impl GuardrailService {
         };
         // Đặt lại cùng cặp (khách con, khách đặt) thì thay, không thêm dòng.
         let transaction = self.rails()?.begin_write().await?;
+        if let Err(error) = check_seen(&transaction, set_by, child, seen).await {
+            transaction.rollback().await?;
+            return Err(error);
+        }
         transaction
             .insert(row)
             .on_conflict_update(
@@ -278,9 +299,15 @@ impl GuardrailService {
         tenant: &TenantContext,
         caller: &Principal,
         child: Uuid,
+        seen: Precondition,
     ) -> Result<(), Error> {
         self.require_parent_of(caller, child).await?;
         let transaction = self.rails()?.begin_write().await?;
+        let set_by = caller.tenant_id().as_uuid();
+        if let Err(error) = check_seen(&transaction, set_by, child, seen).await {
+            transaction.rollback().await?;
+            return Err(error);
+        }
         let deleted = transaction
             .delete::<GuardrailRow>()
             .filter(GuardrailRow::TENANT_ID.eq(TenantKey::new(TenantId::from_uuid(child))))
@@ -346,6 +373,24 @@ impl GuardrailService {
     }
 }
 
+/// Kiểm rào `set_by` đã đặt cho `child` còn đúng như người gọi đã thấy, trong transaction ghi; hai lần đặt đầu tiên của cùng
+/// cặp nối đuôi nhau (chưa có dòng nào để khoá).
+async fn check_seen(
+    transaction: &AllTenantsTx,
+    set_by: Uuid,
+    child: Uuid,
+    seen: Precondition,
+) -> Result<(), Error> {
+    transaction.lock_key(&format!("auth.guardrail:{set_by}:{child}")).await?;
+    let current = transaction
+        .find::<GuardrailRow>()
+        .filter(GuardrailRow::TENANT_ID.eq(TenantKey::new(TenantId::from_uuid(child))))
+        .filter(GuardrailRow::SET_BY_TENANT_ID.eq(set_by))
+        .one()
+        .await?;
+    seen.check(current.map(|row| row.updated_at))
+}
+
 /// Giao các rào; `None` khi không có rào nào.
 fn intersect(rails: &[GuardrailRow]) -> Allowed {
     let mut allowed: Option<BTreeSet<String>> = None;
@@ -386,11 +431,16 @@ const TENANT_DELETED: &str = "kernel.tenant_deleted";
 /// Bắt đầu tách / gộp khách (kernel ghi trước khi chép dữ liệu).
 const RELOCATION_STARTED: &str = "kernel.relocation_started";
 
+/// Tách / gộp xong: cây khách đã đổi, mọi rào đã tính bỏ đi.
+const RELOCATION_FINISHED: &str = "kernel.relocation_finished";
+
 /// `service`: có sau `Module::start` (bộ phát event dựng sau đó).
 pub(crate) fn subscriptions(service: Option<Arc<GuardrailService>>) -> Vec<Subscription> {
     let forget = Arc::new(ForgetDeletedTenant(service.clone()));
     let mut subscriptions = vec![Subscription::new(TENANT_DELETED, forget)];
     if let Some(service) = service {
+        let recount = Arc::new(ForgetAfterRelocation(service.clone()));
+        subscriptions.push(Subscription::new(RELOCATION_FINISHED, recount));
         subscriptions.push(Subscription::new(RELOCATION_STARTED, Arc::new(CarryOnSplit(service))));
     }
     subscriptions
@@ -431,6 +481,16 @@ impl EventHandler for CarryOnSplit {
             return Err(Error::internal("a split event without source or target tenant"));
         };
         self.0.carry_on_split(source, target).await
+    }
+}
+
+struct ForgetAfterRelocation(Arc<GuardrailService>);
+
+#[autoxide_kernel::async_trait]
+impl EventHandler for ForgetAfterRelocation {
+    async fn handle(&self, _: &Delivered) -> Result<(), Error> {
+        self.0.forget();
+        Ok(())
     }
 }
 

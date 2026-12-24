@@ -2,6 +2,7 @@
 //! role (`settle_member`) — không chỉ dựa vào "đã có role chưa" đọc trước transaction (một lần gỡ role đồng thời có thể
 //! đã trả chỗ). Cả SQLite và Postgres.
 
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::error::Error;
@@ -21,6 +22,8 @@ use crate::user::NewUser;
 #[derive(Default)]
 struct Ledger {
     calls: Mutex<Vec<String>>,
+    /// Chỗ đang giữ.
+    held: Mutex<BTreeSet<String>>,
 }
 
 impl Ledger {
@@ -37,6 +40,7 @@ impl Entitlements for Ledger {
 
     async fn reserve(&self, _: TenantId, _: &Limit, _: i64, reference: &str) -> Result<(), Error> {
         self.note("reserve", reference);
+        self.held.lock().unwrap().insert(reference.to_owned());
         Ok(())
     }
 
@@ -47,6 +51,7 @@ impl Entitlements for Ledger {
 
     async fn release(&self, _: TenantId, _: &Limit, reference: &str) -> Result<(), Error> {
         self.note("release", reference);
+        self.held.lock().unwrap().remove(reference);
         Ok(())
     }
 
@@ -142,6 +147,65 @@ async fn nhan_loi_moi_doi_chieu_cho_theo_role_that() {
         let calls = ledger.calls.lock().unwrap().clone();
         assert!(calls.contains(&format!("confirm {seat}")), "{calls:?}");
         assert!(!calls.contains(&format!("release {seat}")), "{calls:?}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Người đã có tài khoản mà chưa giữ role nào nhận cùng một lời mời hai lần cùng lúc: một lượt được, lượt kia bị từ chối mà
+/// không trả mất chỗ của lượt được.
+#[tokio::test]
+async fn nhan_loi_moi_hai_lan_cung_luc_giu_dung_cho() {
+    TestDatabase::run(async |test| {
+        let ledger = Arc::new(Ledger::default());
+        let provided: Arc<dyn Entitlements> = ledger.clone();
+        let services = crate::testing::services(test).await;
+        let mailer: Arc<dyn Mailer> = services.mails.clone();
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_AUTH_TOKEN_SECRET", crate::testing::TOKEN_SECRET)
+            .tenant(TENANT)
+            .provide::<dyn Mailer>(mailer)
+            .provide::<dyn Entitlements>(provided)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let tenant = app.tenant(TENANT).await.unwrap();
+        let person = async |email: &str, admin: bool| {
+            let input = NewUser {
+                email: email.to_owned(),
+                name: "Someone".to_owned(),
+                password: Some(PASSWORD.to_owned()),
+            };
+            let users = &services.users;
+            users.create_with_roles(&tenant, Actor::system(), input, admin).await.unwrap().id
+        };
+        person("root@example.com", true).await;
+        crate::testing::admin_without_mfa(&tenant).await;
+        let admin = sign_in(&app, "root@example.com").await;
+        let body = json!({"name": "reader", "permissions": ["auth.roles.read"]});
+        let (_, role) = at_alpha(&app, "POST", "/roles", &admin, Some(body)).await;
+        for round in 0..4 {
+            let email = format!("ada-{round}@example.com");
+            let ada = person(&email, false).await;
+            let body = json!({"email": email, "role_ids": [role["data"]["id"]]});
+            let (status, invited) =
+                at_alpha(&app, "POST", "/invitations", &admin, Some(body)).await;
+            assert_eq!(status, StatusCode::CREATED, "{invited}");
+            let worker = app.modules().worker(4).unwrap().blocked_delay(std::time::Duration::ZERO);
+            while worker.run_once().await.unwrap() > 0 {}
+            let body = json!({"token": crate::read_only_tests::link_token(&services)});
+            let session = sign_in(&app, &email).await;
+            let accept =
+                || at_alpha(&app, "POST", "/invitations/accept", &session, Some(body.clone()));
+            let (a, b) = tokio::join!(accept(), accept());
+            let mut statuses = [a.0.as_u16(), b.0.as_u16()];
+            statuses.sort_unstable();
+            assert_eq!(statuses, [200, 400], "{} {}", a.1, b.1);
+            let seat = crate::role::member_reference(ada);
+            let calls = ledger.calls.lock().unwrap().clone();
+            assert!(ledger.held.lock().unwrap().contains(&seat), "round {round}: {calls:?}");
+        }
     })
     .await
     .unwrap();

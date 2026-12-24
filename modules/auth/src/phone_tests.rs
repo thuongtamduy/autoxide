@@ -19,6 +19,10 @@ use crate::phone::PhoneService;
 use crate::testing::Services;
 use crate::user::NewUser;
 
+/// Không nêu đã thấy bản nào.
+const MISSING: autoxide_kernel::unstable::version::Precondition =
+    autoxide_kernel::unstable::version::Precondition::Missing;
+
 const PASSWORD: &str = "correct horse battery staple";
 const NUMBER: &str = "+84912345678";
 
@@ -273,8 +277,10 @@ async fn khong_co_nha_cung_cap_sms_va_tai_khoan_dich_vu() {
         let with = phones(&services, Some(Arc::new(FakeSmsSender::new())), None);
         let refused = with.start(tenant, robot.id, NUMBER, Language::En).await.unwrap_err();
         assert_eq!(refused.code(), "auth.not_a_person");
-        let refused =
-            with.set_verified(tenant, Actor::system(), robot.id, NUMBER).await.unwrap_err();
+        let refused = with
+            .set_verified(tenant, Actor::system(), robot.id, NUMBER, MISSING)
+            .await
+            .unwrap_err();
         assert_eq!(refused.code(), "auth.not_a_person");
     })
     .await
@@ -290,11 +296,12 @@ async fn quan_tri_dat_va_xoa_so_khoa_va_xoa_tai_khoan_bo_so() {
         let ada = person(&services, "ada@example.com").await;
         let admin = Uuid::now_v7();
 
-        let set = phones.set_verified(tenant, Actor::user(admin), ada, NUMBER).await.unwrap();
+        let set =
+            phones.set_verified(tenant, Actor::user(admin), ada, NUMBER, MISSING).await.unwrap();
         assert_eq!(set.number.as_deref(), Some(NUMBER));
         assert_eq!(phones.verified_phone(tenant, ada).await.unwrap().unwrap().as_str(), NUMBER);
         // Đặt lại đúng số đó: không ghi event lần hai.
-        phones.set_verified(tenant, Actor::user(admin), ada, NUMBER).await.unwrap();
+        phones.set_verified(tenant, Actor::user(admin), ada, NUMBER, MISSING).await.unwrap();
 
         // Bản xuất dữ liệu cá nhân có số.
         let data = crate::privacy::AuthPersonalData {
@@ -309,13 +316,13 @@ async fn quan_tri_dat_va_xoa_so_khoa_va_xoa_tai_khoan_bo_so() {
         assert_eq!(export["phone"]["number"], NUMBER, "{export}");
         assert!(!export.to_string().contains("code_hash"));
 
-        phones.remove(tenant, Actor::user(admin), ada, "administrator").await.unwrap();
+        phones.remove(tenant, Actor::user(admin), ada, "administrator", MISSING).await.unwrap();
         assert!(phones.verified_phone(tenant, ada).await.unwrap().is_none());
         // Không có số: xoá lần nữa vẫn được, không ghi event.
-        phones.remove(tenant, Actor::user(admin), ada, "administrator").await.unwrap();
+        phones.remove(tenant, Actor::user(admin), ada, "administrator", MISSING).await.unwrap();
 
         // Khoá tài khoản (người chiếm tài khoản bị đẩy ra) bỏ số.
-        phones.set_verified(tenant, Actor::user(admin), ada, NUMBER).await.unwrap();
+        phones.set_verified(tenant, Actor::user(admin), ada, NUMBER, MISSING).await.unwrap();
         let write = tenant.db().begin_write().await.unwrap();
         services.users.lock_out_in(tenant, &write, Actor::system(), ada).await.unwrap();
         write.commit().await.unwrap();
@@ -339,7 +346,7 @@ async fn quan_tri_dat_va_xoa_so_khoa_va_xoa_tai_khoan_bo_so() {
         assert!(events.iter().any(|event| event.3.contains("\"locked_out\"")));
 
         // Xoá tài khoản xoá luôn dòng số điện thoại.
-        phones.set_verified(tenant, Actor::user(admin), ada, NUMBER).await.unwrap();
+        phones.set_verified(tenant, Actor::user(admin), ada, NUMBER, MISSING).await.unwrap();
         services.users.delete(tenant, Actor::system(), ada).await.unwrap();
         assert_eq!(crate::testing::count_rows(&services.database, "auth_user_phone").await, 0);
     })
@@ -429,7 +436,11 @@ async fn rest_so_cua_toi_va_quyen_cua_quan_tri() {
             .send()
             .await
             .unwrap();
-        assert_eq!(denied.status_code(), 403, "{}", denied.text());
+        // Thiếu `auth.read_personal`: số bị che, phiên bản vẫn có.
+        assert_eq!(denied.status_code(), 200, "{}", denied.text());
+        let shown = denied.json()["data"]["phone"].as_str().unwrap().to_owned();
+        assert_eq!(shown, autoxide_kernel::privacy::mask_phone(NUMBER));
+        assert!(denied.json()["data"]["version"].is_string(), "{}", denied.text());
         let denied = app
             .delete(&format!("/api/v1/auth/users/{ada}/phone"))
             .token(&bob_token)
@@ -542,7 +553,7 @@ async fn job_don_bo_so_cho_het_han() {
         let bob = person(&services, "bob@example.com").await;
         // Ada chỉ có số chờ; Bob có số đã xác minh và số chờ; cả hai mã đã hết hạn.
         phones.start(tenant, ada, NUMBER, Language::En).await.unwrap();
-        phones.set_verified(tenant, Actor::system(), bob, NUMBER).await.unwrap();
+        phones.set_verified(tenant, Actor::system(), bob, NUMBER, MISSING).await.unwrap();
         phones.start(tenant, bob, "+84987654321", Language::En).await.unwrap();
         let past =
             autoxide_kernel::time::Timestamp::now() - autoxide_kernel::time::Duration::from_mins(1);

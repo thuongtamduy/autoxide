@@ -212,5 +212,11 @@
   "notifications.audit_chain_broken.title": "Nhật ký kiểm toán không còn khớp",
   "notifications.audit_chain_broken.body": "Nhật ký kiểm toán không còn khớp chữ ký của nó: có thể một dòng đã bị sửa hay xoá ngoài ứng dụng. Chạy kiểm tra nhật ký để tìm dòng hỏng đầu tiên, giữ nhật ký làm bằng chứng và điều tra trước khi làm việc khác.",
   "notifications.audit_chain_broken.short": "Nhật ký kiểm toán không còn khớp",
+  "notifications.api_key_expiring.title": "Một API key của tài khoản dịch vụ sắp hết hạn",
+  "notifications.api_key_expiring.body": "API key \"{name}\" ({prefix}) của một tài khoản dịch vụ ngừng hoạt động lúc {expires_at} (UTC). Chương trình đang dùng key này sẽ dừng theo. Tạo key mới cho tài khoản dịch vụ, chuyển chương trình sang key mới, rồi thu hồi key này.",
+  "notifications.api_key_expiring.short": "Một API key sắp hết hạn",
+  "notifications.scim_token_expiring.title": "Một token SCIM sắp hết hạn",
+  "notifications.scim_token_expiring.body": "Token SCIM \"{name}\" ({prefix}) ngừng hoạt động lúc {expires_at} (UTC). Sau đó nhà cung cấp danh tính không tạo, sửa hay khoá tài khoản ở đây được nữa. Tạo token mới, nhập vào nhà cung cấp danh tính, rồi thu hồi token này.",
+  "notifications.scim_token_expiring.short": "Một token SCIM sắp hết hạn",
   "notifications.message_expired": "Nội dung của tin này đã bị xoá sau hạn lưu nên không gửi lại được; hãy gửi một thông báo mới."
 }

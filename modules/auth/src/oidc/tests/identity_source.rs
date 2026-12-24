@@ -3,14 +3,19 @@
 
 use super::*;
 
-async fn patch(app: &TestApp, admin: &str, id: &str, body: Value) -> (StatusCode, Value) {
+pub(super) async fn patch(
+    app: &TestApp,
+    admin: &str,
+    id: &str,
+    body: Value,
+) -> (StatusCode, Value) {
     let path = format!("/api/v1/auth/oidc-providers/{id}");
     let response = app.request(Method::PATCH, &path).token(admin).json(body).send().await.unwrap();
     (response.status_code(), response.json())
 }
 
 /// Email của `email` đã xác minh trong Autoxide; trả ID tài khoản.
-async fn verified(services: &Services, email: &str) -> uuid::Uuid {
+pub(super) async fn verified(services: &Services, email: &str) -> uuid::Uuid {
     let tenant = &services.tenant;
     let user = services.users.find_by_email(tenant, email).await.unwrap().unwrap();
     let transaction = tenant.db().begin_write().await.unwrap();
@@ -21,7 +26,7 @@ async fn verified(services: &Services, email: &str) -> uuid::Uuid {
 }
 
 /// Người chỉ có `auth.oidc.manage`; trả access token.
-async fn manager(app: &TestApp, services: &Services) -> String {
+pub(super) async fn manager(app: &TestApp, services: &Services) -> String {
     let tenant = &services.tenant;
     let input = crate::role::RoleInput {
         denies: Vec::new(),
@@ -78,6 +83,12 @@ async fn doi_noi_phat_thi_lien_ket_cu_het_hieu_luc() {
             assert_eq!(links(&services, root).await, 1);
 
             change["client_secret"] = json!("n3w");
+            // Người khác đặt nhà cung cấp này: tự nêu đủ cả hai thì mới thành người bảo lãnh nơi mới.
+            for field in ["issuer", "client_id"] {
+                if change[field].is_null() {
+                    change[field] = made[field].clone();
+                }
+            }
             let (status, body) = patch(&app, &manager, id, change).await;
             assert_eq!(status, StatusCode::OK, "{body}");
             assert_eq!(body["data"]["removed_links"], 1, "{body}");
@@ -117,7 +128,9 @@ async fn doi_may_chu_github_thi_lien_ket_cu_het_hieu_luc() {
         let (status, body) = sign_in(&app, &fake, "github", json!({})).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let manager = manager(&app, &services).await;
-        let change = json!({"issuer": format!("{}/ghe", fake.base()), "client_secret": "n3w"});
+        let change = json!({
+            "issuer": format!("{}/ghe", fake.base()), "client_id": CLIENT_ID, "client_secret": "n3w",
+        });
         let (status, body) = patch(&app, &manager, made["id"].as_str().unwrap(), change).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let (status, body) = sign_in(&app, &fake, "github", json!({})).await;

@@ -3,12 +3,15 @@
 
 use std::sync::Arc;
 
+use autoxide_kernel::db::TenantKey;
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::secret::SecretKey;
+use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::TestDatabase;
 use uuid::Uuid;
 
 use super::identity::{self, External};
+use super::provider::ProviderRow;
 use super::{OidcClient, OidcService, ProviderService};
 use crate::testing::Services;
 use crate::user::NewUser;
@@ -39,6 +42,36 @@ pub(super) fn service(services: &Services) -> OidcService {
     }
 }
 
+/// Nhà cung cấp của khách, đang bật hay tắt; trả ID.
+async fn provider(services: &Services, enabled: bool) -> Uuid {
+    let (id, now) = (Uuid::now_v7(), Timestamp::now());
+    let row = ProviderRow {
+        tenant_id: TenantKey::new(services.tenant.id()),
+        id,
+        slug: id.simple().to_string(),
+        kind: "oidc".to_owned(),
+        name: "ID".to_owned(),
+        issuer: Some("https://id.example.com".to_owned()),
+        client_id: "client".to_owned(),
+        client_secret: String::new(),
+        scopes: "openid".to_owned(),
+        redirect_uris: "[]".to_owned(),
+        allowed_email_domains: None,
+        allow_signup: false,
+        realm: "staff".to_owned(),
+        default_org_id: None,
+        default_role_id: None,
+        enabled,
+        created_at: now,
+        updated_at: now,
+        configured_by: None,
+    };
+    let write = services.tenant.db().begin_write().await.unwrap();
+    write.insert(row).exec().await.unwrap();
+    write.commit().await.unwrap();
+    id
+}
+
 /// Người dùng không mật khẩu với hai liên kết; trả ID người dùng và hai ID liên kết.
 async fn two_links(services: &Services, email: &str) -> (Uuid, Uuid, Uuid) {
     let tenant = &services.tenant;
@@ -52,8 +85,8 @@ async fn two_links(services: &Services, email: &str) -> (Uuid, Uuid, Uuid) {
             email_verified: true,
             name: None,
         };
-        let linked =
-            crate::testing::link_identity(tenant, user.id, Uuid::now_v7(), &external).await;
+        let at = provider(services, true).await;
+        let linked = crate::testing::link_identity(tenant, user.id, at, &external).await;
         ids.push(linked.unwrap().id);
     }
     (user.id, ids[0], ids[1])
@@ -102,6 +135,46 @@ async fn go_lien_ket_cua_nguoi_khac_la_khong_tim_thay() {
         assert_eq!(error.code(), "auth.identity_not_found");
         let error = oidc.unlink(&services.tenant, Uuid::now_v7(), first).await.unwrap_err();
         assert_eq!(error.code(), "auth.identity_not_found");
+    })
+    .await
+    .unwrap();
+}
+
+/// Liên kết không mở được tài khoản lúc này (nhà cung cấp không còn hay đang tắt) không tính là một
+/// cách đăng nhập: không gỡ được liên kết tự gắn cuối cùng.
+#[tokio::test]
+async fn lien_ket_khong_mo_duoc_khong_tinh_la_cach_dang_nhap() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let oidc = service(&services);
+        let tenant = &services.tenant;
+        let input =
+            NewUser { email: "ada@example.com".to_owned(), name: "Ada".to_owned(), password: None };
+        let user = services.users.create(tenant, Actor::system(), input).await.unwrap().id;
+        let external = |subject: &str| External {
+            subject: subject.to_owned(),
+            email: Some("ada@example.com".to_owned()),
+            email_verified: true,
+            name: None,
+        };
+        let first = external("own");
+        let at = provider(&services, true).await;
+        let own = crate::testing::link_identity(tenant, user, at, &first).await;
+        let own = own.unwrap().id;
+        let write = tenant.db().begin_write().await.unwrap();
+        let gone = Uuid::now_v7();
+        let automatic = identity::insert(&write, tenant, user, gone, &external("auto"), false)
+            .await
+            .unwrap()
+            .id;
+        write.commit().await.unwrap();
+        // Tự gắn nhưng nhà cung cấp đang tắt: cũng không vào được bằng nó.
+        let off = provider(&services, false).await;
+        crate::testing::link_identity(tenant, user, off, &external("off")).await.unwrap();
+
+        let refused = oidc.unlink(tenant, user, own).await.unwrap_err();
+        assert_eq!(refused.code(), "auth.identity_last_method");
+        oidc.unlink(tenant, user, automatic).await.unwrap();
     })
     .await
     .unwrap();

@@ -375,7 +375,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.guardrail_not_a_child"></a>`auth.guardrail_not_a_child` | [403](#status-403) | Only a tenant above `{tenant}` in the tenant tree can set its guardrail, from its own account (not while working in another tenant). |
 | <a id="auth.guardrail_not_found"></a>`auth.guardrail_not_found` | [404](#status-404) | This tenant has set no guardrail for the tenant `{tenant}`. |
 | <a id="auth.home_account_required"></a>`auth.home_account_required` | [403](#status-403) | Only a staff account of this tenant can do this; you entered it through a delegation or support access. Sign in with an account of this tenant. |
-| <a id="auth.identity_last_method"></a>`auth.identity_last_method` | [409](#status-409) | This is your last way to sign in, so it cannot be removed. Set a password or add a passkey first. |
+| <a id="auth.identity_last_method"></a>`auth.identity_last_method` | [409](#status-409) | This is your last way to sign in, so it cannot be removed. Set a password or add a passkey first, or link another provider. |
 | <a id="auth.identity_not_found"></a>`auth.identity_not_found` | [404](#status-404) | You have no sign-in link with id `{id}`. |
 | <a id="auth.identity_self_verification"></a>`auth.identity_self_verification` | [403](#status-403) | You cannot verify your own identity. Ask another member of staff to check your documents. |
 | <a id="auth.identity_taken"></a>`auth.identity_taken` | [409](#status-409) | This sign-in is already linked to another account. Remove it there first. |
@@ -420,11 +420,12 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.oauth_request_invalid"></a>`auth.oauth_request_invalid` | [400](#status-400) | The authorization request is not valid (`{error}`): {detail} |
 | <a id="auth.oauth_request_not_found"></a>`auth.oauth_request_not_found` | [404](#status-404) | This authorization request does not exist or has expired (requests wait 10 minutes). Start connecting the client again. |
 | <a id="auth.oauth_staff_only"></a>`auth.oauth_staff_only` | [403](#status-403) | Only staff working directly in their own tenant can connect MCP clients. |
-| <a id="auth.oidc_default_role_unavailable"></a>`auth.oidc_default_role_unavailable` | [403](#status-403) | This sign-in provider gives new accounts a role that the person who configured it cannot give now. Ask an administrator to save the sign-in provider's settings again. |
+| <a id="auth.oidc_confirm_needs_version"></a>`auth.oidc_confirm_needs_version` | [428](#status-428) | Confirming a provider needs the exact version you checked: read the provider, then send its `ETag` in `If-Match` (MCP: `version`), not `*`. |
+| <a id="auth.oidc_default_role_unavailable"></a>`auth.oidc_default_role_unavailable` | [403](#status-403) | This sign-in provider gives new accounts a role that the person who answers for it cannot give now. Ask an administrator to confirm the provider (`confirm_source`). |
 | <a id="auth.oidc_disabled"></a>`auth.oidc_disabled` | [404](#status-404) | Signing in with an outside provider is not turned on on this server (AUTOXIDE_AUTH_OIDC). |
 | <a id="auth.oidc_email_domain_not_allowed"></a>`auth.oidc_email_domain_not_allowed` | [403](#status-403) | Email addresses at `{domain}` may not sign in with this provider. |
 | <a id="auth.oidc_email_unverified"></a>`auth.oidc_email_unverified` | [403](#status-403) | The sign-in provider has not verified your email, so it cannot be used to sign in. |
-| <a id="auth.oidc_link_required"></a>`auth.oidc_link_required` | [409](#status-409) | An account with this email already exists. Sign in the usual way, then link this provider from your account settings. |
+| <a id="auth.oidc_link_required"></a>`auth.oidc_link_required` | [409](#status-409) | This sign-in cannot open the account with this email by itself. Sign in another way, then link this provider from your account settings; if you have no other way, ask an administrator to confirm the provider. |
 | <a id="auth.oidc_provider_not_found"></a>`auth.oidc_provider_not_found` | [404](#status-404) | There is no sign-in provider `{slug}`. See the list at `GET /api/v1/auth/oidc/providers`. |
 | <a id="auth.oidc_provider_unavailable"></a>`auth.oidc_provider_unavailable` | [503](#status-503) | The sign-in provider could not be reached. Try again later. |
 | <a id="auth.oidc_redirect_not_allowed"></a>`auth.oidc_redirect_not_allowed` | [422](#status-422) | The return address `{redirect_uri}` is not in the list of this provider. |

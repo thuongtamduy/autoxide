@@ -13,7 +13,7 @@ use std::sync::Arc;
 use autoxide_kernel::access::Decision;
 use autoxide_kernel::access::{OrgTarget, Principal, Realm};
 use autoxide_kernel::db::{Col, Cond, Queries as _, Record, TenantKey, TenantTx};
-use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::i18n::{Language, Translations};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
@@ -285,14 +285,7 @@ impl Invitations {
     }
 
     async fn find(&self, tenant: &TenantContext, id: Uuid) -> Result<Invitation, Error> {
-        tenant
-            .db()
-            .read()
-            .find::<InvitationRow>()
-            .filter(InvitationRow::ID.eq(id))
-            .one()
-            .await?
-            .ok_or_else(|| not_found(id))
+        latest(tenant, id).await?.ok_or_else(|| not_found(id))
     }
 
     /// Người gọi quản lý lời mời ở nút của nó (phạm vi của `auth.invitations.manage`); ngoài phạm
@@ -305,10 +298,10 @@ impl Invitations {
     ) -> Result<Invitation, Error> {
         let row = self.find(tenant, id).await?;
         let target = OrgTarget::unowned(OrgId::from_uuid(row.org_id));
-        principal
-            .require_at(&tenant.db().read(), &INVITATIONS_MANAGE, target)
-            .await
-            .map_err(|_| not_found(id))?;
+        // Lỗi máy chủ (database tạm hỏng) đi thẳng ra ngoài: nó không nói gì về lời mời này.
+        let latest = tenant.db().read_latest();
+        let allowed = principal.require_at(&latest, &INVITATIONS_MANAGE, target).await;
+        allowed.map_err(|error| if server_side(&error) { error } else { not_found(id) })?;
         Ok(row)
     }
 
@@ -421,14 +414,16 @@ impl Invitations {
         tenant: &TenantContext,
         job: &InvitationJob,
     ) -> Result<(), Error> {
-        let Ok(invitation) = self.find(tenant, job.invitation_id).await else { return Ok(()) };
+        // Bản vừa commit: job chạy ngay sau lúc mời, bản sao trễ chưa thấy dòng thì thư không bao giờ đi. Lỗi database trả về
+        // để hàng đợi thử lại; chỉ lời mời không còn mới là xong việc.
+        let Some(invitation) = latest(tenant, job.invitation_id).await? else { return Ok(()) };
         let now = Timestamp::now();
         if !invitation.open(now) {
             return Ok(());
         }
         let language = if job.language == Language::Vi.tag() { Language::Vi } else { Language::En };
         let inviter = match invitation.invited_by {
-            Some(id) => self.users.get(tenant, id).await?.map(|user| user.name),
+            Some(id) => self.users.get_latest(tenant, id).await?.map(|user| user.name),
             None => None,
         }
         .unwrap_or_else(|| tenant.name().to_owned());
@@ -490,12 +485,12 @@ impl Invitations {
         // token form.
         let pass = self.forms.check(&tenant, Form::Invitation, proof, principal).await?;
         // Xem token (chưa tiêu) để biết lời mời: kiểm mọi đầu vào TRƯỚC khi tiêu token.
-        let peeked = tokens().peek(&tenant.db().read(), &tenant, PURPOSE, raw).await?;
+        let peeked = tokens().peek(&tenant.db().read_latest(), &tenant, PURPOSE, raw).await?;
         let Some(id) = peeked.and_then(|token| token.subject.parse::<Uuid>().ok()) else {
-            let why = tokens().rejection(&tenant.db().read(), &tenant, PURPOSE, raw).await?;
+            let why = tokens().rejection(&tenant.db().read_latest(), &tenant, PURPOSE, raw).await?;
             return Err(invalid().with_reason(why.as_str()));
         };
-        let invitation = self.find(&tenant, id).await.map_err(|_| invalid())?;
+        let invitation = latest(&tenant, id).await?.ok_or_else(invalid)?;
         // Khách lấy từ token (request không nêu khách) không qua chốt "khách chỉ đọc" của kernel: kiểm ở đây — sau khi
         // token đã đúng, để token bịa không dò được khách nào đang chỉ đọc.
         self.tenants.ensure_writable(&tenant).await?;
@@ -558,10 +553,11 @@ impl Invitations {
         let joining = !roles.is_empty()
             && (new_account.is_some() || !crate::role::has_membership(&tenant, user_id).await?);
         let reference = crate::role::member_reference(user_id);
-        let tenant_id = tenant.id();
+        // Khách của lời mời, giữ lại cho lúc nhận hỏng: lần nhận dùng hết `tenant`.
+        let home = tenant.clone();
         if joining {
             self.entitlements
-                .reserve(tenant_id, &crate::role::MEMBERS_LIMIT, 1, &reference)
+                .reserve(home.id(), &crate::role::MEMBERS_LIMIT, 1, &reference)
                 .await?;
         }
         let account = Accepting { raw, new_account, user_id, pass };
@@ -578,9 +574,12 @@ impl Invitations {
                 }
             }
             Ok(_) => {}
+            // Mã giữ chỗ là của NGƯỜI nhận, chung cho mọi lượt: lần nhận song song của chính họ có thể vừa thành công và giữ
+            // đúng chỗ này. Đối chiếu với role thật (không giữ role nào thì trả chỗ), không trả mù. Trả về lỗi gốc.
             Err(_) if joining => {
-                let limit = &crate::role::MEMBERS_LIMIT;
-                self.entitlements.release(tenant_id, limit, &reference).await?;
+                if let Err(error) = self.roles.settle_member(&home, user_id).await {
+                    tracing::warn!(%user_id, error = %error, "staff seat not settled after a refused invitation");
+                }
             }
             Err(_) => {}
         }
@@ -604,6 +603,17 @@ pub(crate) struct Accepter<'a> {
     pub user_agent: Option<&'a str>,
     /// Token form chống spam (`AUTOXIDE_AUTH_ANTISPAM`), cho người chưa đăng nhập.
     pub proof: crate::antispam::FormProof<'a>,
+}
+
+/// Lời mời `id`, bản vừa commit: mọi bên gọi quyết một lần ghi hay một lá thư theo nó.
+async fn latest(tenant: &TenantContext, id: Uuid) -> Result<Option<Invitation>, Error> {
+    let latest = tenant.db().read_latest();
+    latest.find::<InvitationRow>().filter(InvitationRow::ID.eq(id)).one().await
+}
+
+/// Lỗi của máy chủ, không phải câu trả lời "không được" cho người gọi.
+fn server_side(error: &Error) -> bool {
+    matches!(error.kind(), ErrorKind::Internal | ErrorKind::Unavailable)
 }
 
 fn existing_account(principal: Option<&Principal>) -> bool {

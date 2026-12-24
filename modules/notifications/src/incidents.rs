@@ -11,6 +11,9 @@
 //! - `kernel.domain_failed`: một tên miền của khách thôi dùng được — người giữ `kernel.domains.manage`.
 //! - `audit.chain_broken`: nhật ký kiểm toán không còn khớp chữ ký — người giữ `audit.verify` ở gốc (`audit` đòi ở gốc).
 //! - `privacy.breach_recorded`: vừa ghi một sự cố dữ liệu cá nhân — người giữ `privacy.breaches.manage` ở gốc, trừ người vừa ghi.
+//! - `auth.api_key_expiring`: key của một tài khoản dịch vụ sắp hết hạn — người giữ `auth.service_accounts.manage` nhờ membership
+//!   ở đơn vị của key hay trên nó (tạo key thay đòi bao trùm quyền của tài khoản, người của nhánh khác không làm được).
+//! - `auth.scim_token_expiring`: token SCIM sắp hết hạn — người giữ `auth.scim.manage`.
 //!
 //! Không tới được người phụ trách nào thì mọi quản trị viên của khách nhận ([`crate::responsible`]).
 //!
@@ -20,7 +23,7 @@
 //! Chống gửi hàng loạt bằng `dedupe_key` theo sự cố và khoảng thời gian: webhook một tin mỗi endpoint mỗi loại mỗi ngày
 //! (UTC); file nhiễm, file không quét được và địa chỉ bị chặn một tin mỗi người mỗi giờ (một đợt tải lên hàng loạt hay một
 //! chiến dịch gửi tới danh sách hỏng chỉ thành một tin; câu chữ nói rõ các sự cố cùng giờ không báo lại); SMTP hỏng và nhật ký
-//! kiểm toán hỏng một tin mỗi ngày. Mốc thời gian lấy từ lúc event xảy ra
+//! kiểm toán hỏng một tin mỗi ngày; key và token sắp hết hạn một tin mỗi cái (`auth` ghi event đúng một lần). Mốc thời gian lấy từ lúc event xảy ra
 //! (`occurred_at`), không phải lúc nhận, nên event giao lại rơi vào đúng khoá cũ và không gửi trùng.
 
 use std::sync::Arc;
@@ -53,9 +56,13 @@ pub(crate) const DOMAIN_FAILED: &str = "kernel.domain_failed";
 pub(crate) const AUDIT_CHAIN_BROKEN: &str = "audit.chain_broken";
 /// Event của module `privacy`: vừa ghi một sự cố dữ liệu cá nhân.
 pub(crate) const BREACH_RECORDED: &str = "privacy.breach_recorded";
+/// Event của module `auth`: key của một tài khoản dịch vụ sắp hết hạn.
+pub(crate) const API_KEY_EXPIRING: &str = "auth.api_key_expiring";
+/// Event của module `auth`: một token SCIM sắp hết hạn.
+pub(crate) const SCIM_TOKEN_EXPIRING: &str = "auth.scim_token_expiring";
 
 /// Mọi event sự cố mà module nghe.
-pub(crate) const ALL: [&str; 9] = [
+pub(crate) const ALL: [&str; 11] = [
     WEBHOOK_FAILING,
     WEBHOOK_PAUSED,
     FILE_INFECTED,
@@ -65,6 +72,8 @@ pub(crate) const ALL: [&str; 9] = [
     DOMAIN_FAILED,
     AUDIT_CHAIN_BROKEN,
     BREACH_RECORDED,
+    API_KEY_EXPIRING,
+    SCIM_TOKEN_EXPIRING,
 ];
 
 const WEBHOOKS_MANAGE: &str = "webhooks.manage";
@@ -73,6 +82,8 @@ const SETTINGS_MANAGE: &str = "kernel.settings.manage";
 const DOMAINS_MANAGE: &str = "kernel.domains.manage";
 const AUDIT_VERIFY: &str = "audit.verify";
 const BREACHES_MANAGE: &str = "privacy.breaches.manage";
+const SERVICE_ACCOUNTS_MANAGE: &str = "auth.service_accounts.manage";
+const SCIM_MANAGE: &str = "auth.scim.manage";
 
 /// Một tin sự cố sắp gửi.
 struct Plan {
@@ -181,6 +192,31 @@ impl IncidentListener {
                     Some(Responsible::at_root(BREACHES_MANAGE)),
                 )
             },
+            API_KEY_EXPIRING | SCIM_TOKEN_EXPIRING => {
+                let params = json!({
+                    "name": one_line(&after["name"], 100),
+                    "prefix": token(&after["prefix"], 40),
+                    "expires_at": readable(&after["expires_at"]),
+                });
+                if event.name == API_KEY_EXPIRING {
+                    plan(
+                        registry::API_KEY_EXPIRING,
+                        params,
+                        format!("api_key_expiring:{}", event.id),
+                        Some(Responsible::in_line(
+                            SERVICE_ACCOUNTS_MANAGE,
+                            uuid_of(&after["org_id"]),
+                        )),
+                    )
+                } else {
+                    plan(
+                        registry::SCIM_TOKEN_EXPIRING,
+                        params,
+                        format!("scim_token_expiring:{}", event.id),
+                        Some(Responsible::in_tenant(SCIM_MANAGE)),
+                    )
+                }
+            }
             _ => return None,
         })
     }

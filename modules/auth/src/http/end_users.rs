@@ -190,7 +190,7 @@ pub(crate) async fn get(
     path = "/end-users/{id}",
     permission = "auth.end_users.manage",
     operation_id = "update_end_user",
-    params(("id" = Uuid, Path, description = "Id of the end-user account.")),
+    params(("id" = Uuid, Path, description = "Id of the end-user account."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.")),
     request_body = UpdateEndUserRequest,
     responses(
         (status = 200, description = "The account after the change.", body = Data<EndUserResponse>, headers(("ETag" = String, description = "New version of the record."))),
@@ -247,12 +247,13 @@ pub(crate) async fn update(
     path = "/end-users/{id}",
     permission = "auth.end_users.manage", approval = "agent",
     operation_id = "delete_end_user",
-    params(("id" = Uuid, Path, description = "Id of the end-user account.")),
+    params(("id" = Uuid, Path, description = "Id of the end-user account."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the record is deleted only if nobody changed it since; otherwise `412`.")),
     responses(
         (status = 204, description = "The account was deleted."),
         (status = 401, description = "Not signed in (see `GET /api/v1/auth/me` for the codes), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
         (status = 403, description = "Missing permission `auth.end_users.manage` (`permission_denied`), held only below the root unit (`org_out_of_scope`), or the credential cannot confirm a recent sign-in, e.g. an API key (`step_up_not_delegable`).", body = Problem),
         (status = 404, description = "No end-user account has this id; code `auth.end_user_not_found`. A staff account is deleted with `DELETE /api/v1/auth/users/{id}`.", body = Problem),
+        (status = 412, description = "`If-Match` does not match: the record changed since you read it. Read it again and retry; code `precondition_failed`.", body = Problem),
     )
 )]
 async fn delete_end_user(
@@ -260,9 +261,11 @@ async fn delete_end_user(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
+    if_match: IfMatch,
 ) -> Result<NoContent, Error> {
     principal.require_at_root(&END_USERS_MANAGE)?;
-    super::users::user_admin(&state).delete_end_user(&tenant, &principal, id).await?;
+    let expected = if_match.expected()?;
+    super::users::user_admin(&state).delete_end_user(&tenant, &principal, id, expected).await?;
     Ok(NoContent)
 }
 

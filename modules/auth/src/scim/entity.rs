@@ -20,6 +20,8 @@ pub(crate) struct ScimTokenRow {
     pub expires_at: Option<Timestamp>,
     /// Dải IP được gọi, CIDR cách nhau bằng dấu phẩy (như `allowed_ips` của API key); `None`: mọi địa chỉ.
     pub allowed_ips: Option<String>,
+    /// Lúc đã ghi event "sắp hết hạn" (`expiry_notice.rs`); `None`: chưa.
+    pub expiry_noticed_at: Option<Timestamp>,
 }
 
 /// Người dùng do SCIM tạo / nhận diện.

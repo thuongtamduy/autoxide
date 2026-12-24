@@ -26,6 +26,8 @@ const fn permission(name: &'static str) -> Permission {
 const ROLES: Permission = permission("auth.roles.manage");
 const KEYS: Permission = permission("auth.api_keys.approve");
 const UNITS: Permission = permission("organizations.units.manage");
+const SERVICES: Permission = permission("auth.service_accounts.manage");
+const SCIM: Permission = permission("auth.scim.manage");
 const HOOKS: Permission = permission("webhooks.manage");
 const FILES: Permission = permission("files.manage");
 const AUDIT: Permission = permission("audit.verify");
@@ -65,7 +67,7 @@ async fn fixture(test: &TestDatabase) -> Fx {
     }
     let about = |name| EventInfo::new(name, "A request deadline.").about_tenant();
     let modules = [
-        ("auth", vec![about(Raw::<0>::NAME), about(Raw::<1>::NAME)], vec![ROLES, KEYS]),
+        ("auth", vec![about(Raw::<0>::NAME), about(Raw::<1>::NAME)], vec![ROLES, KEYS, SERVICES, SCIM]),
         ("organizations", vec![about(Raw::<2>::NAME)], vec![UNITS]),
         ("webhooks", vec![], vec![HOOKS]),
         ("files", vec![], vec![FILES]),
@@ -390,6 +392,44 @@ async fn su_co_khac_bao_dung_nguoi_phu_trach() {
         fx.holders.forget(fx.app.default_tenant().id(), Uuid::from_u128(3));
         fx.twice(&fx.event("audit.chain_broken", json!({}))).await;
         assert_eq!(fx.titles("admin").await, ["The audit log does not verify"]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Key của tài khoản dịch vụ sắp hết hạn: người quản lý ở đơn vị của key hay trên nó, không phải người của nhánh khác. Token
+/// SCIM: người quản lý SCIM. Mỗi cái một tin, kể cả nhiều cái cùng giờ; tên do người khác đặt nằm trên một dòng.
+#[tokio::test]
+async fn key_va_token_sap_het_han_bao_nguoi_quan_ly() {
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        let (north, south) = (unit_id(1), unit_id(2));
+        fx.hold(&SERVICES, Some(north), 3);
+        fx.hold(&SERVICES, Some(south), 4);
+        fx.hold(&SCIM, None, 2);
+        let expiring = |name: &str, unit: Option<Uuid>| {
+            json!({"after": {"id": Uuid::now_v7(), "user_id": Uuid::from_u128(ROBOT), "org_id": unit,
+                             "name": name, "prefix": "axk_12345678", "created_by": Uuid::from_u128(1),
+                             "expires_at": "2027-01-10T08:30:00Z"}})
+        };
+        for name in ["nightly sync", "stock\n\nfeed"] {
+            fx.twice(&fx.event("auth.api_key_expiring", expiring(name, Some(north)))).await;
+        }
+        fx.twice(&fx.event("auth.scim_token_expiring", expiring("Entra", None))).await;
+        let title = "An API key of a service account expires soon";
+        assert_eq!(fx.titles("carol").await, [title, title]);
+        assert_eq!(fx.titles("alice").await, ["A SCIM token expires soon"]);
+        assert!(fx.inbox("dave").await.is_empty() && fx.inbox("admin").await.is_empty());
+        let rows = fx.inbox("carol").await;
+        let body = rows[0]["body"].as_str().unwrap();
+        assert!(
+            body.contains("\"stock feed\" (axk_12345678)") && body.contains("2027-01-10 08:30"),
+            "{body}"
+        );
+        // Key của cả khách mà không ai giữ quyền ở gốc: quản trị viên.
+        fx.twice(&fx.event("auth.api_key_expiring", expiring("root", None))).await;
+        assert_eq!(fx.titles("admin").await, [title]);
+        assert_eq!(fx.titles("carol").await.len(), 2);
     })
     .await
     .unwrap();

@@ -3,9 +3,9 @@
 use std::collections::BTreeSet;
 
 use autoxide_kernel::access::{Principal, Realm};
-use autoxide_kernel::db::{Executor, Handle, InTenant};
+use autoxide_kernel::db::{Executor, Handle, InTenant, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
 
 use super::provider::{Provider, ProviderService};
 
@@ -73,5 +73,18 @@ impl ProviderService {
             checked.push(field);
         }
         Ok(checked)
+    }
+
+    /// Trong transaction ghi: 403 `org_frozen` khi nút mặc định của `row` đã ngừng hoạt động: tài khoản mới không nhận role ở đó, như khi gán tay.
+    pub(super) async fn require_default_unit_active(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        row: &Provider,
+    ) -> Result<(), Error> {
+        let Some(org) = row.default_org_id.filter(|_| row.default_role_id.is_some()) else {
+            return Ok(());
+        };
+        OrgTree::ensure_writable(transaction, tenant.id(), OrgId::from_uuid(org)).await
     }
 }

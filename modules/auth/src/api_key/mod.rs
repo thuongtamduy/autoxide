@@ -11,7 +11,7 @@ mod rotate;
 pub(crate) mod rules;
 mod service;
 
-pub(crate) use approval::REQUIRE_APPROVAL;
+pub(crate) use approval::{ACTIVE, REQUIRE_APPROVAL};
 pub(crate) use authenticate::{invalid_api_key, tenant_of};
 pub(crate) use figures::PendingKeys;
 pub(crate) use rotate::Rotation;

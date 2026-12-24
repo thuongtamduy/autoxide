@@ -48,9 +48,14 @@ curl -sS "$API/api/v1/auth/oidc-providers" -H "Authorization: Bearer $TOKEN" -H 
 - `redirect_uris` are compared exactly. `allowed_email_domains` restricts who may sign in.
 - `allow_signup` creates accounts on first sign-in only if self-registration is open (`AUTOXIDE_AUTH_SELF_REGISTRATION`
   for staff, setting `auth.end_user_registration` for `realm` `end_user`) **or** the provider gives a role
-  (`default_role_id` at `default_org_id`). The saver must be able to give that role; at every sign-up the server
-  rechecks that the last saver is active, holds `auth.oidc.manage` and can still give it, else
-  `auth.oidc_default_role_unavailable` until someone saves the provider again.
+  (`default_role_id` at `default_org_id`, an active unit). The saver must be able to give that role; at every sign-up
+  the server rechecks that the person who vouches for the provider can still give it, else
+  `auth.oidc_default_role_unavailable`.
+- **Who vouches** (`configured_by`): the person who set `issuer` and `client_id`. Setting only one of the
+  two, or another field, does not change it. A change that lets more people in or gives them more, made by someone else, needs `"confirm_source": true`
+  (`422`, field `confirm_source`): it says "I checked this issuer and client", makes you the one who vouches, and needs
+  `If-Match` with the exact `ETag` you read (`428` without it or with `*`). When the person who vouches leaves or loses
+  `auth.oidc.manage`, someone else confirms the same way.
 - Provider addresses on private networks are refused (`AUTOXIDE_AUTH_OIDC_ALLOW_PRIVATE_NETWORKS=true` for tests only).
 - `PATCH` / `DELETE /api/v1/auth/oidc-providers/{id}`; deleting removes every account link to it.
 - An account link is valid only with the `issuer` and `client_id` that created it. Changing either removes every link
@@ -79,7 +84,10 @@ curl -sS "$API/api/v1/auth/oidc/providers"
 
 Which account signs in:
 
-1. the account already linked to this identity;
+1. the account already linked to this identity. If the link was made by email or by sign-up (`by_owner` `false`) and the
+   account now has permissions, the person who vouches for the provider must still be able to give every one of them,
+   else `409 auth.oidc_link_required`: sign in another way and link it yourself (below), or have an administrator
+   confirm the provider (`confirm_source`). Accounts without permissions are not affected;
 2. else the account with the same email — **only if both the provider and Autoxide verified it**, otherwise
    `409 auth.oidc_link_required` (sign in normally and link, below) — this blocks takeover of an account
    pre-created with someone else's email;
@@ -91,9 +99,10 @@ Other errors: `400 auth.oidc_state_invalid` (start again), `401 auth.oidc_token_
 
 ## 4. Link and unlink
 
-- `GET /api/v1/auth/me/identities` lists links.
+- `GET /api/v1/auth/me/identities` lists links; `by_owner` says whether you made the link yourself.
 - Link: `POST /api/v1/auth/me/identities/{slug}/start` with `redirect_uri` and [proof that it is
-  you](authentication.md#your-account), then `…/{slug}/callback` with `code`, `state`, in the same session.
+  you](authentication.md#your-account), then `…/{slug}/callback` with `code`, `state`, in the same session. Linking an identity that is already
+  linked to you automatically makes it yours (`by_owner` `true`).
 - `DELETE /api/v1/auth/me/identities/{id}` unlinks, except the last way to sign in (`409 auth.identity_last_method`).
 - Links are part of the account's data export and are deleted with it. Outside sign-in does not replace the phone
   verification some modules require for posting content (Decree 147/2024/ND-CP).

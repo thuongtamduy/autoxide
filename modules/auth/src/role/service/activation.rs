@@ -4,6 +4,7 @@
 //! khi một người KHÁC có `auth.roles.manage` duyệt. Hết hạn thì mất quyền ở request kế (so `expires_at` khi nạp quyền);
 //! job `auth.role_activation_sweep` ghi trạng thái `expired` và event để audit có mốc kết thúc.
 
+use autoxide_kernel::unstable::version::Precondition;
 use std::sync::Arc;
 
 use autoxide_kernel::db::{AllTenants, Record, TenantKey};
@@ -167,13 +168,14 @@ impl RoleService {
 
     /// Đặt (`Some((phút tối đa, cần duyệt))`) hay bỏ (`None`) luật kích hoạt của role `role_id`. Người đặt phải cấp
     /// được role đó ở nút gốc (như gán role). Bỏ luật: membership đủ điều kiện của role không kích hoạt được nữa,
-    /// lần kích hoạt đang chờ / đang chạy kết thúc ngay.
+    /// lần kích hoạt đang chờ / đang chạy kết thúc ngay. `seen`: điều người gọi đã thấy; không còn đúng thì 412.
     pub(crate) async fn set_activation_rule(
         &self,
         tenant: &TenantContext,
         actor: &Principal,
         role_id: Uuid,
         rule: Option<(i32, bool)>,
+        seen: Precondition,
     ) -> Result<Option<ActivationRuleRow>, Error> {
         if let Some((minutes, _)) = rule
             && !(1..=MAX_MINUTES).contains(&minutes)
@@ -184,6 +186,8 @@ impl RoleService {
             ]));
         }
         let transaction = tenant.db().begin_write().await?;
+        // Hai lần đặt đầu tiên của cùng role nối đuôi nhau (chưa có dòng luật nào để khoá).
+        transaction.lock_key(&format!("auth.role_activation_rule:{role_id}")).await?;
         let role = transaction.find::<RoleRow>().filter(RoleRow::ID.eq(role_id)).one().await?;
         let Some(role) = role else {
             transaction.rollback().await?;
@@ -221,6 +225,10 @@ impl RoleService {
             .filter(ActivationRuleRow::ROLE_ID.eq(role_id))
             .one()
             .await?;
+        if let Err(error) = seen.check(before.as_ref().map(|row| row.updated_at)) {
+            transaction.rollback().await?;
+            return Err(error);
+        }
         transaction
             .delete::<ActivationRuleRow>()
             .filter(ActivationRuleRow::ROLE_ID.eq(role_id))
@@ -654,6 +662,16 @@ pub(crate) async fn end_all_of_user(
     if running {
         withdraw(shares, transaction, tenant, actor, &[user_id]).await?;
     }
+    Ok(())
+}
+
+/// Xoá mọi lần kích hoạt của người `user_id` vừa bị xoá, trong `transaction` của lệnh xoá — SAU khi [`end_all_of_user`] đã
+/// kết thúc chúng (event, yêu cầu duyệt, chia sẻ).
+pub(crate) async fn forget_user_in(
+    transaction: &autoxide_kernel::db::TenantTx,
+    user_id: Uuid,
+) -> Result<(), Error> {
+    transaction.delete::<ActivationRow>().filter(ActivationRow::USER_ID.eq(user_id)).exec().await?;
     Ok(())
 }
 

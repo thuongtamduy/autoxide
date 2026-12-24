@@ -302,7 +302,7 @@ async fn khach_khac_khong_thay() {
         not_found(accounts.get(&a, &boss, theirs.id).await.unwrap_err());
         let changes = super::ServiceAccountChanges { disabled: Some(true), ..Default::default() };
         not_found(accounts.update(&a, &boss, theirs.id, changes, None).await.unwrap_err());
-        not_found(accounts.delete(&a, &boss, theirs.id).await.unwrap_err());
+        not_found(accounts.delete(&a, &boss, theirs.id, None).await.unwrap_err());
         let page = autoxide_kernel::pagination::PageRequest::first(
             50,
             autoxide_kernel::pagination::Order::Desc,

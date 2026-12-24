@@ -23,6 +23,11 @@ pub(crate) struct SetMembershipsInput {
     /// Replaces every membership; `[]` removes all.
     #[schema(inline)]
     pub(super) memberships: Vec<MembershipInput>,
+    /// The version of the user you read before their memberships (the `updated_at` of `get_user`, or of
+    /// `get_service_account`). When given, the change is made only if nobody changed the user or their memberships since;
+    /// otherwise `precondition_failed`. Omit to change it without checking.
+    #[validate(length(max = 64))]
+    pub(super) version: Option<String>,
 }
 
 /// The roles to give in one unit.
@@ -154,6 +159,7 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: SetMembershipsInput| {
                 let state = set.clone();
                 async move {
+                    let expected = super::expected(input.version.as_deref())?;
                     let wanted = input
                         .memberships
                         .into_iter()
@@ -164,14 +170,14 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
                             eligible: entry.eligible_role_ids,
                         })
                         .collect();
-                    let after = state
+                    let (after, _) = state
                         .roles
-                        .set_conditional_memberships(&tenant, &principal, input.user_id, wanted)
+                        .replace_memberships(&tenant, &principal, input.user_id, wanted, expected)
                         .await?;
                     // Cùng danh sách `MembershipResponse` như REST `PUT /users/{id}/memberships`.
                     let after =
                         crate::http::memberships::memberships(&state, &tenant, after).await?;
-                    Ok::<_, Error>(after.data)
+                    Ok::<_, Error>(after)
                 }
             },
         )

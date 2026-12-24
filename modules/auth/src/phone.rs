@@ -31,6 +31,7 @@ use autoxide_kernel::throttle::{Outcome, Throttle};
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::phone::PhoneNumber;
 use autoxide_kernel::unstable::sms::{SmsMessage, SmsPurpose, SmsSender};
+use autoxide_kernel::unstable::version::Precondition;
 use uuid::Uuid;
 
 use crate::events;
@@ -92,6 +93,8 @@ pub(crate) struct PhoneStatus {
     /// Số đang chờ mã; `None` khi không có hay mã đã hết hạn.
     pub pending_number: Option<String>,
     pub code_expires_at: Option<Timestamp>,
+    /// Phiên bản của dòng (`updated_at`); `None`: chưa có dòng nào.
+    pub version: Option<Timestamp>,
 }
 
 impl PhoneStatus {
@@ -106,6 +109,7 @@ impl PhoneStatus {
             verified_by: row.verified_by,
             pending_number: live.and(row.pending_number),
             code_expires_at: live,
+            version: Some(row.updated_at),
         }
     }
 }
@@ -204,6 +208,7 @@ impl PhoneService {
         Ok(PhoneStatus {
             pending_number: Some(number.as_str().to_owned()),
             code_expires_at: Some(expires),
+            version: Some(now),
             ..current
         })
     }
@@ -220,9 +225,7 @@ impl PhoneService {
         expires: Timestamp,
     ) -> Result<(), Error> {
         let transaction = tenant.db().begin_write().await?;
-        if !transaction.find::<UserRow>().filter(UserRow::ID.eq(user_id)).exists().await? {
-            return Err(crate::user::user_not_found(user_id));
-        }
+        lock_owner(&transaction, user_id).await?;
         if crate::pending_registration::is_pending_in(&transaction, user_id).await? {
             return Err(crate::pending_registration::verify_email_first());
         }
@@ -329,30 +332,35 @@ impl PhoneService {
             verified_by: Some(BY_SMS.to_owned()),
             pending_number: None,
             code_expires_at: None,
+            version: Some(now),
         })
     }
 
     /// Quản trị viên đặt số `raw` làm số đã xác minh của `user_id` (người gọi đã kiểm quyền). Số chờ (nếu có) bị bỏ.
+    /// `seen`: điều người gọi đã thấy; không còn đúng thì 412.
     pub(crate) async fn set_verified(
         &self,
         tenant: &TenantContext,
         actor: Actor,
         user_id: Uuid,
         raw: &str,
+        seen: Precondition,
     ) -> Result<PhoneStatus, Error> {
         let number = self.parse(raw)?;
         self.person(tenant, user_id).await?;
         let now = Timestamp::now();
         let transaction = tenant.db().begin_write().await?;
-        if !transaction.find::<UserRow>().filter(UserRow::ID.eq(user_id)).exists().await? {
-            return Err(crate::user::user_not_found(user_id));
-        }
+        lock_owner(&transaction, user_id).await?;
         let before = transaction
             .find::<PhoneRow>()
             .filter(PhoneRow::USER_ID.eq(user_id))
             .for_update()
             .one()
             .await?;
+        if let Err(error) = seen.check(before.as_ref().map(|row| row.updated_at)) {
+            transaction.rollback().await?;
+            return Err(error);
+        }
         // Đặt lại đúng số chủ tài khoản đã tự chứng minh: giữ bằng chứng đó, không hạ thành "quản trị viên đặt".
         let proved = before.as_ref().filter(|row| {
             row.number.as_deref() == Some(number.as_str())
@@ -409,6 +417,7 @@ impl PhoneService {
             verified_by: Some(verified_by.to_owned()),
             pending_number: None,
             code_expires_at: None,
+            version: Some(now),
         })
     }
 
@@ -419,8 +428,21 @@ impl PhoneService {
         actor: Actor,
         user_id: Uuid,
         reason: &str,
+        seen: Precondition,
     ) -> Result<(), Error> {
         let transaction = tenant.db().begin_write().await?;
+        if seen != Precondition::Missing {
+            let row = transaction
+                .find::<PhoneRow>()
+                .filter(PhoneRow::USER_ID.eq(user_id))
+                .for_update()
+                .one()
+                .await?;
+            if let Err(error) = seen.check(row.map(|row| row.updated_at)) {
+                transaction.rollback().await?;
+                return Err(error);
+            }
+        }
         remove_in(&transaction, tenant, &self.outbox, actor, user_id, reason).await?;
         transaction.commit().await
     }
@@ -618,6 +640,13 @@ impl AccountVerification for PhoneService {
     ) -> Result<Vec<IdentityVerification>, Error> {
         crate::identity_verification::current(tenant, user_id).await
     }
+}
+
+/// Khoá dòng tài khoản `user_id` tới hết `transaction`: hai lần ghi số của cùng người nối đuôi nhau, kể cả khi chưa có dòng
+/// số nào để khoá.
+async fn lock_owner(transaction: &TenantTx, user_id: Uuid) -> Result<(), Error> {
+    let owner = transaction.find::<UserRow>().filter(UserRow::ID.eq(user_id)).for_update();
+    owner.one().await?.map(|_| ()).ok_or_else(|| crate::user::user_not_found(user_id))
 }
 
 /// Dòng số điện thoại của `user_id`, bản vừa commit.

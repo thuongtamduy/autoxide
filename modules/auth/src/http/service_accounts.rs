@@ -282,12 +282,13 @@ async fn update_service_account(
     path = "/service-accounts/{id}",
     permission = "auth.service_accounts.manage", approval = "agent",
     operation_id = "delete_service_account",
-    params(("id" = Uuid, Path, description = "Id of the service account.")),
+    params(("id" = Uuid, Path, description = "Id of the service account."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the record is deleted only if nobody changed it since; otherwise `412`.")),
     responses(
         (status = 204, description = "The service account was deleted."),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.service_accounts.manage` (code `permission_denied`), or the service account has permissions you lack (code `auth.target_has_more_permissions`).", body = Problem),
         (status = 404, description = "No service account has this id; code `auth.service_account_not_found`.", body = Problem),
+        (status = 412, description = "`If-Match` does not match: the record changed since you read it. Read it again and retry; code `precondition_failed`.", body = Problem),
     )
 )]
 async fn delete_service_account(
@@ -295,9 +296,11 @@ async fn delete_service_account(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
+    if_match: IfMatch,
 ) -> Result<NoContent, Error> {
     principal.require(&crate::permissions::SERVICE_ACCOUNTS_MANAGE)?;
-    state.service_accounts().delete(&tenant, &principal, id).await?;
+    let expected = if_match.expected()?;
+    state.service_accounts().delete(&tenant, &principal, id, expected).await?;
     Ok(NoContent)
 }
 

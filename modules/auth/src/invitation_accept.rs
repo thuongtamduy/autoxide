@@ -120,7 +120,7 @@ impl Invitations {
         // Token tiêu trong CÙNG transaction với tài khoản mới và role — hỏng bước nào thì không bước nào được ghi.
         if tokens().consume(&transaction, &tenant, PURPOSE, raw).await?.is_none() {
             transaction.rollback().await?;
-            let why = tokens().rejection(&tenant.db().read(), &tenant, PURPOSE, raw).await?;
+            let why = tokens().rejection(&tenant.db().read_latest(), &tenant, PURPOSE, raw).await?;
             return Err(invalid().with_reason(why.as_str()));
         }
         if let Some(prepared) = new_account {

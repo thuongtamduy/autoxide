@@ -33,6 +33,8 @@ pub(crate) struct KeyRow {
     pub approved_at: Option<Timestamp>,
     /// Key chỉ với tới bản ghi đã chọn: bản ghi nằm trong `kernel_shares` (`subject_kind = api_key`).
     pub records_only: bool,
+    /// Lúc đã ghi event "sắp hết hạn" (`expiry_notice.rs`); `None`: chưa.
+    pub expiry_noticed_at: Option<Timestamp>,
 }
 
 /// Một permission đã trao cho một key (`auth_api_key_permission`).

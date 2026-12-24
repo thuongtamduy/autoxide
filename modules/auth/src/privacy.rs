@@ -70,6 +70,9 @@ impl PersonalData for AuthPersonalData {
                 "name": user.name,
                 "email_verified_at": user.email_verified_at,
                 "disabled_at": user.disabled_at,
+                "locale": user.locale,
+                "time_zone": user.time_zone,
+                "last_sign_in_at": others.last_sign_in_at,
                 "created_at": user.created_at,
                 "updated_at": user.updated_at,
             },
@@ -114,6 +117,7 @@ impl PersonalData for AuthPersonalData {
                 "email_verified": identity.email_verified,
                 "created_at": identity.created_at,
                 "last_login_at": identity.last_login_at,
+                "by_owner": identity.by_owner,
             })).collect::<Vec<_>>(),
             // Liên kết với hệ thống danh tính của khách (SCIM); `null`: không có.
             "scim": scim.map(|link| json!({
@@ -202,6 +206,7 @@ impl PersonalData for AuthPersonalData {
 
 /// Các bảng nhỏ theo người, đọc thẳng (module sở hữu chúng).
 struct Others {
+    last_sign_in_at: Option<autoxide_kernel::time::Timestamp>,
     grants: Vec<crate::oauth::entity::GrantRow>,
     invitations: Vec<crate::invitation::InvitationRow>,
     activations: Vec<crate::role::activation::ActivationRow>,
@@ -217,6 +222,7 @@ impl Others {
         use crate::oauth::entity::GrantRow;
         use crate::role::activation::ActivationRow;
         use crate::role::emergency::EmergencyRow;
+        use crate::user::entity::UserRow;
         use crate::view_as::ViewAsConsentRow;
         use autoxide_kernel::db::{Cond, Queries as _};
         let read = tenant.db().read();
@@ -246,7 +252,22 @@ impl Others {
             .filter(crate::identity_verification::IdentityVerificationRow::USER_ID.eq(user_id))
             .all()
             .await?;
-        Ok(Others { grants, invitations, activations, consents, emergency, phone, identities })
+        let last_sign_in_at = read
+            .find::<UserRow>()
+            .filter(UserRow::ID.eq(user_id))
+            .one()
+            .await?
+            .and_then(|row| row.last_sign_in_at);
+        Ok(Others {
+            last_sign_in_at,
+            grants,
+            invitations,
+            activations,
+            consents,
+            emergency,
+            phone,
+            identities,
+        })
     }
 }
 

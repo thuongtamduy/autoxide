@@ -55,7 +55,7 @@ async fn bo_lenh_cam_doi_permission_bi_cam_o_ca_khach() {
         );
         let error = roles.set_user_roles_as(&tenant, &narrow, bob, vec![]).await.unwrap_err();
         assert_eq!(error.code(), "auth.role_beyond_you");
-        let error = roles.delete_as(&tenant, &narrow, restricted.id).await.unwrap_err();
+        let error = roles.delete_as(&tenant, &narrow, restricted.id, None).await.unwrap_err();
         assert_eq!(error.code(), "auth.role_beyond_you");
         let lifted = input("restricted", &["auth.users.read"]);
         let error = roles

@@ -6578,6 +6578,12 @@
                 "description": "Who set it last, and when.",
                 "format": "uuid",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the guardrail: the tenant that set it sends it as it is in `If-Match` (MCP: `version`) when changing or\nremoving it.",
+                "example": "\"1766570000000000\"",
+                "type": "string",
+                "x-autoxide-untrusted": true
               }
             },
             "required": [
@@ -6585,7 +6591,8 @@
               "set_by_tenant_id",
               "max_permissions",
               "updated_by",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -6695,6 +6702,10 @@
           "data": {
             "description": "A sign-in with an outside provider linked to your account.",
             "properties": {
+              "by_owner": {
+                "description": "`true`: you linked it yourself, and it always signs you in. `false`: it was linked by email or came with the\naccount, and stops signing you in when your permissions grow beyond those of the person who answers for the\nprovider; link it again from your account to make it yours.",
+                "type": "boolean"
+              },
               "created_at": {
                 "format": "date-time",
                 "type": "string"
@@ -6748,7 +6759,8 @@
               "provider_name",
               "kind",
               "email_verified",
-              "created_at"
+              "created_at",
+              "by_owner"
             ],
             "type": "object"
           }
@@ -9046,6 +9058,15 @@
                   "null"
                 ],
                 "x-autoxide-untrusted": true
+              },
+              "version": {
+                "description": "Version of the record: an administrator sends it as it is in `If-Match` (MCP: `version`) when changing or removing\nthe number. `null`: there is no record yet (`If-None-Match: *`).",
+                "example": "\"1766570000000000\"",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
               }
             },
             "type": "object"
@@ -9194,6 +9215,14 @@
               "client_id": {
                 "type": "string",
                 "x-autoxide-untrusted": true
+              },
+              "configured_by": {
+                "description": "Who answers for `issuer` and `client_id`: the person who set them, or confirmed them last (`confirm_source`).\n`null`: nobody now. Accounts linked by email or created by the provider open only while this person has every\npermission of the account.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "created_at": {
                 "format": "date-time",
@@ -15094,6 +15123,12 @@
             "description": "Who set it last, and when.",
             "format": "uuid",
             "type": "string"
+          },
+          "version": {
+            "description": "Version of the guardrail: the tenant that set it sends it as it is in `If-Match` (MCP: `version`) when changing or\nremoving it.",
+            "example": "\"1766570000000000\"",
+            "type": "string",
+            "x-autoxide-untrusted": true
           }
         },
         "required": [
@@ -15101,7 +15136,8 @@
           "set_by_tenant_id",
           "max_permissions",
           "updated_by",
-          "updated_at"
+          "updated_at",
+          "version"
         ],
         "type": "object"
       },
@@ -15184,6 +15220,10 @@
       "IdentityResponse": {
         "description": "A sign-in with an outside provider linked to your account.",
         "properties": {
+          "by_owner": {
+            "description": "`true`: you linked it yourself, and it always signs you in. `false`: it was linked by email or came with the\naccount, and stops signing you in when your permissions grow beyond those of the person who answers for the\nprovider; link it again from your account to make it yours.",
+            "type": "boolean"
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -15237,7 +15277,8 @@
           "provider_name",
           "kind",
           "email_verified",
-          "created_at"
+          "created_at",
+          "by_owner"
         ],
         "type": "object"
       },
@@ -22772,6 +22813,12 @@
                   "description": "Who set it last, and when.",
                   "format": "uuid",
                   "type": "string"
+                },
+                "version": {
+                  "description": "Version of the guardrail: the tenant that set it sends it as it is in `If-Match` (MCP: `version`) when changing or\nremoving it.",
+                  "example": "\"1766570000000000\"",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
                 }
               },
               "required": [
@@ -22779,7 +22826,8 @@
                 "set_by_tenant_id",
                 "max_permissions",
                 "updated_by",
-                "updated_at"
+                "updated_at",
+                "version"
               ],
               "type": "object"
             },
@@ -22803,6 +22851,10 @@
             "items": {
               "description": "A sign-in with an outside provider linked to your account.",
               "properties": {
+                "by_owner": {
+                  "description": "`true`: you linked it yourself, and it always signs you in. `false`: it was linked by email or came with the\naccount, and stops signing you in when your permissions grow beyond those of the person who answers for the\nprovider; link it again from your account to make it yours.",
+                  "type": "boolean"
+                },
                 "created_at": {
                   "format": "date-time",
                   "type": "string"
@@ -22856,7 +22908,8 @@
                 "provider_name",
                 "kind",
                 "email_verified",
-                "created_at"
+                "created_at",
+                "by_owner"
               ],
               "type": "object"
             },
@@ -25252,6 +25305,14 @@
                 "client_id": {
                   "type": "string",
                   "x-autoxide-untrusted": true
+                },
+                "configured_by": {
+                  "description": "Who answers for `issuer` and `client_id`: the person who set them, or confirmed them last (`confirm_source`).\n`null`: nobody now. Accounts linked by email or created by the provider open only while this person has every\npermission of the account.",
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "created_at": {
                   "format": "date-time",
@@ -28530,6 +28591,15 @@
               "null"
             ],
             "x-autoxide-untrusted": true
+          },
+          "version": {
+            "description": "Version of the record: an administrator sends it as it is in `If-Match` (MCP: `version`) when changing or removing\nthe number. `null`: there is no record yet (`If-None-Match: *`).",
+            "example": "\"1766570000000000\"",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
           }
         },
         "type": "object"
@@ -29050,6 +29120,10 @@
             "writeOnly": true,
             "x-autoxide-untrusted": true
           },
+          "confirm_source": {
+            "description": "`true`: you checked the stored `issuer` and `client_id` and answer for them from now on (needs `If-Match`). Setting\na new `issuer` or `client_id` while sending both (Google: `client_id`) makes you answer for them without it.",
+            "type": "boolean"
+          },
           "default_org_id": {
             "format": "uuid",
             "type": [
@@ -29238,6 +29312,14 @@
           "client_id": {
             "type": "string",
             "x-autoxide-untrusted": true
+          },
+          "configured_by": {
+            "description": "Who answers for `issuer` and `client_id`: the person who set them, or confirmed them last (`confirm_source`).\n`null`: nobody now. Accounts linked by email or created by the provider open only while this person has every\npermission of the account.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "created_at": {
             "format": "date-time",
@@ -40128,6 +40210,18 @@
             }
           },
           {
+            "description": "The `ETag` you read. When given, the record is deleted only if nobody changed it since; otherwise `412`.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
             "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
             "in": "header",
             "name": "Accept-Language",
@@ -40207,6 +40301,16 @@
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
           },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`If-Match` does not match: the record changed since you read it. Read it again and retry; code `precondition_failed`."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -40216,6 +40320,16 @@
               }
             },
             "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Called by an AI agent without the version of the record in `If-Match` (`kernel.approval_version_required`): a person approves the command for that version. If the record changed by the time the approved command runs, nothing is done: 412 `kernel.approval_outdated`, ask again."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -40362,6 +40476,18 @@
             "schema": {
               "format": "uuid",
               "type": "string"
+            }
+          },
+          {
+            "description": "The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           {
@@ -40712,6 +40838,18 @@
             }
           },
           {
+            "description": "The `version` you read. When given, it is removed only if nobody changed the guardrail since; otherwise `412`.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
             "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
             "in": "header",
             "name": "Accept-Language",
@@ -40791,6 +40929,16 @@
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
           },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`If-Match` does not match: the record changed since you read it. Read it again and retry; code `precondition_failed`."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -40800,6 +40948,16 @@
               }
             },
             "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Called by an AI agent without the version of the record in `If-Match` (`kernel.approval_version_required`): a person approves the command for that version. If the record changed by the time the approved command runs, nothing is done: 412 `kernel.approval_outdated`, ask again."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -40847,6 +41005,30 @@
             "schema": {
               "format": "uuid",
               "type": "string"
+            }
+          },
+          {
+            "description": "The `version` you read. When given, the change is made only if nobody changed the guardrail since; otherwise `412`.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "`*`: there was no guardrail when you looked. When given, the guardrail is created only if there is still none; otherwise `412`.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           {
@@ -40936,6 +41118,16 @@
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
           },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`If-Match` or `If-None-Match` does not hold: the record changed, was created or was removed since you read it. Read it again and retry; code `precondition_failed`."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -40945,6 +41137,16 @@
               }
             },
             "description": "A permission is unknown; code `validation_failed`, see `errors`."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Called by an AI agent without the version of the record in `If-Match`, or `If-None-Match: *` when there is no record yet (`kernel.approval_version_required`): a person approves the command for what the agent saw. If the record changed, or was created, by the time the approved command runs, nothing is done: 412 `kernel.approval_outdated`, ask again."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -47970,7 +48172,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.oidc.manage` (code `permission_denied`), the request used an API key (code `auth.session_required`), you entered this tenant through a delegation or support access (code `auth.home_account_required`), or the default role has permissions you do not have as widely as it would cover (code `auth.role_beyond_you`; `errors` names `default_role_id`)."
+            "description": "Missing permission `auth.oidc.manage` (code `permission_denied`), the request used an API key (code `auth.session_required`), you entered this tenant through a delegation or support access (code `auth.home_account_required`), or the default role has permissions you do not have as widely as it would cover (code `auth.role_beyond_you`; `errors` names `default_role_id`), or the default unit is not active (code `org_frozen`)."
           },
           "409": {
             "content": {
@@ -48026,6 +48228,18 @@
             "schema": {
               "format": "uuid",
               "type": "string"
+            }
+          },
+          {
+            "description": "The `ETag` you read. The provider changed since then: 412, nothing is removed.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           {
@@ -48108,6 +48322,16 @@
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
           },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The provider changed since the `ETag` in `If-Match`; code `precondition_failed`. Get it again."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -48117,6 +48341,16 @@
               }
             },
             "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Called by an AI agent without the version of the record in `If-Match` (`kernel.approval_version_required`): a person approves the command for that version. If the record changed by the time the approved command runs, nothing is done: 412 `kernel.approval_outdated`, ask again."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -48244,7 +48478,7 @@
         ]
       },
       "patch": {
-        "description": "Requires `auth.oidc.manage` and a signed-in session (not an API key). Fields left out stay as they are; `null` clears `issuer`,\n`allowed_email_domains`, `default_org_id` or `default_role_id`. `slug`, `kind` and `realm`\ncannot change.\n\nAn account link is valid only with the `issuer` and `client_id` that created it. Changing either removes every\naccount link to the provider (`removed_links` in the answer) and ends sign-ins in progress: people are linked\nagain as at a first sign-in, and those who signed in only with it may have to reset their password by email (not\npossible for staff while `auth.sso_only` is on). To move without a gap, add a second provider first.",
+        "description": "Requires `auth.oidc.manage` and a signed-in session (not an API key). Fields left out stay as they are; `null` clears `issuer`,\n`allowed_email_domains`, `default_org_id` or `default_role_id`. `slug`, `kind` and `realm`\ncannot change.\n\nAn account link is valid only with the `issuer` and `client_id` that created it. Changing either removes every\naccount link to the provider (`removed_links` in the answer) and ends sign-ins in progress: people are linked\nagain as at a first sign-in, and those who signed in only with it may have to reset their password by email (not\npossible for staff while `auth.sso_only` is on). To move without a gap, add a second provider first.\n\n`configured_by` is the person who answers for `issuer` and `client_id`. When that is not you, renaming the provider,\nreplacing its secret, turning `allow_signup` off or turning the provider off keeps them; any other change needs\n`confirm_source: true`, which makes it you; so does changing `issuer` or `client_id` while sending both.",
         "operationId": "auth_update_oidc_provider",
         "parameters": [
           {
@@ -48255,6 +48489,18 @@
             "schema": {
               "format": "uuid",
               "type": "string"
+            }
+          },
+          {
+            "description": "The `ETag` you read. The provider changed since then: 412, nothing is changed. Required with `confirm_source`, where `*` is not enough: 428.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           {
@@ -48322,7 +48568,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.oidc.manage` (code `permission_denied`), the request used an API key (code `auth.session_required`), you entered this tenant through a delegation or support access (code `auth.home_account_required`), or the default role has permissions you do not have as widely as it would cover (code `auth.role_beyond_you`; `errors` names `default_role_id`)."
+            "description": "Missing permission `auth.oidc.manage` (code `permission_denied`), the request used an API key (code `auth.session_required`), you entered this tenant through a delegation or support access (code `auth.home_account_required`), or the default role has permissions you do not have as widely as it would cover (code `auth.role_beyond_you`; `errors` names `default_role_id`), or the default unit is not active (code `org_frozen`)."
           },
           "404": {
             "content": {
@@ -48334,6 +48580,16 @@
             },
             "description": "No provider has this id; code `auth.oidc_provider_not_found`."
           },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The provider changed since the `ETag` in `If-Match`; code `precondition_failed`. Get it again."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -48342,7 +48598,17 @@
                 }
               }
             },
-            "description": "A value is invalid; see `errors`."
+            "description": "A value is invalid, or the change needs `confirm_source` because someone else answers for `issuer` and `client_id`; see `errors`."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`confirm_source` without an `ETag` in `If-Match`; code `auth.oidc_confirm_needs_version`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -48560,7 +48826,7 @@
                 }
               }
             },
-            "description": "The provider has not verified the email (code `auth.oidc_email_unverified`), its domain is not allowed (code `auth.oidc_email_domain_not_allowed`), nobody may create an account this way (code `auth.oidc_signup_closed`), the tenant is read-only and a new account would be created or an existing account linked (code `tenant_read_only`), the provider gives new accounts a role that the person who configured it cannot give now (code `auth.oidc_default_role_unavailable`; an administrator saves the provider again), the account is disabled (code `auth.user_disabled`), or it must sign in with its passkey (code `auth.passkey_required`, see `POST /api/v1/auth/login`)."
+            "description": "The provider has not verified the email (code `auth.oidc_email_unverified`), its domain is not allowed (code `auth.oidc_email_domain_not_allowed`), nobody may create an account this way (code `auth.oidc_signup_closed`), the tenant is read-only and a new account would be created or an existing account linked (code `tenant_read_only`), the provider gives new accounts a role that the person who configured it cannot give now (code `auth.oidc_default_role_unavailable`; an administrator confirms the provider with `confirm_source`), the account is disabled (code `auth.user_disabled`), or it must sign in with its passkey (code `auth.passkey_required`, see `POST /api/v1/auth/login`)."
           },
           "404": {
             "content": {
@@ -48580,7 +48846,7 @@
                 }
               }
             },
-            "description": "An account has this email but one side has not verified it; code `auth.oidc_link_required`. Sign in the usual way and link the provider in the account."
+            "description": "The provider may not open this account by itself; code `auth.oidc_link_required`: one side has not verified the email, or the account has permissions that the person who answers for the provider does not have (checked at every sign-in, unless the owner linked the provider themselves). Sign in the usual way and link the provider in the account."
           },
           "422": {
             "content": {
@@ -49716,6 +49982,18 @@
             }
           },
           {
+            "description": "The `ETag` you read. When given, the record is deleted only if nobody changed it since; otherwise `412`.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
             "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
             "in": "header",
             "name": "Accept-Language",
@@ -49795,6 +50073,16 @@
             },
             "description": "The role is the built-in `admin`; code `auth.role_builtin`."
           },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`If-Match` does not match: the record changed since you read it. Read it again and retry; code `precondition_failed`."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -49804,6 +50092,16 @@
               }
             },
             "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Called by an AI agent without the version of the record in `If-Match` (`kernel.approval_version_required`): a person approves the command for that version. If the record changed by the time the approved command runs, nothing is done: 412 `kernel.approval_outdated`, ask again."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -50150,6 +50448,18 @@
             }
           },
           {
+            "description": "The `ETag` you read. When given, the rule is removed only if nobody changed it since; otherwise `412`.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
             "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
             "in": "header",
             "name": "Accept-Language",
@@ -50229,6 +50539,16 @@
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
           },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`If-Match` does not match: the record changed since you read it. Read it again and retry; code `precondition_failed`."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -50238,6 +50558,16 @@
               }
             },
             "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Called by an AI agent without the version of the record in `If-Match` (`kernel.approval_version_required`): a person approves the command for that version. If the record changed by the time the approved command runs, nothing is done: 412 `kernel.approval_outdated`, ask again."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -50309,7 +50639,15 @@
                 }
               }
             },
-            "description": "The activation rule."
+            "description": "The activation rule.",
+            "headers": {
+              "ETag": {
+                "description": "Version of the rule: send it back in `If-Match` when changing or removing it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -50379,6 +50717,30 @@
             }
           },
           {
+            "description": "The `ETag` you read. When given, the change is made only if nobody changed the rule since; otherwise `412`.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "`*`: there was no rule when you looked. When given, the rule is created only if there is still none; otherwise `412`.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
             "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
             "in": "header",
             "name": "Accept-Language",
@@ -50423,7 +50785,15 @@
                 }
               }
             },
-            "description": "The activation rule now."
+            "description": "The activation rule now.",
+            "headers": {
+              "ETag": {
+                "description": "Version of the rule: send it back in `If-Match` when changing or removing it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "202": {
             "content": {
@@ -50475,6 +50845,16 @@
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
           },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`If-Match` or `If-None-Match` does not hold: the record changed, was created or was removed since you read it. Read it again and retry; code `precondition_failed`."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -50484,6 +50864,16 @@
               }
             },
             "description": "`max_minutes` is out of range; see `errors`."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Called by an AI agent without the version of the record in `If-Match`, or `If-None-Match: *` when there is no record yet (`kernel.approval_version_required`): a person approves the command for what the agent saw. If the record changed, or was created, by the time the approved command runs, nothing is done: 412 `kernel.approval_outdated`, ask again."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -50736,7 +51126,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.scim.manage` (code `permission_denied`), the plan does not include `auth.scim` (code `feature_not_enabled`), or the role has permissions you do not have as widely as it would cover at the unit (code `auth.role_beyond_you`; `errors` names the role)."
+            "description": "Missing permission `auth.scim.manage` (code `permission_denied`), the plan does not include `auth.scim` (code `feature_not_enabled`), the unit is not active (code `org_frozen`), or the role has permissions you do not have as widely as it would cover at the unit (code `auth.role_beyond_you`; `errors` names the role)."
           },
           "404": {
             "content": {
@@ -53463,6 +53853,18 @@
             }
           },
           {
+            "description": "The `ETag` you read. When given, the record is deleted only if nobody changed it since; otherwise `412`.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
             "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
             "in": "header",
             "name": "Accept-Language",
@@ -53542,6 +53944,16 @@
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
           },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`If-Match` does not match: the record changed since you read it. Read it again and retry; code `precondition_failed`."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -53551,6 +53963,16 @@
               }
             },
             "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Called by an AI agent without the version of the record in `If-Match` (`kernel.approval_version_required`): a person approves the command for that version. If the record changed by the time the approved command runs, nothing is done: 412 `kernel.approval_outdated`, ask again."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -55998,6 +56420,18 @@
             }
           },
           {
+            "description": "The `ETag` you read. When given, the record is deleted only if nobody changed it since; otherwise `412`.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
             "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
             "in": "header",
             "name": "Accept-Language",
@@ -56077,6 +56511,16 @@
             },
             "description": "This is the last active administrator (code `auth.last_admin`), or a service account: delete it with `DELETE /api/v1/auth/service-accounts/{id}` (code `auth.not_a_person`)."
           },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`If-Match` does not match: the record changed since you read it. Read it again and retry; code `precondition_failed`."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -56086,6 +56530,16 @@
               }
             },
             "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Called by an AI agent without the version of the record in `If-Match` (`kernel.approval_version_required`): a person approves the command for that version. If the record changed by the time the approved command runs, nothing is done: 412 `kernel.approval_outdated`, ask again."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -57303,6 +57757,18 @@
             }
           },
           {
+            "description": "The `ETag` of `GET /api/v1/auth/users/{id}` (a service account: `GET /api/v1/auth/service-accounts/{id}`), read before the list you are editing: it changes when somebody replaces the user's memberships, or an invitation or SCIM changes them (not when a role itself is edited or deleted). When given, the change is made only if nothing changed since; otherwise `412`.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
             "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
             "in": "header",
             "name": "Accept-Language",
@@ -57347,7 +57813,15 @@
                 }
               }
             },
-            "description": "The user's memberships after the change."
+            "description": "The user's memberships after the change.",
+            "headers": {
+              "ETag": {
+                "description": "New version of the user: send it back in `If-Match` with the next change.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "202": {
             "content": {
@@ -57399,6 +57873,16 @@
             },
             "description": "The change would leave no active admin; code `auth.last_admin`."
           },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`If-Match` does not match: the record changed since you read it. Read it again and retry; code `precondition_failed`."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -57408,6 +57892,16 @@
               }
             },
             "description": "A unit or role is unknown, outside your scope, or listed twice, or a condition is malformed (`memberships[i].conditions.…`: an IP range, a day, a time or a time zone); see `errors`. Checked before the 403 for a role beyond you."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Called by an AI agent without the version of the record in `If-Match` (`kernel.approval_version_required`): a person approves the command for that version. If the record changed by the time the approved command runs, nothing is done: 412 `kernel.approval_outdated`, ask again."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -58188,6 +58682,18 @@
             }
           },
           {
+            "description": "The `version` you read. When given, the number is removed only if nobody changed the record since; otherwise `412`.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
             "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
             "in": "header",
             "name": "Accept-Language",
@@ -58267,6 +58773,16 @@
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
           },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`If-Match` does not match: the record changed since you read it. Read it again and retry; code `precondition_failed`."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -58276,6 +58792,16 @@
               }
             },
             "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Called by an AI agent without the version of the record in `If-Match` (`kernel.approval_version_required`): a person approves the command for that version. If the record changed by the time the approved command runs, nothing is done: 412 `kernel.approval_outdated`, ask again."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -58312,7 +58838,7 @@
         ]
       },
       "get": {
-        "description": "Requires `auth.users.read` and `auth.read_personal` (a phone number is personal data).",
+        "description": "Requires `auth.users.read`. Without `auth.read_personal` the numbers are masked (`+84•••567`).",
         "operationId": "auth_get_user_phone",
         "parameters": [
           {
@@ -58367,7 +58893,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.users.read` or `auth.read_personal`; code `permission_denied`."
+            "description": "Missing permission `auth.users.read`; code `permission_denied`."
           },
           "404": {
             "content": {
@@ -58414,6 +58940,30 @@
             "schema": {
               "format": "uuid",
               "type": "string"
+            }
+          },
+          {
+            "description": "The `version` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "`*`: there was no record when you looked. When given, the record is created only if there is still none; otherwise `412`.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           {
@@ -58513,6 +59063,16 @@
             },
             "description": "The user is a service account; code `auth.not_a_person`."
           },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`If-Match` or `If-None-Match` does not hold: the record changed, was created or was removed since you read it. Read it again and retry; code `precondition_failed`."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -58522,6 +59082,16 @@
               }
             },
             "description": "The number is not a phone number; `errors` names the field `phone`."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Called by an AI agent without the version of the record in `If-Match`, or `If-None-Match: *` when there is no record yet (`kernel.approval_version_required`): a person approves the command for what the agent saw. If the record changed, or was created, by the time the approved command runs, nothing is done: 412 `kernel.approval_outdated`, ask again."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -58721,6 +59291,18 @@
             }
           },
           {
+            "description": "The `ETag` of `GET /api/v1/auth/users/{id}` (a service account: `GET /api/v1/auth/service-accounts/{id}`), read before the list you are editing: it changes when somebody replaces the user's roles, or an invitation or SCIM changes them (not when a role itself is edited or deleted). When given, the change is made only if nothing changed since; otherwise `412`.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
             "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
             "in": "header",
             "name": "Accept-Language",
@@ -58765,7 +59347,15 @@
                 }
               }
             },
-            "description": "The user's roles after the change, sorted by name."
+            "description": "The user's roles after the change, sorted by name.",
+            "headers": {
+              "ETag": {
+                "description": "New version of the user: send it back in `If-Match` with the next change.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "202": {
             "content": {
@@ -58817,6 +59407,16 @@
             },
             "description": "No user would keep the `admin` role; code `auth.last_admin`."
           },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`If-Match` does not match: the record changed since you read it. Read it again and retry; code `precondition_failed`."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -58826,6 +59426,16 @@
               }
             },
             "description": "A role id does not exist, or the list is too long; see `errors`."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Called by an AI agent without the version of the record in `If-Match` (`kernel.approval_version_required`): a person approves the command for that version. If the record changed by the time the approved command runs, nothing is done: 412 `kernel.approval_outdated`, ask again."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

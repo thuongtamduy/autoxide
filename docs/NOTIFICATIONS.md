@@ -252,6 +252,8 @@ Sent on events of the official modules, in the event's tenant only; an event del
 | `kernel.export_finished` | `notifications.export_finished` / `_failed` | the person who started the export (`requested_by`; none: nobody) | in-app |
 | `auth.role_activation_requested` | `notifications.role_activation_requested` | holders of `auth.roles.manage` through a membership at the unit of the request or above it, except the person asking (once per person asking, role, unit and UTC hour) | in-app, email |
 | `auth.api_key_created` (waiting for approval) | `notifications.api_key_pending` | holders of `auth.api_keys.approve`, except the person who created it (once per owner and UTC hour) | in-app, email |
+| `auth.api_key_expiring` (a service account's key) | `notifications.api_key_expiring` | holders of `auth.service_accounts.manage` through a membership at the key's unit or above it (once per key) | in-app, email |
+| `auth.scim_token_expiring` | `notifications.scim_token_expiring` | holders of `auth.scim.manage` (once per token) | in-app, email |
 | `organizations.unit_created` (waiting for approval) | `notifications.unit_pending` | holders of `organizations.units.manage` at that unit, except the person who created it (once per recipient and UTC hour) | in-app, email |
 | `auth.emergency_sign_in` | `notifications.emergency_sign_in` | every admin of the tenant | in-app, email |
 | `auth.password_changed` | `notifications.password_changed` | the account owner (skipped when the account is deleted) | email |
@@ -272,7 +274,8 @@ Sent on events of the official modules, in the event's tenant only; an event del
 | `kernel.domain_failed` | `notifications.domain_failed` | holders of `kernel.domains.manage` | in-app, email |
 | `audit.chain_broken` | `notifications.audit_chain_broken` | holders of `audit.verify` through a root membership (once per UTC day) | in-app, email |
 
-- `security` (never turned off, limited per hour or held): everything from `auth.*` except `api_key_pending`, every
+- `security` (never turned off, limited per hour or held): everything from `auth.*` except `api_key_pending`,
+  `api_key_expiring` and `scim_token_expiring`, every
   `privacy.*` kind except `privacy_request_assigned`, `file_infected` and `audit_chain_broken`. The others are
   `transactional`.
 - "Holders of X at a unit" = everyone the permission check at that unit lets through (a grant at a parent unit counts).
