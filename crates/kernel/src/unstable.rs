@@ -25,7 +25,7 @@ pub use crate::security::{entitlement, idempotency, ip_hash, net, tls, tokens};
 pub use crate::values::{email, phone, template};
 // Tính năng chưa chín.
 pub use crate::data::sync;
-pub use crate::ops::{connections, find, work};
+pub use crate::ops::{connections, work};
 
 /// The registries of personal data the kernel fills at start: every module's export part
 /// ([`privacy::PersonalDataExport`], gathered by the account-management module; its part about people without an

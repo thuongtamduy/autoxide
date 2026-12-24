@@ -11,6 +11,7 @@ mod bench_seed;
 mod config;
 mod entity;
 mod events;
+mod figures;
 mod groups;
 mod http;
 mod http_groups;
@@ -142,6 +143,9 @@ impl Module for OrganizationsModule {
         context.record_labels(unit_resource::UNIT_FIELDS, Arc::new(unit_resource::UnitLabels))?;
         // Khách mới bắt đầu với nút gốc.
         context.contribute::<dyn TenantSeed>(service.clone())?;
+        context.contribute::<dyn autoxide_kernel::figures::FigureSource>(Arc::new(
+            figures::PendingUnits,
+        ))?;
         // Lệnh sinh dữ liệu đo: chỉ có khi bật cargo feature `bench-seed`.
         #[cfg(feature = "bench-seed")]
         context.task(bench_seed::task(context.kernel()?, service.clone(), config.max_depth))?;

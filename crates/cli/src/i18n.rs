@@ -184,6 +184,9 @@ pub fn descriptions(text: &str) -> Vec<(usize, FieldMessage)> {
     found.extend(call_arguments(text, ".section(", 0));
     // Tiêu đề việc của hộp việc.
     found.extend(call_arguments(text, "WorkItem::new(", 2));
+    // Nhãn của số liệu tổng quan.
+    found.extend(call_arguments(text, "Figure::count(", 1));
+    found.extend(call_arguments(text, "Figure::money(", 1));
     // Câu "hoạt động gần đây" của event.
     found.extend(call_arguments(text, ".activity(", 0));
     found.retain(

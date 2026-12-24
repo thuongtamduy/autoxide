@@ -10,6 +10,7 @@ pub mod api;
 mod config;
 mod entity;
 mod events;
+mod figures;
 mod http;
 mod import;
 mod listing;
@@ -21,6 +22,8 @@ mod tools;
 
 #[cfg(test)]
 mod branch_tests;
+#[cfg(test)]
+mod figures_tests;
 #[cfg(test)]
 mod flag_tests;
 #[cfg(test)]
@@ -56,6 +59,7 @@ use autoxide_kernel::config::{ConfigReader, Invalid};
 use autoxide_kernel::db::trash::Trash;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
+use autoxide_kernel::figures::FigureSource;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{DataCategory, Keep, PersonalData, RetentionPolicy};
 use autoxide_kernel::tenancy::CrossTenant;
@@ -164,6 +168,8 @@ impl Module for NotesModule {
         // `contribute::<dyn …>`: một cách cắm vào mọi điểm mở rộng của kernel (dữ liệu cá nhân, seed cho khách mới,
         // hộp việc…); kernel nhận ra trait và gửi vào đúng chỗ.
         context.contribute::<dyn PersonalData>(service.clone())?;
+        // Con số của module trên trang tổng quan (`GET /api/v1/kernel/figures`).
+        context.contribute::<dyn FigureSource>(Arc::new(figures::NoteCount))?;
         // Tài khoản bị xoá: xoá ghi chú của người đó.
         context.subscribe(Subscription::new(
             autoxide_kernel::privacy::USER_DELETED,

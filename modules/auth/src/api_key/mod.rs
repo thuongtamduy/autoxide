@@ -3,6 +3,7 @@
 mod approval;
 mod authenticate;
 pub(crate) mod entity;
+mod figures;
 mod listing;
 #[cfg(test)]
 mod records_tests;
@@ -12,6 +13,7 @@ mod service;
 
 pub(crate) use approval::REQUIRE_APPROVAL;
 pub(crate) use authenticate::{invalid_api_key, tenant_of};
+pub(crate) use figures::PendingKeys;
 pub(crate) use rotate::Rotation;
 pub(crate) use rules::exists;
 pub(crate) use service::{

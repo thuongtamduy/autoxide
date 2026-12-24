@@ -29,8 +29,8 @@ use crate::i18n::{Language, Translations};
 use crate::response::{Data, Problem};
 use crate::tenancy::{OrgId, TenantContext, root_of};
 
-/// Timeout of one work source in one collection (shared by the work inbox, global search, summary,
-/// setup steps, open-by-code).
+/// Timeout of one work source in one collection (shared by the work inbox, global search, overview
+/// figures).
 ///
 /// Release build: 300 ms. Debug builds (tests, `cargo run`) are many times slower and tests run in parallel
 /// on busy CI machines, so 300 ms occasionally put a normal source into `incomplete` — the work inbox and
@@ -44,8 +44,8 @@ pub const SOURCE_TIMEOUT: Duration =
 /// `AUTOXIDE_SOURCE_TIMEOUT_MS`: overrides [`SOURCE_TIMEOUT`] for this process.
 pub const SOURCE_TIMEOUT_MS: crate::config::Setting = crate::config::Setting::new(
     "AUTOXIDE_SOURCE_TIMEOUT_MS",
-    "Milliseconds one module source may take in the work inbox, global search, summary, setup steps and \
-     open-by-code before it is skipped and listed in `incomplete` (50 to 60000). Unset: 300 (1500 in debug builds).",
+    "Milliseconds one module source may take in the work inbox, global search and the overview \
+     figures before it is skipped and reported as such (50 to 60000). Unset: 300 (1500 in debug builds).",
 );
 
 /// Reads [`SOURCE_TIMEOUT_MS`]; unset gives [`SOURCE_TIMEOUT`].

@@ -106,6 +106,10 @@ async fn vong_doi_tai_khoan_dich_vu() {
             users["data"].as_array().unwrap().iter().all(|user| user["id"] != json!(id)),
             "{users}"
         );
+        // Tìm kiếm chung: cùng tập với danh sách người dùng.
+        let find = app.get("/api/v1/kernel/find?q=billing").header("authorization", &boss);
+        let found = find.send().await.unwrap().json();
+        assert_eq!(found["data"]["groups"], json!([]), "{found}");
         let (_, _, one) = call(&app, "GET", &format!("/users/{id}"), Some(&boss), None).await;
         assert_eq!(one["data"]["kind"], "service", "{one}");
         assert_eq!(one["data"]["has_password"], false);

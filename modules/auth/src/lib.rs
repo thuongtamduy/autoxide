@@ -255,8 +255,9 @@ impl Module for AuthModule {
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        context.contribute::<dyn autoxide_kernel::unstable::find::FinderSource>(Arc::new(
-            find::Users,
+        context.contribute::<dyn autoxide_kernel::find::FinderSource>(Arc::new(find::Users))?;
+        context.contribute::<dyn autoxide_kernel::figures::FigureSource>(Arc::new(
+            api_key::PendingKeys,
         ))?;
         // Khách mới có role `admin` (mọi permission) như khách mặc định.
         context.contribute::<dyn autoxide_kernel::tenancy::TenantSeed>(Arc::new(

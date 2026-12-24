@@ -237,6 +237,20 @@ autoxide_kernel::tenancy::TenantDirectory
 autoxide_kernel::tenancy::LinkTenants
 autoxide_kernel::tenancy::SiteLinks
 
+# Người gọi và phạm vi đơn vị mà kernel đưa cho nguồn tìm kiếm / số liệu tổng quan.
+autoxide_kernel::tenancy::CallerScope
+autoxide_kernel::tenancy::UnitScope
+
+# ---- tìm kiếm chung, số liệu tổng quan ----
+autoxide_kernel::find::FinderSource
+autoxide_kernel::find::Found
+autoxide_kernel::find::SearchQuery
+autoxide_kernel::find::SearchFilter
+autoxide_kernel::find::SearchOp
+autoxide_kernel::figures::FigureSource
+autoxide_kernel::figures::Figure
+autoxide_kernel::figures::FigureValue
+
 # ---- gửi thư, địa chỉ công khai của API ----
 autoxide_kernel::mail::Mailer
 autoxide_kernel::mail::Mail

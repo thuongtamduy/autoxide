@@ -48,14 +48,9 @@ async fn email_nguoi_khac_bi_che_khi_thieu_quyen() {
         let one = describe(&services.users, tenant, &reader, bob).await.unwrap();
         assert_eq!(serde_json::to_value(&one).unwrap()["email"], "b•••@example.com");
         // Tìm xuyên phân hệ (`/find`): thiếu quyền thì chỉ tìm theo tên và email đã che.
-        use autoxide_kernel::unstable::find::FinderSource as _;
-        let target = autoxide_kernel::access::OrgTarget::unowned(
-            autoxide_kernel::tenancy::root_of(tenant.id()),
-        );
-        let by_email = crate::find::Users.find(tenant, &reader, target, "bob@", 10).await.unwrap();
+        let by_email = find_users(tenant, &reader, "bob@").await;
         assert!(by_email.is_empty(), "no search by email without `auth.read_personal`");
-        let by_name =
-            crate::find::Users.find(tenant, &reader, target, "Someone", 10).await.unwrap();
+        let by_name = find_users(tenant, &reader, "Someone").await;
         let subtitles: Vec<Option<String>> =
             by_name.iter().map(|found| found.subtitle.clone()).collect();
         assert!(subtitles.contains(&Some("b•••@example.com".to_owned())), "{subtitles:?}");
@@ -63,7 +58,7 @@ async fn email_nguoi_khac_bi_che_khi_thieu_quyen() {
             subtitles.contains(&Some("ada@example.com".to_owned())),
             "own email: {subtitles:?}"
         );
-        let full = crate::find::Users.find(tenant, &personal, target, "bob@", 10).await.unwrap();
+        let full = find_users(tenant, &personal, "bob@").await;
         assert_eq!(full[0].subtitle.as_deref(), Some("bob@example.com"));
         // Tìm theo chữ khớp cả email: thiếu quyền thì từ chối trước khi truy vấn.
         assert_eq!(require_search(&reader, Some("bob")).unwrap_err().code(), "permission_denied");
@@ -74,13 +69,25 @@ async fn email_nguoi_khac_bi_che_khi_thieu_quyen() {
     .unwrap();
 }
 
+/// Hỏi nguồn tìm người dùng như `GET /kernel/find?q=<typed>` hỏi.
+async fn find_users(
+    tenant: &autoxide_kernel::tenancy::TenantContext,
+    principal: &Principal,
+    typed: &str,
+) -> Vec<autoxide_kernel::find::Found> {
+    use autoxide_kernel::find::{FinderSource as _, SearchQuery};
+    use autoxide_kernel::tenancy::{CallerScope, UnitScope};
+    let units = UnitScope::Accessible;
+    let scope = CallerScope::new(tenant, principal, crate::permissions::USERS_READ, units);
+    crate::find::Users.find(&scope, &SearchQuery::parse(typed)).await.unwrap()
+}
+
 /// Tìm xuyên phân hệ theo tên (thiếu `auth.read_personal`) không phân biệt hoa thường và dấu với chữ tiếng Việt, cùng
 /// kết quả trên SQLite và Postgres (trước đây SQLite dùng `LOWER` chỉ hạ ASCII nên `ưu` không ra `Ưu Đãi`). Người dùng
 /// có từ trước `m0012_user_name_search` được bước dữ liệu của nó điền `name_folded`.
 #[tokio::test]
 async fn tim_theo_ten_co_dau_cung_ket_qua_hai_database() {
     use autoxide_kernel::unstable::db::SqlQueries as _;
-    use autoxide_kernel::unstable::find::FinderSource as _;
     TestDatabase::run(async |test| {
         let services = crate::testing::services(test).await;
         let tenant = &services.tenant;
@@ -113,19 +120,16 @@ async fn tim_theo_ten_co_dau_cung_ket_qua_hai_database() {
         migrator.down(&services.database, "auth", steps).await.unwrap();
         migrator.up(&services.database).await.unwrap();
         let reader = Principal::new(ada.id, ["auth.users.read".to_owned()]).in_tenant(tenant.id());
-        let target = autoxide_kernel::access::OrgTarget::unowned(
-            autoxide_kernel::tenancy::root_of(tenant.id()),
-        );
         for typed in ["Ưu", "ưu", "ƯU", "uu", "đãi", "ĐÃI", "ưu đãi"] {
-            let found = crate::find::Users.find(tenant, &reader, target, typed, 10).await.unwrap();
+            let found = find_users(tenant, &reader, typed).await;
             let names: Vec<&str> = found.iter().map(|found| found.title.as_str()).collect();
             // Chỉ theo tên: `uu@example.com` không khớp qua email.
             assert_eq!(names, ["Ưu Đãi"], "typed {typed}");
         }
-        let found = crate::find::Users.find(tenant, &reader, target, "%", 10).await.unwrap();
+        let found = find_users(tenant, &reader, "%").await;
         assert!(found.is_empty(), "`%` is an ordinary character");
         // Chỉ có dấu ghép: rỗng sau `fold`, không tìm (không trả mọi người dùng).
-        let found = crate::find::Users.find(tenant, &reader, target, "\u{301}", 10).await.unwrap();
+        let found = find_users(tenant, &reader, "\u{301}").await;
         assert!(found.is_empty(), "only combining marks");
     })
     .await

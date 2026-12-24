@@ -206,6 +206,7 @@ async fn permission_va_du_lieu_rieng_tung_nguoi() {
                 "kernel.list_work",
                 "kernel.count_work",
                 "kernel.find_records",
+                "kernel.list_figures",
                 "kernel.current_tenant",
                 "kernel.list_my_feature_flags",
                 "kernel.list_importers",

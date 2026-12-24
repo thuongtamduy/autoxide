@@ -149,6 +149,7 @@ pub struct StartContext<'a> {
     resources: &'a crate::resource::ResourceDirectory,
     work: &'a crate::ops::work::WorkSources,
     finders: &'a crate::ops::find::FinderSources,
+    figures: &'a crate::ops::figures::FigureSources,
     probes: &'a crate::ops::connections::ConnectionProbes,
     shareables: &'a crate::ops::shares::Shareables,
     resource_events: &'a [crate::resource::ResourceEvent],

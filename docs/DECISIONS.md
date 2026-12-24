@@ -163,10 +163,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   3. **Thông báo:** việc quan trọng tự xảy ra hay cần người xử lý thì báo đúng người có quyền (module `notifications`).
   4. **Nhập / xuất file:** dữ liệu chính nhập được và lấy ra được bằng file, đúng quyền; nhập qua khung `imports`.
   5. **Tìm kiếm chung:** khai `FinderSource` cho thứ người dùng hay tìm (`GET /kernel/find`).
-  6. **Số liệu tổng quan:** khai vài con số chính, đúng quyền và đúng nút tổ chức.
-- **Có hiệu lực theo chỗ cắm:** MCP, thông báo, nhập file, tìm kiếm chung đã có chỗ cắm nên áp dụng ngay với module mới.
-  AI, xuất file và số liệu tổng quan chưa có chỗ cắm chung; thêm vào kernel khi chủ dự án giao và có module thật cần.
+  6. **Số liệu tổng quan:** khai `FigureSource` cho vài con số chính, đúng quyền và đúng nút tổ chức (`GET /kernel/figures`).
+- **Có hiệu lực theo chỗ cắm:** MCP, thông báo, nhập file, tìm kiếm chung, số liệu tổng quan đã có chỗ cắm nên áp dụng ngay
+  với module mới. AI và xuất file chưa có chỗ cắm chung; thêm vào kernel khi chủ dự án giao và có module thật cần.
   Giới hạn: module nền chưa rà theo luật này; rà và làm bù là việc riêng, khi chủ dự án giao.
+- **Số liệu tổng quan của module nền** (24/12/2026, do AI chọn): `privacy` (yêu cầu, sự cố chưa đóng), `organizations` (đơn vị chờ
+  duyệt), `auth` (API key chờ duyệt), `notes` (ví dụ). Không cần: `address` (danh mục), `audit` (sổ ghi), `idempotency`
+  (bảng kỹ thuật), `mail` và `webhooks` (hàng đợi chờ máy, không chờ người). `files`, `notifications`: chưa xét.
 - **Phủ AI là việc bắt buộc khi làm module; bật là quyền của từng khách** (chủ dự án, 24/12/2026). Khách chưa bật thì phần AI
   nằm yên, mọi việc khác của module chạy đủ. Khách bật và gắn tài khoản của mình là dùng được ngay, cả với dữ liệu đã có,
   không phải viết thêm code. Có test cho cả hai trạng thái, và cho lúc nhà cung cấp lỗi (việc chính không hỏng theo).
@@ -211,6 +214,17 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   bản `resolve_link_token` nhận cả sổ khách chỉ kernel dùng.
   Giới hạn: về quyền, `resolve_link_token` tương đương mở khách theo ID (ai viết token thì chọn khách); an toàn dựa vào
   việc module kiểm phần thô ở khách đó, còn lý do khai trước và số đo để rà.
+- **Tìm kiếm chung và số liệu tổng quan là ổn định** (24/12/2026, do AI chọn, theo yêu cầu của module ở repo riêng): `find::{FinderSource,
+  Found, SearchQuery, SearchFilter, SearchOp}`, `figures::{FigureSource, Figure, FigureValue}`, `tenancy::{CallerScope,
+  UnitScope}`; đường `unstable::find` đã gỡ. Hình dạng chốt trước khi hứa:
+  - Nguồn nhận `CallerScope` (khách, người gọi, permission của nguồn, đơn vị đang hỏi) thay cho danh sách tham số rời: thêm
+    thông tin về sau không phá module, và `CallerScope::filter` gộp quyền với đơn vị thành một lời gọi khó quên. Kernel không
+    kiểm được nguồn có gọi nó không (nguồn dùng `scope_on` cho bản ghi chia sẻ thì không gọi): dựa vào tài liệu và test.
+  - Một hàm `find`, không còn cặp `find` / `find_query`; kernel tự giữ phần nguồn không cần (`is:`, phần bỏ qua). `screen` không
+    bắt buộc vì sổ điều hướng còn thử nghiệm.
+  - Đang lọc theo một trường thì loại không có trường đó không bị hỏi (trước đây trả cả những dòng không lọc).
+  - Không nêu đơn vị thì quyền theo đơn vị giữ ở đâu cũng được hỏi, trong phạm vi người đó thấy; trước đây đòi quyền ở gốc nên
+    người một nhánh không tìm được gì. REST: `scope` là `unit` hay `subtree` (mặc định khi có `org_id`).
 - **`http::PublicCache` và `http::NoStore` lên ổn định** (21/12/2026, do AI chọn): module nào có endpoint công khai
   cần `Cache-Control: public, no-cache` + ETag cho lớp cache / CDN của kernel, hay trả secret chỉ hiện một lần, đều cần
   hai kiểu bọc này; bắt module bật `unstable` cho chúng là trái hợp đồng "module chỉ dùng API ổn định". Chữ ký không lộ
@@ -688,8 +702,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (tự dựng lại qua trigger). Module không đặt tên bảng ảo giữ dữ liệu đuôi `_text`, không đặt bảng thường tên
   `<bảng ảo>_<hậu tố bảng phụ FTS5>` (`_content`, `_data`, `_idx`, `_docsize`, `_config`, `_node`). Lệch `rowid` sau
   `VACUUM`: `autoxide task kernel.reindex`.
-- **Tìm xuyên module** (`GET /kernel/find`) hỏi tối đa 2 nguồn cùng lúc, một hạn chung `AUTOXIDE_SOURCE_TIMEOUT_MS`. Vì:
+- **Tìm xuyên module** (`GET /kernel/find`) hỏi tối đa 2 nguồn cùng lúc, một hạn chung `AUTOXIDE_SOURCE_TIMEOUT_MS`, mỗi nguồn
+  nhiều nhất nửa hạn khi có nguồn phải chờ lượt (hai nguồn treo không chặn các nguồn sau). Vì:
   hỏi mọi nguồn song song làm vài chục request tìm rút cạn pool đọc (đo: `auth/me` chạy cùng lúc 500 → 780 request/s).
+- **Số liệu tổng quan** (`GET /kernel/figures`) chạy cùng cách (`ops/sources.rs`), không cache: mỗi số một câu có index, và chỉ
+  đọc số của trang. Là `Page<T>`; số không lấy được vẫn có dòng với `available: false` thay cho danh sách `incomplete` riêng.
+  - Số có permission không theo đơn vị là số của cả khách: chỉ hiện cho người giữ permission ở nút gốc. Vì: permission như
+    vậy giữ ở một nhánh vẫn tính cả khách ở chỗ khác, nên người một nhánh sẽ biết tổng của mọi nhánh. Chọn một nhánh thì số
+    này không hiện, vì nó không phải số của nhánh.
+  - Khác hộp việc (`WorkSource`): hộp việc là từng việc để làm, số liệu là con số để nhìn (có cả tiền), không có danh sách kèm.
 
 ### Kiểm thử chịu lỗi
 - **Thử hỏng là test tích hợp trong gate** trên cả hai database (mất kết nối, failover, đầy đĩa, giết tiến trình giữa

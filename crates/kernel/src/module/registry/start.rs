@@ -22,6 +22,7 @@ impl Modules {
         let database = registry.control();
         let work = self.catalog.work_sources();
         let finders = self.catalog.finder_sources();
+        let figures = self.catalog.figure_sources();
         let probes = self.catalog.connection_probes();
         let shareables = self.catalog.shareables();
         let mut apis = Apis::default();
@@ -73,6 +74,7 @@ impl Modules {
                 resources: &self.resources,
                 work: &work,
                 finders: &finders,
+                figures: &figures,
                 probes: &probes,
                 shareables: &shareables,
                 resource_events: &self.resource_events,

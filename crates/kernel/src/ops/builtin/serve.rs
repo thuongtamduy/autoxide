@@ -106,9 +106,10 @@ impl KernelModule {
         if let Some(state) = self.records_state() {
             routes = routes.merge(crate::ops::records::routes(state));
         }
-        if let Some((work, find)) = self.work_and_find() {
+        if let Some(Gathered { work, find, figures }) = self.gathered() {
             routes = routes.merge(crate::ops::work::routes(work));
             routes = routes.merge(crate::ops::find::routes(find));
+            routes = routes.merge(crate::ops::figures::routes(figures));
         }
         if let (Some(settings), Some(registry)) = (&self.settings, &self.registry) {
             routes =
@@ -150,9 +151,10 @@ impl KernelModule {
         if let Some(state) = self.records_state() {
             tools.extend(crate::ops::records::tools(state));
         }
-        if let Some((work, find)) = self.work_and_find() {
+        if let Some(Gathered { work, find, figures }) = self.gathered() {
             tools.extend(crate::ops::work::tools(work));
             tools.extend(crate::ops::find::tools(find));
+            tools.extend(crate::ops::figures::tools(figures));
         }
         if let Some(settings) = &self.settings {
             tools.extend(crate::tenancy::settings::tools(settings.clone()));
@@ -220,12 +222,12 @@ impl KernelModule {
         })
     }
 
-    /// The work inbox and cross-module search services: one instance REST and MCP share (the same cache of work
+    /// The services that gather the sources of every module: one instance REST and MCP share (the same cache of work
     /// counts). Built on the first call, after every module has started (needs plan entitlements).
-    fn work_and_find(&self) -> Option<(crate::ops::work::WorkState, crate::ops::find::FindState)> {
+    fn gathered(&self) -> Option<Gathered> {
         // Chưa có entitlements (trước `start`): không dựng, cũng không ghi nhớ "không có" — lần gọi sau `start` dựng.
         let entitlements = self.entitlements.as_ref()?;
-        let built = self.work.get_or_init(|| {
+        let built = self.gathered.get_or_init(|| {
             let work = crate::ops::work::WorkState::new(
                 self.catalog.work_sources(),
                 entitlements.clone(),
@@ -237,7 +239,13 @@ impl KernelModule {
                 entitlements: entitlements.clone(),
                 timeout: self.source_timeout,
             };
-            (work, find)
+            let figures = crate::ops::figures::FiguresState {
+                sources: self.catalog.figure_sources(),
+                entitlements: entitlements.clone(),
+                translations: self.translations.clone(),
+                timeout: self.source_timeout,
+            };
+            Gathered { work, find, figures }
         });
         Some(built.clone())
     }
