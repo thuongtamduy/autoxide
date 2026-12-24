@@ -134,6 +134,8 @@ pub struct Principal {
     /// An agent's command a person approved (approval layer): the approver confirmed it was them, so the command's
     /// own re-confirmation ([`Principal::require_fresh`]) does not refuse the agent's credential.
     approved: bool,
+    /// The call came through the MCP endpoint ([`Principal::via_mcp`]); set by the kernel's MCP layer only.
+    via_mcp: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -218,6 +220,7 @@ impl Principal {
             unconfirmed: false,
             session: None,
             approved: false,
+            via_mcp: false,
         }
     }
 
@@ -541,6 +544,24 @@ impl Principal {
     /// ID of the API key if the request arrived with an API key.
     pub fn api_key_id(&self) -> Option<Uuid> {
         self.api_key
+    }
+
+    /// Marks that the call came through the MCP endpoint (its authentication layer).
+    // Chỉ `pub(crate)`: module không tự đặt, client không có header hay tham số nào chạm tới; không có hàm bỏ dấu.
+    #[must_use]
+    pub(crate) fn through_mcp(mut self) -> Self {
+        self.via_mcp = true;
+        self
+    }
+
+    /// Whether the call came through the MCP endpoint: a tool of any module (the kernel's `create_import` included),
+    /// a resource or a prompt, or work running later from the snapshot of such a call. An AI agent or an MCP client
+    /// made it, whatever the credential: a person's own session calling a tool is [`ActorKind::Human`] here and
+    /// `via_mcp`. Set by the kernel; a client can neither claim nor drop it. `false` for REST and GraphQL, so an
+    /// agent calling those is told by [`actor_kind`](Self::actor_kind): ask both to know that a person acted
+    /// directly.
+    pub fn via_mcp(&self) -> bool {
+        self.via_mcp
     }
 
     /// Marks that the request arrived with the sign-in session `id` (the authenticating module attaches it).

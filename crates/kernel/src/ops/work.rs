@@ -420,7 +420,7 @@ impl WorkState {
 /// SHA-256 of the caller's [`PrincipalSnapshot`](crate::access::PrincipalSnapshot): equal only for callers with the
 /// same access. `None` (not cached) if it cannot be serialized.
 fn access_fingerprint(principal: &Principal) -> Option<[u8; 32]> {
-    let snapshot = serde_json::to_vec(&principal.snapshot()).ok()?;
+    let snapshot = serde_json::to_vec(&principal.snapshot().access_only()).ok()?;
     Some(Sha256::digest(&snapshot).into())
 }
 

@@ -902,6 +902,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `open_world` xét theo tác dụng cuối (người ngoài nhận tin, đối tác bị gọi — trực tiếp, qua job hay event); phân vân
   thì đánh open world. `idempotent`: tạo mới chỉ khi khoá chống trùng bắt buộc trong đầu vào; chuyển trạng thái khi gọi
   lại không làm gì thêm; không khi gọi lại vẫn ghi event, hay bỏ dở phần còn lại mà báo thành công.
+- **Dấu "qua MCP" (`Principal::via_mcp`)** đặt ở đúng một chỗ, lớp xác thực của `/mcp`, và đi theo `PrincipalSnapshot`
+  vào job; module không tự đặt được, client không khai hay bỏ được. Không đổi `actor_kind` thành `agent`: loại bên gọi
+  nói về credential và quyết định duyệt lệnh, nhật ký; một người gọi tool bằng phiên của mình vẫn là người đó.
 - **`tools/list` chỉ hiện tool người gọi dùng được** (cùng điều kiện lời gọi, `Tool::listed_for`); tool khác như không
   tồn tại. Người gọi / khách / gói chỉ đọc không thấy tool ghi.
 - **API key chỉ mang permission mức đọc vẫn gọi được tool và endpoint chỉ cần `signed_in`** (việc của chính người dùng
