@@ -1166,6 +1166,12 @@ export type CreateEndpointRequest = {
   url: string;
 };
 
+/** What to export. */
+export type CreateExport = {
+  /** Key of the exporter, `<module>.<kind>` (see `GET /kernel/exports/exporters`). */
+  exporter: string;
+};
+
 /** A new unit group. */
 export type CreateGroupRequest = {
   /** Up to 1000 characters. */
@@ -2284,6 +2290,29 @@ export type Data_EventExampleResponse = {
      */
     body: Record<string, unknown>;
     name: string;
+  };
+};
+
+/** Envelope of a single result. */
+export type Data_Export = {
+  /** A bulk export: the rows of one exporter you could see, as a CSV file. */
+  data: {
+    created_at: string;
+    created_by: string;
+    error?: ExportFailure | null;
+    /** The export and its file are deleted from this moment. */
+    expires_at: string;
+    exporter: string;
+    /** Bytes of the file, once made. */
+    file_size?: number | null;
+    finished_at?: string | null;
+    id: string;
+    /** Rows in the file so far. */
+    rows_written: number;
+    started_at?: string | null;
+    /** `queued`, `running`, `succeeded` (download the file) or `failed` (see `error`). */
+    status: string;
+    updated_at: string;
   };
 };
 
@@ -5133,6 +5162,33 @@ export type EventTypeResponse = {
   payload_schema?: unknown;
 };
 
+/** A bulk export: the rows of one exporter you could see, as a CSV file. */
+export type Export = {
+  created_at: string;
+  created_by: string;
+  error?: ExportFailure | null;
+  /** The export and its file are deleted from this moment. */
+  expires_at: string;
+  exporter: string;
+  /** Bytes of the file, once made. */
+  file_size?: number | null;
+  finished_at?: string | null;
+  id: string;
+  /** Rows in the file so far. */
+  rows_written: number;
+  started_at?: string | null;
+  /** `queued`, `running`, `succeeded` (download the file) or `failed` (see `error`). */
+  status: string;
+  updated_at: string;
+};
+
+/** Why an export failed. */
+export type ExportFailure = {
+  code: string;
+  /** What to fix, in the language of `Accept-Language`. */
+  message: string;
+};
+
 /** One item of an exported dossier, in the order of the legal form. */
 export type ExportItem = {
   /** The legal basis (Vietnamese citation). */
@@ -5143,6 +5199,27 @@ export type ExportItem = {
   required: boolean;
   /** The text, or the list of lines; `null` when not filled in. */
   value: unknown;
+};
+
+/** An exporter you may run: what it exports, the permission it needs, the columns it writes. */
+export type Exporter = {
+  columns: ExporterColumn[];
+  description: string;
+  /** `<module>.<kind>`. */
+  key: string;
+  /** The module whose data it exports. */
+  module: string;
+  /** The permission a person needs to start it and to download its file. */
+  permission: string;
+};
+
+/** A column an exporter writes. */
+export type ExporterColumn = {
+  description: string;
+  /** The header of the column in the file. */
+  name: string;
+  /** `text`, `integer`, `boolean`, `date` (`YYYY-MM-DD`), `timestamp` (RFC 3339) or `uuid`. */
+  type: string;
 };
 
 /** The one extension the law allows. */
@@ -5541,6 +5618,7 @@ export type Import = {
 /** Why a whole import failed. */
 export type ImportFailure = {
   code: string;
+  /** What to fix, in the language of `Accept-Language`. */
   message: string;
 };
 
@@ -5549,6 +5627,7 @@ export type ImportRowError = {
   code: string;
   /** The column of the importer; `null`: the whole row. */
   column?: string | null;
+  /** What to fix, in the language of `Accept-Language`. */
   message: string;
   /** The row in the file (the header is row 1). */
   row: number;
@@ -7904,6 +7983,46 @@ export type Page_EventTypeResponse = {
 };
 
 /** One page of a list. */
+export type Page_Export = {
+  /** The items of this page, in the requested order. */
+  data: {
+    created_at: string;
+    created_by: string;
+    error?: ExportFailure | null;
+    /** The export and its file are deleted from this moment. */
+    expires_at: string;
+    exporter: string;
+    /** Bytes of the file, once made. */
+    file_size?: number | null;
+    finished_at?: string | null;
+    id: string;
+    /** Rows in the file so far. */
+    rows_written: number;
+    started_at?: string | null;
+    /** `queued`, `running`, `succeeded` (download the file) or `failed` (see `error`). */
+    status: string;
+    updated_at: string;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
+export type Page_Exporter = {
+  /** The items of this page, in the requested order. */
+  data: {
+    columns: ExporterColumn[];
+    description: string;
+    /** `<module>.<kind>`. */
+    key: string;
+    /** The module whose data it exports. */
+    module: string;
+    /** The permission a person needs to start it and to download its file. */
+    permission: string;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
 export type Page_FeatureFlag = {
   /** The items of this page, in the requested order. */
   data: (Rollout & {
@@ -8120,6 +8239,7 @@ export type Page_ImportRowError = {
     code: string;
     /** The column of the importer; `null`: the whole row. */
     column?: string | null;
+    /** What to fix, in the language of `Accept-Language`. */
     message: string;
     /** The row in the file (the header is row 1). */
     row: number;
@@ -16391,6 +16511,35 @@ export interface paths {
       };
     };
   };
+  "/api/v1/kernel/exports": {
+    /** List bulk exports. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_Export;
+        401: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Start a bulk export. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      requestBody: CreateExport;
+      responses: {
+        201: Data_Export;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        503: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/kernel/exports/download": {
     /** Download a data export with a link. */
     get: {
@@ -16400,6 +16549,64 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        429: Problem;
+        503: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/exports/exporters": {
+    /** List the exporters you may run. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_Exporter;
+        401: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/exports/{id}": {
+    /** Get a bulk export. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      responses: {
+        200: Data_Export;
+        401: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Delete a bulk export. */
+    delete: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      responses: {
+        202: Record<string, unknown>;
+        204: void;
+        401: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        503: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/exports/{id}/download": {
+    /** Download the file of a bulk export. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      responses: {
+        200: string;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        410: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
