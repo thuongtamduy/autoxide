@@ -4428,8 +4428,10 @@ class Operations:
 
         Any signed-in user. Asks every module's finder for records whose title (or name, email…)
         contains `q`, in any case and with or without accents, among the types the caller has
-        permission for at `org_id`; results are grouped by type, each record with the screen that
-        opens it. A slow or failing source is skipped and named in `incomplete`.
+        permission for (at `org_id` when given) and only the records they may see; results are grouped by type.
+        While `q` filters by a field, types without that field are left out. A slow or failing source is skipped
+        and named in `incomplete`. A type whose permission needs a fresh sign-in confirmation or two-step sign-in is
+        left out until you give it.
         """
         return cast(
             'FindView',
@@ -4808,6 +4810,29 @@ class Operations:
         return cast(
             'Page_FeatureFlag',
             self._call('get', '/api/v1/kernel/flags', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
+    def kernel_list_figures(
+        self,
+        *,
+        org_id: str | None = None,
+        scope: str | None = None,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_FigureView:
+        """`GET /api/v1/kernel/figures`: List the key figures of the modules.
+
+        Any signed-in user; only the figures you have permission for (at `org_id` when given), counted over the
+        units you may see. A figure of the whole tenant needs its permission at the root unit and is left out when
+        `org_id` and `scope` choose less than the whole tenant. A figure whose permission needs a fresh sign-in
+        confirmation or two-step sign-in is left out until you give it. By id (`order=desc` reverses it); paged with `limit` / `cursor`; only the
+        figures of the page are read. A figure whose module failed or was too slow has `available: false`.
+        """
+        return cast(
+            'Page_FigureView',
+            self._call('get', '/api/v1/kernel/figures', query={'org_id': org_id, 'scope': scope, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def kernel_list_import_errors(

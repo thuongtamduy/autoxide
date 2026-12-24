@@ -230,6 +230,7 @@ async fn liet_ke_moi_module_theo_thu_tu_dang_ky_kem_khai_bao() {
                 "kernel.list_work",
                 "kernel.count_work",
                 "kernel.find_records",
+                "kernel.list_figures",
                 "kernel.set_setting",
                 "kernel.delete_setting",
                 "kernel.list_settings",

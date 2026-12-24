@@ -36,12 +36,12 @@ mod song_song {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
-    use autoxide_kernel::access::{OrgTarget, Permission, Principal};
+    use autoxide_kernel::access::Permission;
     use autoxide_kernel::error::Error;
+    use autoxide_kernel::find::{FinderSource, Found, SearchQuery};
     use autoxide_kernel::module::Manifest;
     use autoxide_kernel::module::{Module, StartContext};
-    use autoxide_kernel::tenancy::TenantContext;
-    use autoxide_kernel::unstable::find::{FinderSource, Found};
+    use autoxide_kernel::tenancy::CallerScope;
     use autoxide_testkit::{TestApp, TestDatabase};
 
     const READ: Permission = Permission::new("shop.read", "Read the shop.");
@@ -73,18 +73,15 @@ mod song_song {
 
         async fn find(
             &self,
-            _: &TenantContext,
-            _: &Principal,
-            _: OrgTarget,
-            query: &str,
-            _: u16,
+            _: &CallerScope<'_>,
+            query: &SearchQuery,
         ) -> Result<Vec<Found>, Error> {
             let now = self.gauge.now.fetch_add(1, Ordering::SeqCst) + 1;
             self.gauge.peak.fetch_max(now, Ordering::SeqCst);
             self.gauge.asked.fetch_add(1, Ordering::SeqCst);
             tokio::time::sleep(Duration::from_millis(40)).await;
             self.gauge.now.fetch_sub(1, Ordering::SeqCst);
-            Ok(vec![Found::new(self.kind, format!("{query} in {}", self.kind), "shop.things")])
+            Ok(vec![Found::new(self.kind, format!("{} in {}", query.text, self.kind))])
         }
     }
 
@@ -103,9 +100,9 @@ mod song_song {
                 ("shop.c", READ),
                 ("shop.d", READ),
             ] {
-                context.contribute::<dyn autoxide_kernel::unstable::find::FinderSource>(
-                    Arc::new(Source { kind, permission, gauge: self.0.clone() }),
-                )?;
+                context.contribute::<dyn autoxide_kernel::find::FinderSource>(Arc::new(
+                    Source { kind, permission, gauge: self.0.clone() },
+                ))?;
             }
             Ok(())
         }
@@ -193,12 +190,12 @@ mod goi {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use autoxide_kernel::access::{OrgTarget, Permission, Principal};
+    use autoxide_kernel::access::Permission;
     use autoxide_kernel::error::Error;
+    use autoxide_kernel::find::{FinderSource, Found, SearchQuery};
     use autoxide_kernel::module::{Manifest, Module, StartContext};
-    use autoxide_kernel::tenancy::{TenantContext, TenantId};
+    use autoxide_kernel::tenancy::{CallerScope, TenantId};
     use autoxide_kernel::unstable::entitlement::{Entitlements, Limit, TenantEntitlements};
-    use autoxide_kernel::unstable::find::{FinderSource, Found};
     use autoxide_testkit::{TestApp, TestDatabase};
 
     const SHOP_READ: Permission = Permission::new("shop.read", "Read the shop.");
@@ -249,14 +246,11 @@ mod goi {
 
         async fn find(
             &self,
-            _: &TenantContext,
-            _: &Principal,
-            _: OrgTarget,
-            query: &str,
-            _: u16,
+            _: &CallerScope<'_>,
+            query: &SearchQuery,
         ) -> Result<Vec<Found>, Error> {
             self.asked.fetch_add(1, Ordering::SeqCst);
-            Ok(vec![Found::new(self.kind, format!("{query} in {}", self.kind), "x.things")])
+            Ok(vec![Found::new(self.kind, format!("{} in {}", query.text, self.kind))])
         }
     }
 

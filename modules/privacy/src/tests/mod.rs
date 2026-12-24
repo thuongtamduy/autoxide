@@ -12,6 +12,7 @@ mod contact_staff_confirm;
 mod controller;
 mod dossier_updates;
 mod dossiers;
+mod figures;
 mod key_rotation;
 mod legal_basis;
 mod lift;

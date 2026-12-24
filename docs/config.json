@@ -1487,7 +1487,7 @@
     },
     {
       "default": null,
-      "description": "Milliseconds one module source may take in the work inbox, global search, summary, setup steps and open-by-code before it is skipped and listed in `incomplete` (50 to 60000). Unset: 300 (1500 in debug builds).",
+      "description": "Milliseconds one module source may take in the work inbox, global search and the overview figures before it is skipped and reported as such (50 to 60000). Unset: 300 (1500 in debug builds).",
       "name": "AUTOXIDE_SOURCE_TIMEOUT_MS",
       "old_names": [],
       "required": false,

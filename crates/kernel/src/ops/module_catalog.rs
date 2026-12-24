@@ -61,6 +61,8 @@ pub(crate) struct ModuleCatalog {
     work: crate::ops::work::WorkSources,
     /// Registry of cross-module search sources.
     finders: crate::ops::find::FinderSources,
+    /// Registry of overview figures.
+    figures: crate::ops::figures::FigureSources,
     /// How to test outgoing connections.
     probes: crate::ops::connections::ConnectionProbes,
     /// Record kinds that can be shared.
@@ -123,6 +125,10 @@ impl ModuleCatalog {
 
     pub(crate) fn finder_sources(&self) -> crate::ops::find::FinderSources {
         self.finders.clone()
+    }
+
+    pub(crate) fn figure_sources(&self) -> crate::ops::figures::FigureSources {
+        self.figures.clone()
     }
 
     pub(crate) fn history(&self) -> crate::ops::records::HistorySlot {

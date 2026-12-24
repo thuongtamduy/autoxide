@@ -44,5 +44,6 @@
   "text:Units were added to or removed from a unit group (`added`, `removed`).": "Có nút được thêm vào hay bỏ khỏi một nhóm nút (`added`, `removed`).",
   "field:cannot be checked: this server has no list of administrative units (module `address`)": "chưa kiểm được: máy chủ này không có danh mục đơn vị hành chính (module `address`)",
   "field:cannot be `true` together with `address`": "không được là `true` cùng lúc với `address`",
-  "field:the limit must not be above the cap": "mức không được vượt trần"
+  "field:the limit must not be above the cap": "mức không được vượt trần",
+  "text:Units waiting for approval": "Đơn vị chờ duyệt"
 }

@@ -80,7 +80,7 @@ impl Module for NotesModule {
 - **Kernel handles**: `context.kernel::<H>()` — `Outbox`, `JobQueue`, `SyncLog`, `EntitlementsHandle`, `Trash`,
   `ControlPlane`, `DatabaseRegistry`, `unstable::privacy::PersonalDataExport`… (types that implement `KernelHandle`).
 - **Kernel extension points**: `context.contribute::<dyn Trait>(Arc::new(…))?` for `TenantSeed`, `SandboxCopy`,
-  `SwitchHook`, `RelocationCheck`, `PersonalData`, `SubjectData`, `DataProcessors`, `WorkSource`, `FinderSource`, `ConnectionProbe`. Always name the
+  `SwitchHook`, `RelocationCheck`, `PersonalData`, `SubjectData`, `DataProcessors`, `WorkSource`, `FinderSource`, `FigureSource`, `ConnectionProbe`. Always name the
   trait: without `::<dyn Trait>` the concrete type is contributed, nobody reads it, and start fails.
 - The contract grows only by new `Manifest` and `StartContext` functions; a module written for an older release keeps
   compiling.
@@ -916,9 +916,74 @@ Device batches go through `POST /api/v1/kernel/sync/batch` with no extra code. E
 ## What interfaces show
 
 All optional: `Manifest::navigation` (menu, English labels translated through `text:` keys); `WorkSource` (work
-inbox, keys `<source>:<record id>`); `FinderSource` (global search); `ConnectionProbe` + `ConnectionStatus::record`
+inbox, keys `<source>:<record id>`); `FinderSource` ([global search](#global-search)); `FigureSource`
+([overview figures](#overview-figures)); `ConnectionProbe` + `ConnectionStatus::record`
 for partner connections (`<module>.connection.<kind>.<field>` settings); `description` in `Manifest::new` (one English
 sentence, shown in `/llms.txt` and the catalog).
+
+### Global search
+
+A `FinderSource` per record kind people look for, contributed in `start`; `GET /api/v1/kernel/find` and the MCP tool
+`kernel.find_records` ask it. Example: `modules/auth/src/find.rs`.
+
+```rust
+#[autoxide_kernel::async_trait]
+impl FinderSource for Orders {
+    fn kind(&self) -> &'static str { "shop.order" }
+    fn permission(&self) -> Permission { ORDERS_READ.permission() }
+    async fn find(&self, scope: &CallerScope<'_>, query: &SearchQuery) -> Result<Vec<Found>, Error> {
+        let allowed = scope.filter(Order::ORG_ID, Some(Order::OWNER_ID))?;
+        let read = scope.tenant().db().read();
+        let found = read.find::<Order>().filter(allowed).filter(Order::CODE.starts_with_verbatim(&query.text));
+        let rows = found.order_desc(Order::ID).limit(u64::from(query.limit)).all().await?;
+        Ok(rows.into_iter().map(|row| Found::new(row.id, row.code)).collect())
+    }
+}
+```
+
+- `scope.filter(org, owner)` is the caller's permission **and** the units the request names. The kernel checked only that
+  the caller holds the permission somewhere: a query without it shows one branch the records of the others. No owner
+  column: `None::<Col<Order, Uuid>>`. Records that can be shared: `principal.scope_on(…)` and
+  `scope.within(org)` (`modules/notes/src/figures.rs`).
+- A permission that is not a `ScopedPermission` belongs to records of the whole tenant: check in the source what the
+  module's own list checks (`require_at_root`, masking).
+- `fields()` names the filters the source reads from `query.filters` (`status:open`). While the box filters by a field
+  some kind has, a source without it is not asked. A value the source cannot read matches nothing.
+- `SearchQuery::parse` and `CallerScope::new` build the arguments in a test.
+
+### Overview figures
+
+A few numbers a person wants first (work waiting, money due). One `FigureSource` each, contributed in `start`;
+`GET /api/v1/kernel/figures` and the MCP tool `kernel.list_figures` list the ones the caller may see.
+
+```rust
+#[autoxide_kernel::async_trait]
+impl FigureSource for OrdersToPack {
+    fn figure(&self) -> Figure {
+        Figure::count("shop.orders_to_pack", "Orders to pack", ORDERS_READ.permission())
+    }
+    async fn read(&self, scope: &CallerScope<'_>) -> Result<FigureValue, Error> {
+        let allowed = scope.filter(Order::ORG_ID, Some(Order::OWNER_ID))?;
+        let read = scope.tenant().db().read();
+        let waiting = read.find::<Order>().filter(allowed).filter(Order::STATUS.eq("paid".to_owned()));
+        Ok(FigureValue::Count(waiting.count().await?))
+    }
+}
+// In `start`: context.contribute::<dyn FigureSource>(Arc::new(OrdersToPack))?;
+```
+
+- The id never changes. The label is translated by the key `text:<label>` (gate `i18n`).
+- `Figure::money` returns `FigureValue::Money`: one total in minor units per currency.
+- `scope.filter` as in global search. With a permission that is not a `ScopedPermission` the figure is a total of the
+  whole tenant: only callers who hold the permission at the root unit get it, and not while a unit below is chosen.
+- One query per figure, on an index: nothing is cached, and all figures of a request share
+  `AUTOXIDE_SOURCE_TIMEOUT_MS` (at most half of it each). A failed or slow one is listed with `available: false`. Count
+  what is naturally few (work waiting), not a whole table.
+- No charts, time series or custom reports: those are the module's own routes. Work to pick up item by item is a
+  `WorkSource`.
+- Examples: `modules/notes/src/figures.rs` (units and shares), `modules/organizations/src/figures.rs` (units),
+  `modules/privacy/src/figures.rs` (whole tenant). Test that a caller at one branch gets that branch's number and
+  nothing about the others.
 
 ### Search
 
@@ -1191,8 +1256,8 @@ A module is finished when it covers each row, or its docs say why it does not ne
 | AI | Each field a user fills in is marked: scanned by AI, by keywords only, or not scanned and why (personal data, secrets) | none yet: keep the list in the module docs |
 | Notifications | Important automatic changes, and work waiting for someone, reach the people allowed to act | the `notifications` module |
 | Files | Main records can be imported from a file and exported again, within the caller's permissions | import: [bulk import](guides/bulk-import.md); export: the module's own route |
-| Global search | Records people look for are found, within the caller's permissions | `FinderSource` |
-| Overview | A few key figures, limited to the caller's permissions and units | none yet: the module's own route |
+| Global search | Records people look for are found, within the caller's permissions | [`FinderSource`](#global-search) |
+| Overview | A few key figures, limited to the caller's permissions and units | [`FigureSource`](#overview-figures) |
 
 The core calls no AI provider: a module outside this repository does the scanning. Covering AI is part of building a
 module; turning it on is each tenant's choice. While it is off, everything else in the module works. Once a tenant turns

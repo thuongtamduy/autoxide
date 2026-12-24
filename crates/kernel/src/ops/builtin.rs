@@ -24,6 +24,14 @@ mod serve;
 
 pub(crate) const NAME: &str = "kernel";
 
+/// The services that ask the sources contributed by every module.
+#[derive(Clone)]
+struct Gathered {
+    work: crate::ops::work::WorkState,
+    find: crate::ops::find::FindState,
+    figures: crate::ops::figures::FiguresState,
+}
+
 pub(crate) struct KernelModule {
     /// Values of `AUTOXIDE_SECRET_KEY` and `AUTOXIDE_SECRET_KEY_PREVIOUS`; filled at `configure`, shared
     /// with `Migrator`.
@@ -112,10 +120,10 @@ pub(crate) struct KernelModule {
     shares: Option<crate::access::Shares>,
     /// Feature flags service; available after `start`.
     feature_flags: Option<Arc<crate::ops::flags::FlagService>>,
-    /// Work inbox and cross-module search, built once on first use after `start`: REST and MCP share one instance
+    /// What gathers the sources of every module, built once on first use after `start`: REST and MCP share one instance
     /// (one cache of work counts).
     // `OnceLock`: dựng một lần dù `routes` và `tools` đều hỏi; lần đầu chỉ xảy ra sau khi mọi module đã start.
-    work: std::sync::OnceLock<(crate::ops::work::WorkState, crate::ops::find::FindState)>,
+    gathered: std::sync::OnceLock<Gathered>,
 }
 
 impl KernelModule {
@@ -179,7 +187,7 @@ impl KernelModule {
             data_keys: None,
             shares: None,
             feature_flags: None,
-            work: std::sync::OnceLock::new(),
+            gathered: std::sync::OnceLock::new(),
         }
     }
 

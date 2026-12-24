@@ -50,6 +50,7 @@ pub(crate) use ops::work;
 pub(crate) use ops::{builtin, module_catalog, user_flags};
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use ops::{doctor, task};
+pub use ops::{figures, find};
 pub use security::{access, antispam, secret, throttle};
 // `tls`: cài provider của rustls trước khi dựng HTTP client — hạng thử nghiệm (`unstable::tls`).
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]

@@ -21,6 +21,7 @@
 //! internal `kernel` module (`schema.rs`); they hold data only in the control database.
 
 pub(crate) mod admin;
+mod caller_scope;
 pub(crate) mod config;
 pub(crate) mod country;
 mod current;
@@ -63,8 +64,9 @@ use crate::database::Database;
 use crate::error::Error;
 
 // Hạng ổn định (`xtask/stable-surface.txt`): ngữ cảnh khách, ID, cây tổ chức, khởi tạo dữ liệu khách mới, thiết lập
-// theo khách, token trong link của thư và link theo khách, cửa sang khách khác, và `migration` (nâng bảng lên dạng theo khách).
+// theo khách, người gọi và phạm vi đơn vị của nguồn (`find`, `figures`), token trong link của thư và link theo khách, cửa sang khách khác, và `migration` (nâng bảng lên dạng theo khách).
 pub use admin::TenantSeed;
+pub use caller_scope::{CallerScope, UnitScope};
 pub use directory::{CrossTenant, TenantDirectory};
 pub use link_token::{OptionalTenant, link_token, split_link_token};
 pub use moved_links::LinkTenants;

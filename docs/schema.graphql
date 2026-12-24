@@ -3001,6 +3001,75 @@ type FeedbackResponse {
 }
 
 """
+A total in one currency.
+"""
+type FigureAmount {
+	"""
+	In the smallest unit of the currency (cents for USD, dong for VND).
+	"""
+	amount_minor: Int64
+	"""
+	ISO 4217 code.
+	"""
+	currency: String
+}
+
+"""
+One key figure of a module.
+"""
+type FigureView {
+	"""
+	The totals, for the kind `money`: one per currency, by currency code; empty when there is nothing to add up.
+	"""
+	amounts: [FigureAmount]
+	"""
+	`false`: the module failed or did not answer in time, so `count` and `amounts` are `null`; ask again later.
+	"""
+	available: Boolean
+	"""
+	The number, for the kind `count`.
+	"""
+	count: Int64
+	"""
+	`<module>.<name>`; never changes.
+	"""
+	id: String
+	kind: String
+	"""
+	What it is, in the language of `Accept-Language`.
+	"""
+	label: String
+	"""
+	Screen id of the navigation that shows what the figure counts; `null` when the module names none.
+	"""
+	screen: String
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type FigureViewConnection {
+	edges: [FigureViewEdge!]!
+	nodes: [FigureView]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type FigureViewEdge {
+	node: FigureView
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
+}
+
+"""
 An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with
 `POST /api/v1/files/uploads`.
 """
@@ -3095,7 +3164,8 @@ type FindView {
 	"""
 	groups: [FoundGroup]
 	"""
-	Parts of `q` no searched type understands (unknown fields, `-word`), left out of the search.
+	Parts of the request left out of the search: what no type you may read understands (unknown fields, `-word`), and
+	`scope` when a searched type belongs to no unit.
 	"""
 	ignored: [String]
 	"""
@@ -3138,7 +3208,7 @@ One record found.
 type FoundView {
 	id: String
 	"""
-	Screen id of the navigation that opens the record.
+	Screen id of the navigation that opens the record; `null` when the module names none.
 	"""
 	screen: String
 	subtitle: String
@@ -13999,8 +14069,10 @@ type Query {
 	
 	Any signed-in user. Asks every module's finder for records whose title (or name, email…)
 	contains `q`, in any case and with or without accents, among the types the caller has
-	permission for at `org_id`; results are grouped by type, each record with the screen that
-	opens it. A slow or failing source is skipped and named in `incomplete`.
+	permission for (at `org_id` when given) and only the records they may see; results are grouped by type.
+	While `q` filters by a field, types without that field are left out. A slow or failing source is skipped
+	and named in `incomplete`. A type whose permission needs a fresh sign-in confirmation or two-step sign-in is
+	left out until you give it.
 	
 	REST: `GET /api/v1/kernel/find`.
 	"""
@@ -14009,16 +14081,16 @@ type Query {
 		Words (at least 2 characters; any case, with or without accents) and operators:
 		`is:<type>` / `-is:<type>` (e.g. `is:entry`), `field:value`, `field>value`, `field<value`,
 		`field>=value`, `field<=value`, `field:from..to`, and `-` before a filter to exclude. Quote a
-		phrase to search it as written.
+		phrase or a value with spaces (`status:"in review"`).
 		"""
 		q: String,
 		"""
-		The organization unit chosen; omitted: the whole tenant.
+		The organization unit chosen; omitted: every unit you may see.
 		"""
 		org_id: ID,
 		"""
-		`accessible` (the default: every unit you may see), `node` (only records of `org_id`) or
-		`subtree` (records of `org_id` and the units below it); the last two need `org_id`.
+		`subtree` (the default: records of `org_id` and the units below it) or `unit` (only records of `org_id`); needs
+		`org_id`.
 		"""
 		scope: String,
 		"""
@@ -14463,6 +14535,43 @@ type Query {
 		"""
 		count: Boolean
 	): JSONConnection
+	"""
+	List the key figures of the modules.
+	
+	Any signed-in user; only the figures you have permission for (at `org_id` when given), counted over the
+	units you may see. A figure of the whole tenant needs its permission at the root unit and is left out when
+	`org_id` and `scope` choose less than the whole tenant. A figure whose permission needs a fresh sign-in
+	confirmation or two-step sign-in is left out until you give it. By id (`order=desc` reverses it); paged with `limit` / `cursor`; only the
+	figures of the page are read. A figure whose module failed or was too slow has `available: false`.
+	
+	REST: `GET /api/v1/kernel/figures`.
+	"""
+	kernel_list_figures(
+		"""
+		The organization unit chosen; omitted: every unit you may see.
+		"""
+		org_id: ID,
+		"""
+		`subtree` (the default: `org_id` and the units below it) or `unit` (only `org_id`); needs `org_id`.
+		"""
+		scope: String,
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): FigureViewConnection
 	"""
 	List the row errors of a bulk import.
 	

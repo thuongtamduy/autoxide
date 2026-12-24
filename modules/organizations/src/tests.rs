@@ -224,71 +224,6 @@ async fn khong_ro_ri_giua_hai_nhanh_anh_em() {
 }
 
 #[tokio::test]
-async fn nut_moi_cho_duyet_khi_khong_co_quyen_quan_ly() {
-    TestDatabase::run(async |test| {
-        let app = build(test, |builder| builder).await;
-        let tree = tree(&app).await;
-        let r1 = tree.r1.clone();
-        let app = build(test, move |builder| {
-            builder.member(
-                "writer",
-                5,
-                org(&r1),
-                &[
-                    ("organizations.units.read", Scope::Subtree),
-                    ("organizations.units.write", Scope::Subtree),
-                ],
-            )
-        })
-        .await;
-        let body = json!({"parent_id": tree.r1, "unit_type": "store", "name": "Store new"});
-        let created =
-            expect(&app, "POST", "/units", "writer", Some(body), StatusCode::CREATED).await;
-        assert_eq!(created["data"]["status"], "pending");
-        let pending = id(&created);
-        // Nút chờ duyệt chưa ghi được: không thêm nút con được, kể cả admin.
-        let child = json!({"parent_id": pending, "unit_type": "store", "name": "Child"});
-        let (status, body) = call(&app, "POST", "/units", "admin", Some(child.clone())).await;
-        assert_eq!(
-            (status, body["code"].as_str()),
-            (StatusCode::FORBIDDEN, Some("org_frozen")),
-            "{body}"
-        );
-        // Người viết không tạo được ở nhánh khác (403, vì họ tự nêu nút cha).
-        let outside = json!({"parent_id": tree.r2, "unit_type": "store", "name": "Elsewhere"});
-        let (status, body) = call(&app, "POST", "/units", "writer", Some(outside)).await;
-        assert_eq!(
-            (status, body["code"].as_str()),
-            (StatusCode::FORBIDDEN, Some("org_out_of_scope")),
-            "{body}"
-        );
-        // Người viết không duyệt được.
-        let approve = json!({"status": "active"});
-        let (status, _) = call(
-            &app,
-            "POST",
-            &format!("/units/{pending}/status"),
-            "writer",
-            Some(approve.clone()),
-        )
-        .await;
-        assert_eq!(status, StatusCode::FORBIDDEN);
-        expect(
-            &app,
-            "POST",
-            &format!("/units/{pending}/status"),
-            "admin",
-            Some(approve),
-            StatusCode::OK,
-        )
-        .await;
-        expect(&app, "POST", "/units", "admin", Some(child), StatusCode::CREATED).await;
-    })
-    .await
-    .unwrap();
-}
-
-#[tokio::test]
 async fn khoa_nut_thi_ca_nhanh_ngung_ghi() {
     TestDatabase::run(async |test| {
         let app = build(test, |builder| builder).await;
@@ -715,6 +650,7 @@ mod groups;
 mod labels;
 mod moves;
 mod pages;
+mod pending;
 mod quota;
 mod renamed_settings;
 mod retype;
