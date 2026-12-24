@@ -51,8 +51,12 @@ const OTHER_SERVER: SignedDuration = SignedDuration::from_mins(1);
 
 /// Placements written to at once.
 const AT_ONCE: usize = 8;
-/// One placement has this long: more than the default wait for a database connection.
-const PLACEMENT_LIMIT: Duration = Duration::from_secs(15);
+/// Tenants written in one transaction: what was written stays when a later one runs out of time.
+const PER_TRANSACTION: usize = 25;
+/// One transaction has this long on top of the wait for a database connection (`AUTOXIDE_DATABASE_WAIT_SECONDS`, of which
+/// at most [`LONGEST_WAIT`] counts).
+const WRITE_LIMIT: Duration = Duration::from_secs(10);
+const LONGEST_WAIT: Duration = Duration::from_secs(50);
 /// After this long the placements not reached yet wait for the next look, so that the page ends within the time a job has.
 const PAGE_BUDGET: Duration = Duration::from_secs(90);
 
@@ -68,20 +72,21 @@ pub(super) fn runner_key(job: &ClaimedJob) -> &str {
     if page { EACH_TENANT } else { &job.kind }
 }
 
-/// Whether claimed job `job` is a tenant's job of a turn that is over and has never run (the servers were down, or the
-/// plan held it back): the job of the turn under way does its work, so that a tenant makes up for missed turns once. One
-/// that has run and is retried goes on, so a failing job still reaches the dead-letter queue.
+/// Whether claimed job `job` is a tenant's job of an earlier turn that has never run (the servers were down, or the plan
+/// held it back): the job of the turn under way does its work, so that a tenant makes up for missed turns once. One that
+/// has run goes on — a retry, or an operator's from the dead-letter queue — so a failing job is not lost.
 pub(super) fn is_over(schedules: &[Schedule], job: &ClaimedJob, now: Timestamp) -> bool {
-    let Some(key) = job.unique_key.as_deref().filter(|_| job.attempts <= 1) else { return false };
-    if job.tenant == NO_TENANT {
+    // `last_error`: người vận hành chạy lại job hỏng thì số lần thử về 0, nhưng lỗi cũ còn đó.
+    if job.tenant == NO_TENANT || job.attempts > 1 || job.last_error.is_some() {
         return false;
     }
+    let Some(key) = job.unique_key.as_deref() else { return false };
     schedules
         .iter()
         .filter(|schedule| schedule.is_for_each_tenant() && schedule.kind == job.kind)
-        .filter(|schedule| key.starts_with(&slot_key(schedule.name, "")))
         .any(|schedule| {
-            schedule.slot(now).is_some_and(|slot| key != slot_key(schedule.name, &slot.key))
+            key.strip_prefix(&slot_key(schedule.name, ""))
+                .is_some_and(|turn| schedule.is_earlier(turn, now))
         })
 }
 
@@ -232,27 +237,11 @@ impl EachTenant {
             }
             // `join_all` chạy xen kẽ các future trên cùng task: placement treo chỉ tốn phần thời gian của nó.
             let written = join_all(chunk.iter().map(|(placement, ids)| {
-                let work = self.queue_on(*placement, ids, (schedule, module), page, started);
-                tokio::time::timeout(PLACEMENT_LIMIT, work)
+                self.queue_placement(*placement, ids, (schedule, module), page, begun)
             }))
             .await;
-            for ((placement, ids), written) in chunk.iter().zip(written) {
-                let written = written.unwrap_or_else(|_| {
-                    Err(Error::internal("the placement's database did not answer in time"))
-                });
-                match written {
-                    Ok(queued) => waiting += ids.len() - queued,
-                    Err(error) => {
-                        tracing::warn!(
-                            placement_id = %placement,
-                            tenants = ids.len(),
-                            error = %error,
-                            "scheduled jobs of a placement's tenants wait"
-                        );
-                        waiting += ids.len();
-                    }
-                }
-            }
+            let asked: usize = chunk.iter().map(|(_, ids)| ids.len()).sum();
+            waiting += asked - written.iter().sum::<usize>();
         }
         if waiting == 0 {
             return Ok(());
@@ -327,6 +316,43 @@ impl EachTenant {
         Ok(rows.into_iter().map(|row| TenantId::from_uuid(row.id)).collect())
     }
 
+    /// [`queue_on`](Self::queue_on) for the tenants `ids` of one placement, a few per transaction; stops at the first that
+    /// fails or takes too long (logged). Returns how many tenants need no other look.
+    async fn queue_placement(
+        &self,
+        placement: PlacementId,
+        ids: &[TenantId],
+        schedule: (&Schedule, &'static str),
+        page: &Page,
+        begun: Instant,
+    ) -> usize {
+        let wait = self.registry.control_config().map_or(LONGEST_WAIT, |config| config.wait);
+        let limit = std::cmp::min(wait, LONGEST_WAIT) + WRITE_LIMIT;
+        let mut done = 0;
+        for some in ids.chunks(PER_TRANSACTION) {
+            if begun.elapsed() > PAGE_BUDGET {
+                break;
+            }
+            let work = self.queue_on(placement, some, schedule, page);
+            let written = tokio::time::timeout(limit, work).await.unwrap_or_else(|_| {
+                Err(Error::internal("the placement's database did not answer in time"))
+            });
+            match written {
+                Ok(written) => done += written,
+                Err(error) => {
+                    tracing::warn!(
+                        placement_id = %placement,
+                        tenants = ids.len() - done,
+                        error = %error,
+                        "scheduled jobs of a placement's tenants wait"
+                    );
+                    break;
+                }
+            }
+        }
+        done
+    }
+
     /// Puts the job of the turn on the queue of each of `ids` that is still active on `placement`; returns how many of
     /// them need no other look.
     async fn queue_on(
@@ -335,7 +361,6 @@ impl EachTenant {
         ids: &[TenantId],
         (schedule, module): (&Schedule, &'static str),
         page: &Page,
-        started: Timestamp,
     ) -> Result<usize, Error> {
         // Vòng của worker vừa thấy placement này hỏng: khỏi chờ hết giờ mở kết nối cho từng placement hỏng.
         if self.registry.is_failing(placement) {
@@ -356,6 +381,7 @@ impl EachTenant {
         }
         let queue = JobQueue::new(module);
         let now = Timestamp::now();
+        let started = Timestamp::from_unix_seconds(page.at).unwrap_or(now);
         let transaction = database.begin_write().await?;
         let key = slot_key(&page.schedule, &page.turn);
         for tenant in &there {
@@ -430,6 +456,7 @@ mod tests {
             attempts: 1,
             max_attempts: 10,
             unique_key: None,
+            last_error: None,
             traceparent: None,
         };
         let payload = page.to_payload().unwrap().to_string();
@@ -454,6 +481,7 @@ mod tests {
             attempts,
             max_attempts: 10,
             unique_key: key.map(str::to_owned),
+            last_error: None,
             traceparent: None,
         };
         let old = Some("schedule:demo.daily:2026-12-23");
@@ -461,6 +489,15 @@ mod tests {
         assert!(over(job(tenant(1), "demo.work", old, 1)));
         // Đang thử lại, lượt hiện tại, job module tự xếp, job loại khác, job của cả database: chạy như thường.
         assert!(!over(job(tenant(1), "demo.work", old, 2)));
+        let retried = ClaimedJob {
+            last_error: Some("failed".to_owned()),
+            ..job(tenant(1), "demo.work", old, 1)
+        };
+        assert!(!over(retried), "an operator retried it");
+        // Giờ của lịch vừa dời muộn hơn: job của ngày mai theo cách tính mới vẫn phải chạy.
+        assert!(!over(job(tenant(1), "demo.work", Some("schedule:demo.daily:2026-12-25"), 1)));
+        // Lịch từng là "mỗi N giây": khoá dạng khác, không so được.
+        assert!(!over(job(tenant(1), "demo.work", Some("schedule:demo.daily:12"), 1)));
         assert!(!over(job(tenant(1), "demo.work", Some("schedule:demo.daily:2026-12-24"), 1)));
         assert!(!over(job(tenant(1), "demo.work", Some("mine"), 1)));
         assert!(!over(job(tenant(1), "demo.work", None, 1)));

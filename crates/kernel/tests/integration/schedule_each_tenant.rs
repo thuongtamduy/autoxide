@@ -591,6 +591,42 @@ async fn viec_chua_chay_cua_luot_truoc_nhuong_cho_luot_sau() {
     .unwrap();
 }
 
+/// Dời giờ của lịch giữa lúc job đã xếp chưa chạy hết: lượt "hiện tại" theo giờ mới lùi về hôm trước, nhưng job của ngày mới
+/// vẫn chạy, đúng một lần.
+#[tokio::test]
+async fn doi_gio_cua_lich_khong_mat_luot() {
+    TestDatabase::run(async |test| {
+        let ran = Ran::default();
+        let window = Duration::from_secs(1800);
+        let app = app(test, &ran, midnight().spread_over(window)).await;
+        // Lượt ngày 10 (chỉ khách nền tảng có từ trước) làm xong trước đã.
+        work(&app).await;
+        test.clock().advance(Span::from_hours(1));
+        work(&app).await;
+        test.clock().set(at(NEXT_MIDNIGHT));
+        app.modules().worker(50).unwrap().run_once().await.unwrap();
+        ran.take();
+        let two = Schedule::daily("shop.close", KIND, "02:00", "Asia/Ho_Chi_Minh");
+        let next = TestApp::builder(test)
+            .setting("AUTOXIDE_TENANCY_CACHE_SECONDS", "1")
+            .module(Shop::new(&ran, two.for_each_tenant()))
+            .multi_tenant()
+            .build()
+            .await
+            .unwrap();
+        test.clock().advance(Span::from_hours(1));
+        work(&next).await;
+        let counts = ran.take();
+        assert!(counts.len() >= 3 && counts.values().all(|count| *count == 1), "{counts:?}");
+        test.clock().advance(Span::from_hours(3));
+        work(&next).await;
+        assert!(ran.take().is_empty(), "the same date, already done");
+        drop(app);
+    })
+    .await
+    .unwrap();
+}
+
 /// Chế độ một khách: khách mặc định, cùng luật.
 #[tokio::test]
 async fn che_do_mot_khach() {

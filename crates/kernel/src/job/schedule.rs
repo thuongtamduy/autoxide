@@ -120,7 +120,8 @@ impl Schedule {
     /// - Tenants are queued in batches, not in one go; [`spread_over`](Self::spread_over) spreads the runs too.
     ///
     /// Each tenant has at most one job per turn, however many servers run; one of an earlier turn that never ran (the
-    /// servers were down, the plan held it back) does not run any more. A split leaves a waiting job with the source
+    /// servers were down, the plan held it back) does not run any more. A runner that puts its
+    /// job off (`Deferred`) past the end of the turn leaves the work to the next one. A split leaves a waiting job with the source
     /// tenant and a merge takes it to the receiving one, unless `Manifest::relocation` says otherwise for the kind.
     #[must_use]
     pub const fn for_each_tenant(mut self) -> Self {
@@ -208,6 +209,24 @@ impl Schedule {
             }
             Some(Daily::At { time, zone }) => daily_slot(*time, zone, now),
             Some(Daily::Invalid(_)) => None,
+        }
+    }
+}
+
+impl Schedule {
+    /// Whether turn `turn` (a [`Slot::key`]) came before the one `now` falls in. `false` when they cannot be compared: a
+    /// key from before the schedule changed between an interval and a daily time.
+    // Chỉ "cũ hơn", không phải "khác": lịch vừa dời giờ muộn hơn thì lượt hiện tại lùi một ngày, còn job đã xếp của ngày mới
+    // vẫn phải chạy (khoá của ngày đó đã có nên không ai xếp lại).
+    pub(super) fn is_earlier(&self, turn: &str, now: Timestamp) -> bool {
+        let Some(current) = self.slot(now) else { return false };
+        fn older<T: std::str::FromStr + Ord>(turn: &str, current: &str) -> bool {
+            matches!((turn.parse::<T>(), current.parse::<T>()), (Ok(turn), Ok(current)) if turn < current)
+        }
+        if self.daily.is_some() {
+            older::<Date>(turn, &current.key)
+        } else {
+            older::<i64>(turn, &current.key)
         }
     }
 }

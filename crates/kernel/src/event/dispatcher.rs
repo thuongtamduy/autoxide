@@ -406,16 +406,18 @@ impl Dispatcher {
             .await;
             let withheld: &[&str] = if kept { &[subscriber] } else { &[] };
             let owed = self.catch_ups.owed(withheld, &off, &subscribed);
+            if !matches!(outcome, Ok(Ok(()))) {
+                // Gói giữ lại một phần, phần khác hỏng: ghi nợ ngay, vì lần này có thể là lần cuối trước dead-letter.
+                for (module, kind) in &owed {
+                    let tenant = event.tenant.id();
+                    crate::job::catch_up::queue(database.write(), module, kind, tenant).await?;
+                }
+            }
             match outcome {
                 Ok(Ok(())) => {
                     deliveries::mark_done(database, retry.id, event.tenant.id(), &owed).await?;
                 }
                 Ok(Err(error)) => {
-                    // Gói giữ lại một phần, phần khác lỗi: ghi nợ ngay, vì lần này có thể là lần cuối trước dead-letter.
-                    for (module, kind) in &owed {
-                        let tenant = event.tenant.id();
-                        crate::job::catch_up::queue(database.write(), module, kind, tenant).await?;
-                    }
                     deliveries::mark_failed(database, &retry, &event.name, &describe(&error))
                         .await?;
                 }
