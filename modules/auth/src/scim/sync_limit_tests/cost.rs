@@ -7,9 +7,12 @@ use super::*;
 const SMALL: usize = 5;
 const LARGE: usize = 25;
 
-/// Trần số câu cho một người thêm vào mỗi việc. Trước khi đọc theo lô: 44 khi cấp role (cộng 6 transaction).
-const PER_GRANT: usize = 18;
-const PER_REVOKE: usize = 19;
+/// Trần số câu cho một người thêm vào mỗi việc. Trước khi đọc theo lô: 44 khi cấp role (cộng 6 transaction). Ba câu của
+/// lần cấp là để đúng khi có việc chạy song song, không gộp được: khoá gốc rồi khoá nhánh của nút (nút ngừng hoạt động
+/// không nhận role), và đổi phiên bản của tài khoản (`If-Match` thấy lần cấp này).
+const PER_GRANT: usize = 21;
+/// Một câu là đổi phiên bản của tài khoản, như lần cấp.
+const PER_REVOKE: usize = 20;
 const PER_REFUSED: usize = 1;
 const PER_UNCHANGED: usize = 6;
 

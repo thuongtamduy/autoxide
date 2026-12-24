@@ -118,6 +118,12 @@ pub(crate) async fn is_emergency(tenant: &TenantContext, user_id: Uuid) -> Resul
         .await
 }
 
+/// Bỏ dấu của người `user_id` vừa bị xoá, trong `transaction` của lệnh xoá.
+pub(crate) async fn forget_user_in(transaction: &TenantTx, user_id: Uuid) -> Result<(), Error> {
+    transaction.delete::<EmergencyRow>().filter(EmergencyRow::USER_ID.eq(user_id)).exec().await?;
+    Ok(())
+}
+
 /// Người `user_id` giữ role `admin` dựng sẵn ở nút gốc.
 async fn holds_admin(
     transaction: &TenantTx,

@@ -249,7 +249,8 @@ pub async fn link_identity(
 ) -> Result<crate::oidc::identity::Identity, autoxide_kernel::error::Error> {
     let transaction = tenant.db().begin_write().await?;
     let linked =
-        crate::oidc::identity::insert(&transaction, tenant, user_id, provider_id, external).await?;
+        crate::oidc::identity::insert(&transaction, tenant, user_id, provider_id, external, true)
+            .await?;
     transaction.commit().await?;
     Ok(linked)
 }
@@ -289,7 +290,7 @@ pub async fn send_resets(services: &Services) {
 // Job loại `kind` chưa xong (id, payload), theo thứ tự xếp hàng.
 async fn pending_jobs(services: &Services, kind: &str) -> Vec<(uuid::Uuid, String)> {
     autoxide_testkit::all_tenants(&services.database)
-        .read()
+        .read_latest()
         .sql(
             "SELECT id, payload FROM auth_jobs WHERE kind = :kind AND completed_at IS NULL \
              ORDER BY id",

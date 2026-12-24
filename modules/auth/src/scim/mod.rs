@@ -60,6 +60,7 @@ use self::entity::{ScimMemberRow, ScimUserRow};
 pub(crate) use self::mappings::{GroupMapping, GroupSummary, UnmappedGroups};
 pub(crate) use self::token::{
     CreatedScimToken, CreatorStatus, NewScimToken, ScimToken, TOKEN_MAX_DAYS, revoke_created_by_in,
+    token_snapshot,
 };
 use crate::user::UserService;
 

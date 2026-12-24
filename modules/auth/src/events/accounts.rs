@@ -542,8 +542,8 @@ pub(crate) struct UpdatedOidcProvider {
     pub provider: OidcProviderSnapshot,
     /// Whether the client secret was replaced (never the secret itself).
     pub secret_changed: bool,
-    /// Present (always `null`) only when the person who configured the provider lost that role because their
-    /// account was locked or recovered.
+    /// Present only when the person who answers for `issuer` and `client_id` changed: who does now; `null` when that
+    /// person's account was locked, recovered or deleted.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub configured_by: Option<Option<Uuid>>,
     /// Present only when `issuer` or `client_id` changed: how many account links to the provider were removed with
@@ -572,6 +572,23 @@ pub(crate) struct ScimTokenCreated(pub Change<ScimTokenSnapshot>);
 /// Payload of `auth.scim_token_revoked`: `before` is the revoked token.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct ScimTokenRevoked(pub Change<ScimTokenSnapshot>);
+
+/// Payload of `auth.scim_token_expiring`: `after` is the token that is about to stop working.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct ScimTokenExpiring {
+    pub after: ExpiringScimToken,
+}
+
+/// A SCIM token that stops working soon.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct ExpiringScimToken {
+    #[serde(flatten)]
+    pub token: ScimTokenSnapshot,
+    /// Who created it.
+    pub created_by: Uuid,
+    /// When the token stops working.
+    pub expires_at: Timestamp,
+}
 
 /// Payload of `auth.scim_group_created`.
 #[derive(Debug, Serialize, Schema)]

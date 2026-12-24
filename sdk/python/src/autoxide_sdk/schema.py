@@ -3798,6 +3798,10 @@ class GuardrailResponse(TypedDict):
     #: Who set it last, and when.
     updated_by: str
 
+    #: Version of the guardrail: the tenant that set it sends it as it is in `If-Match` (MCP: `version`) when changing or
+    #: removing it.
+    version: str
+
 
 class Health(TypedDict):
     """Health of the service."""
@@ -3834,6 +3838,11 @@ class Home(TypedDict):
 
 class IdentityResponse(TypedDict):
     """A sign-in with an outside provider linked to your account."""
+
+    #: `true`: you linked it yourself, and it always signs you in. `false`: it was linked by email or came with the
+    #: account, and stops signing you in when your permissions grow beyond those of the person who answers for the
+    #: provider; link it again from your account to make it yours.
+    by_owner: bool
 
     created_at: str
 
@@ -6530,6 +6539,10 @@ class PhoneResponse(TypedDict):
     #: administrator); `null` when there is none.
     verified_by: NotRequired[str | None]
 
+    #: Version of the record: an administrator sends it as it is in `If-Match` (MCP: `version`) when changing or removing
+    #: the number. `null`: there is no record yet (`If-None-Match: *`).
+    version: NotRequired[str | None]
+
 
 class Placement(TypedDict):
     """Where tenants' data is kept: one database. Connection URLs are never shown."""
@@ -6741,6 +6754,10 @@ class ProviderPatch(TypedDict):
     #: removes it (`oidc` public clients).
     client_secret: NotRequired[str | None]
 
+    #: `true`: you checked the stored `issuer` and `client_id` and answer for them from now on (needs `If-Match`). Setting
+    #: `issuer` or `client_id` to something else makes you answer for the new ones without it.
+    confirm_source: NotRequired[bool]
+
     default_org_id: NotRequired[str | None]
 
     default_role_id: NotRequired[str | None]
@@ -6818,6 +6835,11 @@ class ProviderResponse(TypedDict):
     allowed_email_domains: NotRequired[list[str] | None]
 
     client_id: str
+
+    #: Who answers for `issuer` and `client_id`: the person who set them, or confirmed them last (`confirm_source`).
+    #: `null`: nobody now. Accounts linked by email or created by the provider open only while this person has every
+    #: permission of the account.
+    configured_by: NotRequired[str | None]
 
     created_at: str
 

@@ -10,6 +10,10 @@ use autoxide_testkit::TestDatabase;
 use crate::api::{TenantAdmins as _, Users as _, VerifiedPhones as _};
 use crate::user::{NewUser, UserChanges};
 
+/// Không nêu đã thấy bản nào.
+const MISSING: autoxide_kernel::unstable::version::Precondition =
+    autoxide_kernel::unstable::version::Precondition::Missing;
+
 const NUMBER: &str = "+84912345678";
 
 #[tokio::test]
@@ -48,14 +52,14 @@ async fn users_admins_va_so_dien_thoai_doc_ban_moi_nhat() {
             Some(Arc::new(autoxide_testkit::FakeSmsSender::new())),
             None,
         );
-        phones.set_verified(tenant, Actor::system(), ada, NUMBER).await.unwrap();
+        phones.set_verified(tenant, Actor::system(), ada, NUMBER, MISSING).await.unwrap();
         assert!(services.users.admins(tenant).await.unwrap().iter().any(|user| user.id == bob));
 
         // Từ đây bản đọc (`read()`) dừng ở trạng thái này; mọi thay đổi sau chỉ thấy qua bản mới nhất.
         test.freeze_reads(&services.database).await.unwrap();
         let lock = UserChanges { disabled: Some(true), ..Default::default() };
         services.users.update(tenant, Actor::system(), ada, lock, None).await.unwrap();
-        phones.remove(tenant, Actor::system(), ada, "user").await.unwrap();
+        phones.remove(tenant, Actor::system(), ada, "user", MISSING).await.unwrap();
         services.roles.set_user_roles(tenant, Actor::system(), bob, Vec::new()).await.unwrap();
 
         // Bản sao trễ thật: đường đọc thường (`read()`) vẫn thấy tài khoản còn hoạt động.

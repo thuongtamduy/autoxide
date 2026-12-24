@@ -727,3 +727,4 @@ mod identity_source;
 mod link_session;
 mod providers;
 mod read_only;
+mod vouching;

@@ -1,10 +1,11 @@
-//! Vai "người cấu hình" của nhà cung cấp đăng nhập ngoài: nhà cung cấp chỉ tự gộp vào tài khoản có sẵn, hay trao role
-//! mặc định, trong giới hạn quyền LÂU DÀI hiện tại của người đã cấu hình nó.
+//! Vai "người cấu hình" của nhà cung cấp đăng nhập ngoài: người đã đặt nơi phát danh tính của nó (`issuer`, `client_id`) hay
+//! xác nhận rõ ràng nơi đó. Nhà cung cấp chỉ tự gộp vào tài khoản có sẵn, mở tài khoản bằng liên kết tự gộp, hay trao role
+//! mặc định, trong giới hạn quyền LÂU DÀI hiện tại của người đó.
 
 use autoxide_kernel::access::{Principal, Realm};
 use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::tenancy::{OrgTree, TenantContext};
 use uuid::Uuid;
 
 use super::OidcService;
@@ -26,22 +27,49 @@ pub(super) async fn lock_configurer(
 }
 
 impl OidcService {
-    /// Người cấu hình nhà cung cấp `provider` có mọi permission của tài khoản `user` không. Người
-    /// mua không có permission; tài khoản nhân sự không có permission nào thì luôn được.
+    /// Người cấu hình nhà cung cấp `provider` có mọi quyền của tài khoản `user` không: quyền ở khách này (tính cả role chỉ đủ
+    /// điều kiện, role chờ MFA) và quyền vào khách khác (uỷ quyền theo role đang giữ, lần cấp hỗ trợ còn hạn). Người mua không
+    /// có permission; tài khoản nhân sự không giữ role nào cho quyền gì thì luôn được.
     pub(super) async fn configurer_covers(
         &self,
         tenant: &TenantContext,
         provider: &Provider,
         user: &crate::api::User,
     ) -> Result<bool, Error> {
-        if user.realm == Realm::EndUser {
+        // Người bảo lãnh nơi phát mở tài khoản của chính mình: không ai khác bị ảnh hưởng.
+        if user.realm == Realm::EndUser || provider.configured_by == Some(user.id) {
             return Ok(true);
         }
-        // Bản vừa commit cho mọi phần đọc dẫn tới quyết định gộp tài khoản (một lần ghi): bản sao trễ có thể chưa thấy
+        // Bản vừa commit cho mọi phần đọc dẫn tới quyết định gộp tài khoản hay mở phiên: bản sao trễ có thể chưa thấy
         // role vừa gán cho tài khoản đích, hay phạm vi / role vừa đổi.
         let latest = tenant.db().read_latest();
-        let target = self.roles.principal_on(&latest, tenant, user.id).await?;
-        if !target.has_all_permissions() && target.permissions().is_empty() {
+        use crate::role::entity::UserRoleRow;
+        let root = autoxide_kernel::tenancy::root_of(tenant.id()).as_uuid();
+        let mut held: Vec<(Uuid, Uuid)> = latest
+            .find::<UserRoleRow>()
+            .filter(UserRoleRow::USER_ID.eq(user.id))
+            .all()
+            .await?
+            .into_iter()
+            .map(|row| (row.org_id.unwrap_or(root), row.role_id))
+            .collect();
+        // Lần cấp hỗ trợ trao role của khách nền tảng cho đúng người này, dù họ không giữ role đó.
+        if tenant.is_platform() {
+            held.extend(
+                crate::support::live_roles(&latest, user.id)
+                    .await?
+                    .into_iter()
+                    .map(|id| (root, id)),
+            );
+        }
+        // Role không cấp gì (kể cả role chỉ cấm) thì không có gì để bao. Xét từng role, không xét tổng: role bị role khác cấm
+        // hết ở khách này vẫn có thể mở quyền ở khách con.
+        let ids: Vec<Uuid> = held.iter().map(|(_, role)| *role).collect();
+        let grants = crate::role::role_grants(tenant, &ids).await?;
+        held.retain(|(_, role)| {
+            grants.get(role).is_some_and(|(all, rules)| *all || !rules.grants.is_empty())
+        });
+        if held.is_empty() {
             return Ok(true);
         }
         let Some(configured_by) = provider.configured_by else { return Ok(false) };
@@ -49,7 +77,7 @@ impl OidcService {
             return Ok(false);
         };
         // Người cấu hình phải còn hoạt động, là nhân sự và CÒN `auth.oidc.manage` lúc dùng: mất quyền
-        // quản lý nhà cung cấp thì nhà cung cấp không tự gộp vào tài khoản có quyền nào.
+        // quản lý nhà cung cấp thì nhà cung cấp không tự mở tài khoản có quyền nào.
         if !by.is_active()
             || by.realm != Realm::Staff
             || !actor.has(&crate::permissions::OIDC_MANAGE)
@@ -60,19 +88,10 @@ impl OidcService {
         // không "bao" người có nó ở cả khách. Thêm luật "giữ được" của membership như SCIM (`require_creator_covers`):
         // người cấu hình phải cấp được từng (nút, role) tài khoản đang giữ — luật đó còn kiểm role `admin` chỉ người toàn
         // quyền mới cấp được. Lệnh cấm của tài khoản đích chỉ làm nó yếu đi, không cần bao.
+        let target = self.roles.principal_on(&latest, tenant, user.id).await?;
         if !crate::role::covers_all(&latest, tenant, self.roles.catalog(), &actor, &target).await? {
             return Ok(false);
         }
-        use crate::role::entity::UserRoleRow;
-        let root = autoxide_kernel::tenancy::root_of(tenant.id()).as_uuid();
-        let held: Vec<(Uuid, Uuid)> = latest
-            .find::<UserRoleRow>()
-            .filter(UserRoleRow::USER_ID.eq(user.id))
-            .all()
-            .await?
-            .into_iter()
-            .map(|row| (row.org_id.unwrap_or(root), row.role_id))
-            .collect();
         for (org_id, role_id) in held {
             let roles = std::collections::BTreeSet::from([role_id]);
             let problems = crate::role::grant_problems(
@@ -85,7 +104,7 @@ impl OidcService {
                 &roles,
             )
             .await?;
-            // Membership ở nút / role không còn (`unknown`) không cho quyền gì: không cản việc gộp.
+            // Membership ở nút / role không còn (`unknown`) không cho quyền gì: không cản.
             if problems.iter().any(|problem| problem.code != "unknown") {
                 return Ok(false);
             }
@@ -124,8 +143,8 @@ impl OidcService {
         let refused = || {
             Error::forbidden(
                 "auth.oidc_default_role_unavailable",
-                "This sign-in provider gives new accounts a role that the person who configured it \
-                 cannot give now. Ask an administrator to save the sign-in provider's settings again.",
+                "This sign-in provider gives new accounts a role that the person who answers for it \
+                 cannot give now. Ask an administrator to confirm the provider (`confirm_source`).",
             )
         };
         let (Some(role), Some(configured_by)) = (provider.default_role_id, provider.configured_by)
@@ -156,6 +175,13 @@ impl OidcService {
             &roles,
         )
         .await?;
+        // Nút mặc định ngừng hoạt động: không tạo membership ở đó, như khi gán tay.
+        let unit = autoxide_kernel::tenancy::OrgId::from_uuid(org);
+        match OrgTree::ensure_writable_unlocked(&latest, tenant.id(), unit).await {
+            Ok(()) => {}
+            Err(error) if error.code() == "org_frozen" => return Err(refused()),
+            Err(error) => return Err(error),
+        }
         if !problems.is_empty() {
             tracing::info!(provider_id = %provider.id, "sign-up refused: configurer cannot give the default role");
             return Err(refused());

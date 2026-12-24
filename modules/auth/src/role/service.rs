@@ -118,6 +118,10 @@ pub(crate) struct MembershipRow {
     pub role_name: String,
     /// Membership ở một nút trên nút đang hỏi.
     pub inherited: bool,
+    /// Chỉ đủ điều kiện: có hiệu lực trong lần kích hoạt.
+    pub eligible: bool,
+    /// Có điều kiện theo ngữ cảnh (dải IP, khung giờ).
+    pub conditional: bool,
     pub created_at: Timestamp,
 }
 
@@ -462,18 +466,20 @@ impl RoleService {
         actor: Actor,
         id: Uuid,
     ) -> Result<(), Error> {
-        self.delete_checked(tenant, actor, None, id).await
+        self.delete_checked(tenant, actor, None, id, None).await
     }
 
     /// Như `delete` (đường chỉ có trong test), do `principal` làm (REST, MCP): xoá role là gỡ nó khỏi mọi người giữ —
-    /// cùng luật với gỡ role khỏi một người (`grantable`, kể cả permission cấm).
+    /// cùng luật với gỡ role khỏi một người (`grantable`, kể cả permission cấm). `expected`: phiên bản (`updated_at`) người
+    /// gọi đã đọc; khác thì 412.
     pub(crate) async fn delete_as(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
+        expected: Option<Timestamp>,
     ) -> Result<(), Error> {
-        self.delete_checked(tenant, Actor::from(principal), Some(principal), id).await
+        self.delete_checked(tenant, Actor::from(principal), Some(principal), id, expected).await
     }
 
     async fn delete_checked(
@@ -482,6 +488,7 @@ impl RoleService {
         actor: Actor,
         authority: Option<&Principal>,
         id: Uuid,
+        expected: Option<Timestamp>,
     ) -> Result<(), Error> {
         let transaction = tenant.db().begin_write().await?;
         // Cùng thứ tự khoá với `update_checked`: role toàn quyền, rồi dòng role này, rồi membership (xoá theo foreign
@@ -496,6 +503,10 @@ impl RoleService {
             .ok_or_else(|| role_not_found(id))?;
         if current.all_permissions {
             return Err(builtin_role());
+        }
+        if expected.is_some_and(|expected| expected != current.updated_at) {
+            transaction.rollback().await?;
+            return Err(autoxide_kernel::version::changed());
         }
         if let Some(authority) = authority {
             let take = [(root_of(tenant.id()).as_uuid(), id)];

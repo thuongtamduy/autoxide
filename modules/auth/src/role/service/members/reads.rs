@@ -192,6 +192,8 @@ impl RoleService {
                 role_id: row.role_id,
                 role_name: names.get(&row.role_id).cloned().unwrap_or_default(),
                 inherited: filter.org_id.is_some_and(|wanted| wanted != org_id),
+                eligible: row.eligible,
+                conditional: Conditions::from_stored(row.conditions.as_deref()).is_some(),
                 created_at: row.created_at,
             }
         }))

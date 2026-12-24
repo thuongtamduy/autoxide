@@ -813,6 +813,7 @@ class Operations:
         self,
         id: str,
         *,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> dict[str, Any] | None:
         """`DELETE /api/v1/auth/end-users/{id}`: Delete an end-user account and everything it owns.
@@ -826,7 +827,7 @@ class Operations:
         """
         return cast(
             'dict[str, Any] | None',
-            self._call('delete', '/api/v1/auth/end-users/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+            self._call('delete', '/api/v1/auth/end-users/{id}', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}),
         )
 
     def auth_delete_my_identity(
@@ -849,6 +850,7 @@ class Operations:
         self,
         id: str,
         *,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> dict[str, Any] | None:
         """`DELETE /api/v1/auth/oidc-providers/{id}`: Remove a sign-in provider from this tenant.
@@ -860,7 +862,7 @@ class Operations:
         """
         return cast(
             'dict[str, Any] | None',
-            self._call('delete', '/api/v1/auth/oidc-providers/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+            self._call('delete', '/api/v1/auth/oidc-providers/{id}', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}),
         )
 
     def auth_delete_own_account(
@@ -902,6 +904,7 @@ class Operations:
         self,
         id: str,
         *,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> dict[str, Any] | None:
         """`DELETE /api/v1/auth/roles/{id}`: Delete a role.
@@ -913,7 +916,7 @@ class Operations:
         """
         return cast(
             'dict[str, Any] | None',
-            self._call('delete', '/api/v1/auth/roles/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+            self._call('delete', '/api/v1/auth/roles/{id}', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}),
         )
 
     def auth_delete_scim_group_mapping(
@@ -939,6 +942,7 @@ class Operations:
         self,
         id: str,
         *,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> dict[str, Any] | None:
         """`DELETE /api/v1/auth/service-accounts/{id}`: Delete a service account with its API keys and roles.
@@ -951,13 +955,14 @@ class Operations:
         """
         return cast(
             'dict[str, Any] | None',
-            self._call('delete', '/api/v1/auth/service-accounts/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+            self._call('delete', '/api/v1/auth/service-accounts/{id}', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}),
         )
 
     def auth_delete_user(
         self,
         id: str,
         *,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> dict[str, Any] | None:
         """`DELETE /api/v1/auth/users/{id}`: Delete a user account and everything it owns.
@@ -970,7 +975,7 @@ class Operations:
         """
         return cast(
             'dict[str, Any] | None',
-            self._call('delete', '/api/v1/auth/users/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+            self._call('delete', '/api/v1/auth/users/{id}', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}),
         )
 
     def auth_deny_oauth_request(
@@ -2311,6 +2316,7 @@ class Operations:
         self,
         tenant_id: str,
         *,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> dict[str, Any] | None:
         """`DELETE /api/v1/auth/guardrails/{tenant_id}`: Remove the guardrail this tenant set for a tenant below it.
@@ -2321,7 +2327,7 @@ class Operations:
         """
         return cast(
             'dict[str, Any] | None',
-            self._call('delete', '/api/v1/auth/guardrails/{tenant_id}', path_params={'tenant_id': tenant_id}, headers={'Idempotency-Key': idempotency_key}),
+            self._call('delete', '/api/v1/auth/guardrails/{tenant_id}', path_params={'tenant_id': tenant_id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}),
         )
 
     def auth_remove_phone(
@@ -2343,6 +2349,7 @@ class Operations:
         self,
         id: str,
         *,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> dict[str, Any] | None:
         """`DELETE /api/v1/auth/roles/{id}/activation`: Stop a role from being activated.
@@ -2353,7 +2360,7 @@ class Operations:
         """
         return cast(
             'dict[str, Any] | None',
-            self._call('delete', '/api/v1/auth/roles/{id}/activation', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+            self._call('delete', '/api/v1/auth/roles/{id}/activation', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}),
         )
 
     def auth_remove_user_identity_verification(
@@ -2421,6 +2428,7 @@ class Operations:
         self,
         id: str,
         *,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> dict[str, Any] | None:
         """`DELETE /api/v1/auth/users/{id}/phone`: Remove a user's phone number.
@@ -2431,7 +2439,7 @@ class Operations:
         """
         return cast(
             'dict[str, Any] | None',
-            self._call('delete', '/api/v1/auth/users/{id}/phone', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+            self._call('delete', '/api/v1/auth/users/{id}/phone', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}),
         )
 
     def auth_replace_role(
@@ -2460,6 +2468,7 @@ class Operations:
         id: str,
         *,
         body: MembershipsRequest,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> list[MembershipResponse] | dict[str, Any]:
         """`PUT /api/v1/auth/users/{id}/memberships`: Replace every organization unit a user works in, and the roles there.
@@ -2474,7 +2483,7 @@ class Operations:
         """
         return cast(
             'list[MembershipResponse] | dict[str, Any]',
-            self._call('put', '/api/v1/auth/users/{id}/memberships', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+            self._call('put', '/api/v1/auth/users/{id}/memberships', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def auth_replace_user_roles(
@@ -2482,6 +2491,7 @@ class Operations:
         id: str,
         *,
         body: UserRolesRequest,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> list[RoleResponse] | dict[str, Any]:
         """`PUT /api/v1/auth/users/{id}/roles`: Replace the roles of a user.
@@ -2494,7 +2504,7 @@ class Operations:
         """
         return cast(
             'list[RoleResponse] | dict[str, Any]',
-            self._call('put', '/api/v1/auth/users/{id}/roles', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+            self._call('put', '/api/v1/auth/users/{id}/roles', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def auth_report_email_change(
@@ -3088,8 +3098,10 @@ class Operations:
         tenant_id: str,
         *,
         body: GuardrailRequest,
+        if_match: str | None = None,
+        if_none_match: str | None = None,
         idempotency_key: str | None = None,
-    ) -> GuardrailResponse | dict[str, Any]:
+    ) -> GuardrailResponse | dict[str, Any] | NotModified:
         """`PUT /api/v1/auth/guardrails/{tenant_id}`: Set the most permissions a tenant below this one can use.
 
         Requires `auth.guardrails.manage`, from this tenant's own accounts (not while working in another
@@ -3103,8 +3115,8 @@ class Operations:
         An AI agent's call waits for a person's approval (202, see `x-approval`).
         """
         return cast(
-            'GuardrailResponse | dict[str, Any]',
-            self._call('put', '/api/v1/auth/guardrails/{tenant_id}', path_params={'tenant_id': tenant_id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+            'GuardrailResponse | dict[str, Any] | NotModified',
+            self._call('put', '/api/v1/auth/guardrails/{tenant_id}', path_params={'tenant_id': tenant_id}, headers={'If-Match': if_match, 'If-None-Match': if_none_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def auth_set_role_activation_rule(
@@ -3112,8 +3124,10 @@ class Operations:
         id: str,
         *,
         body: ActivationRuleRequest,
+        if_match: str | None = None,
+        if_none_match: str | None = None,
         idempotency_key: str | None = None,
-    ) -> ActivationRuleResponse | dict[str, Any]:
+    ) -> ActivationRuleResponse | dict[str, Any] | NotModified:
         """`PUT /api/v1/auth/roles/{id}/activation`: Let a role be activated just in time.
 
         Requires `auth.roles.manage`, and you must be able to give the role. Users made eligible for it
@@ -3121,8 +3135,8 @@ class Operations:
         activate it. Emits `auth.role_activation_rule_set`.
         """
         return cast(
-            'ActivationRuleResponse | dict[str, Any]',
-            self._call('put', '/api/v1/auth/roles/{id}/activation', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+            'ActivationRuleResponse | dict[str, Any] | NotModified',
+            self._call('put', '/api/v1/auth/roles/{id}/activation', path_params={'id': id}, headers={'If-Match': if_match, 'If-None-Match': if_none_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def auth_set_support_access_mode(
@@ -3167,8 +3181,10 @@ class Operations:
         id: str,
         *,
         body: PhoneRequest,
+        if_match: str | None = None,
+        if_none_match: str | None = None,
         idempotency_key: str | None = None,
-    ) -> PhoneResponse | dict[str, Any]:
+    ) -> PhoneResponse | dict[str, Any] | NotModified:
         """`PUT /api/v1/auth/users/{id}/phone`: Set a user's verified phone number.
 
         Requires `auth.users.manage`, and every permission the user has (you cannot act on someone with more power than
@@ -3178,8 +3194,8 @@ class Operations:
         themselves keeps it so (`verified_by: sms`) and records no event. An AI agent's call waits for a person's approval (202, see `x-approval`).
         """
         return cast(
-            'PhoneResponse | dict[str, Any]',
-            self._call('put', '/api/v1/auth/users/{id}/phone', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+            'PhoneResponse | dict[str, Any] | NotModified',
+            self._call('put', '/api/v1/auth/users/{id}/phone', path_params={'id': id}, headers={'If-Match': if_match, 'If-None-Match': if_none_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def auth_start_identity_link(
@@ -3306,6 +3322,7 @@ class Operations:
         id: str,
         *,
         body: UpdateEndUserRequest,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> EndUserResponse:
         """`PATCH /api/v1/auth/end-users/{id}`: Rename, disable or enable an end-user account.
@@ -3315,7 +3332,7 @@ class Operations:
         """
         return cast(
             'EndUserResponse',
-            self._call('patch', '/api/v1/auth/end-users/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+            self._call('patch', '/api/v1/auth/end-users/{id}', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def auth_update_me(
@@ -3341,6 +3358,7 @@ class Operations:
         id: str,
         *,
         body: ProviderPatch,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> ProviderResponse:
         """`PATCH /api/v1/auth/oidc-providers/{id}`: Change a sign-in provider of this tenant.
@@ -3353,10 +3371,14 @@ class Operations:
         account link to the provider (`removed_links` in the answer) and ends sign-ins in progress: people are linked
         again as at a first sign-in, and those who signed in only with it may have to reset their password by email (not
         possible for staff while `auth.sso_only` is on). To move without a gap, add a second provider first.
+
+        `configured_by` is the person who answers for `issuer` and `client_id`. When that is not you, renaming the provider,
+        replacing its secret, turning `allow_signup` off or turning the provider off keeps them; any other change needs
+        `confirm_source: true`, which makes it you.
         """
         return cast(
             'ProviderResponse',
-            self._call('patch', '/api/v1/auth/oidc-providers/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+            self._call('patch', '/api/v1/auth/oidc-providers/{id}', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def auth_update_service_account(

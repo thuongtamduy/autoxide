@@ -162,17 +162,19 @@ impl ServiceAccounts<'_> {
         self.users.update(tenant, Actor::from(principal), id, changes, expected).await
     }
 
-    /// Xoá hẳn tài khoản dịch vụ `id` cùng API key, role của nó. Chỉ người bao trùm mọi quyền của nó.
+    /// Xoá hẳn tài khoản dịch vụ `id` cùng API key, role của nó. Chỉ người bao trùm mọi quyền của nó. `expected`: như
+    /// [`update`](Self::update).
     pub(crate) async fn delete(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
+        expected: Option<Timestamp>,
     ) -> Result<(), Error> {
         principal.require(&SERVICE_ACCOUNTS_MANAGE)?;
         find(tenant, id).await?;
         self.roles.require_covers(tenant, principal, id).await?;
-        self.users.delete_account(tenant, Actor::from(principal), id, SERVICE).await
+        self.users.delete_account(tenant, Actor::from(principal), id, SERVICE, expected).await
     }
 }
 

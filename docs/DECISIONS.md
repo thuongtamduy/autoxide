@@ -170,6 +170,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Số liệu tổng quan của module nền** (24/12/2026, do AI chọn): `privacy` (yêu cầu, sự cố chưa đóng), `organizations` (đơn vị chờ
   duyệt), `auth` (API key chờ duyệt), `notes` (ví dụ). Không cần: `address` (danh mục), `audit` (sổ ghi), `idempotency`
   (bảng kỹ thuật), `mail` và `webhooks` (hàng đợi chờ máy, không chờ người). `files`, `notifications`: chưa xét.
+- **Nhập / xuất của `auth`:** xuất thành viên + role + đơn vị (`auth.members`, `modules/auth/src/member_export.rs`, đòi
+  `auth.read_personal`). Nhập lời mời bằng CSV: chưa có, chờ chủ dự án.
 - **Phủ AI là việc bắt buộc khi làm module; bật là quyền của từng khách** (chủ dự án, 24/12/2026). Khách chưa bật thì phần AI
   nằm yên, mọi việc khác của module chạy đủ. Khách bật và gắn tài khoản của mình là dùng được ngay, cả với dữ liệu đã có,
   không phải viết thêm code. Có test cho cả hai trạng thái, và cho lúc nhà cung cấp lỗi (việc chính không hỏng theo).
@@ -2033,8 +2035,17 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   không bao giờ `none` / `HS*`; gọi qua bộ lọc SSRF. `bind_browser` mặc định bật (callback phải gửi `browser_secret`);
   client không mang được secret thì gửi `false` rõ ràng. `private_key_jwt` để sau 1.x.
 - **Liên kết theo email** chỉ khi email đã xác minh ở CẢ nhà cung cấp lẫn Autoxide, VÀ tài khoản là người mua / không
-  permission / được người cấu hình nhà cung cấp bao trùm quyền; email chưa xác minh không tạo tài khoản. Vì: chặn chiếm
+  permission / được người bảo lãnh nhà cung cấp bao trùm quyền; email chưa xác minh không tạo tài khoản. Vì: chặn chiếm
   tài khoản dựng sẵn và tự nâng quyền qua nhà cung cấp.
+- **Liên kết tự gộp xét lại ở mỗi lần đăng nhập** (`auth_identity.by_owner = false`: gộp theo email, hay tài khoản do
+  nhà cung cấp tạo): người bảo lãnh phải còn bao trùm mọi role tài khoản đang giữ (cả role chờ kích hoạt, lần cấp hỗ
+  trợ), không thì 409 `auth.oidc_link_required`. Liên kết chủ tài khoản tự gắn (`by_owner = true`) không xét. Vì: tài khoản lên
+  quyền sau khi gộp thì điều kiện lúc gộp không còn đúng; xét lúc đăng nhập phủ mọi đường lên quyền ở một chỗ.
+  Giới hạn: liên kết có trước cột này tính là tự gộp.
+- **Người bảo lãnh nhà cung cấp OIDC** (`configured_by`) là người đặt `issuer` / `client_id`, hay người xác nhận rõ
+  (`confirm_source`, đòi `If-Match` đúng phiên bản). Sửa trường khác không đổi người bảo lãnh; sửa làm mở rộng thêm mà
+  không phải người bảo lãnh thì phải xác nhận. Người bảo lãnh rời đi thì tài khoản có quyền gắn bằng liên kết tự gộp
+  không vào được bằng SSO tới khi có người xác nhận (khách bật `auth.sso_only` cần tài khoản khẩn cấp cho lúc đó).
 - **Liên kết gắn với nơi phát danh tính** (`issuer` + `client_id` lúc tạo; `modules/auth/src/oidc/source.rs`): đổi một
   trong hai thì mọi liên kết của nhà cung cấp bị gỡ trong cùng transaction, lượt đang dở hết hiệu lực; response và event
   nêu số liên kết đã gỡ. Tự liên kết / tự đăng ký còn đòi cả dòng nhà cung cấp chưa đổi từ lúc callback đọc nó. Đổi `issuer` phải gửi lại `client_secret`. Vì: `sub` chỉ có nghĩa ở nơi đã phát nó. Đổi lại: đổi
@@ -2050,6 +2061,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: phiên đang mở và API key, client OAuth đã duyệt vẫn chạy tới khi hết hạn / bị thu hồi; lượt chờ mã MFA mở
   ngay trước lúc bật chính sách vẫn hoàn tất được trong hạn của nó (vài phút); tắt IdP mà chưa đánh dấu tài khoản khẩn
   cấp thì chỉ người vận hành (CLI) gỡ được.
+- **Đơn vị đã ngừng không nhận role mới**, bằng đường nào cũng vậy: gán tay, role mặc định của OIDC, luật ánh xạ SCIM.
+  Lưu cấu hình trỏ vào đó: 403 `org_frozen`; lúc đồng bộ SCIM thì bỏ qua, role đã có giữ nguyên.
+  Giới hạn: đơn vị mở lại thì role SCIM bị bỏ qua chỉ được thêm ở lần đồng bộ kế.
+- **Báo trước khi hết hạn** (job `auth.expiry_notices`): key của tài khoản dịch vụ và token SCIM ra event
+  `auth.api_key_expiring` / `auth.scim_token_expiring` một lần, trước 14 ngày (nửa đời nếu sống dưới 28 ngày). Key của
+  người không báo: họ thấy hạn ở màn hình của mình, còn key dịch vụ và token SCIM hỏng thì hỏng cả hệ thống nối vào.
 - **SCIM 2.0** với token riêng `axscim1_…`; lệch envelope chung có chủ đích (`application/scim+json`, OFFSET, lỗi SCIM)
   để tương thích Entra / Okta. SCIM không bao giờ ghi mật khẩu, MFA, passkey.
 - **SCIM không mạnh hơn người chịu trách nhiệm:** token mạnh đúng bằng quyền HIỆN TẠI của người tạo; luật nhóm chỉ cấp

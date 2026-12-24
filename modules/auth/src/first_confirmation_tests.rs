@@ -181,7 +181,9 @@ async fn chi_dang_nhap_qua_nha_cung_cap_thi_lien_ket_con() {
         };
         let write = tenant.db().begin_write().await.unwrap();
         write.insert(provider.clone()).exec().await.unwrap();
-        crate::oidc::identity::insert(&write, tenant, id, provider.id, &external).await.unwrap();
+        crate::oidc::identity::insert(&write, tenant, id, provider.id, &external, false)
+            .await
+            .unwrap();
         write.commit().await.unwrap();
         let body = json!({"token": link(&services, id).await});
         orgs.set(tenant.id(), "auth.sso_only", json!(true));

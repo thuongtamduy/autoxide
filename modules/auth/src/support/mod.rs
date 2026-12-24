@@ -17,7 +17,7 @@
 use autoxide_kernel::time::Timestamp;
 
 use autoxide_kernel::access::{AccessPath, Grant, Principal, Realm};
-use autoxide_kernel::db::{Queries as _, Record, TenantKey};
+use autoxide_kernel::db::{Cond, Handle, InTenant, Queries as _, Record, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::tenancy::TenantDirectory;
@@ -67,6 +67,24 @@ pub(crate) struct SupportGrantRow {
 }
 
 pub(crate) type SupportGrant = SupportGrantRow;
+
+/// Role của các lần cấp hỗ trợ còn hiệu lực cho nhân sự `user_id`, đọc trên `platform` (khách nền tảng, nơi giữ dòng).
+pub(crate) async fn live_roles<H: Handle<Access = InTenant>>(
+    platform: &H,
+    user_id: Uuid,
+) -> Result<Vec<Uuid>, Error> {
+    let live = platform.find::<SupportGrantRow>().filter(live_of(user_id, Timestamp::now()));
+    Ok(live.all().await?.into_iter().map(|grant| grant.role_id).collect())
+}
+
+/// Lần cấp còn hiệu lực lúc `at` cho nhân sự `user_id`.
+fn live_of(user_id: Uuid, at: Timestamp) -> Cond<SupportGrantRow> {
+    Cond::all()
+        .with(SupportGrantRow::STAFF_USER_ID.eq(user_id))
+        .with(SupportGrantRow::REVOKED_AT.is_null())
+        .with(SupportGrantRow::STARTS_AT.lte(at))
+        .with(SupportGrantRow::EXPIRES_AT.gt(at))
+}
 
 /// Lần cấp mới.
 pub(crate) struct NewSupportGrant {
@@ -447,12 +465,7 @@ impl SupportService {
         let now = Timestamp::now();
         // Bản vừa commit: lần cấp vừa thu hồi hết hiệu lực ngay ở request kế tiếp.
         let read = platform.db().read_latest();
-        let mut select = read
-            .find::<SupportGrantRow>()
-            .filter(SupportGrantRow::STAFF_USER_ID.eq(user_id))
-            .filter(SupportGrantRow::REVOKED_AT.is_null())
-            .filter(SupportGrantRow::STARTS_AT.lte(now))
-            .filter(SupportGrantRow::EXPIRES_AT.gt(now));
+        let mut select = read.find::<SupportGrantRow>().filter(live_of(user_id, now));
         if let Some(target) = target {
             select = select.filter(SupportGrantRow::TARGET_TENANT_ID.eq(target.as_uuid()));
         }

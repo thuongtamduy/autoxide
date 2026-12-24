@@ -6,6 +6,7 @@ use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
 use super::entity::{self, UserRow};
@@ -36,19 +37,21 @@ impl UserService {
         actor: Actor,
         id: Uuid,
     ) -> Result<(), Error> {
-        self.delete_account(tenant, actor, id, entity::PERSON).await
+        self.delete_account(tenant, actor, id, entity::PERSON, None).await
     }
 
     /// Như [`delete`](Self::delete) cho tài khoản loại `kind` (`entity::PERSON` / `entity::SERVICE`). Tài khoản dịch vụ:
     /// mọi API key của nó bị thu hồi (mỗi key một event) và event `auth.service_account_deleted`, trong cùng transaction.
+    /// `expected`: phiên bản (`updated_at`) người gọi đã đọc; khác thì 412, không xoá gì.
     pub(crate) async fn delete_account(
         &self,
         tenant: &TenantContext,
         actor: Actor,
         id: Uuid,
         kind: &str,
+        expected: Option<Timestamp>,
     ) -> Result<(), Error> {
-        self.delete_unless(tenant, actor, id, kind, false).await.map(|_| ())
+        self.delete_unless(tenant, actor, id, kind, expected, false).await.map(|_| ())
     }
 
     /// Job dọn: xoá tài khoản tự đăng ký `id` CHỈ KHI, xét dưới khoá dòng trong chính transaction xoá, nó vẫn là đăng ký
@@ -59,7 +62,7 @@ impl UserService {
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<bool, Error> {
-        self.delete_unless(tenant, Actor::system(), id, entity::PERSON, true).await
+        self.delete_unless(tenant, Actor::system(), id, entity::PERSON, None, true).await
     }
 
     async fn delete_unless(
@@ -68,6 +71,7 @@ impl UserService {
         actor: Actor,
         id: Uuid,
         kind: &str,
+        expected: Option<Timestamp>,
         abandoned_only: bool,
     ) -> Result<bool, Error> {
         let transaction = tenant.db().begin_write().await?;
@@ -86,6 +90,10 @@ impl UserService {
                 });
             }
         };
+        if expected.is_some_and(|expected| expected != row.updated_at) {
+            transaction.rollback().await?;
+            return Err(autoxide_kernel::version::changed());
+        }
         if abandoned_only && !abandoned_in(&transaction, &row).await? {
             transaction.rollback().await?;
             return Ok(false);
@@ -116,12 +124,17 @@ impl UserService {
         autoxide_kernel::unstable::tokens::OneTimeTokens::new("auth")
             .forget(&transaction, tenant, &id.to_string())
             .await?;
+        // Dấu tài khoản khẩn cấp và lịch sử kích hoạt role (kèm lý do gõ tay): không có foreign key.
+        crate::role::emergency::forget_user_in(&transaction, id).await?;
+        crate::role::activation::forget_user_in(&transaction, id).await?;
         // Lần xác thực danh tính người này đã ghi cho người khác: ở lại, bỏ ID của họ.
         crate::identity_verification::forget_recorder_in(&transaction, id).await?;
         // Liên kết SCIM: không có foreign key, xoá cùng transaction.
         crate::scim::forget_user(&transaction, id).await?;
         // Token SCIM và vai người cấu hình nhà cung cấp đăng nhập: không để lại thứ mồ côi.
         revoke_durable_grants_in(&transaction, tenant, &self.outbox, actor, id, "deleted").await?;
+        // Client OAuth đã duyệt: vừa thu hồi ở câu trên (kèm event), nay bỏ cả dòng.
+        crate::oauth::forget_user_in(&transaction, id).await?;
         // Liên kết đăng nhập ngoài: không có foreign key, xoá cùng transaction. Sau dòng nhà cung cấp (câu trên): cùng thứ tự
         // khoá với lệnh sửa / xoá nhà cung cấp, không khoá chéo trên Postgres.
         crate::oidc::identity::delete_for_user(&transaction, id).await?;

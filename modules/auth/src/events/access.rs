@@ -209,6 +209,23 @@ pub(crate) struct ApiKeyApproved(pub Change<ApiKeySnapshot>);
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct ApiKeyRevoked(pub Change<ApiKeySnapshot>);
 
+/// Payload of `auth.api_key_expiring`: `after` is the key that is about to stop working.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct ApiKeyExpiring {
+    pub after: ExpiringApiKey,
+}
+
+/// A key of a service account that stops working soon.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct ExpiringApiKey {
+    /// The key's id.
+    pub id: Uuid,
+    #[serde(flatten)]
+    pub key: ApiKeySnapshot,
+    /// When the key stops working.
+    pub expires_at: Timestamp,
+}
+
 // --- OAuth / MCP ---
 
 /// Payload of `auth.oauth_granted`.

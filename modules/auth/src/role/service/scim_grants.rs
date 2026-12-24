@@ -108,7 +108,16 @@ impl RoleService {
             return Ok(*answer);
         }
         let latest = tenant.db().read_latest();
-        let answer = grantable(&latest, tenant, &self.catalog, authority, pair, giving).await?;
+        let answer = grantable(&latest, tenant, &self.catalog, authority, pair, giving).await?
+            && (!giving
+                || active(
+                    OrgTree::ensure_writable_unlocked(
+                        &latest,
+                        tenant.id(),
+                        OrgId::from_uuid(pair.0),
+                    )
+                    .await,
+                )?);
         batch.grantable.insert((pair, giving), answer);
         Ok(answer)
     }
@@ -395,6 +404,7 @@ impl RoleService {
         let (before, after) = (json(&rows), json(&after_rows));
         let changed = before != after;
         if changed {
+            super::members::bump_version(&transaction, user_id, now).await?;
             let event = events::MembershipsChanged(Change::updated(before, after));
             self.outbox
                 .record(&transaction, tenant, actor, events::user_subject(user_id), &event)
@@ -454,8 +464,14 @@ impl RoleService {
                 }
                 _ => true,
             };
+            // Nút ngừng hoạt động: không thêm membership ở đó, như khi gán tay (`org_frozen`); lần đồng bộ sau khi nút hoạt
+            // động lại sẽ thêm. Bỏ cặp thay vì từ chối cả request: các nhóm khác của người đó vẫn phải đồng bộ được.
             let allowed = lasting_allows
-                && grantable(transaction, tenant, &self.catalog, authority, pair, true).await?;
+                && grantable(transaction, tenant, &self.catalog, authority, pair, true).await?
+                && active(
+                    OrgTree::ensure_writable(transaction, tenant.id(), OrgId::from_uuid(pair.0))
+                        .await,
+                )?;
             if !allowed {
                 if lasting_allows && batch.grantable.get(&(pair, true)) == Some(&true) {
                     return Ok(None);
@@ -493,6 +509,16 @@ impl RoleService {
             }
         }
         Ok(kept)
+    }
+}
+
+/// Kết quả kiểm nút của [`OrgTree`]: nút (và mọi nút trên nó) còn hoạt động không. Ngoài transaction ghi phải dùng bản
+/// không khoá: kết nối đọc không được khoá dòng.
+fn active(checked: Result<(), Error>) -> Result<bool, Error> {
+    match checked {
+        Ok(()) => Ok(true),
+        Err(error) if error.code() == "org_frozen" => Ok(false),
+        Err(error) => Err(error),
     }
 }
 

@@ -14,6 +14,7 @@ use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRe
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::version::{IfMatch, Tagged};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -170,7 +171,7 @@ pub(crate) async fn membership_page(
     tenant: &TenantContext,
     page: Page<Membership>,
 ) -> Result<Page<MembershipResponse>, Error> {
-    let data = memberships(state, tenant, page.data).await?.data;
+    let data = memberships(state, tenant, page.data).await?;
     Ok(Page { data, pagination: page.pagination })
 }
 
@@ -180,7 +181,7 @@ pub(crate) async fn memberships(
     state: &HttpState,
     tenant: &TenantContext,
     list: Vec<Membership>,
-) -> Result<Data<Vec<MembershipResponse>>, Error> {
+) -> Result<Vec<MembershipResponse>, Error> {
     let root = autoxide_kernel::tenancy::root_of(tenant.id()).as_uuid();
     let mut data: Vec<MembershipResponse> =
         list.into_iter().map(|membership| MembershipResponse::new(membership, root)).collect();
@@ -197,7 +198,7 @@ pub(crate) async fn memberships(
             }
         }
     }
-    Ok(Data { data })
+    Ok(data)
 }
 
 /// List the organization units a user works in, with the roles there.
@@ -245,15 +246,19 @@ async fn get_user_memberships(
     path = "/users/{id}/memberships",
     permission = "auth.roles.manage", approval = "agent",
     operation_id = "replace_user_memberships",
-    params(("id" = Uuid, Path, description = "Id of the user.")),
+    params(
+        ("id" = Uuid, Path, description = "Id of the user."),
+        ("If-Match" = Option<String>, Header, description = "The `ETag` of `GET /api/v1/auth/users/{id}` (a service account: `GET /api/v1/auth/service-accounts/{id}`), read before the list you are editing: it changes with every change of the user's memberships. When given, the change is made only if nothing changed since; otherwise `412`."),
+    ),
     request_body = MembershipsRequest,
     responses(
-        (status = 200, description = "The user's memberships after the change.", body = Data<Vec<MembershipResponse>>),
+        (status = 200, description = "The user's memberships after the change.", body = Data<Vec<MembershipResponse>>, headers(("ETag" = String, description = "New version of the user: send it back in `If-Match` with the next change."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.roles.manage` (code `permission_denied`), or a membership given has a role with permissions you do not have as widely, or a membership taken away has a role you could not give or that bans a permission you do not have (code `auth.role_beyond_you`; for a role given, `errors` names it), or you changed or removed the conditions on your own membership (code `auth.own_conditions`), or you turned a role you are only eligible for into a lasting one for yourself (code `auth.own_eligible_role`), or a membership you add or change is at a unit that is not active (code `org_frozen`; keeping or removing one there is fine).", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
         (status = 409, description = "The change would leave no active admin; code `auth.last_admin`.", body = Problem),
         (status = 422, description = "A unit or role is unknown, outside your scope, or listed twice, or a condition is malformed (`memberships[i].conditions.…`: an IP range, a day, a time or a time zone); see `errors`. Checked before the 403 for a role beyond you.", body = Problem),
+        (status = 412, description = "`If-Match` does not match: the record changed since you read it. Read it again and retry; code `precondition_failed`.", body = Problem),
     )
 )]
 async fn replace_user_memberships(
@@ -261,8 +266,9 @@ async fn replace_user_memberships(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
+    if_match: IfMatch,
     ValidJson(input): ValidJson<MembershipsRequest>,
-) -> Result<Data<Vec<MembershipResponse>>, Error> {
+) -> Result<Tagged<Vec<MembershipResponse>>, Error> {
     principal.require(&ROLES_MANAGE)?;
     let wanted = input
         .memberships
@@ -274,8 +280,10 @@ async fn replace_user_memberships(
             eligible: entry.eligible_role_ids,
         })
         .collect();
-    let list = state.roles.set_conditional_memberships(&tenant, &principal, id, wanted).await?;
-    memberships(&state, &tenant, list).await
+    let expected = if_match.expected()?;
+    let (list, version) =
+        state.roles.replace_memberships(&tenant, &principal, id, wanted, expected).await?;
+    Ok(Tagged { version, data: memberships(&state, &tenant, list).await? })
 }
 
 /// List who works in which organization unit, with which role.

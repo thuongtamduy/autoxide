@@ -70,8 +70,10 @@ async fn setup(test: &TestDatabase) -> Setup {
 impl Setup {
     async fn change(&self, changes: ProviderChanges) -> Option<u64> {
         let Setup { services, oidc, boss, before, .. } = self;
-        let changed =
-            oidc.providers.update(&services.tenant, boss, &oidc.client, before.id, changes).await;
+        let changed = oidc
+            .providers
+            .update(&services.tenant, boss, &oidc.client, before.id, None, changes)
+            .await;
         changed.unwrap().removed_links
     }
 
@@ -87,7 +89,7 @@ impl Setup {
 
     async fn link(&self, provider: &Provider, subject: &str) -> Result<(), String> {
         let (tenant, external) = (&self.services.tenant, external(subject));
-        let linked = self.oidc.link(tenant, self.ada, provider, &external, "test", None).await;
+        let linked = self.oidc.link_by_email(tenant, self.ada, provider, &external).await;
         linked.map(|_| ()).map_err(|error| error.code().to_owned())
     }
 
@@ -124,7 +126,7 @@ async fn ket_qua_cua_noi_phat_cu_khong_them_lien_ket() {
         assert_eq!(setup.change(off).await, None);
         assert_eq!(setup.link(&back, "s-2").await, invalid);
         let Setup { services, oidc, boss, before, .. } = &setup;
-        oidc.providers.delete(&services.tenant, boss, before.id).await.unwrap();
+        oidc.providers.delete(&services.tenant, boss, before.id, None).await.unwrap();
         assert_eq!(setup.link(&setup.before, "s-3").await, invalid);
         assert_eq!(setup.links().await, 0);
     })
@@ -218,6 +220,7 @@ async fn luu_nha_cung_cap_va_khoa_nguoi_luu_cung_luc() {
                 &setup.boss,
                 &setup.oidc.client,
                 setup.before.id,
+                None,
                 rename,
             );
             let locked = async {

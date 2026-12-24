@@ -173,7 +173,7 @@ async fn xoa_tai_khoan_rut_yeu_cau_kich_hoat_dang_cho() {
             .one()
             .await
             .unwrap();
-        assert_eq!(row.unwrap().status, "cancelled");
+        assert!(row.is_none(), "yêu cầu đi cùng tài khoản");
         let approve = format!(
             "/api/v1/kernel/approvals/{}/approve",
             pending["data"]["approval_id"].as_str().unwrap()

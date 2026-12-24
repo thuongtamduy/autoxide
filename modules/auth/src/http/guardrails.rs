@@ -12,6 +12,8 @@ use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::version::Precondition;
+use autoxide_kernel::version::IfMatch;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -36,6 +38,10 @@ pub(crate) struct GuardrailResponse {
     /// Who set it last, and when.
     updated_by: Uuid,
     updated_at: Timestamp,
+    /// Version of the guardrail: the tenant that set it sends it as it is in `If-Match` (MCP: `version`) when changing or
+    /// removing it.
+    #[schema(example = "\"1766570000000000\"")]
+    version: String,
 }
 
 impl From<GuardrailView> for GuardrailResponse {
@@ -46,6 +52,7 @@ impl From<GuardrailView> for GuardrailResponse {
             max_permissions: view.max_permissions,
             updated_by: view.updated_by,
             updated_at: view.updated_at,
+            version: autoxide_kernel::version::etag(view.updated_at),
         }
     }
 }
@@ -149,13 +156,18 @@ pub(crate) async fn applied(
     path = "/guardrails/{tenant_id}",
     permission = "auth.guardrails.manage", approval = "agent",
     operation_id = "set_guardrail",
-    params(("tenant_id" = Uuid, Path, description = "Id of the tenant below this one.")),
+    params(
+        ("tenant_id" = Uuid, Path, description = "Id of the tenant below this one."),
+        ("If-Match" = Option<String>, Header, description = "The `version` you read. When given, the change is made only if nobody changed the guardrail since; otherwise `412`."),
+        ("If-None-Match" = Option<String>, Header, description = "`*`: there was no guardrail when you looked. When given, the guardrail is created only if there is still none; otherwise `412`."),
+    ),
     request_body = GuardrailRequest,
     responses(
         (status = 200, description = "The guardrail as set.", body = Data<GuardrailResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.guardrails.manage` (code `permission_denied`), or the tenant is not below this one (code `auth.guardrail_not_a_child`).", body = Problem),
         (status = 422, description = "A permission is unknown; code `validation_failed`, see `errors`.", body = Problem),
+        (status = 412, description = "`If-Match` or `If-None-Match` does not hold: the record changed, was created or was removed since you read it. Read it again and retry; code `precondition_failed`.", body = Problem),
     )
 )]
 async fn set_guardrail(
@@ -163,9 +175,11 @@ async fn set_guardrail(
     tenant: TenantContext,
     principal: Principal,
     Path(child): Path<Uuid>,
+    seen: Precondition,
     ValidJson(input): ValidJson<GuardrailRequest>,
 ) -> Result<Data<GuardrailResponse>, Error> {
-    let view = state.guardrails.set(&tenant, &principal, child, input.max_permissions).await?;
+    let view =
+        state.guardrails.set(&tenant, &principal, child, input.max_permissions, seen).await?;
     Ok(Data { data: view.into() })
 }
 
@@ -179,12 +193,16 @@ async fn set_guardrail(
     path = "/guardrails/{tenant_id}",
     permission = "auth.guardrails.manage", approval = "agent",
     operation_id = "remove_guardrail",
-    params(("tenant_id" = Uuid, Path, description = "Id of the tenant below this one.")),
+    params(
+        ("tenant_id" = Uuid, Path, description = "Id of the tenant below this one."),
+        ("If-Match" = Option<String>, Header, description = "The `version` you read. When given, it is removed only if nobody changed the guardrail since; otherwise `412`."),
+    ),
     responses(
         (status = 204, description = "The guardrail was removed."),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.guardrails.manage` (code `permission_denied`), or the tenant is not below this one (code `auth.guardrail_not_a_child`).", body = Problem),
         (status = 404, description = "This tenant set no guardrail for it; code `auth.guardrail_not_found`.", body = Problem),
+        (status = 412, description = "`If-Match` does not match: the record changed since you read it. Read it again and retry; code `precondition_failed`.", body = Problem),
     )
 )]
 async fn remove_guardrail(
@@ -192,7 +210,8 @@ async fn remove_guardrail(
     tenant: TenantContext,
     principal: Principal,
     Path(child): Path<Uuid>,
+    if_match: IfMatch,
 ) -> Result<NoContent, Error> {
-    state.guardrails.remove(&tenant, &principal, child).await?;
+    state.guardrails.remove(&tenant, &principal, child, if_match.into()).await?;
     Ok(NoContent)
 }

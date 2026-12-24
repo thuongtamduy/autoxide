@@ -3,14 +3,19 @@
 
 use super::*;
 
-async fn patch(app: &TestApp, admin: &str, id: &str, body: Value) -> (StatusCode, Value) {
+pub(super) async fn patch(
+    app: &TestApp,
+    admin: &str,
+    id: &str,
+    body: Value,
+) -> (StatusCode, Value) {
     let path = format!("/api/v1/auth/oidc-providers/{id}");
     let response = app.request(Method::PATCH, &path).token(admin).json(body).send().await.unwrap();
     (response.status_code(), response.json())
 }
 
 /// Email của `email` đã xác minh trong Autoxide; trả ID tài khoản.
-async fn verified(services: &Services, email: &str) -> uuid::Uuid {
+pub(super) async fn verified(services: &Services, email: &str) -> uuid::Uuid {
     let tenant = &services.tenant;
     let user = services.users.find_by_email(tenant, email).await.unwrap().unwrap();
     let transaction = tenant.db().begin_write().await.unwrap();
@@ -21,7 +26,7 @@ async fn verified(services: &Services, email: &str) -> uuid::Uuid {
 }
 
 /// Người chỉ có `auth.oidc.manage`; trả access token.
-async fn manager(app: &TestApp, services: &Services) -> String {
+pub(super) async fn manager(app: &TestApp, services: &Services) -> String {
     let tenant = &services.tenant;
     let input = crate::role::RoleInput {
         denies: Vec::new(),

@@ -1,6 +1,11 @@
 //! Kiểm các trường của nhà cung cấp đăng nhập không cần database.
 
+use autoxide_kernel::db::TenantKey;
+use autoxide_kernel::time::Timestamp;
+use uuid::Uuid;
+
 use super::*;
+use crate::oidc::provider::MICROSOFT_ISSUER;
 
 fn entra(issuer: &str, allow_signup: bool) -> Provider {
     let now = Timestamp::now();

@@ -26,6 +26,9 @@ pub(crate) struct IdentityRow {
     pub email_verified: bool,
     pub created_at: Timestamp,
     pub last_login_at: Option<Timestamp>,
+    /// Chủ tài khoản tự gắn trong phiên của mình. `false`: tự gộp theo email, do nhà cung cấp tạo tài khoản, hay có từ trước
+    /// cột này — chỉ mở được tài khoản mà người bảo lãnh nơi phát còn bao trùm (`OidcService::opens`).
+    pub by_owner: bool,
 }
 
 pub(crate) type Identity = IdentityRow;
@@ -139,6 +142,7 @@ pub(crate) async fn insert(
     user_id: Uuid,
     provider_id: Uuid,
     external: &External,
+    by_owner: bool,
 ) -> Result<Identity, Error> {
     let now = Timestamp::now();
     let row = IdentityRow {
@@ -151,6 +155,7 @@ pub(crate) async fn insert(
         email_verified: external.email_verified,
         created_at: now,
         last_login_at: Some(now),
+        by_owner,
     };
     match transaction.insert(row.clone()).exec().await {
         Ok(_) => Ok(row),
@@ -177,6 +182,26 @@ pub(crate) async fn touch(
         .exec()
         .await?;
     transaction.commit().await
+}
+
+/// Chủ tài khoản xác nhận liên kết `id` đã có của mình: từ nay nó là liên kết tự gắn. Bên gọi giữ khoá dòng người dùng và
+/// nơi phát. `None`: liên kết không còn.
+pub(crate) async fn claim(
+    transaction: &TenantTx,
+    user_id: Uuid,
+    id: Uuid,
+    external: &External,
+) -> Result<Option<Identity>, Error> {
+    let own = Cond::all().with(IdentityRow::ID.eq(id)).with(IdentityRow::USER_ID.eq(user_id));
+    transaction
+        .update::<IdentityRow>()
+        .set(IdentityRow::BY_OWNER, true)
+        .set(IdentityRow::EMAIL, external.email.clone())
+        .set(IdentityRow::EMAIL_VERIFIED, external.email_verified)
+        .filter(own.clone())
+        .exec()
+        .await?;
+    transaction.find::<IdentityRow>().filter(own).one().await
 }
 
 /// Gỡ liên kết `id` của người dùng `user_id`; `false` khi không có.

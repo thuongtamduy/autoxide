@@ -158,7 +158,7 @@ async fn go_role_co_lenh_cam_doi_co_permission_bi_cam() {
         assert_eq!(error.code(), "auth.role_beyond_you");
         let error = roles.set_memberships(&tenant, &ann_p, bob, vec![]).await.unwrap_err();
         assert_eq!(error.code(), "auth.role_beyond_you");
-        let error = roles.delete_as(&tenant, &ann_p, restricted.id).await.unwrap_err();
+        let error = roles.delete_as(&tenant, &ann_p, restricted.id, None).await.unwrap_err();
         assert_eq!(error.code(), "auth.role_beyond_you");
         let held: Vec<Uuid> =
             roles.user_roles(&tenant, bob).await.unwrap().iter().map(|role| role.id).collect();
@@ -191,7 +191,7 @@ async fn go_role_co_lenh_cam_doi_co_permission_bi_cam() {
             .await
             .unwrap();
         roles.set_user_roles_as(&tenant, &boss_p, bob, vec![]).await.unwrap();
-        roles.delete_as(&tenant, &boss_p, restricted.id).await.unwrap();
+        roles.delete_as(&tenant, &boss_p, restricted.id, None).await.unwrap();
     })
     .await
     .unwrap();

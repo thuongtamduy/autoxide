@@ -247,10 +247,6 @@ pub(crate) struct UserRolesRequest {
     role_ids: Vec<Uuid>,
 }
 
-fn roles(roles: Vec<Role>) -> Data<Vec<RoleResponse>> {
-    Data { data: roles.into_iter().map(RoleResponse::from).collect() }
-}
-
 /// List every permission that roles can grant.
 ///
 /// Requires `auth.roles.read`. Each module declares its own permissions; the list
@@ -461,13 +457,14 @@ async fn replace_role(
     path = "/roles/{id}",
     permission = "auth.roles.manage", approval = "agent",
     operation_id = "delete_role",
-    params(("id" = Uuid, Path, description = "Id of the role.")),
+    params(("id" = Uuid, Path, description = "Id of the role."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the record is deleted only if nobody changed it since; otherwise `412`.")),
     responses(
         (status = 204, description = "The role was deleted."),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.roles.manage` (code `permission_denied`), or the role has permissions you do not have as widely, or bans one you do not have (code `auth.role_beyond_you`).", body = Problem),
         (status = 404, description = "No role has this id; code `auth.role_not_found`.", body = Problem),
         (status = 409, description = "The role is the built-in `admin`; code `auth.role_builtin`.", body = Problem),
+        (status = 412, description = "`If-Match` does not match: the record changed since you read it. Read it again and retry; code `precondition_failed`.", body = Problem),
     )
 )]
 async fn delete_role(
@@ -475,9 +472,10 @@ async fn delete_role(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
+    if_match: IfMatch,
 ) -> Result<NoContent, Error> {
     principal.require(&ROLES_MANAGE)?;
-    state.roles.delete_as(&tenant, &principal, id).await?;
+    state.roles.delete_as(&tenant, &principal, id, if_match.expected()?).await?;
     Ok(NoContent)
 }
 
@@ -523,15 +521,19 @@ async fn get_user_roles(
     path = "/users/{id}/roles",
     permission = "auth.roles.manage", approval = "agent",
     operation_id = "replace_user_roles",
-    params(("id" = Uuid, Path, description = "Id of the user.")),
+    params(
+        ("id" = Uuid, Path, description = "Id of the user."),
+        ("If-Match" = Option<String>, Header, description = "The `ETag` of `GET /api/v1/auth/users/{id}` (a service account: `GET /api/v1/auth/service-accounts/{id}`), read before the list you are editing: it changes with every change of the user's roles. When given, the change is made only if nothing changed since; otherwise `412`."),
+    ),
     request_body = UserRolesRequest,
     responses(
-        (status = 200, description = "The user's roles after the change, sorted by name.", body = Data<Vec<RoleResponse>>),
+        (status = 200, description = "The user's roles after the change, sorted by name.", body = Data<Vec<RoleResponse>>, headers(("ETag" = String, description = "New version of the user: send it back in `If-Match` with the next change."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.roles.manage` (code `permission_denied`), or a role given or taken away has permissions you do not have as widely, or a role taken away bans a permission you do not have (code `auth.role_beyond_you`).", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
         (status = 409, description = "No user would keep the `admin` role; code `auth.last_admin`.", body = Problem),
         (status = 422, description = "A role id does not exist, or the list is too long; see `errors`.", body = Problem),
+        (status = 412, description = "`If-Match` does not match: the record changed since you read it. Read it again and retry; code `precondition_failed`.", body = Problem),
     )
 )]
 async fn replace_user_roles(
@@ -539,10 +541,14 @@ async fn replace_user_roles(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
+    if_match: IfMatch,
     ValidJson(input): ValidJson<UserRolesRequest>,
-) -> Result<Data<Vec<RoleResponse>>, Error> {
+) -> Result<Tagged<Vec<RoleResponse>>, Error> {
     principal.require(&ROLES_MANAGE)?;
-    Ok(roles(state.roles.set_user_roles_as(&tenant, &principal, id, input.role_ids).await?))
+    let expected = if_match.expected()?;
+    let (after, version) =
+        state.roles.replace_user_roles(&tenant, &principal, id, input.role_ids, expected).await?;
+    Ok(Tagged { version, data: after.into_iter().map(RoleResponse::from).collect() })
 }
 
 #[cfg(test)]

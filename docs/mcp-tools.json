@@ -2263,6 +2263,11 @@
                 "description": "Who set it last, and when.",
                 "format": "uuid",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the guardrail: the tenant that set it sends it as it is in `If-Match` (MCP: `version`) when changing or\nremoving it.",
+                "example": "\"1766570000000000\"",
+                "type": "string"
               }
             },
             "required": [
@@ -2270,7 +2275,8 @@
               "set_by_tenant_id",
               "max_permissions",
               "updated_by",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -2506,6 +2512,14 @@
               "verified_by": {
                 "description": "How `phone` was verified: `sms` (the owner typed the code sent to it) or `administrator` (set by an\nadministrator); `null` when there is none.",
                 "example": "sms",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "description": "Version of the record: an administrator sends it as it is in `If-Match` (MCP: `version`) when changing or removing\nthe number. `null`: there is no record yet (`If-None-Match: *`).",
+                "example": "\"1766570000000000\"",
                 "type": [
                   "string",
                   "null"
@@ -3413,6 +3427,14 @@
               "client_id": {
                 "type": "string"
               },
+              "configured_by": {
+                "description": "Who answers for `issuer` and `client_id`: the person who set them, or confirmed them last (`confirm_source`).\n`null`: nobody now. Accounts linked by email or created by the provider open only while this person has every\npermission of the account.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "created_at": {
                 "format": "date-time",
                 "type": "string"
@@ -4005,13 +4027,20 @@
       "description": "Delete an end-user account and everything it owns, when the person asks to have their data deleted; data other modules keep is deleted shortly after. This cannot be undone: to only stop them signing in, use `update_end_user` with `disabled: true`. Needs the permission for the whole tenant and a recent sign-in, which an API key cannot confirm.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "A role or user to act on.",
+        "description": "A record to delete, and the version you read.",
         "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "The id.",
             "format": "uuid",
             "type": "string"
+          },
+          "version": {
+            "description": "The version of the record you read (its `updated_at`, the `ETag` of REST). When given, the record is deleted only\nif nobody changed it since; otherwise `precondition_failed`. Omit to delete it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -4062,13 +4091,20 @@
       "description": "Remove a sign-in provider from this tenant, with every account link to it.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "A role or user to act on.",
+        "description": "A record to delete, and the version you read.",
         "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "The id.",
             "format": "uuid",
             "type": "string"
+          },
+          "version": {
+            "description": "The version of the record you read (its `updated_at`, the `ETag` of REST). When given, the record is deleted only\nif nobody changed it since; otherwise `precondition_failed`. Omit to delete it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -4119,13 +4155,20 @@
       "description": "Delete a role; users who had it lose its permissions. You can only delete a role you could take away: you have its permissions as widely, and every permission it bans (`auth.role_beyond_you`). The built-in `admin` role cannot be deleted.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "A role or user to act on.",
+        "description": "A record to delete, and the version you read.",
         "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "The id.",
             "format": "uuid",
             "type": "string"
+          },
+          "version": {
+            "description": "The version of the record you read (its `updated_at`, the `ETag` of REST). When given, the record is deleted only\nif nobody changed it since; otherwise `precondition_failed`. Omit to delete it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -4233,13 +4276,20 @@
       "description": "Delete a service account and revoke all its API keys. This cannot be undone; to only stop it, use `update_service_account` with `disabled: true`.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "A role or user to act on.",
+        "description": "A record to delete, and the version you read.",
         "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "The id.",
             "format": "uuid",
             "type": "string"
+          },
+          "version": {
+            "description": "The version of the record you read (its `updated_at`, the `ETag` of REST). When given, the record is deleted only\nif nobody changed it since; otherwise `precondition_failed`. Omit to delete it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -4290,13 +4340,20 @@
       "description": "Delete a user account and everything it owns; data other modules keep is deleted shortly after. This cannot be undone: to only stop someone signing in, use `update_user` with `disabled: true`. You need every permission the user has, and a recent sign-in when calling with a session; the last active administrator cannot be deleted.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "A role or user to act on.",
+        "description": "A record to delete, and the version you read.",
         "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "The id.",
             "format": "uuid",
             "type": "string"
+          },
+          "version": {
+            "description": "The version of the record you read (its `updated_at`, the `ETag` of REST). When given, the record is deleted only\nif nobody changed it since; otherwise `precondition_failed`. Omit to delete it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -4900,6 +4957,14 @@
               "client_id": {
                 "type": "string"
               },
+              "configured_by": {
+                "description": "Who answers for `issuer` and `client_id`: the person who set them, or confirmed them last (`confirm_source`).\n`null`: nobody now. Accounts linked by email or created by the provider open only while this person has every\npermission of the account.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "created_at": {
                 "format": "date-time",
                 "type": "string"
@@ -5067,6 +5132,14 @@
               "verified_by": {
                 "description": "How `phone` was verified: `sms` (the owner typed the code sent to it) or `administrator` (set by an\nadministrator); `null` when there is none.",
                 "example": "sms",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "description": "Version of the record: an administrator sends it as it is in `If-Match` (MCP: `version`) when changing or removing\nthe number. `null`: there is no record yet (`If-None-Match: *`).",
+                "example": "\"1766570000000000\"",
                 "type": [
                   "string",
                   "null"
@@ -6059,6 +6132,14 @@
               "verified_by": {
                 "description": "How `phone` was verified: `sms` (the owner typed the code sent to it) or `administrator` (set by an\nadministrator); `null` when there is none.",
                 "example": "sms",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "description": "Version of the record: an administrator sends it as it is in `If-Match` (MCP: `version`) when changing or removing\nthe number. `null`: there is no record yet (`If-None-Match: *`).",
+                "example": "\"1766570000000000\"",
                 "type": [
                   "string",
                   "null"
@@ -7643,6 +7724,11 @@
                 "description": "Who set it last, and when.",
                 "format": "uuid",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the guardrail: the tenant that set it sends it as it is in `If-Match` (MCP: `version`) when changing or\nremoving it.",
+                "example": "\"1766570000000000\"",
+                "type": "string"
               }
             },
             "required": [
@@ -7650,7 +7736,8 @@
               "set_by_tenant_id",
               "max_permissions",
               "updated_by",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           },
@@ -8170,6 +8257,10 @@
           "IdentityResponse": {
             "description": "A sign-in with an outside provider linked to your account.",
             "properties": {
+              "by_owner": {
+                "description": "`true`: you linked it yourself, and it always signs you in. `false`: it was linked by email or came with the\naccount, and stops signing you in when your permissions grow beyond those of the person who answers for the\nprovider; link it again from your account to make it yours.",
+                "type": "boolean"
+              },
               "created_at": {
                 "format": "date-time",
                 "type": "string"
@@ -8219,7 +8310,8 @@
               "provider_name",
               "kind",
               "email_verified",
-              "created_at"
+              "created_at",
+              "by_owner"
             ],
             "type": "object"
           },
@@ -8820,6 +8912,14 @@
               },
               "client_id": {
                 "type": "string"
+              },
+              "configured_by": {
+                "description": "Who answers for `issuer` and `client_id`: the person who set them, or confirmed them last (`confirm_source`).\n`null`: nobody now. Accounts linked by email or created by the provider open only while this person has every\npermission of the account.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "created_at": {
                 "format": "date-time",
@@ -11003,13 +11103,20 @@
       "description": "Remove the guardrail this tenant set for a tenant below it.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "A tenant below this one.",
+        "description": "The guardrail of a tenant below this one.",
         "maxProperties": 1000,
         "properties": {
           "tenant_id": {
             "description": "Id of the tenant.",
             "format": "uuid",
             "type": "string"
+          },
+          "version": {
+            "description": "The `version` of the record you read (`list_guardrails`). When given, the change is made only if nobody changed the record since;\notherwise `precondition_failed`. Omit to change it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -11287,13 +11394,20 @@
       "description": "Remove a user's phone number (verified and waiting). You need every permission the user has.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "A user.",
+        "description": "A user whose phone number to remove.",
         "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the user.",
             "format": "uuid",
             "type": "string"
+          },
+          "version": {
+            "description": "The `version` of the record you read (`get_user_phone`). When given, the change is made only if nobody changed the record since;\notherwise `precondition_failed`. Omit to change it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -11410,6 +11524,13 @@
           "requires_mfa": {
             "description": "`true`: the role's permissions work only for accounts with two-step sign-in.",
             "type": "boolean"
+          },
+          "version": {
+            "description": "The version of the role you read (its `updated_at`, the `ETag` of REST). When given, the change is made only if nobody changed the record since;\notherwise `precondition_failed`. Omit to change it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -12574,6 +12695,13 @@
             "description": "The tenant to limit (below this one).",
             "format": "uuid",
             "type": "string"
+          },
+          "version": {
+            "description": "The `version` of the record you read (`list_guardrails`). When given, the change is made only if nobody changed the record since;\notherwise `precondition_failed`. Omit to change it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -12617,6 +12745,11 @@
                 "description": "Who set it last, and when.",
                 "format": "uuid",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the guardrail: the tenant that set it sends it as it is in `If-Match` (MCP: `version`) when changing or\nremoving it.",
+                "example": "\"1766570000000000\"",
+                "type": "string"
               }
             },
             "required": [
@@ -12624,7 +12757,8 @@
               "set_by_tenant_id",
               "max_permissions",
               "updated_by",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -12786,6 +12920,13 @@
             "description": "Id of the user.",
             "format": "uuid",
             "type": "string"
+          },
+          "version": {
+            "description": "The version of the user you read before their memberships (the `updated_at` of `get_user`, or of\n`get_service_account`). When given, the change is made only if nobody changed the user or their memberships since;\notherwise `precondition_failed`. Omit to change it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -13105,6 +13246,13 @@
           "phone": {
             "description": "The number, as for `start_phone_verification`.",
             "type": "string"
+          },
+          "version": {
+            "description": "The `version` of the record you read (`get_user_phone`). When given, the change is made only if nobody changed the record since;\notherwise `precondition_failed`. Omit to change it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -13160,6 +13308,14 @@
                   "string",
                   "null"
                 ]
+              },
+              "version": {
+                "description": "Version of the record: an administrator sends it as it is in `If-Match` (MCP: `version`) when changing or removing\nthe number. `null`: there is no record yet (`If-None-Match: *`).",
+                "example": "\"1766570000000000\"",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "type": "object"
@@ -13206,6 +13362,13 @@
             "description": "Id of the user.",
             "format": "uuid",
             "type": "string"
+          },
+          "version": {
+            "description": "The version of the user you read before their roles (the `updated_at` of `get_user`, or of `get_service_account`). When given, the change is made only if nobody changed the user or their roles since;\notherwise `precondition_failed`. Omit to change it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -13443,6 +13606,14 @@
                   "string",
                   "null"
                 ]
+              },
+              "version": {
+                "description": "Version of the record: an administrator sends it as it is in `If-Match` (MCP: `version`) when changing or removing\nthe number. `null`: there is no record yet (`If-None-Match: *`).",
+                "example": "\"1766570000000000\"",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "type": "object"
@@ -13554,6 +13725,13 @@
               "string",
               "null"
             ]
+          },
+          "version": {
+            "description": "The version of the account you read (its `updated_at`, the `ETag` of REST). When given, the change is made only if nobody changed the record since;\notherwise `precondition_failed`. Omit to change it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -13638,7 +13816,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Change a sign-in provider of this tenant (name, issuer, client, redirect pages, allowed email domains, sign-up, default role, enabled). Its default role must be one you could give yourself (`auth.role_beyond_you`).",
+      "description": "Change a sign-in provider of this tenant (name, issuer, client, redirect pages, allowed email domains, sign-up, default role, enabled). Its default role must be one you could give yourself (`auth.role_beyond_you`). When someone else set `issuer` and `client_id`, anything but the name, the secret, closing sign-up and turning it off needs `confirm_source`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Changes to a sign-in provider; fields left out stay as they are, `null` clears.",
@@ -13675,6 +13853,10 @@
               "string",
               "null"
             ]
+          },
+          "confirm_source": {
+            "description": "`true`: you checked the stored `issuer` and `client_id` and answer for them from now on (needs `version`). Needed\nfor changes that open the provider wider when someone else set them.",
+            "type": "boolean"
           },
           "default_org_id": {
             "description": "Organization a new account joins; send `null` to clear it.",
@@ -13735,6 +13917,13 @@
               "string",
               "null"
             ]
+          },
+          "version": {
+            "description": "The version of the provider you read (its `updated_at`, the `ETag` of REST). When given, the change is made only if nobody changed the record since;\notherwise `precondition_failed`. Omit to change it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -13774,6 +13963,14 @@
               },
               "client_id": {
                 "type": "string"
+              },
+              "configured_by": {
+                "description": "Who answers for `issuer` and `client_id`: the person who set them, or confirmed them last (`confirm_source`).\n`null`: nobody now. Accounts linked by email or created by the provider open only while this person has every\npermission of the account.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "created_at": {
                 "format": "date-time",
@@ -13916,6 +14113,13 @@
               "string",
               "null"
             ]
+          },
+          "version": {
+            "description": "The version of the service account you read (its `updated_at`, the `ETag` of REST). When given, the change is made only if nobody changed the record since;\notherwise `precondition_failed`. Omit to change it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -14006,6 +14210,13 @@
           },
           "name": {
             "description": "New display name, 1 to 200 characters.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "description": "The version of the user you read (its `updated_at`, the `ETag` of REST). When given, the change is made only if nobody changed the record since;\notherwise `precondition_failed`. Omit to change it without checking.",
             "type": [
               "string",
               "null"

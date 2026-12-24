@@ -488,6 +488,95 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "An API key of a service account stops working soon and nothing has replaced it (`after`: id, owner, name, prefix, expires_at): recorded once per key, 14 days before, or halfway through the life of a key that lives less than 28 days. Tell the people who manage service accounts: create a new key and switch the program to it.",
+      "hashed": [],
+      "module": "auth",
+      "name": "auth.api_key_expiring",
+      "payload": {
+        "$defs": {
+          "ApiKeySnapshot": {
+            "description": "An API key, as events tell it (never the key itself or its hash).",
+            "properties": {
+              "name": {
+                "description": "The key's name.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "org_id": {
+                "description": "The organization unit the key works at.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "prefix": {
+                "description": "The visible start of the key, to recognize it.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "user_id": {
+                "description": "The key's owner.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "user_id",
+              "name",
+              "prefix"
+            ],
+            "type": "object"
+          },
+          "ExpiringApiKey": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/ApiKeySnapshot"
+              },
+              {
+                "properties": {
+                  "expires_at": {
+                    "description": "When the key stops working.",
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "id": {
+                    "description": "The key's id.",
+                    "format": "uuid",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "expires_at"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "A key of a service account that stops working soon."
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `auth.api_key_expiring`: `after` is the key that is about to stop working.",
+        "properties": {
+          "after": {
+            "$ref": "#/$defs/ExpiringApiKey"
+          }
+        },
+        "required": [
+          "after"
+        ],
+        "title": "ApiKeyExpiring",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "An API key was revoked.",
       "hashed": [],
       "module": "auth",
@@ -2910,7 +2999,7 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A sign-in provider of the tenant was changed (`before` / `after` without the client secret; `after.secret_changed`).",
+      "description": "A sign-in provider of the tenant was changed (`before` / `after` without the client secret; `after.secret_changed`; `after.configured_by` when another person answers for `issuer` and `client_id` from now on, `null`: nobody).",
       "hashed": [],
       "module": "auth",
       "name": "auth.oidc_provider_updated",
@@ -3022,7 +3111,7 @@
               {
                 "properties": {
                   "configured_by": {
-                    "description": "Present (always `null`) only when the person who configured the provider lost that role because their\naccount was locked or recovered.",
+                    "description": "Present only when the person who answers for `issuer` and `client_id` changed: who does now; `null` when that\nperson's account was locked, recovered or deleted.",
                     "format": "uuid",
                     "type": [
                       "string",
@@ -5087,6 +5176,87 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "Payload of `auth.scim_token_created`: `after` is the new token.",
         "title": "ScimTokenCreated"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A SCIM token stops working soon (`after`: id, name, prefix, created_by, expires_at): recorded once per token, as `auth.api_key_expiring`. Tell the people who manage SCIM: without a new token the identity provider can no longer push users and groups.",
+      "hashed": [],
+      "module": "auth",
+      "name": "auth.scim_token_expiring",
+      "payload": {
+        "$defs": {
+          "ExpiringScimToken": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/ScimTokenSnapshot"
+              },
+              {
+                "properties": {
+                  "created_by": {
+                    "description": "Who created it.",
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "expires_at": {
+                    "description": "When the token stops working.",
+                    "format": "date-time",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "created_by",
+                  "expires_at"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "A SCIM token that stops working soon."
+          },
+          "ScimTokenSnapshot": {
+            "description": "A SCIM token, as events tell it (never the token).",
+            "properties": {
+              "id": {
+                "description": "The token's id.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "description": "The token's name.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "prefix": {
+                "description": "The visible start of the token, to recognize it.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "prefix"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `auth.scim_token_expiring`: `after` is the token that is about to stop working.",
+        "properties": {
+          "after": {
+            "$ref": "#/$defs/ExpiringScimToken"
+          }
+        },
+        "required": [
+          "after"
+        ],
+        "title": "ScimTokenExpiring",
+        "type": "object"
       },
       "recipient": false,
       "scope": "tenant",

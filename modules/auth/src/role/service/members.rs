@@ -80,11 +80,12 @@ impl RoleService {
         user_id: Uuid,
         role_ids: Vec<Uuid>,
     ) -> Result<Vec<Role>, Error> {
-        self.set_user_roles_checked(tenant, actor, None, user_id, role_ids).await
+        let set = self.set_user_roles_checked(tenant, actor, None, user_id, role_ids, None).await?;
+        Ok(set.0)
     }
 
-    /// Như `set_user_roles` (đường chỉ có trong test), do `principal` làm (REST, MCP): role được thêm hay bị
-    /// gỡ phải là role họ cấp được — cùng luật với membership, lời mời và SCIM (PT-9); không thì 403 `auth.role_beyond_you`.
+    /// Như [`replace_user_roles`](Self::replace_user_roles), không nêu phiên bản đã đọc — chỉ để test.
+    #[cfg(test)]
     pub(crate) async fn set_user_roles_as(
         &self,
         tenant: &TenantContext,
@@ -92,8 +93,24 @@ impl RoleService {
         user_id: Uuid,
         role_ids: Vec<Uuid>,
     ) -> Result<Vec<Role>, Error> {
+        Ok(self.replace_user_roles(tenant, principal, user_id, role_ids, None).await?.0)
+    }
+
+    /// Thay toàn bộ role ở nút gốc của người dùng `user_id`, do `principal` làm (REST, MCP): role được thêm hay bị
+    /// gỡ phải là role họ cấp được — cùng luật với membership, lời mời và SCIM (PT-9); không thì 403 `auth.role_beyond_you`.
+    /// `expected`: phiên bản tài khoản (`auth_user.updated_at`) người gọi đã đọc trước danh sách role; khác thì 412. Trả
+    /// kèm phiên bản mới.
+    pub(crate) async fn replace_user_roles(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        user_id: Uuid,
+        role_ids: Vec<Uuid>,
+        expected: Option<Timestamp>,
+    ) -> Result<(Vec<Role>, Timestamp), Error> {
         let actor = Actor::from(principal);
-        self.set_user_roles_checked(tenant, actor, Some(principal), user_id, role_ids).await
+        self.set_user_roles_checked(tenant, actor, Some(principal), user_id, role_ids, expected)
+            .await
     }
 
     async fn set_user_roles_checked(
@@ -103,13 +120,14 @@ impl RoleService {
         authority: Option<&Principal>,
         user_id: Uuid,
         role_ids: Vec<Uuid>,
-    ) -> Result<Vec<Role>, Error> {
+        expected: Option<Timestamp>,
+    ) -> Result<(Vec<Role>, Timestamp), Error> {
         let will_hold = !role_ids.is_empty();
         // Lần gán này luôn ghi (kể cả khi trùng role cũ): coi là "có đổi" cho hạn mức.
         let change = async {
-            self.write_user_roles(tenant, actor, authority, user_id, role_ids)
+            self.write_user_roles(tenant, actor, authority, user_id, role_ids, expected)
                 .await
-                .map(|roles| (roles, true))
+                .map(|written| (written, true))
         };
         self.with_member_limit(tenant, user_id, will_hold, change).await
     }
@@ -121,7 +139,8 @@ impl RoleService {
         authority: Option<&Principal>,
         user_id: Uuid,
         role_ids: Vec<Uuid>,
-    ) -> Result<Vec<Role>, Error> {
+        expected: Option<Timestamp>,
+    ) -> Result<(Vec<Role>, Timestamp), Error> {
         let role_ids: BTreeSet<Uuid> = role_ids.into_iter().collect();
         if role_ids.len() > MAX_ROLES_PER_USER {
             return Err(Error::validation(vec![
@@ -136,18 +155,8 @@ impl RoleService {
         let transaction = tenant.db().begin_write().await?;
         // Cập nhật dòng người dùng trước: khoá dòng đó tới hết transaction, nên hai
         // request gán role cho cùng một người chạy lần lượt (Postgres); SQLite vốn
-        // chỉ một bên ghi. Đồng thời biết người dùng có tồn tại không.
-        let touched = transaction
-            .update::<UserRow>()
-            .set(UserRow::UPDATED_AT, Timestamp::now())
-            .filter(UserRow::ID.eq(user_id))
-            // Người dùng cuối không có role: như không có người dùng này.
-            .filter(UserRow::REALM.eq("staff".to_owned()))
-            .exec()
-            .await?;
-        if touched == 0 {
-            return Err(crate::user::user_not_found(user_id));
-        }
+        // chỉ một bên ghi. Đồng thời biết người dùng có tồn tại không, và người gọi có đang sửa đúng bản đã đọc không.
+        let version = touch_staff(&transaction, user_id, expected).await?;
         // Rồi role toàn quyền (thứ tự khoá chung, `lock_admin_roles`), TRƯỚC khi xét role: lần sửa / xoá role chạy song
         // song nối đuôi — role vừa bị xoá thì báo "không có role này", không lỗi ràng buộc hay deadlock.
         lock_admin_roles(&transaction).await?;
@@ -255,13 +264,13 @@ impl RoleService {
             .await?;
         transaction.commit().await?;
         tracing::info!(user_id = %user_id, roles = role_ids.len(), "user roles changed");
-        Ok(after)
+        Ok((after, version))
     }
 
     /// Thay mọi membership của người dùng `user_id` bằng `memberships` (nút → role). Người gán
     /// phải làm việc ở từng nút và có mọi permission của role mình gán; role `admin` chỉ gán ở
     /// nút gốc.
-    // Đường không điều kiện chỉ còn cho test; REST và MCP đi qua `set_conditional_memberships`.
+    // Đường không điều kiện chỉ còn cho test; REST và MCP đi qua `replace_memberships`.
     #[cfg(test)]
     pub(crate) async fn set_memberships(
         &self,
@@ -274,8 +283,8 @@ impl RoleService {
         self.set_conditional_memberships(tenant, actor, user_id, memberships).await
     }
 
-    /// Như [`Self::set_memberships`], mỗi nút kèm điều kiện theo ngữ cảnh (dải IP, khung giờ) cho
-    /// các role ở nút đó.
+    /// Như [`replace_memberships`](Self::replace_memberships), không nêu phiên bản đã đọc — chỉ để test.
+    #[cfg(test)]
     pub(crate) async fn set_conditional_memberships(
         &self,
         tenant: &TenantContext,
@@ -283,10 +292,24 @@ impl RoleService {
         user_id: Uuid,
         memberships: Vec<MembershipWrite>,
     ) -> Result<Vec<Membership>, Error> {
+        Ok(self.replace_memberships(tenant, actor, user_id, memberships, None).await?.0)
+    }
+
+    /// Thay mọi membership của người dùng `user_id`: mỗi nút kèm role ở đó và điều kiện theo ngữ cảnh (dải IP, khung giờ).
+    /// `expected` và phiên bản trả về: như [`replace_user_roles`](Self::replace_user_roles).
+    pub(crate) async fn replace_memberships(
+        &self,
+        tenant: &TenantContext,
+        actor: &Principal,
+        user_id: Uuid,
+        memberships: Vec<MembershipWrite>,
+        expected: Option<Timestamp>,
+    ) -> Result<(Vec<Membership>, Timestamp), Error> {
         let will_hold = memberships.iter().any(|entry| !entry.role_ids.is_empty());
         let change = async {
-            let written = self.write_memberships(tenant, actor, user_id, memberships).await;
-            written.map(|memberships| (memberships, true))
+            let written =
+                self.write_memberships(tenant, actor, user_id, memberships, expected).await;
+            written.map(|written| (written, true))
         };
         self.with_member_limit(tenant, user_id, will_hold, change).await
     }
@@ -297,7 +320,8 @@ impl RoleService {
         actor: &Principal,
         user_id: Uuid,
         memberships: Vec<MembershipWrite>,
-    ) -> Result<Vec<Membership>, Error> {
+        expected: Option<Timestamp>,
+    ) -> Result<(Vec<Membership>, Timestamp), Error> {
         // Quá số nút cho phép: báo ngay, không kiểm tiếp từng phần tử — mỗi phần tử tốn vài câu truy vấn trong transaction
         // ghi (SQLite: giữ quyền ghi của cả máy chủ), và dò trùng là O(n²).
         if memberships.len() > MAX_ROLES_PER_USER {
@@ -358,17 +382,7 @@ impl RoleService {
         // Lỗi ở trên chưa trả ngay: kiểm tiếp nút và role để báo mọi lỗi một lần.
         let transaction = tenant.db().begin_write().await?;
         // Khoá dòng người dùng (như `set_user_roles`): hai lần gán cho cùng người nối đuôi nhau.
-        let touched = transaction
-            .update::<UserRow>()
-            .set(UserRow::UPDATED_AT, Timestamp::now())
-            .filter(UserRow::ID.eq(user_id))
-            // Người dùng cuối không có role: như không có người dùng này.
-            .filter(UserRow::REALM.eq("staff".to_owned()))
-            .exec()
-            .await?;
-        if touched == 0 {
-            return Err(crate::user::user_not_found(user_id));
-        }
+        let version = touch_staff(&transaction, user_id, expected).await?;
         // Rồi role toàn quyền, trước khi xét role (như `set_user_roles`).
         lock_admin_roles(&transaction).await?;
         for (index, (org_id, roles)) in wanted.iter().enumerate() {
@@ -498,8 +512,31 @@ impl RoleService {
             .await?;
         transaction.commit().await?;
         tracing::info!(user_id = %user_id, units = after.len(), "memberships changed");
-        Ok(after)
+        Ok((after, version))
     }
+}
+
+/// Khoá dòng nhân sự `user_id` tới hết `transaction` và đổi phiên bản của nó (`updated_at`), vì role của họ sắp đổi; trả phiên
+/// bản mới. Khác `expected`: 412. Người dùng cuối không có role: như không có người dùng này.
+async fn touch_staff(
+    transaction: &TenantTx,
+    user_id: Uuid,
+    expected: Option<Timestamp>,
+) -> Result<Timestamp, Error> {
+    let staff =
+        Cond::all().with(UserRow::ID.eq(user_id)).with(UserRow::REALM.eq("staff".to_owned()));
+    let now = Timestamp::now();
+    let mut update = transaction.update::<UserRow>().set(UserRow::UPDATED_AT, now);
+    if let Some(expected) = expected {
+        update = update.filter(UserRow::UPDATED_AT.eq(expected));
+    }
+    if update.filter(staff.clone()).exec().await? > 0 {
+        return Ok(now);
+    }
+    if expected.is_some() && transaction.find::<UserRow>().filter(staff).exists().await? {
+        return Err(autoxide_kernel::version::changed());
+    }
+    Err(crate::user::user_not_found(user_id))
 }
 
 /// Tên thứ tự trong con trỏ của trang membership theo nút.
@@ -607,8 +644,25 @@ pub(super) fn memberships_json(memberships: &[Membership]) -> events::Membership
     events::Memberships(map)
 }
 
+/// Đổi phiên bản (`updated_at`) của tài khoản `user_id` vì membership của nó vừa đổi: người đang sửa danh sách role theo bản
+/// đọc trước đó nhận 412. Bên gọi đã khoá dòng người dùng.
+pub(super) async fn bump_version(
+    transaction: &TenantTx,
+    user_id: Uuid,
+    now: Timestamp,
+) -> Result<(), Error> {
+    transaction
+        .update::<UserRow>()
+        .set(UserRow::UPDATED_AT, now)
+        .filter(UserRow::ID.eq(user_id))
+        .exec()
+        .await?;
+    Ok(())
+}
+
 /// Thêm các role `roles` ở nút `org_id` cho người dùng `user_id` (bỏ qua role đã có ở nút đó),
-/// trong `transaction` của bên gọi (chấp nhận lời mời).
+/// trong `transaction` của bên gọi (chấp nhận lời mời, đăng ký qua nhà cung cấp ngoài), đã khoá dòng người dùng. Có thêm thì
+/// đổi phiên bản của tài khoản, như mọi lần đổi membership.
 pub(crate) async fn add_roles(
     transaction: &TenantTx,
     tenant: &TenantContext,
@@ -627,6 +681,10 @@ pub(crate) async fn add_roles(
         .collect();
     let conditions = unit_conditions(transaction, user_id, org_id).await?;
     let now = Timestamp::now();
+    if roles.is_subset(&held) {
+        return Ok(());
+    }
+    bump_version(transaction, user_id, now).await?;
     for role_id in roles.difference(&held) {
         transaction
             .insert(UserRoleRow {

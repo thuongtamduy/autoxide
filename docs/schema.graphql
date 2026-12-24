@@ -3480,6 +3480,11 @@ type GuardrailResponse {
 	Who set it last, and when.
 	"""
 	updated_by: ID
+	"""
+	Version of the guardrail: the tenant that set it sends it as it is in `If-Match` (MCP: `version`) when changing or
+	removing it.
+	"""
+	version: String
 }
 
 """
@@ -3510,6 +3515,12 @@ type GuardrailResponseEdge {
 A sign-in with an outside provider linked to your account.
 """
 type IdentityResponse {
+	"""
+	`true`: you linked it yourself, and it always signs you in. `false`: it was linked by email or came with the
+	account, and stops signing you in when your permissions grow beyond those of the person who answers for the
+	provider; link it again from your account to make it yours.
+	"""
+	by_owner: Boolean
 	created_at: String
 	"""
 	The email the provider gave at the last sign-in.
@@ -5557,6 +5568,10 @@ type Mutation {
 		"""
 		id: ID!,
 		"""
+		The `ETag` you read. When given, the record is deleted only if nobody changed it since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
 		idempotency_key: String,
@@ -5598,6 +5613,10 @@ type Mutation {
 		Id of the provider.
 		"""
 		id: ID!,
+		"""
+		The `ETag` you read. The provider changed since then: 412, nothing is removed.
+		"""
+		if_match: String,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -5658,6 +5677,10 @@ type Mutation {
 		"""
 		id: ID!,
 		"""
+		The `ETag` you read. When given, the record is deleted only if nobody changed it since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
 		idempotency_key: String,
@@ -5708,6 +5731,10 @@ type Mutation {
 		"""
 		id: ID!,
 		"""
+		The `ETag` you read. When given, the record is deleted only if nobody changed it since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
 		idempotency_key: String,
@@ -5732,6 +5759,10 @@ type Mutation {
 		Id of the user.
 		"""
 		id: ID!,
+		"""
+		The `ETag` you read. When given, the record is deleted only if nobody changed it since; otherwise `412`.
+		"""
+		if_match: String,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -6166,6 +6197,10 @@ type Mutation {
 		"""
 		tenant_id: ID!,
 		"""
+		The `version` you read. When given, it is removed only if nobody changed the guardrail since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
 		idempotency_key: String,
@@ -6202,6 +6237,10 @@ type Mutation {
 		Id of the role.
 		"""
 		id: ID!,
+		"""
+		The `ETag` you read. When given, the rule is removed only if nobody changed it since; otherwise `412`.
+		"""
+		if_match: String,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -6311,6 +6350,10 @@ type Mutation {
 		"""
 		id: ID!,
 		"""
+		The `version` you read. When given, the number is removed only if nobody changed the record since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
 		idempotency_key: String,
@@ -6367,6 +6410,10 @@ type Mutation {
 		"""
 		id: ID!,
 		"""
+		The `ETag` of `GET /api/v1/auth/users/{id}` (a service account: `GET /api/v1/auth/service-accounts/{id}`), read before the list you are editing: it changes with every change of the user's memberships. When given, the change is made only if nothing changed since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
 		idempotency_key: String,
@@ -6391,6 +6438,10 @@ type Mutation {
 		Id of the user.
 		"""
 		id: ID!,
+		"""
+		The `ETag` of `GET /api/v1/auth/users/{id}` (a service account: `GET /api/v1/auth/service-accounts/{id}`), read before the list you are editing: it changes with every change of the user's roles. When given, the change is made only if nothing changed since; otherwise `412`.
+		"""
+		if_match: String,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -6824,6 +6875,14 @@ type Mutation {
 		"""
 		tenant_id: ID!,
 		"""
+		The `version` you read. When given, the change is made only if nobody changed the guardrail since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
+		`*`: there was no guardrail when you looked. When given, the guardrail is created only if there is still none; otherwise `412`.
+		"""
+		if_none_match: String,
+		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
 		idempotency_key: String,
@@ -6846,6 +6905,14 @@ type Mutation {
 		Id of the role.
 		"""
 		id: ID!,
+		"""
+		The `ETag` you read. When given, the change is made only if nobody changed the rule since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
+		`*`: there was no rule when you looked. When given, the rule is created only if there is still none; otherwise `412`.
+		"""
+		if_none_match: String,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -6911,6 +6978,14 @@ type Mutation {
 		Id of the user.
 		"""
 		id: ID!,
+		"""
+		The `version` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
+		`*`: there was no record when you looked. When given, the record is created only if there is still none; otherwise `412`.
+		"""
+		if_none_match: String,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -7057,6 +7132,10 @@ type Mutation {
 		"""
 		id: ID!,
 		"""
+		The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
 		idempotency_key: String,		input: UpdateEndUserRequestInput!
@@ -7089,6 +7168,10 @@ type Mutation {
 	again as at a first sign-in, and those who signed in only with it may have to reset their password by email (not
 	possible for staff while `auth.sso_only` is on). To move without a gap, add a second provider first.
 	
+	`configured_by` is the person who answers for `issuer` and `client_id`. When that is not you, renaming the provider,
+	replacing its secret, turning `allow_signup` off or turning the provider off keeps them; any other change needs
+	`confirm_source: true`, which makes it you.
+	
 	REST: `PATCH /api/v1/auth/oidc-providers/{id}`. Permission: `auth.oidc.manage`.
 	"""
 	auth_update_oidc_provider(
@@ -7096,6 +7179,10 @@ type Mutation {
 		Id of the provider.
 		"""
 		id: ID!,
+		"""
+		The `ETag` you read. The provider changed since then: 412, nothing is changed. Required with `confirm_source`, where `*` is not enough: 428.
+		"""
+		if_match: String,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -11821,6 +11908,11 @@ type PhoneResponse {
 	administrator); `null` when there is none.
 	"""
 	verified_by: String
+	"""
+	Version of the record: an administrator sends it as it is in `If-Match` (MCP: `version`) when changing or removing
+	the number. `null`: there is no record yet (`If-None-Match: *`).
+	"""
+	version: String
 }
 
 """
@@ -12061,6 +12153,11 @@ input ProviderPatchInput {
 	removes it (`oidc` public clients).
 	"""
 	client_secret: String
+	"""
+	`true`: you checked the stored `issuer` and `client_id` and answer for them from now on (needs `If-Match`). Setting
+	`issuer` or `client_id` to something else makes you answer for the new ones without it.
+	"""
+	confirm_source: Boolean
 	default_org_id: ID
 	default_role_id: ID
 	enabled: Boolean
@@ -12151,6 +12248,12 @@ type ProviderResponse {
 	"""
 	allowed_email_domains: [String]
 	client_id: String
+	"""
+	Who answers for `issuer` and `client_id`: the person who set them, or confirmed them last (`confirm_source`).
+	`null`: nobody now. Accounts linked by email or created by the provider open only while this person has every
+	permission of the account.
+	"""
+	configured_by: ID
 	created_at: String
 	"""
 	Unit where new accounts get `default_role_id`; `null`: the root unit.

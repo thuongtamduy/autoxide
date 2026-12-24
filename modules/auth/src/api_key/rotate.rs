@@ -133,6 +133,8 @@ pub(super) async fn retire(
     transaction
         .update::<KeyRow>()
         .set(KeyRow::EXPIRES_AT, Some(until))
+        // Đã có key thay: không báo "sắp hết hạn" cho key cũ.
+        .set(KeyRow::EXPIRY_NOTICED_AT, Some(autoxide_kernel::time::Timestamp::now()))
         .filter(KeyRow::ID.eq(replacing.id))
         .exec()
         .await?;

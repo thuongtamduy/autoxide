@@ -2474,6 +2474,11 @@ export type Data_GuardrailResponse = {
     updated_at: string;
     /** Who set it last, and when. */
     updated_by: string;
+    /**
+     * Version of the guardrail: the tenant that set it sends it as it is in `If-Match` (MCP: `version`) when changing or
+     * removing it.
+     */
+    version: string;
   };
 };
 
@@ -2514,6 +2519,12 @@ export type Data_Home = {
 export type Data_IdentityResponse = {
   /** A sign-in with an outside provider linked to your account. */
   data: {
+    /**
+     * `true`: you linked it yourself, and it always signs you in. `false`: it was linked by email or came with the
+     * account, and stops signing you in when your permissions grow beyond those of the person who answers for the
+     * provider; link it again from your account to make it yours.
+     */
+    by_owner: boolean;
     created_at: string;
     /** The email the provider gave at the last sign-in. */
     email?: string | null;
@@ -3306,6 +3317,11 @@ export type Data_PhoneResponse = {
      * administrator); `null` when there is none.
      */
     verified_by?: string | null;
+    /**
+     * Version of the record: an administrator sends it as it is in `If-Match` (MCP: `version`) when changing or removing
+     * the number. `null`: there is no record yet (`If-None-Match: *`).
+     */
+    version?: string | null;
   };
 };
 
@@ -3356,6 +3372,12 @@ export type Data_ProviderResponse = {
     /** Only emails at these domains may sign in; `null`: any. */
     allowed_email_domains?: string[] | null;
     client_id: string;
+    /**
+     * Who answers for `issuer` and `client_id`: the person who set them, or confirmed them last (`confirm_source`).
+     * `null`: nobody now. Accounts linked by email or created by the provider open only while this person has every
+     * permission of the account.
+     */
+    configured_by?: string | null;
     created_at: string;
     /** Unit where new accounts get `default_role_id`; `null`: the root unit. */
     default_org_id?: string | null;
@@ -5535,6 +5557,11 @@ export type GuardrailResponse = {
   updated_at: string;
   /** Who set it last, and when. */
   updated_by: string;
+  /**
+   * Version of the guardrail: the tenant that set it sends it as it is in `If-Match` (MCP: `version`) when changing or
+   * removing it.
+   */
+  version: string;
 };
 
 /** Health of the service. */
@@ -5566,6 +5593,12 @@ export type Home = {
 
 /** A sign-in with an outside provider linked to your account. */
 export type IdentityResponse = {
+  /**
+   * `true`: you linked it yourself, and it always signs you in. `false`: it was linked by email or came with the
+   * account, and stops signing you in when your permissions grow beyond those of the person who answers for the
+   * provider; link it again from your account to make it yours.
+   */
+  by_owner: boolean;
   created_at: string;
   /** The email the provider gave at the last sign-in. */
   email?: string | null;
@@ -8175,6 +8208,11 @@ export type Page_GuardrailResponse = {
     updated_at: string;
     /** Who set it last, and when. */
     updated_by: string;
+    /**
+     * Version of the guardrail: the tenant that set it sends it as it is in `If-Match` (MCP: `version`) when changing or
+     * removing it.
+     */
+    version: string;
   }[];
   pagination: Pagination;
 };
@@ -8183,6 +8221,12 @@ export type Page_GuardrailResponse = {
 export type Page_IdentityResponse = {
   /** The items of this page, in the requested order. */
   data: {
+    /**
+     * `true`: you linked it yourself, and it always signs you in. `false`: it was linked by email or came with the
+     * account, and stops signing you in when your permissions grow beyond those of the person who answers for the
+     * provider; link it again from your account to make it yours.
+     */
+    by_owner: boolean;
     created_at: string;
     /** The email the provider gave at the last sign-in. */
     email?: string | null;
@@ -8949,6 +8993,12 @@ export type Page_ProviderResponse = {
     /** Only emails at these domains may sign in; `null`: any. */
     allowed_email_domains?: string[] | null;
     client_id: string;
+    /**
+     * Who answers for `issuer` and `client_id`: the person who set them, or confirmed them last (`confirm_source`).
+     * `null`: nobody now. Accounts linked by email or created by the provider open only while this person has every
+     * permission of the account.
+     */
+    configured_by?: string | null;
     created_at: string;
     /** Unit where new accounts get `default_role_id`; `null`: the root unit. */
     default_org_id?: string | null;
@@ -10066,6 +10116,11 @@ export type PhoneResponse = {
    * administrator); `null` when there is none.
    */
   verified_by?: string | null;
+  /**
+   * Version of the record: an administrator sends it as it is in `If-Match` (MCP: `version`) when changing or removing
+   * the number. `null`: there is no record yet (`If-None-Match: *`).
+   */
+  version?: string | null;
 };
 
 /** Where tenants' data is kept: one database. Connection URLs are never shown. */
@@ -10240,6 +10295,11 @@ export type ProviderPatch = {
    * removes it (`oidc` public clients).
    */
   client_secret?: string | null;
+  /**
+   * `true`: you checked the stored `issuer` and `client_id` and answer for them from now on (needs `If-Match`). Setting
+   * `issuer` or `client_id` to something else makes you answer for the new ones without it.
+   */
+  confirm_source?: boolean;
   default_org_id?: string | null;
   default_role_id?: string | null;
   enabled?: boolean | null;
@@ -10302,6 +10362,12 @@ export type ProviderResponse = {
   /** Only emails at these domains may sign in; `null`: any. */
   allowed_email_domains?: string[] | null;
   client_id: string;
+  /**
+   * Who answers for `issuer` and `client_id`: the person who set them, or confirmed them last (`confirm_source`).
+   * `null`: nobody now. Accounts linked by email or created by the provider open only while this person has every
+   * permission of the account.
+   */
+  configured_by?: string | null;
   created_at: string;
   /** Unit where new accounts get `default_role_id`; `null`: the root unit. */
   default_org_id?: string | null;
@@ -13493,7 +13559,7 @@ export interface paths {
     };
     /** Rename, disable or enable an end-user account. */
     patch: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: UpdateEndUserRequest;
       responses: {
         200: Data_EndUserResponse;
@@ -13508,7 +13574,7 @@ export interface paths {
     };
     /** Delete an end-user account and everything it owns. */
     delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         202: Record<string, unknown>;
         204: void;
@@ -13516,7 +13582,9 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        412: Problem;
         422: Problem;
+        428: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -13553,7 +13621,7 @@ export interface paths {
   "/api/v1/auth/guardrails/{tenant_id}": {
     /** Set the most permissions a tenant below this one can use. */
     put: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { tenant_id: string }; };
+      parameters: { header: { "If-Match"?: string | null; "If-None-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { tenant_id: string }; };
       requestBody: GuardrailRequest;
       responses: {
         200: Data_GuardrailResponse;
@@ -13561,7 +13629,9 @@ export interface paths {
         401: Problem;
         403: Problem;
         409: Problem;
+        412: Problem;
         422: Problem;
+        428: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -13569,7 +13639,7 @@ export interface paths {
     };
     /** Remove the guardrail this tenant set for a tenant below it. */
     delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { tenant_id: string }; };
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { tenant_id: string }; };
       responses: {
         202: Record<string, unknown>;
         204: void;
@@ -13577,7 +13647,9 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        412: Problem;
         422: Problem;
+        428: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -14529,21 +14601,23 @@ export interface paths {
     };
     /** Change a sign-in provider of this tenant. */
     patch: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: ProviderPatch;
       responses: {
         200: Data_ProviderResponse;
         401: Problem;
         403: Problem;
         404: Problem;
+        412: Problem;
         422: Problem;
+        428: Problem;
         429: Problem;
         default: Problem;
       };
     };
     /** Remove a sign-in provider from this tenant. */
     delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         202: Record<string, unknown>;
         204: void;
@@ -14551,7 +14625,9 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        412: Problem;
         422: Problem;
+        428: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -14769,7 +14845,7 @@ export interface paths {
     };
     /** Delete a role. */
     delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         202: Record<string, unknown>;
         204: void;
@@ -14777,7 +14853,9 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        412: Problem;
         422: Problem;
+        428: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -14799,7 +14877,7 @@ export interface paths {
     };
     /** Let a role be activated just in time. */
     put: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      parameters: { header: { "If-Match"?: string | null; "If-None-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: ActivationRuleRequest;
       responses: {
         200: Data_ActivationRuleResponse;
@@ -14808,7 +14886,9 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        412: Problem;
         422: Problem;
+        428: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -14816,7 +14896,7 @@ export interface paths {
     };
     /** Stop a role from being activated. */
     delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         202: Record<string, unknown>;
         204: void;
@@ -14824,7 +14904,9 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        412: Problem;
         422: Problem;
+        428: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -15222,7 +15304,7 @@ export interface paths {
     };
     /** Delete a service account with its API keys and roles. */
     delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         202: Record<string, unknown>;
         204: void;
@@ -15230,7 +15312,9 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        412: Problem;
         422: Problem;
+        428: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -15510,7 +15594,7 @@ export interface paths {
     };
     /** Delete a user account and everything it owns. */
     delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         202: Record<string, unknown>;
         204: void;
@@ -15518,7 +15602,9 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        412: Problem;
         422: Problem;
+        428: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -15637,7 +15723,7 @@ export interface paths {
     };
     /** Replace every organization unit a user works in, and the roles there. */
     put: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: MembershipsRequest;
       responses: {
         200: Data_Vec_MembershipResponse;
@@ -15646,7 +15732,9 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        412: Problem;
         422: Problem;
+        428: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -15754,7 +15842,7 @@ export interface paths {
     };
     /** Set a user's verified phone number. */
     put: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      parameters: { header: { "If-Match"?: string | null; "If-None-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: PhoneRequest;
       responses: {
         200: Data_PhoneResponse;
@@ -15763,7 +15851,9 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        412: Problem;
         422: Problem;
+        428: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -15771,7 +15861,7 @@ export interface paths {
     };
     /** Remove a user's phone number. */
     delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         202: Record<string, unknown>;
         204: void;
@@ -15779,7 +15869,9 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        412: Problem;
         422: Problem;
+        428: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -15802,7 +15894,7 @@ export interface paths {
     };
     /** Replace the roles of a user. */
     put: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: UserRolesRequest;
       responses: {
         200: Data_Vec_RoleResponse;
@@ -15811,7 +15903,9 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        412: Problem;
         422: Problem;
+        428: Problem;
         429: Problem;
         503: Problem;
         default: Problem;

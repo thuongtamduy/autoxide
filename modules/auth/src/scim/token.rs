@@ -48,7 +48,7 @@ pub(crate) struct CreatedScimToken {
 }
 
 /// Ảnh chụp token cho event: không bao giờ có token hay hash của nó.
-fn token_snapshot(row: &ScimTokenRow) -> events::ScimTokenSnapshot {
+pub(crate) fn token_snapshot(row: &ScimTokenRow) -> events::ScimTokenSnapshot {
     events::ScimTokenSnapshot { id: row.id, name: row.name.clone(), prefix: row.prefix.clone() }
 }
 
@@ -181,6 +181,7 @@ impl ScimService {
             last_used_at: None,
             expires_at: Some(Timestamp::now() + Duration::from_days(days)),
             allowed_ips: crate::api_key::rules::stored(&networks),
+            expiry_noticed_at: None,
         };
         let transaction = tenant.db().begin_write().await?;
         // Khoá dòng người tạo rồi mới xét phiên (cùng thứ tự khoá với đổi mật khẩu / khoá tài khoản / nhận lại tài khoản
