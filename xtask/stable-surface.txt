@@ -167,6 +167,15 @@ autoxide_kernel::http::NoStore
 autoxide_kernel::http::PublicCache
 autoxide_kernel::http::Queued
 
+# ---- nhập hàng loạt (`UploadedFiles` của module `files` ở `unstable::imports`) ----
+autoxide_kernel::imports::Importer
+autoxide_kernel::imports::ImportColumn
+autoxide_kernel::imports::ColumnKind
+autoxide_kernel::imports::ImportHandler
+autoxide_kernel::imports::ImportContext
+autoxide_kernel::imports::ImportBatch
+autoxide_kernel::imports::ImportRow
+
 # ---- event, job ----
 autoxide_kernel::event::Outbox
 autoxide_kernel::event::Event

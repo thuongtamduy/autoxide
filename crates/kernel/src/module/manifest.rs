@@ -424,7 +424,6 @@ impl Manifest {
 
     /// Importers (`<module>.<kind>`): the module takes rows from CSV / Excel files through the kernel's bulk import
     /// (`POST /api/v1/kernel/imports`). Each needs a handler registered at start (`StartContext::import_handler`).
-    #[autoxide_macros::unstable_pub]
     pub fn importers(
         mut self,
         importers: impl IntoIterator<Item = crate::ops::imports::Importer>,

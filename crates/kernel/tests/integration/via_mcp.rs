@@ -10,14 +10,12 @@ use autoxide_kernel::access::{ActorKind, Permission, Principal};
 use autoxide_kernel::db::TenantTx;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{State, endpoint};
+use autoxide_kernel::imports::{ImportColumn, ImportContext, ImportHandler, ImportRow, Importer};
 use autoxide_kernel::mcp::{NoInput, Tool};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::response::Data;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::db::SqlQueries as _;
-use autoxide_kernel::unstable::imports::{
-    ImportColumn, ImportContext, ImportHandler, ImportRow, Importer,
-};
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, tool};
 use serde_json::json;

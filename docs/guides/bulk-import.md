@@ -91,7 +91,7 @@ curl -sS "$API/api/v1/kernel/imports" -H "Authorization: Bearer $TOKEN"
 
 Reference: `modules/notes/src/import.rs` (`Importer::new`, `ImportHandler`), declared with `.importers([…])` in
 `manifest` and registered with `context.import_handler(…)` in `start` (`modules/notes/src/lib.rs`). Types are in
-`autoxide_kernel::unstable::imports`.
+`autoxide_kernel::imports` (stable tier: no `unstable` feature needed).
 
 - A wrong declaration (key not `<module>.<kind>`, a permission of another module, non-lowercase column) stops the
   server at startup.
@@ -101,5 +101,7 @@ Reference: `modules/notes/src/import.rs` (`Importer::new`, `ImportHandler`), dec
   functions as the endpoints, and re-check the permission at the row's unit.
 - `context.principal()` is the starter, with the permissions they had then and still have (checked again before
   each batch).
+- A person or an agent started it? `context.principal().via_mcp()` and `actor_kind()`
+  ([MCP tools](../MODULE_GUIDE.md#mcp-tools)).
 - `before_write` / `after_write` wrap the transaction (reserve quota, then confirm or release); use
   `ImportBatch::reference()` as the reservation reference — it is stable across retries of the batch.

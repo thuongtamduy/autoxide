@@ -86,15 +86,10 @@ pub mod flags {
     pub use crate::ops::flags::{FeatureFlags, Flag, FlagSubject};
 }
 
-/// Bulk import of CSV / Excel files: a module declares an [`imports::Importer`] in `Manifest::importers` (its columns
-/// and the permission it needs) and registers an [`imports::ImportHandler`] with `StartContext::import_handler` (check
-/// one row, write a batch in the kernel's transaction). Runs, progress and errors are the kernel's
-/// (`/api/v1/kernel/imports`).
+/// Where a bulk import reads a file a user already uploaded (`file_id`): the contract between the kernel and the one
+/// module that keeps uploads (`files`). Offering an importer is stable, in [`crate::imports`].
 pub mod imports {
-    pub use crate::ops::imports::{
-        ColumnKind, ImportBatch, ImportColumn, ImportContext, ImportHandler, ImportRow, Importer,
-        UploadedFile, UploadedFiles,
-    };
+    pub use crate::ops::imports::{UploadedFile, UploadedFiles};
 }
 
 /// The experimental part of time: a clock moved by hand, which [`crate::time::Timestamp::now`] reads in work run

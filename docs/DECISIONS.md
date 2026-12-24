@@ -844,9 +844,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   lưu: R2 không nhận checksum từng phần, nên cỡ phần kiểm bằng `ListParts`, cả file đọc lại và băm.
 
 ### Nhập dữ liệu hàng loạt
-- **Một khung chung ở kernel** (`autoxide_kernel::unstable::imports`, `ops/imports/`) cho mọi module nhập CSV / `.xlsx`
+- **Một khung chung ở kernel** (`autoxide_kernel::imports`, `ops/imports/`) cho mọi module nhập CSV / `.xlsx`
   (chủ dự án, 10/12/2026): module khai `Importer` trong `Manifest::importers`, đăng ký `ImportHandler`; `write` chạy
   qua đúng hàm service REST dùng. Hướng dẫn: `docs/guides/bulk-import.md`.
+- **Hạng ổn định** (24/12/2026, chủ dự án duyệt đợt): mọi thứ module cần để khai và cài một importer. Hợp đồng `UploadedFiles` giữa
+  kernel và module `files` vẫn thử nghiệm (`unstable::imports`): chỉ một module cài, module nghiệp vụ không cần.
 - **Nguồn:** thân request (không cần `files`) hay `file_id` qua trait `UploadedFiles` do `files` cung cấp (đúng luật
   tải xuống của `files`, kể cả quét virus). `.xlsx` bằng `calamine`, có trần giải nén chống zip bomb; CSV tự viết.
 - **Route nhập của kernel tự áp chốt gói của module đích** (403 `module_not_enabled` / `tenant_read_only`); hạn mức là

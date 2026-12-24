@@ -235,7 +235,6 @@ impl StartContext<'_> {
 
     /// Registers what checks and writes the rows of `importer`, an importer this module declares in
     /// `Manifest::importers` (bulk import of CSV / Excel files, `POST /api/v1/kernel/imports`).
-    #[autoxide_macros::unstable_pub]
     pub fn import_handler<H: crate::ops::imports::ImportHandler>(
         &mut self,
         importer: &crate::ops::imports::Importer,

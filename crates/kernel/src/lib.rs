@@ -73,6 +73,16 @@ pub mod graphql;
 pub mod host;
 pub mod http;
 pub mod i18n;
+/// Bulk import of CSV / Excel files: a module declares an [`Importer`](imports::Importer) in
+/// [`Manifest::importers`](crate::module::Manifest::importers) (its columns and the permission it needs) and registers an
+/// [`ImportHandler`](imports::ImportHandler) with
+/// [`StartContext::import_handler`](crate::module::StartContext::import_handler) (check one row, write a batch in the
+/// kernel's transaction). Files, runs, progress and errors are the kernel's (`/api/v1/kernel/imports`).
+pub mod imports {
+    pub use crate::ops::imports::{
+        ColumnKind, ImportBatch, ImportColumn, ImportContext, ImportHandler, ImportRow, Importer,
+    };
+}
 pub mod job;
 pub mod mcp;
 pub mod module;
