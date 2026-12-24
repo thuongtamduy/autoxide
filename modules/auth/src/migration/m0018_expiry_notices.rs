@@ -6,8 +6,8 @@ use autoxide_kernel::migration::prelude::*;
 pub(crate) struct Migration;
 
 const COLUMN: &str = "expiry_noticed_at";
-const KEYS: &str = "auth_api_key_expiry_idx";
-const TOKENS: &str = "auth_scim_tokens_expiry_idx";
+const KEYS: &str = "auth_api_key_expiry_sweep_idx";
+const TOKENS: &str = "auth_scim_tokens_expiry_sweep_idx";
 
 impl autoxide_kernel::migration::Migration for Migration {
     fn name(&self) -> &'static str {

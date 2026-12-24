@@ -54,7 +54,7 @@ impl JobHandler for ExpiryNotices {
         loop {
             // tenant-scope: job định kỳ của cả database; mỗi event ghi ở đúng khách của key.
             let page = sweep
-                .read()
+                .read_latest()
                 .find::<KeyRow>()
                 .filter(KeyRow::KIND.eq(crate::user::entity::SERVICE.to_owned()))
                 .filter(KeyRow::STATUS.eq(ACTIVE.to_owned()))
@@ -78,7 +78,7 @@ impl JobHandler for ExpiryNotices {
         }
         // Mỗi khách nhiều nhất vài token, nên đọc hết một lượt. tenant-scope: như trên.
         let tokens = sweep
-            .read()
+            .read_latest()
             .find::<ScimTokenRow>()
             .filter(ScimTokenRow::EXPIRES_AT.gt(Some(now)))
             .filter(ScimTokenRow::EXPIRES_AT.lte(soon))
@@ -110,7 +110,11 @@ impl ExpiryNotices {
         let tenant = match self.tenants.open_other_tenant(TenantId::from_uuid(id), reason).await {
             Ok(tenant) => Some(tenant),
             Err(error) if error.kind() == ErrorKind::NotFound => None,
-            Err(error) => return Err(error),
+            // Khách tạm không mở được (vd đang chuyển database): lượt sau báo, không chặn khách khác.
+            Err(error) => {
+                tracing::warn!(tenant_id = %id, %error, "tenant skipped in this round of expiry notices");
+                None
+            }
         };
         opened.insert(id, tenant.clone());
         Ok(tenant)

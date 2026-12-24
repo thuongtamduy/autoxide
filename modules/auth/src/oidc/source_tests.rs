@@ -45,6 +45,7 @@ async fn setup(test: &TestDatabase) -> Setup {
         ids.push(services.users.create(&services.tenant, Actor::system(), input).await.unwrap().id);
     }
     let ada = ids[0];
+    crate::user::entity_for_tests::verify_email(&services.tenant, ada).await;
     let boss = Principal::with_all_permissions(ids[1]).in_tenant(services.tenant.id());
     let input = NewProvider {
         slug: "idp".to_owned(),
@@ -89,7 +90,8 @@ impl Setup {
 
     async fn link(&self, provider: &Provider, subject: &str) -> Result<(), String> {
         let (tenant, external) = (&self.services.tenant, external(subject));
-        let linked = self.oidc.link_by_email(tenant, self.ada, provider, &external).await;
+        let ada = self.services.users.get_latest(tenant, self.ada).await.unwrap().unwrap();
+        let linked = self.oidc.link_by_email(tenant, &ada, provider, &external).await;
         linked.map(|_| ()).map_err(|error| error.code().to_owned())
     }
 

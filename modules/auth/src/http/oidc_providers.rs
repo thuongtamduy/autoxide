@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use autoxide_kernel::access::{Principal, Realm};
-use autoxide_kernel::error::Error;
+use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::http::{
     NoContent, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
 };
@@ -183,7 +183,7 @@ pub(crate) struct ProviderPatch {
     default_role_id: Option<Option<Uuid>>,
     enabled: Option<bool>,
     /// `true`: you checked the stored `issuer` and `client_id` and answer for them from now on (needs `If-Match`). Setting
-    /// `issuer` or `client_id` to something else makes you answer for the new ones without it.
+    /// both `issuer` and `client_id` (Google: `client_id`) to something else makes you answer for the new ones without it.
     #[serde(default)]
     confirm_source: bool,
 }
@@ -329,7 +329,7 @@ async fn get_oidc_provider(
 ///
 /// `configured_by` is the person who answers for `issuer` and `client_id`. When that is not you, renaming the provider,
 /// replacing its secret, turning `allow_signup` off or turning the provider off keeps them; any other change needs
-/// `confirm_source: true`, which makes it you.
+/// `confirm_source: true`, which makes it you; so does setting both `issuer` and `client_id` to new values.
 #[endpoint(
     patch,
     path = "/oidc-providers/{id}",
@@ -347,7 +347,7 @@ async fn get_oidc_provider(
         (status = 404, description = "No provider has this id; code `auth.oidc_provider_not_found`.", body = Problem),
         (status = 412, description = "The provider changed since the `ETag` in `If-Match`; code `precondition_failed`. Get it again.", body = Problem),
         (status = 422, description = "A value is invalid, or the change needs `confirm_source` because someone else answers for `issuer` and `client_id`; see `errors`.", body = Problem),
-        (status = 428, description = "`confirm_source` without an `ETag` in `If-Match`; code `precondition_required`.", body = Problem),
+        (status = 428, description = "`confirm_source` without an `ETag` in `If-Match`; code `auth.oidc_confirm_needs_version`.", body = Problem),
     )
 )]
 async fn update_oidc_provider(
@@ -373,8 +373,12 @@ pub(crate) fn provider_version(
     confirm: bool,
 ) -> Result<Option<Timestamp>, Error> {
     match if_match {
-        IfMatch::Any if confirm => IfMatch::Missing.required(),
-        if_match if confirm => if_match.required(),
+        IfMatch::Any | IfMatch::Missing if confirm => Err(Error::new(
+            ErrorKind::PreconditionRequired,
+            "auth.oidc_confirm_needs_version",
+            "Confirming a provider needs the exact version you checked: read the provider, then send its \
+             `ETag` in `If-Match` (MCP: `version`), not `*`.",
+        )),
         if_match => if_match.expected(),
     }
 }

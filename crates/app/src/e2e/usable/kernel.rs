@@ -39,9 +39,12 @@ async fn module_hoat_dong_va_duyet_lenh_agent() {
                          "current_password": ADMIN_PASSWORD});
         let key = expect(app, "POST", "/api/v1/auth/api-keys", admin, Some(key), 201).await;
         let secret = key["data"]["key"].as_str().unwrap().to_owned();
+        let path = format!("/api/v1/auth/users/{}", user.id);
+        let seen = app.get(&path).token(&secret).send().await.unwrap();
         let answer = app
-            .delete(&format!("/api/v1/auth/users/{}", user.id))
+            .delete(&path)
             .token(&secret)
+            .header("if-match", seen.header("etag"))
             .header("idempotency-key", "agent-delete-1")
             .send()
             .await

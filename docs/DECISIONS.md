@@ -2042,7 +2042,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   trợ), không thì 409 `auth.oidc_link_required`. Liên kết chủ tài khoản tự gắn (`by_owner = true`) không xét. Vì: tài khoản lên
   quyền sau khi gộp thì điều kiện lúc gộp không còn đúng; xét lúc đăng nhập phủ mọi đường lên quyền ở một chỗ.
   Giới hạn: liên kết có trước cột này tính là tự gộp.
-- **Người bảo lãnh nhà cung cấp OIDC** (`configured_by`) là người đặt `issuer` / `client_id`, hay người xác nhận rõ
+- **Người bảo lãnh nhà cung cấp OIDC** (`configured_by`) là người đặt cả `issuer` lẫn `client_id`, hay người xác nhận rõ
   (`confirm_source`, đòi `If-Match` đúng phiên bản). Sửa trường khác không đổi người bảo lãnh; sửa làm mở rộng thêm mà
   không phải người bảo lãnh thì phải xác nhận. Người bảo lãnh rời đi thì tài khoản có quyền gắn bằng liên kết tự gộp
   không vào được bằng SSO tới khi có người xác nhận (khách bật `auth.sso_only` cần tài khoản khẩn cấp cho lúc đó).

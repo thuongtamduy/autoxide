@@ -1397,7 +1397,7 @@ class Operations:
     ) -> PhoneResponse:
         """`GET /api/v1/auth/users/{id}/phone`: A user's phone number.
 
-        Requires `auth.users.read` and `auth.read_personal` (a phone number is personal data).
+        Requires `auth.users.read`. Without `auth.read_personal` the numbers are masked (`+84•••567`).
         """
         return cast(
             'PhoneResponse',
@@ -3374,7 +3374,7 @@ class Operations:
 
         `configured_by` is the person who answers for `issuer` and `client_id`. When that is not you, renaming the provider,
         replacing its secret, turning `allow_signup` off or turning the provider off keeps them; any other change needs
-        `confirm_source: true`, which makes it you.
+        `confirm_source: true`, which makes it you; so does setting both `issuer` and `client_id` to new values.
         """
         return cast(
             'ProviderResponse',

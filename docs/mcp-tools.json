@@ -6072,7 +6072,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "A user's phone number (verified and waiting). Needs `auth.read_personal` as well.",
+      "description": "A user's phone number (verified and waiting), masked without `auth.read_personal`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A user.",

@@ -91,6 +91,8 @@ async fn chi_nguoi_dat_hay_xac_nhan_noi_phat_la_nguoi_bao_lanh() {
             json!({"allowed_email_domains": ["example.com"]}),
             json!({"redirect_uris": [REDIRECT, "https://app.example.com/other"]}),
             json!({"scopes": "openid email"}),
+            json!({"client_id": "mine"}),
+            json!({"issuer": "https://id.example.com", "client_secret": "n3w"}),
         ] {
             let (status, body) = patch(&app, &admin, id, change).await;
             assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
@@ -105,6 +107,7 @@ async fn chi_nguoi_dat_hay_xac_nhan_noi_phat_la_nguoi_bao_lanh() {
         let confirm = json!({"confirm_source": true});
         let (status, body) = patch(&app, &admin, id, confirm.clone()).await;
         assert_eq!(status, StatusCode::PRECONDITION_REQUIRED, "{body}");
+        assert_eq!(body["code"], "auth.oidc_confirm_needs_version", "{body}");
         let (status, body) = patch_seen(&app, &admin, id, "*", confirm.clone()).await;
         assert_eq!(status, StatusCode::PRECONDITION_REQUIRED, "{body}");
         let stale = etag(&app, &admin, id).await;
@@ -121,8 +124,12 @@ async fn chi_nguoi_dat_hay_xac_nhan_noi_phat_la_nguoi_bao_lanh() {
         assert_eq!(body["data"]["configured_by"], json!(root), "{body}");
         assert_eq!(enter(&app, &fake, "s-root", "root@example.com").await, OK);
 
-        // Đặt nơi phát khác là bảo lãnh nơi mới, không cần xác nhận thêm.
+        // Tự đặt đủ nơi phát mới là bảo lãnh nơi mới, không cần xác nhận thêm; đặt một nửa thì nửa kia là của người khác.
         let (status, body) = patch(&app, &manager, id, json!({"client_id": "third"})).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(body["errors"][0]["field"], "confirm_source", "{body}");
+        let whole = json!({"client_id": "third", "issuer": made["issuer"]});
+        let (status, body) = patch(&app, &manager, id, whole).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["data"]["configured_by"], low, "{body}");
     })

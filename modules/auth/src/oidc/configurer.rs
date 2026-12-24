@@ -73,17 +73,19 @@ impl OidcService {
             return Ok(true);
         }
         let Some(configured_by) = provider.configured_by else { return Ok(false) };
-        let Some((by, actor)) = self.configurer(tenant, configured_by).await? else {
+        let Some((by, lasting)) = self.configurer(tenant, configured_by).await? else {
             return Ok(false);
         };
         // Người cấu hình phải còn hoạt động, là nhân sự và CÒN `auth.oidc.manage` lúc dùng: mất quyền
-        // quản lý nhà cung cấp thì nhà cung cấp không tự mở tài khoản có quyền nào.
+        // quản lý nhà cung cấp thì nhà cung cấp không tự mở tài khoản có quyền nào. Xét trước rào của khách cấp trên: rào thu
+        // cả quyền của tài khoản đích như nhau, và khách bị rào thì không còn ai trong khách xác nhận lại được.
         if !by.is_active()
             || by.realm != Realm::Staff
-            || !actor.has(&crate::permissions::OIDC_MANAGE)
+            || !lasting.has(&crate::permissions::OIDC_MANAGE)
         {
             return Ok(false);
         }
+        let actor = self.guardrails.apply(lasting).await?;
         // So cả phạm vi (nút, độ sâu) của từng grant, không chỉ tên permission: người có `orders.read` ở một chi nhánh
         // không "bao" người có nó ở cả khách. Thêm luật "giữ được" của membership như SCIM (`require_creator_covers`):
         // người cấu hình phải cấp được từng (nút, role) tài khoản đang giữ — luật đó còn kiểm role `admin` chỉ người toàn
@@ -117,6 +119,9 @@ impl OidcService {
     /// (như luật nhóm SCIM). Đọc bản vừa commit: quyết định dẫn tới lần ghi (gộp tài khoản, trao role) không dựa trên
     /// bản sao còn thấy người cấu hình giữ quyền vừa bị gỡ hay chưa bị khoá. Phần so phạm vi role ở bên gọi
     /// (`covers_all`, `grant_problems`) cũng đọc `read_latest()`.
+    ///
+    /// Chưa qua rào quyền của khách cấp trên: bên gọi áp rào ở mỗi lần dùng, như với phiên của người cấu hình — rào đặt sau
+    /// khi cấu hình nhà cung cấp vẫn cắt quyền nó trao.
     async fn configurer(
         &self,
         tenant: &TenantContext,
@@ -127,9 +132,6 @@ impl OidcService {
         };
         let latest = tenant.db().read_latest();
         let principal = self.roles.lasting_principal_on(&latest, tenant, user_id).await?;
-        // Rào quyền của khách cấp trên áp ở mỗi lần dùng, như với phiên của người cấu hình: rào đặt sau khi cấu hình nhà
-        // cung cấp vẫn cắt quyền nó trao.
-        let principal = self.guardrails.apply(principal).await?;
         Ok(Some((user, principal)))
     }
 
@@ -140,25 +142,19 @@ impl OidcService {
         tenant: &TenantContext,
         provider: &Provider,
     ) -> Result<(), Error> {
-        let refused = || {
-            Error::forbidden(
-                "auth.oidc_default_role_unavailable",
-                "This sign-in provider gives new accounts a role that the person who answers for it \
-                 cannot give now. Ask an administrator to confirm the provider (`confirm_source`).",
-            )
-        };
         let (Some(role), Some(configured_by)) = (provider.default_role_id, provider.configured_by)
         else {
-            return Err(refused());
+            return Err(default_role_unavailable());
         };
-        let Some((by, actor)) = self.configurer(tenant, configured_by).await? else {
-            return Err(refused());
+        let Some((by, lasting)) = self.configurer(tenant, configured_by).await? else {
+            return Err(default_role_unavailable());
         };
+        let actor = self.guardrails.apply(lasting).await?;
         if !by.is_active()
             || by.realm != Realm::Staff
             || !actor.has(&crate::permissions::OIDC_MANAGE)
         {
-            return Err(refused());
+            return Err(default_role_unavailable());
         }
         let org = provider
             .default_org_id
@@ -179,13 +175,22 @@ impl OidcService {
         let unit = autoxide_kernel::tenancy::OrgId::from_uuid(org);
         match OrgTree::ensure_writable_unlocked(&latest, tenant.id(), unit).await {
             Ok(()) => {}
-            Err(error) if error.code() == "org_frozen" => return Err(refused()),
+            Err(error) if error.code() == "org_frozen" => return Err(default_role_unavailable()),
             Err(error) => return Err(error),
         }
         if !problems.is_empty() {
             tracing::info!(provider_id = %provider.id, "sign-up refused: configurer cannot give the default role");
-            return Err(refused());
+            return Err(default_role_unavailable());
         }
         Ok(())
     }
+}
+
+/// Người bảo lãnh không trao được role mặc định, hay nút của nó đã ngừng hoạt động: không tạo tài khoản.
+pub(super) fn default_role_unavailable() -> Error {
+    Error::forbidden(
+        "auth.oidc_default_role_unavailable",
+        "This sign-in provider gives new accounts a role that the person who answers for it \
+         cannot give now. Ask an administrator to confirm the provider (`confirm_source`).",
+    )
 }

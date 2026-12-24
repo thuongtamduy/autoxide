@@ -248,7 +248,7 @@ async fn get_user_memberships(
     operation_id = "replace_user_memberships",
     params(
         ("id" = Uuid, Path, description = "Id of the user."),
-        ("If-Match" = Option<String>, Header, description = "The `ETag` of `GET /api/v1/auth/users/{id}` (a service account: `GET /api/v1/auth/service-accounts/{id}`), read before the list you are editing: it changes with every change of the user's memberships. When given, the change is made only if nothing changed since; otherwise `412`."),
+        ("If-Match" = Option<String>, Header, description = "The `ETag` of `GET /api/v1/auth/users/{id}` (a service account: `GET /api/v1/auth/service-accounts/{id}`), read before the list you are editing: it changes when somebody replaces the user's memberships, or an invitation or SCIM changes them (not when a role itself is edited or deleted). When given, the change is made only if nothing changed since; otherwise `412`."),
     ),
     request_body = MembershipsRequest,
     responses(

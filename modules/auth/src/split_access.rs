@@ -197,7 +197,9 @@ pub(crate) async fn warnings(context: &RelocationContext) -> Result<Vec<Relocati
             format!(
                 "The new tenant gets a copy of these sign-in providers, turned on so that the people of the branch keep \
                  their way in: {}. Whoever runs one of them can still sign people in to the new tenant. After the split \
-                 an administrator of the new tenant reviews each one and turns off what it does not trust.",
+                 an administrator of the new tenant reviews each one, turns off what it does not trust and confirms the others \
+                 (`confirm_source`): until then people who hold permissions and did not link the provider themselves may \
+                 have to sign in another way.",
                 names.join(", ")
             ),
         ));

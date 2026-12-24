@@ -51,8 +51,8 @@ curl -sS "$API/api/v1/auth/oidc-providers" -H "Authorization: Bearer $TOKEN" -H 
   (`default_role_id` at `default_org_id`, an active unit). The saver must be able to give that role; at every sign-up
   the server rechecks that the person who vouches for the provider can still give it, else
   `auth.oidc_default_role_unavailable`.
-- **Who vouches** (`configured_by`): the person who set `issuer` and `client_id`. Editing another field does not change
-  it. A change that lets more people in or gives them more, made by someone else, needs `"confirm_source": true`
+- **Who vouches** (`configured_by`): the person who set `issuer` and `client_id`. Setting only one of the
+  two, or another field, does not change it. A change that lets more people in or gives them more, made by someone else, needs `"confirm_source": true`
   (`422`, field `confirm_source`): it says "I checked this issuer and client", makes you the one who vouches, and needs
   `If-Match` with the exact `ETag` you read (`428` without it or with `*`). When the person who vouches leaves or loses
   `auth.oidc.manage`, someone else confirms the same way.

@@ -165,7 +165,7 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
         .not_for_api_keys(),
         Tool::new(
             "get_user_phone",
-            "A user's phone number (verified and waiting). Needs `auth.read_personal` as well.",
+            "A user's phone number (verified and waiting), masked without `auth.read_personal`.",
             move |tenant: TenantContext, principal: Principal, input: UserPhoneInput| {
                 let state = user_get.clone();
                 async move {
@@ -176,7 +176,6 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
             },
         )
         .read_only()
-        // Như REST (`GET /users/{id}/phone`): `auth.read_personal` kiểm trong `user_phone`, hàm dùng chung.
         .requires(USERS_READ),
         Tool::new(
             "set_user_phone",

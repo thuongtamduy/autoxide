@@ -368,6 +368,10 @@ impl ProviderService {
             transaction.rollback().await?;
             return Err(autoxide_kernel::version::changed());
         }
+        // Người sửa có tự nêu đủ nơi phát không (Google chỉ có một issuer). Nêu một nửa thì nửa kia là của người khác, có thể vừa
+        // đổi ngay trước đó.
+        let names_source = changes.client_id.is_some()
+            && (changes.issuer.is_some() || before.kind() == Kind::Google);
         let mut row = before.clone();
         if let Some(name) = changes.name {
             row.name = name.trim().to_owned();
@@ -443,9 +447,10 @@ impl ProviderService {
             transaction.rollback().await?;
             return Err(error);
         }
-        // Người bảo lãnh nơi phát là người đã đặt chính nó: đổi tên hay sửa trường khác không biến ai thành người bảo lãnh
-        // `issuer` do người khác đặt.
-        if changes.confirm_source || Source::of(&row) != Source::of(&before) {
+        // Người bảo lãnh nơi phát là người đã đặt chính nó: đổi tên, sửa trường khác hay chỉ đổi một nửa nơi phát không biến
+        // ai thành người bảo lãnh phần do người khác đặt.
+        let moved = Source::of(&row) != Source::of(&before);
+        if changes.confirm_source || (moved && names_source) {
             row.configured_by = Some(principal.user_id());
         } else if before.configured_by != Some(principal.user_id()) && opens_more(&before, &row) {
             transaction.rollback().await?;

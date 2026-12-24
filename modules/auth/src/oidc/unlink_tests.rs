@@ -106,3 +106,39 @@ async fn go_lien_ket_cua_nguoi_khac_la_khong_tim_thay() {
     .await
     .unwrap();
 }
+
+/// Liên kết tự gộp không mở được tài khoản lúc này (người bảo lãnh không bao trùm, nhà cung cấp không còn) không tính là một
+/// cách đăng nhập: không gỡ được liên kết tự gắn cuối cùng.
+#[tokio::test]
+async fn lien_ket_khong_mo_duoc_khong_tinh_la_cach_dang_nhap() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let oidc = service(&services);
+        let tenant = &services.tenant;
+        let input =
+            NewUser { email: "ada@example.com".to_owned(), name: "Ada".to_owned(), password: None };
+        let user = services.users.create(tenant, Actor::system(), input).await.unwrap().id;
+        let external = |subject: &str| External {
+            subject: subject.to_owned(),
+            email: Some("ada@example.com".to_owned()),
+            email_verified: true,
+            name: None,
+        };
+        let first = external("own");
+        let own = crate::testing::link_identity(tenant, user, Uuid::now_v7(), &first).await;
+        let own = own.unwrap().id;
+        let write = tenant.db().begin_write().await.unwrap();
+        let gone = Uuid::now_v7();
+        let automatic = identity::insert(&write, tenant, user, gone, &external("auto"), false)
+            .await
+            .unwrap()
+            .id;
+        write.commit().await.unwrap();
+
+        let refused = oidc.unlink(tenant, user, own).await.unwrap_err();
+        assert_eq!(refused.code(), "auth.identity_last_method");
+        oidc.unlink(tenant, user, automatic).await.unwrap();
+    })
+    .await
+    .unwrap();
+}

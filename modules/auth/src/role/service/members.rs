@@ -225,6 +225,7 @@ impl RoleService {
         }
         let admins_before = count_active_admins(&transaction).await?;
         let before = role_names(&roles_of_user(&transaction, user_id).await?);
+        let given = given_at(&transaction, root, user_id).await?;
         let conditions = unit_conditions(&transaction, user_id, root).await?;
         let eligible = eligible_roles(&transaction, user_id, root).await?;
         transaction
@@ -242,7 +243,7 @@ impl RoleService {
                     user_id,
                     role_id: *role_id,
                     org_id: Some(root),
-                    created_at: now,
+                    created_at: given.get(&(root, *role_id)).copied().unwrap_or(now),
                     conditions: conditions.clone(),
                     eligible: eligible.contains(role_id),
                 })
@@ -477,6 +478,7 @@ impl RoleService {
         }
         let admins_before = count_active_admins(&transaction).await?;
         let before = memberships_json(&memberships_of(&transaction, tenant, user_id).await?);
+        let given = given_times(&held, root);
         transaction.delete::<UserRoleRow>().filter(UserRoleRow::USER_ID.eq(user_id)).exec().await?;
         let now = Timestamp::now();
         for (((org_id, roles), conditions), eligible) in
@@ -490,7 +492,7 @@ impl RoleService {
                         user_id,
                         role_id: *role_id,
                         org_id: Some(*org_id),
-                        created_at: now,
+                        created_at: given.get(&(*org_id, *role_id)).copied().unwrap_or(now),
                         conditions: conditions.clone(),
                         eligible: eligible.contains(role_id),
                     })
@@ -514,6 +516,23 @@ impl RoleService {
         tracing::info!(user_id = %user_id, units = after.len(), "memberships changed");
         Ok((after, version))
     }
+}
+
+/// Lúc trao từng (nút, role) đang giữ. Ghi lại cả danh sách tạo dòng mới (ID mới: dấu "do SCIM cấp" chỉ theo dòng SCIM tạo),
+/// nhưng role vẫn giữ thì ngày trao không đổi.
+fn given_times(held: &[UserRoleRow], root: Uuid) -> HashMap<(Uuid, Uuid), Timestamp> {
+    held.iter().map(|row| ((row.org_id.unwrap_or(root), row.role_id), row.created_at)).collect()
+}
+
+/// [`given_times`] của người dùng `user_id`, đọc trong `transaction`.
+async fn given_at(
+    transaction: &TenantTx,
+    root: Uuid,
+    user_id: Uuid,
+) -> Result<HashMap<(Uuid, Uuid), Timestamp>, Error> {
+    let held =
+        transaction.find::<UserRoleRow>().filter(UserRoleRow::USER_ID.eq(user_id)).all().await?;
+    Ok(given_times(&held, root))
 }
 
 /// Khoá dòng nhân sự `user_id` tới hết `transaction` và đổi phiên bản của nó (`updated_at`), vì role của họ sắp đổi; trả phiên

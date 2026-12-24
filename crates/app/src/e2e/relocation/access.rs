@@ -320,6 +320,7 @@ pub(super) async fn provider(
         ("default_role_id", default_role.into()),
         ("realm", "staff".into()),
         ("enabled", true.into()),
+        ("configured_by", Uuid::now_v7().into()),
         ("created_at", now.into()),
         ("updated_at", now.into()),
     ]);
@@ -357,6 +358,8 @@ async fn merge_opens_no_new_sign_in_provider() {
         let main = &pair.main;
         assert_eq!(values::<Uuid>(main, "auth_oidc_provider", "id", pair.root).await, [id]);
         assert_eq!(values::<bool>(main, "auth_oidc_provider", "enabled", pair.root).await, [false]);
+        let by = values::<Option<Uuid>>(main, "auth_oidc_provider", "configured_by", pair.root);
+        assert_eq!(by.await, [None], "người ở khách nhận xác nhận khi bật lại");
         let unit = values::<Option<Uuid>>(main, "auth_oidc_provider", "default_org_id", pair.root);
         assert_eq!(unit.await, [Some(pair.n)]);
         assert_eq!(count(main, "auth_identity", ("tenant_id", pair.root)).await, 2);

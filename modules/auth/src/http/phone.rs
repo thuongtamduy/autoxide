@@ -10,6 +10,7 @@ use autoxide_kernel::http::{
     NoContent, Path, Routes, Schema, State, ValidJson, Validate, endpoint,
 };
 use autoxide_kernel::i18n::Language;
+use autoxide_kernel::privacy::mask_phone;
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
@@ -20,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{HttpState, require_session};
-use crate::permissions::{READ_PERSONAL, USERS_MANAGE, USERS_READ};
+use crate::permissions::{USERS_MANAGE, USERS_READ};
 use crate::phone::PhoneStatus;
 
 pub(super) fn routes() -> Routes<Arc<HttpState>> {
@@ -215,7 +216,7 @@ async fn remove_phone(
 
 /// A user's phone number.
 ///
-/// Requires `auth.users.read` and `auth.read_personal` (a phone number is personal data).
+/// Requires `auth.users.read`. Without `auth.read_personal` the numbers are masked (`+84•••567`).
 #[endpoint(
     get,
     path = "/users/{id}/phone",
@@ -225,7 +226,7 @@ async fn remove_phone(
     responses(
         (status = 200, description = "The user's phone number; every field is `null` when they have none.", body = Data<PhoneResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.users.read` or `auth.read_personal`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `auth.users.read`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
     )
 )]
@@ -315,7 +316,8 @@ async fn remove_user_phone(
 
 // Thân dùng chung của REST và tool MCP: kiểm quyền rồi gọi service.
 
-/// Số của người `id`, cho người có `auth.users.read` và `auth.read_personal`.
+/// Số của người `id`, cho người có `auth.users.read`; che khi thiếu `auth.read_personal` (như email ở `GET /users/{id}`): người đổi
+/// hay gỡ số vẫn đọc được phiên bản để gửi lại.
 pub(crate) async fn user_phone(
     state: &HttpState,
     tenant: &TenantContext,
@@ -323,7 +325,7 @@ pub(crate) async fn user_phone(
     id: Uuid,
 ) -> Result<PhoneStatus, Error> {
     principal.require(&USERS_READ)?;
-    principal.require(&READ_PERSONAL)?;
+    let personal = principal.user_id() == id || crate::http::users::sees_personal(principal)?;
     // Như `GET /users/{id}`: chỉ nhân sự; tài khoản người dùng cuối thuộc quyền `auth.end_users.*`.
     state
         .users
@@ -331,7 +333,13 @@ pub(crate) async fn user_phone(
         .await?
         .filter(|user| user.realm == autoxide_kernel::access::Realm::Staff)
         .ok_or_else(|| crate::user::user_not_found(id))?;
-    state.phones.status(tenant, id).await
+    let mut status = state.phones.status(tenant, id).await?;
+    if !personal {
+        let masked = |number: Option<String>| number.map(|number| mask_phone(&number));
+        status.number = masked(status.number);
+        status.pending_number = masked(status.pending_number);
+    }
+    Ok(status)
 }
 
 /// Quyền đổi số của người `id`: `auth.users.manage`, người dùng có thật, người gọi có mọi permission của họ.

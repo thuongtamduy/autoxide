@@ -523,7 +523,7 @@ async fn get_user_roles(
     operation_id = "replace_user_roles",
     params(
         ("id" = Uuid, Path, description = "Id of the user."),
-        ("If-Match" = Option<String>, Header, description = "The `ETag` of `GET /api/v1/auth/users/{id}` (a service account: `GET /api/v1/auth/service-accounts/{id}`), read before the list you are editing: it changes with every change of the user's roles. When given, the change is made only if nothing changed since; otherwise `412`."),
+        ("If-Match" = Option<String>, Header, description = "The `ETag` of `GET /api/v1/auth/users/{id}` (a service account: `GET /api/v1/auth/service-accounts/{id}`), read before the list you are editing: it changes when somebody replaces the user's roles, or an invitation or SCIM changes them (not when a role itself is edited or deleted). When given, the change is made only if nothing changed since; otherwise `412`."),
     ),
     request_body = UserRolesRequest,
     responses(

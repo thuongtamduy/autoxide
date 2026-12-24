@@ -189,7 +189,7 @@ impl GuardrailService {
         Ok(())
     }
 
-    /// Rào vừa đổi (gọi SAU commit): bỏ mọi kết quả đang giữ và không giữ kết quả của lần đọc đang chạy dở.
+    /// Rào vừa đổi (gọi SAU commit; bước chuyển khi tách gọi trước commit của kernel, rồi [`ForgetAfterRelocation`] gọi lại): bỏ mọi kết quả đang giữ và không giữ kết quả của lần đọc đang chạy dở.
     fn forget(&self) {
         let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
         cache.changes = cache.changes.wrapping_add(1);
@@ -431,11 +431,16 @@ const TENANT_DELETED: &str = "kernel.tenant_deleted";
 /// Bắt đầu tách / gộp khách (kernel ghi trước khi chép dữ liệu).
 const RELOCATION_STARTED: &str = "kernel.relocation_started";
 
+/// Tách / gộp xong: cây khách đã đổi, mọi rào đã tính bỏ đi.
+const RELOCATION_FINISHED: &str = "kernel.relocation_finished";
+
 /// `service`: có sau `Module::start` (bộ phát event dựng sau đó).
 pub(crate) fn subscriptions(service: Option<Arc<GuardrailService>>) -> Vec<Subscription> {
     let forget = Arc::new(ForgetDeletedTenant(service.clone()));
     let mut subscriptions = vec![Subscription::new(TENANT_DELETED, forget)];
     if let Some(service) = service {
+        let recount = Arc::new(ForgetAfterRelocation(service.clone()));
+        subscriptions.push(Subscription::new(RELOCATION_FINISHED, recount));
         subscriptions.push(Subscription::new(RELOCATION_STARTED, Arc::new(CarryOnSplit(service))));
     }
     subscriptions
@@ -476,6 +481,16 @@ impl EventHandler for CarryOnSplit {
             return Err(Error::internal("a split event without source or target tenant"));
         };
         self.0.carry_on_split(source, target).await
+    }
+}
+
+struct ForgetAfterRelocation(Arc<GuardrailService>);
+
+#[autoxide_kernel::async_trait]
+impl EventHandler for ForgetAfterRelocation {
+    async fn handle(&self, _: &Delivered) -> Result<(), Error> {
+        self.0.forget();
+        Ok(())
     }
 }
 

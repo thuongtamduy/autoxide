@@ -54,8 +54,8 @@ const COLUMNS: [ExportColumn; 12] = [
 /// Exporter `auth.members`.
 pub(crate) const MEMBERS_EXPORT: Exporter = Exporter::new(
     "auth.members",
-    "Who holds which role in which organization unit, one row per role held, oldest first. People without a role are not \
-     in it. Also needs `auth.users.read`.",
+    "Who holds which role in which organization unit, one row per role held. People without a role are not \
+     in it; a person whose roles are replaced while the file is written may be in it twice. Also needs `auth.users.read`.",
     READ_PERSONAL,
     &COLUMNS,
 );

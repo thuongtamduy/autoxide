@@ -83,6 +83,12 @@ async fn doi_noi_phat_thi_lien_ket_cu_het_hieu_luc() {
             assert_eq!(links(&services, root).await, 1);
 
             change["client_secret"] = json!("n3w");
+            // Người khác đặt nhà cung cấp này: tự nêu đủ cả hai thì mới thành người bảo lãnh nơi mới.
+            for field in ["issuer", "client_id"] {
+                if change[field].is_null() {
+                    change[field] = made[field].clone();
+                }
+            }
             let (status, body) = patch(&app, &manager, id, change).await;
             assert_eq!(status, StatusCode::OK, "{body}");
             assert_eq!(body["data"]["removed_links"], 1, "{body}");
@@ -122,7 +128,9 @@ async fn doi_may_chu_github_thi_lien_ket_cu_het_hieu_luc() {
         let (status, body) = sign_in(&app, &fake, "github", json!({})).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let manager = manager(&app, &services).await;
-        let change = json!({"issuer": format!("{}/ghe", fake.base()), "client_secret": "n3w"});
+        let change = json!({
+            "issuer": format!("{}/ghe", fake.base()), "client_id": CLIENT_ID, "client_secret": "n3w",
+        });
         let (status, body) = patch(&app, &manager, made["id"].as_str().unwrap(), change).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let (status, body) = sign_in(&app, &fake, "github", json!({})).await;

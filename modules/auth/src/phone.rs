@@ -642,7 +642,6 @@ impl AccountVerification for PhoneService {
     }
 }
 
-/// Dòng số điện thoại của `user_id`, bản vừa commit.
 /// Khoá dòng tài khoản `user_id` tới hết `transaction`: hai lần ghi số của cùng người nối đuôi nhau, kể cả khi chưa có dòng
 /// số nào để khoá.
 async fn lock_owner(transaction: &TenantTx, user_id: Uuid) -> Result<(), Error> {
@@ -650,6 +649,7 @@ async fn lock_owner(transaction: &TenantTx, user_id: Uuid) -> Result<(), Error> 
     owner.one().await?.map(|_| ()).ok_or_else(|| crate::user::user_not_found(user_id))
 }
 
+/// Dòng số điện thoại của `user_id`, bản vừa commit.
 async fn latest_row(tenant: &TenantContext, user_id: Uuid) -> Result<Option<PhoneRow>, Error> {
     let latest = tenant.db().read_latest();
     latest.find::<PhoneRow>().filter(PhoneRow::USER_ID.eq(user_id)).one().await

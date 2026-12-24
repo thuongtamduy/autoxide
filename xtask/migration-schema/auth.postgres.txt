@@ -1028,3 +1028,64 @@
     UNIQUE index (auto) (tenant_id, user_id, method)
     index auth_identity_verification_recorder_idx (tenant_id, recorded_by)
     FOREIGN KEY (user_id) REFERENCES auth_user(id) ON DELETE CASCADE
+
+## m0016_identity_by_owner
+~ table auth_identity
+    column tenant_id uuid NOT NULL
+    column id uuid NOT NULL
+    column user_id uuid NOT NULL
+    column provider_id uuid NOT NULL
+    column subject character varying(255) NOT NULL
+    column email character varying(320) NULL
+    column email_verified boolean NOT NULL
+    column created_at timestamp with time zone NOT NULL
+    column last_login_at timestamp with time zone NULL
+    column by_owner boolean NOT NULL DEFAULT false
+    UNIQUE index (auto) (tenant_id, id)
+    UNIQUE index auth_identity_subject_unique (tenant_id, provider_id, subject)
+    index auth_identity_user_page_idx (tenant_id, user_id, id)
+
+## m0017_deleted_account_leftovers (no schema change)
+
+## m0018_expiry_notices
+~ table auth_api_key
+    column tenant_id uuid NOT NULL
+    column id uuid NOT NULL
+    column user_id uuid NOT NULL
+    column name character varying(100) NOT NULL
+    column prefix character varying(16) NOT NULL
+    column key_hash character varying(64) NOT NULL
+    column expires_at timestamp with time zone NULL
+    column last_used_at timestamp with time zone NULL
+    column created_at timestamp with time zone NOT NULL
+    column org_id uuid NULL
+    column kind character varying(16) NOT NULL DEFAULT 'human'::character varying
+    column allowed_ips text NULL
+    column rotated_from uuid NULL
+    column status character varying(16) NOT NULL DEFAULT 'active'::character varying
+    column approved_by uuid NULL
+    column approved_at timestamp with time zone NULL
+    column records_only boolean NOT NULL DEFAULT false
+    column expiry_noticed_at timestamp with time zone NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index auth_api_key_hash_unique (tenant_id, key_hash)
+    index auth_api_key_expiry_sweep_idx (kind, expires_at)
+    index auth_api_key_list_idx (tenant_id, id)
+    index auth_api_key_status_idx (tenant_id, status, id)
+    index auth_api_key_user_idx (tenant_id, user_id, id)
+    FOREIGN KEY (user_id) REFERENCES auth_user(id) ON DELETE CASCADE
+~ table auth_scim_tokens
+    column tenant_id uuid NOT NULL
+    column id uuid NOT NULL
+    column name character varying(100) NOT NULL
+    column prefix character varying(32) NOT NULL
+    column token_hash character varying(64) NOT NULL
+    column created_by uuid NOT NULL
+    column created_at timestamp with time zone NOT NULL
+    column last_used_at timestamp with time zone NULL
+    column expires_at timestamp with time zone NULL
+    column allowed_ips text NULL
+    column expiry_noticed_at timestamp with time zone NULL
+    UNIQUE index (auto) (tenant_id, id)
+    UNIQUE index auth_scim_tokens_hash_unique (tenant_id, token_hash)
+    index auth_scim_tokens_expiry_sweep_idx (expires_at)

@@ -266,3 +266,36 @@ async fn xoa_tai_khoan_don_dau_khan_cap_kich_hoat_va_oauth() {
     .await
     .unwrap();
 }
+
+/// Đánh dấu tài khoản khẩn cấp và xoá chính tài khoản đó cùng lúc: ai xong trước cũng không để lại dấu của người đã xoá.
+#[tokio::test]
+async fn danh_dau_khan_cap_va_xoa_cung_luc_khong_de_lai_dau() {
+    use crate::role::emergency::EmergencyRow;
+    use autoxide_kernel::access::Principal;
+    use autoxide_kernel::unstable::access::StepUp;
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let tenant = &services.tenant;
+        let boss = account(&services, tenant, "boss@example.com", false).await;
+        crate::testing::grant_admin(tenant, boss).await;
+        let fresh = StepUp::new(Some(Timestamp::now()), Duration::from_mins(15));
+        let boss =
+            Principal::with_all_permissions(boss).with_session(Uuid::now_v7()).with_step_up(fresh);
+        for round in 0..4 {
+            let ann = account(&services, tenant, &format!("ann{round}@example.com"), false).await;
+            crate::testing::grant_admin(tenant, ann).await;
+            let (marked, deleted) = tokio::join!(
+                services.roles.set_emergency(tenant, &boss, ann, true),
+                services.users.delete(tenant, Actor::system(), ann),
+            );
+            deleted.unwrap();
+            if let Err(error) = marked {
+                assert_eq!(error.code(), "auth.user_not_found");
+            }
+            let left = tenant.db().read_latest().find::<EmergencyRow>().all().await.unwrap();
+            assert!(left.is_empty(), "{left:?}");
+        }
+    })
+    .await
+    .unwrap();
+}

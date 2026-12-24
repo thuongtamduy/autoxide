@@ -6755,7 +6755,7 @@ class ProviderPatch(TypedDict):
     client_secret: NotRequired[str | None]
 
     #: `true`: you checked the stored `issuer` and `client_id` and answer for them from now on (needs `If-Match`). Setting
-    #: `issuer` or `client_id` to something else makes you answer for the new ones without it.
+    #: both `issuer` and `client_id` (Google: `client_id`) to something else makes you answer for the new ones without it.
     confirm_source: NotRequired[bool]
 
     default_org_id: NotRequired[str | None]

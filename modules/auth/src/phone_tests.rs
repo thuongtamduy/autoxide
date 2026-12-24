@@ -436,7 +436,11 @@ async fn rest_so_cua_toi_va_quyen_cua_quan_tri() {
             .send()
             .await
             .unwrap();
-        assert_eq!(denied.status_code(), 403, "{}", denied.text());
+        // Thiếu `auth.read_personal`: số bị che, phiên bản vẫn có.
+        assert_eq!(denied.status_code(), 200, "{}", denied.text());
+        let shown = denied.json()["data"]["phone"].as_str().unwrap().to_owned();
+        assert_eq!(shown, autoxide_kernel::privacy::mask_phone(NUMBER));
+        assert!(denied.json()["data"]["version"].is_string(), "{}", denied.text());
         let denied = app
             .delete(&format!("/api/v1/auth/users/{ada}/phone"))
             .token(&bob_token)

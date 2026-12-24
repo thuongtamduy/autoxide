@@ -488,7 +488,7 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "An API key of a service account stops working soon and nothing has replaced it (`after`: id, owner, name, prefix, expires_at): recorded once per key, 14 days before, or halfway through the life of a key that lives less than 28 days. Tell the people who manage service accounts: create a new key and switch the program to it.",
+      "description": "An API key of a service account stops working soon (`after`: id, owner, name, prefix, expires_at): recorded once per key, 14 days before, or halfway through the life of a key that lives less than 28 days. Tell the people who manage service accounts: create a new key and switch the program to it.",
       "hashed": [],
       "module": "auth",
       "name": "auth.api_key_expiring",

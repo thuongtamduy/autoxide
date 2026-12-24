@@ -317,6 +317,7 @@ impl OidcService {
         use crate::passkey::entity::PasskeyRow;
         use crate::user::entity::UserRow;
 
+        let closed = self.closed_links(tenant, user_id).await?;
         let transaction = tenant.db().begin_write().await?;
         let Some(account) = transaction
             .find::<UserRow>()
@@ -338,7 +339,9 @@ impl OidcService {
             .filter(PasskeyRow::USER_ID.eq(user_id))
             .exists()
             .await?;
-        if account.password_hash.is_none() && !has_passkey && linked.len() <= 1 {
+        let another =
+            linked.iter().any(|identity| identity.id != id && !closed.contains(&identity.id));
+        if account.password_hash.is_none() && !has_passkey && !another {
             transaction.rollback().await?;
             return Err(Error::conflict(
                 "auth.identity_last_method",
@@ -358,6 +361,37 @@ impl OidcService {
         transaction.commit().await?;
         tracing::info!(%user_id, identity_id = %id, "sign-in link removed");
         Ok(())
+    }
+
+    /// Liên kết của `user_id` hiện không mở được tài khoản ([`Self::require_opens`]): không tính là một cách đăng nhập.
+    async fn closed_links(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+    ) -> Result<Vec<Uuid>, Error> {
+        let latest = tenant.db().read_latest();
+        let Some(user) = self.users.get_latest(tenant, user_id).await? else {
+            return Ok(Vec::new());
+        };
+        let mut closed = Vec::new();
+        for link in identity::for_user_in(&latest, user_id).await? {
+            if link.by_owner {
+                continue;
+            }
+            let provider = latest
+                .find::<provider::ProviderRow>()
+                .filter(provider::ProviderRow::ID.eq(link.provider_id))
+                .one()
+                .await?;
+            let opens = match provider {
+                Some(provider) => self.configurer_covers(tenant, &provider, &user).await?,
+                None => false,
+            };
+            if !opens {
+                closed.push(link.id);
+            }
+        }
+        Ok(closed)
     }
 
     /// Dùng `state` một lần; trả khách, nhà cung cấp và dữ liệu của lượt.
@@ -467,7 +501,7 @@ impl OidcService {
                 // Tự liên kết là ghi dữ liệu của khách (liên kết mới): khách chỉ đọc thì không, như tạo tài khoản bên
                 // dưới. Đăng nhập bằng liên kết đã có vẫn được.
                 self.tenants.ensure_writable(tenant).await?;
-                self.link_by_email(tenant, user.id, provider, external).await?;
+                self.link_by_email(tenant, &user, provider, external).await?;
                 Ok(user.id)
             }
             None => {
@@ -508,15 +542,25 @@ impl OidcService {
         Err(link_required())
     }
 
-    /// Tự gộp tài khoản `user_id` với danh tính cùng email, và ghi event.
+    /// Tự gộp tài khoản `user` với danh tính cùng email, và ghi event. Dưới khoá dòng người dùng (trước dòng nhà cung cấp, thứ
+    /// tự khoá chung) tài khoản phải còn, và còn giữ đúng email đã xác minh đó.
     async fn link_by_email(
         &self,
         tenant: &TenantContext,
-        user_id: Uuid,
+        user: &crate::api::User,
         provider: &Provider,
         external: &External,
     ) -> Result<Identity, Error> {
+        use crate::user::entity::UserRow;
+
+        let user_id = user.id;
         let transaction = tenant.db().begin_write().await?;
+        let account = transaction.find::<UserRow>().filter(UserRow::ID.eq(user_id)).for_update();
+        let account = account.one().await?;
+        if account.is_none_or(|row| row.email != user.email || row.email_verified_at.is_none()) {
+            transaction.rollback().await?;
+            return Err(link_required());
+        }
         if let Err(error) = source::hold_as_read(&transaction, provider).await {
             transaction.rollback().await?;
             return Err(error);
@@ -703,6 +747,17 @@ impl OidcService {
             let org = provider
                 .default_org_id
                 .unwrap_or_else(|| autoxide_kernel::tenancy::root_of(tenant.id()).as_uuid());
+            // Kiểm ở `signup` chạy ngoài transaction: nút có thể vừa ngừng hoạt động.
+            if let Err(error) =
+                self.providers.require_default_unit_active(&transaction, tenant, provider).await
+            {
+                transaction.rollback().await?;
+                return Err(if error.code() == "org_frozen" {
+                    configurer::default_role_unavailable()
+                } else {
+                    error
+                });
+            }
             let roles = std::collections::BTreeSet::from([role]);
             crate::role::add_roles(&transaction, tenant, user_id, org, &roles).await?;
         }
@@ -732,8 +787,8 @@ fn provider_changed() -> Error {
 fn link_required() -> Error {
     Error::conflict(
         "auth.oidc_link_required",
-        "This sign-in cannot open the account with this email by itself. Sign in the usual way, then link \
-         this provider from your account settings.",
+        "This sign-in cannot open the account with this email by itself. Sign in another way, then link \
+         this provider from your account settings; if you have no other way, ask an administrator to confirm the provider.",
     )
 }
 

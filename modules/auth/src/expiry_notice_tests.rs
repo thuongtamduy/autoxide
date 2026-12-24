@@ -1,5 +1,5 @@
-//! Job báo key của tài khoản dịch vụ và token SCIM sắp hết hạn: mỗi cái một event, đúng lúc; key của người, key đã có key
-//! thay và key mới tạo cho vài ngày thì không. Cả SQLite và Postgres.
+//! Job báo key của tài khoản dịch vụ và token SCIM sắp hết hạn: mỗi cái một event, đúng lúc; key của người và key
+//! mới tạo cho vài ngày thì không. Cả SQLite và Postgres.
 
 use autoxide_kernel::db::TenantKey;
 use autoxide_kernel::event::{Actor, Outbox};
