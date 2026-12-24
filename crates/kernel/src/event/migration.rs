@@ -114,6 +114,10 @@ struct NullableColumns {
 impl DataStep for NullableColumns {
     async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
         let present = columns_of(db, &self.table).await?;
+        // Module đã bỏ hẳn bảng event ở migration sau: không còn gì để nâng cấp.
+        if present.is_empty() {
+            return Ok(());
+        }
         for (column, kind) in self.columns {
             let exists = present.iter().any(|name| name == column);
             // Tên bảng do kernel dựng (`<module>_events`, tên module đã kiểm là định danh), không do người dùng nhập.

@@ -86122,7 +86122,7 @@
                 }
               }
             },
-            "description": "The profile is not what `If-Match` or `If-None-Match` says you saw: it changed, or was first set, since; code `precondition_failed`. The body's `current` is the profile as it is now and `ETag` its version: merge your change and retry with it."
+            "description": "The profile is not what `If-Match` or `If-None-Match` says you saw: it changed, or was first set, since; code `precondition_failed`. With `privacy.dossiers.read`, the body's `current` is the profile as it is now and `ETag` its version: merge your change and retry with it."
           },
           "422": {
             "content": {

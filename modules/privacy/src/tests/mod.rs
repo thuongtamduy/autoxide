@@ -88,6 +88,8 @@ pub(crate) async fn app(test: &TestDatabase) -> TestApp {
         )
         // Chỉ xử lý yêu cầu, không có quyền xuất.
         .user("clerk", 0xc1e, &["privacy.requests.manage"])
+        // Ghi hồ sơ pháp nhân được mà không đọc được.
+        .user("writer", 0x3a1, &["privacy.dossiers.manage"])
         .module(crate::module())
         .build()
         .await

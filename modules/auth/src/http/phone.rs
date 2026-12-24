@@ -181,7 +181,10 @@ async fn confirm_phone(
     ValidJson(input): ValidJson<PhoneCodeRequest>,
 ) -> Result<Data<PhoneResponse>, Error> {
     require_session(&principal)?;
-    let status = state.phones.confirm(&tenant, principal.user_id(), &input.code).await?;
+    let status = state
+        .phones
+        .confirm(&tenant, Actor::from(&principal), principal.user_id(), &input.code)
+        .await?;
     Ok(Data { data: status.into() })
 }
 

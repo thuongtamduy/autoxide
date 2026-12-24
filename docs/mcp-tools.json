@@ -53145,7 +53145,7 @@
             "type": "string"
           },
           "version": {
-            "description": "The `version` of the profile you read. When given, the change is made only if nobody changed the profile since\n(otherwise `precondition_failed`). Omit to make it without checking.",
+            "description": "The `version` of the profile you read. When given, the change is made only if nobody changed the profile since\n(otherwise `precondition_failed`); `*`: only if there is a profile. Omit to make it without checking: read first,\na profile set meanwhile is replaced.",
             "type": [
               "string",
               "null"

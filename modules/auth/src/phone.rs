@@ -260,6 +260,7 @@ impl PhoneService {
     pub(crate) async fn confirm(
         &self,
         tenant: &TenantContext,
+        actor: Actor,
         user_id: Uuid,
         code: &str,
     ) -> Result<PhoneStatus, Error> {
@@ -316,13 +317,7 @@ impl PhoneService {
             after: events::VerifiedPhone { phone: pending.clone(), by_administrator: false },
         };
         self.outbox
-            .record(
-                &transaction,
-                tenant,
-                Actor::user(user_id),
-                events::user_subject(user_id),
-                &event,
-            )
+            .record(&transaction, tenant, actor, events::user_subject(user_id), &event)
             .await?;
         transaction.commit().await?;
         limit.clear(tenant, &key).await?;

@@ -404,8 +404,8 @@ async fn nhan_lai_ket_qua_duyet_dong_thoi_chi_cap_mot_lan() {
             }))
             .unwrap();
         let (first, second) = tokio::join!(
-            support.decided(&setup.shop, &decision),
-            support.decided(&setup.shop, &decision)
+            support.decided(&setup.shop, &decision, false),
+            support.decided(&setup.shop, &decision, false)
         );
         // Một bên có thể vấp khoá / unique; không bên nào được cấp thêm.
         assert!(first.is_ok() || second.is_ok(), "{first:?} {second:?}");
@@ -522,7 +522,7 @@ async fn khong_xin_vuot_quyen_va_nguoi_duyet_phai_co_quyen_o_goc() {
                 "decided_by": setup.agent_id,
             }))
             .unwrap();
-        support.decided(&setup.shop, &decision).await.unwrap();
+        support.decided(&setup.shop, &decision, false).await.unwrap();
         let path = format!("/support-requests/{id}");
         let (_, request) = call(&setup, "GET", &path, &setup.platform_admin, None, None).await;
         assert_eq!(request["data"]["status"], "rejected", "{request}");

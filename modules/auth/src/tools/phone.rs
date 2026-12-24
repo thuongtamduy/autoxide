@@ -138,7 +138,7 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
                 async move {
                     crate::access::require_session(&principal)?;
                     let status =
-                        state.phones.confirm(&tenant, principal.user_id(), &input.code).await?;
+                        state.phones.confirm(&tenant, Actor::from(&principal), principal.user_id(), &input.code).await?;
                     Ok::<_, Error>(PhoneResponse::from(status))
                 }
             },

@@ -539,7 +539,7 @@ pub(crate) mod testing {
         let mut state = files.complete_upload(tenant, principal, id).await.unwrap();
         // Nhiều phần: việc hoàn tất là của job — test chạy nó ngay.
         if state.file.is_none() {
-            files.finish(tenant, id).await.unwrap();
+            files.finish(tenant, id, false).await.unwrap();
             state = files.upload_state(tenant, principal, id).await.unwrap();
         }
         state.file.unwrap()

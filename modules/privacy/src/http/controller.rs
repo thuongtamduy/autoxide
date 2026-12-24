@@ -144,7 +144,7 @@ pub(super) async fn get_controller(
     responses(
         (status = 200, description = "The profile after the change.", body = Data<ControllerResponse>, etag),
         (status = 403, description = "Missing permission `privacy.dossiers.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
-        (status = 412, description = "The profile is not what `If-Match` or `If-None-Match` says you saw: it changed, or was first set, since; code `precondition_failed`. The body's `current` is the profile as it is now and `ETag` its version: merge your change and retry with it.", body = Problem),
+        (status = 412, description = "The profile is not what `If-Match` or `If-None-Match` says you saw: it changed, or was first set, since; code `precondition_failed`. With `privacy.dossiers.read`, the body's `current` is the profile as it is now and `ETag` its version: merge your change and retry with it.", body = Problem),
         (status = 422, description = "A value is invalid, or `If-None-Match` is not `*`; see `errors`.", body = Problem),
     )
 )]

@@ -1051,7 +1051,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `h0004_events_via_mcp`, chỉ ghi khi có dấu), và nhật ký kiểm toán ghi `details.access.via = "mcp"`: người đọc nhật ký thấy
   "người này, qua một agent hay client MCP", mà `actor_kind` giữ nghĩa cũ. Vì: không có dấu thì lệnh agent làm bằng phiên của
   một người trông y như chính tay họ làm. Dòng nhật ký cũ không có dấu; bảng event bị tạo lại sau `h0004` thì thiếu cột,
-  kernel không ghi / đọc (như nguồn request).
+  kernel không ghi / đọc (như nguồn request). Event ghi thay người bấm (hoàn tất lượt tải file, kết quả duyệt role và quyền
+  hỗ trợ) mang dấu của lệnh gốc.
+  Giới hạn: các bước chạy nền của lượt dời / tách / gộp khách dựng lại người làm từ dòng lượt nên không có dấu (event mở lượt
+  thì có); webhook và luồng SSE chỉ đưa loại người làm, chưa đưa dấu; lúc triển khai cuốn chiếu, tiến trình bản cũ giao event
+  thì dòng nhật ký không có dấu.
 - **`tools/list` chỉ hiện tool người gọi dùng được** (cùng điều kiện lời gọi, `Tool::listed_for`); tool khác như không
   tồn tại. Người gọi / khách / gói chỉ đọc không thấy tool ghi.
 - **API key chỉ mang permission mức đọc vẫn gọi được tool và endpoint chỉ cần `signed_in`** (việc của chính người dùng
@@ -1145,6 +1149,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Lệnh "tạo lần đầu hoặc thay":** chưa có bản ghi thì chưa có `ETag` để nêu, nên agent gửi `If-None-Match: *` ("tôi thấy
   chưa có gì"; RFC 9110 §13.1.2), vào băm và hiện ở `@if_none_match`; lúc chạy đã có bản ghi thì 412 `kernel.approval_outdated`.
   Chỉ endpoint khai header `If-None-Match`; handler nhận `unstable::version::Precondition` thay `IfMatch`.
+  Giới hạn: tool MCP chỉ có `version`, chưa có cách nói "tôi thấy chưa có gì"; không gửi `version` là không kiểm.
   Handler nhận `IfMatch` gặp `If-None-Match: *` ở lệnh ghi thì 412, để khai nhầm kiểu không thành ghi đè lặng lẽ.
 - **Đọc và so tham số `version` của tool ở một chỗ:** `unstable::version::{text, expected, require}` (trường `version` của câu
   trả lời, tham số `version` đọc như `If-Match`, 412 khi dòng đã khoá khác bản đã đọc). Module không tự chép.

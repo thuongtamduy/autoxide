@@ -221,7 +221,8 @@ pub(crate) struct ControllerProfileInput {
     #[serde(default)]
     protection_contact: String,
     /// The `version` of the profile you read. When given, the change is made only if nobody changed the profile since
-    /// (otherwise `precondition_failed`). Omit to make it without checking.
+    /// (otherwise `precondition_failed`); `*`: only if there is a profile. Omit to make it without checking: read first,
+    /// a profile set meanwhile is replaced.
     version: Option<String>,
 }
 

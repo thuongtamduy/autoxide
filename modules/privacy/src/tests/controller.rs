@@ -112,6 +112,11 @@ async fn khai_sua_doc_voi_if_match() {
         assert_eq!(status, StatusCode::PRECONDITION_FAILED);
         assert_eq!(problem["current"]["name"], "Công ty Mới", "{problem}");
 
+        // Người ghi được mà không đọc được: 412 không mang bản hiện tại.
+        let (status, etag, problem) = put(&app, "writer", Some(NONE_YET), profile()).await;
+        assert_eq!((status, etag.as_str()), (StatusCode::PRECONDITION_FAILED, ""), "{problem}");
+        assert!(problem.get("current").is_none_or(Value::is_null), "{problem}");
+
         // Lỗi dữ liệu: gom một lần (tên rỗng, mã số quá dài).
         let bad = json!({"name": "  ", "tax_code": "x".repeat(51)});
         let (status, _, problem) = put(&app, "dpo", None, bad).await;

@@ -112,7 +112,8 @@ pub(crate) async fn register_live_columns(
     database: &crate::database::Database,
 ) -> Result<(), String> {
     use sea_orm::ConnectionTrait as _;
-    let connection = database.read();
+    // Database chính (`fresh_connection`), không pool đọc: bản sao đọc trễ chưa có cột vừa thêm, mà sổ chỉ đọc một lần.
+    let connection = database.fresh_connection();
     let backend = connection.get_database_backend();
     for column in MARKERS {
         // Tên cột là hằng của kernel, không do người dùng nhập.

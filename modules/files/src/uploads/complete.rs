@@ -62,6 +62,9 @@ pub(crate) const FAILED_CODE: &str = "files.upload_failed";
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct CompleteUploadJob {
     pub upload_id: Uuid,
+    /// Lệnh hoàn tất tới qua MCP (`Principal::via_mcp`); job xếp trước khi có trường này: không.
+    #[serde(default)]
+    pub via_mcp: bool,
 }
 
 impl Job for CompleteUploadJob {
@@ -101,8 +104,9 @@ impl FileService {
             self.check_stored(tenant, &upload).await?;
         }
         let single = upload.part_count == 1;
-        if self.claim(tenant, id, single).await? && single {
-            match tokio::time::timeout(INLINE_LIMIT, self.finish(tenant, id)).await {
+        let via_mcp = principal.via_mcp();
+        if self.claim(tenant, id, single, via_mcp).await? && single {
+            match tokio::time::timeout(INLINE_LIMIT, self.finish(tenant, id, via_mcp)).await {
                 Ok(Ok(Finished::Done)) => {}
                 Ok(Ok(Finished::Refused(error))) => return Err(error),
                 // Lỗi tạm (nơi lưu): job dự phòng làm lại sau; client theo dõi lượt.
@@ -143,7 +147,13 @@ impl FileService {
 
     /// Transaction khoá dòng lượt: còn `pending`, chưa hết hạn (và với lượt gửi về máy chủ: đủ phần) thì đổi sang
     /// `completing` và đẩy job. `false`: lệnh khác đã nhận việc trước.
-    async fn claim(&self, tenant: &TenantContext, id: Uuid, single: bool) -> Result<bool, Error> {
+    async fn claim(
+        &self,
+        tenant: &TenantContext,
+        id: Uuid,
+        single: bool,
+        via_mcp: bool,
+    ) -> Result<bool, Error> {
         let transaction = tenant.db().begin_write().await?;
         let locked =
             transaction.find::<UploadRow>().for_update().filter(UploadRow::ID.eq(id)).one().await?;
@@ -177,15 +187,20 @@ impl FileService {
             options = options.run_at(Timestamp::now() + INLINE_GRACE);
         }
         self.jobs
-            .enqueue(&transaction, tenant, &CompleteUploadJob { upload_id: id }, options)
+            .enqueue(&transaction, tenant, &CompleteUploadJob { upload_id: id, via_mcp }, options)
             .await?;
         transaction.commit().await?;
         tracing::info!(upload_id = %id, "upload completing");
         Ok(true)
     }
 
-    /// Việc hoàn tất lượt `id` (xem đầu file). Chạy lại được. `Err`: lỗi tạm, thử lại sau.
-    pub(crate) async fn finish(&self, tenant: &TenantContext, id: Uuid) -> Result<Finished, Error> {
+    /// Việc hoàn tất lượt `id` (xem đầu file); `via_mcp`: lệnh hoàn tất tới qua MCP, ghi vào event. Chạy lại được. `Err`: lỗi tạm, thử lại sau.
+    pub(crate) async fn finish(
+        &self,
+        tenant: &TenantContext,
+        id: Uuid,
+        via_mcp: bool,
+    ) -> Result<Finished, Error> {
         let found = tenant
             .db()
             .read_latest()
@@ -256,7 +271,7 @@ impl FileService {
             scanned_at: None,
             scan_id: self.initial_scan_id(),
         };
-        if !self.save_file(tenant, &upload, &file).await? {
+        if !self.save_file(tenant, &upload, &file, via_mcp).await? {
             // Lượt đã đổi (bị xoá cùng tài khoản): không để lại nội dung không ai trỏ tới.
             self.forget_unsaved(tenant, &store, id).await;
             return Ok(Finished::Done);
@@ -335,6 +350,7 @@ impl FileService {
         tenant: &TenantContext,
         upload: &UploadRow,
         file: &FileRow,
+        via_mcp: bool,
     ) -> Result<bool, Error> {
         let transaction = tenant.db().begin_write().await?;
         let locked = transaction
@@ -368,7 +384,8 @@ impl FileService {
         self.remove_content_later(&transaction, tenant, upload).await?;
         let event = events::FileUploaded(Change::created(details(file)));
         // Người làm là người bắt đầu lượt (job có thể chạy thay họ).
-        let actor = Actor::user(upload.owner_id);
+        let mut actor = Actor::user(upload.owner_id);
+        actor.via_mcp = via_mcp;
         let subject = events::file_subject(file.id);
         self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
         transaction.commit().await?;
@@ -553,27 +570,29 @@ pub(crate) struct CompleteUpload {
 }
 
 impl CompleteUpload {
-    fn target(job: &JobContext) -> Result<(&TenantContext, Uuid), Error> {
+    fn target(job: &JobContext) -> Result<(&TenantContext, CompleteUploadJob), Error> {
         let payload: CompleteUploadJob =
             serde_json::from_value(job.payload.clone()).map_err(Error::internal)?;
         let tenant = job
             .tenant
             .as_ref()
             .ok_or_else(|| Error::internal("a completion job without tenant"))?;
-        Ok((tenant, payload.upload_id))
+        Ok((tenant, payload))
     }
 }
 
 #[autoxide_kernel::async_trait]
 impl JobHandler for CompleteUpload {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let (tenant, id) = Self::target(job)?;
+        let (tenant, CompleteUploadJob { upload_id, via_mcp }) = Self::target(job)?;
         // Nội dung bị từ chối là kết quả cuối (lượt đã `failed`), không phải lỗi để thử lại.
-        self.service.finish(tenant, id).await.map(drop)
+        self.service.finish(tenant, upload_id, via_mcp).await.map(drop)
     }
 
     async fn gave_up(&self, job: &JobContext, error: &str) {
-        let Ok((tenant, id)) = Self::target(job) else { return };
+        let Ok((tenant, CompleteUploadJob { upload_id: id, .. })) = Self::target(job) else {
+            return;
+        };
         tracing::warn!(upload_id = %id, error, "upload completion gave up");
         if let Err(error) = self.service.fail_upload(tenant, id, FAILED_CODE).await {
             // Lượt còn `completing`: job dọn mỗi giờ đánh dấu `failed` khi quá hạn hoàn tất.

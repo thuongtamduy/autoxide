@@ -49,7 +49,7 @@ async fn prove(
 ) {
     phones.start(tenant, user, number, Language::En).await.unwrap();
     let code: String = sms.last_text(number).unwrap().chars().take(6).collect();
-    phones.confirm(tenant, user, &code).await.unwrap();
+    phones.confirm(tenant, Actor::user(user), user, &code).await.unwrap();
 }
 
 /// Câu trả lời như module khác nhận: qua trait của kernel, không qua `PhoneService`.

@@ -163,6 +163,44 @@ async fn tool_nhan_version() {
     .unwrap();
 }
 
+/// Tool đọc một bản ghi đưa đúng `version` mà lệnh sửa, xoá của nó nhận; đơn vị đang kế thừa cài đặt thì chưa có `version`.
+#[tokio::test]
+async fn tool_doc_dua_version_cho_lenh_sua() {
+    TestDatabase::run(async |test| {
+        let app = build(test, |builder| builder).await;
+        let tree = tree(&app).await;
+        let client = app.mcp("admin").await.unwrap();
+        let call = async |name: &str, input: Value| {
+            let name = format!("organizations.{name}");
+            let result = client.call_tool(tool(&name, input)).await.unwrap();
+            assert_ne!(result.is_error, Some(true), "{name}: {result:?}");
+            result.structured_content.map_or(Value::Null, |content| content["data"].clone())
+        };
+        let kiosk = json!({"code": "kiosk", "name": "Kiosk"});
+        expect(&app, "POST", "/unit-types", "admin", Some(kiosk), StatusCode::CREATED).await;
+        let read = call("get_unit_type", json!({"code": "kiosk"})).await;
+        assert_eq!(read["name"], "Kiosk");
+        let change = json!({"code": "kiosk", "name": "Kiosk 2", "version": read["version"]});
+        let changed = call("update_unit_type", change).await;
+        assert_ne!(changed["version"], read["version"]);
+        call("delete_unit_type", json!({"code": "kiosk", "version": changed["version"]})).await;
+
+        let key = json!({"id": tree.s1, "key": "organizations.currency"});
+        let inherited = call("get_unit_setting", key.clone()).await;
+        assert_eq!((&inherited["inherited"], &inherited["version"]), (&json!(true), &Value::Null));
+        let mut set = key.clone();
+        set["value"] = json!("USD");
+        call("set_setting", set).await;
+        let own = call("get_unit_setting", key.clone()).await;
+        assert_eq!((&own["value"], &own["inherited"]), (&json!("USD"), &json!(false)));
+        let mut clear = key;
+        clear["version"] = own["version"].clone();
+        call("clear_setting", clear).await;
+    })
+    .await
+    .unwrap();
+}
+
 /// Bản sao đọc đứng yên: câu trả lời của lệnh sửa vẫn là bản vừa ghi, và đặt được cài đặt cho nút vừa tạo.
 #[tokio::test]
 async fn tra_loi_lenh_sua_khong_doc_ban_sao_tre() {

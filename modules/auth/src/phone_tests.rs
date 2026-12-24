@@ -78,16 +78,16 @@ async fn them_so_gui_ma_roi_xac_nhan() {
         assert!(phones.verified_phone(tenant, ada).await.unwrap().is_none());
 
         let wrong = if code == "000000" { "111111" } else { "000000" };
-        let refused = phones.confirm(tenant, ada, wrong).await.unwrap_err();
+        let refused = phones.confirm(tenant, Actor::user(ada), ada, wrong).await.unwrap_err();
         assert_eq!(refused.fields()[0].field, "code");
 
-        let confirmed = phones.confirm(tenant, ada, &code).await.unwrap();
+        let confirmed = phones.confirm(tenant, Actor::user(ada), ada, &code).await.unwrap();
         assert_eq!(confirmed.number.as_deref(), Some(NUMBER));
         assert!(confirmed.pending_number.is_none());
         let verified = phones.verified_phone(tenant, ada).await.unwrap().unwrap();
         assert_eq!(verified.as_str(), NUMBER);
         // Mã đã dùng không dùng lại được.
-        let again = phones.confirm(tenant, ada, &code).await.unwrap_err();
+        let again = phones.confirm(tenant, Actor::user(ada), ada, &code).await.unwrap_err();
         assert_eq!(again.code(), "auth.phone_not_pending");
         let already = phones.start(tenant, ada, NUMBER, Language::En).await.unwrap_err();
         assert_eq!(already.code(), "auth.phone_already_verified");
@@ -111,7 +111,7 @@ async fn doi_so_giu_so_cu_toi_khi_xac_nhan_so_moi() {
         let phones = phones(&services, Some(sms.clone()), None);
         let ada = person(&services, "ada@example.com").await;
         phones.start(tenant, ada, NUMBER, Language::En).await.unwrap();
-        phones.confirm(tenant, ada, &last_code(&sms, NUMBER)).await.unwrap();
+        phones.confirm(tenant, Actor::user(ada), ada, &last_code(&sms, NUMBER)).await.unwrap();
 
         let other = "+84987654321";
         let started = phones.start(tenant, ada, other, Language::En).await.unwrap();
@@ -119,7 +119,7 @@ async fn doi_so_giu_so_cu_toi_khi_xac_nhan_so_moi() {
         assert_eq!(started.pending_number.as_deref(), Some(other));
         assert_eq!(phones.verified_phone(tenant, ada).await.unwrap().unwrap().as_str(), NUMBER);
         // Mã gửi tới số cũ không xác nhận được số mới.
-        phones.confirm(tenant, ada, &last_code(&sms, other)).await.unwrap();
+        phones.confirm(tenant, Actor::user(ada), ada, &last_code(&sms, other)).await.unwrap();
         assert_eq!(phones.verified_phone(tenant, ada).await.unwrap().unwrap().as_str(), other);
     })
     .await
@@ -167,7 +167,10 @@ async fn ma_het_han_khong_dung_duoc() {
             .unwrap();
         write.commit().await.unwrap();
         assert!(phones.status(tenant, ada).await.unwrap().pending_number.is_none());
-        let refused = phones.confirm(tenant, ada, &last_code(&sms, NUMBER)).await.unwrap_err();
+        let refused = phones
+            .confirm(tenant, Actor::user(ada), ada, &last_code(&sms, NUMBER))
+            .await
+            .unwrap_err();
         assert_eq!(refused.fields()[0].field, "code");
         assert!(phones.verified_phone(tenant, ada).await.unwrap().is_none());
     })
@@ -213,11 +216,11 @@ async fn han_muc_thu_ma() {
         let code = last_code(&sms, NUMBER);
         let wrong = if code == "000000" { "111111" } else { "000000" };
         for _ in 0..crate::phone::CONFIRMS_PER_HOUR {
-            let refused = phones.confirm(tenant, ada, wrong).await.unwrap_err();
+            let refused = phones.confirm(tenant, Actor::user(ada), ada, wrong).await.unwrap_err();
             assert_eq!(refused.fields()[0].field, "code");
         }
         // Hết lượt thử: cả mã đúng cũng bị chặn tới hết giờ.
-        let refused = phones.confirm(tenant, ada, &code).await.unwrap_err();
+        let refused = phones.confirm(tenant, Actor::user(ada), ada, &code).await.unwrap_err();
         assert_eq!(refused.code(), "auth.phone_confirm_throttled");
         assert!(phones.verified_phone(tenant, ada).await.unwrap().is_none());
     })
@@ -238,7 +241,9 @@ async fn xac_nhan_dong_thoi_chi_mot_lan_thang() {
             .map(|_| {
                 let (phones, tenant, code) =
                     (phones.clone(), services.tenant.clone(), code.clone());
-                tokio::spawn(async move { phones.confirm(&tenant, ada, &code).await })
+                tokio::spawn(
+                    async move { phones.confirm(&tenant, Actor::user(ada), ada, &code).await },
+                )
             })
             .collect();
         let mut won = 0;
@@ -667,7 +672,7 @@ async fn sms_bi_tu_choi_khong_de_so_cho_va_hoan_moi_luot() {
             working.start(tenant, ada, NUMBER, Language::En).await.unwrap();
         }
         // Số đã xác minh giữ nguyên khi lần đổi sau gửi lỗi.
-        working.confirm(tenant, ada, &last_code(&sms, NUMBER)).await.unwrap();
+        working.confirm(tenant, Actor::user(ada), ada, &last_code(&sms, NUMBER)).await.unwrap();
         failing.start(tenant, ada, "+84987654321", Language::En).await.unwrap_err();
         let status = failing.status(tenant, ada).await.unwrap();
         assert_eq!(status.number.as_deref(), Some(NUMBER));

@@ -18,7 +18,8 @@ impl EventHandler for ActivationDecisions {
         if decision.kind.as_deref() != Some(APPROVAL_KIND) {
             return Ok(());
         }
-        self.roles.decided(&event.tenant, &decision, &self.guardrails).await
+        let via_mcp = event.actor.via_mcp;
+        self.roles.decided(&event.tenant, &decision, &self.guardrails, via_mcp).await
     }
 }
 

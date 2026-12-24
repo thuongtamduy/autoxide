@@ -19,6 +19,7 @@ pub(crate) mod idle_polling;
 mod import_recheck;
 pub(crate) mod invitation_limit;
 pub(crate) mod mail_attachments;
+mod mcp_mark;
 pub(crate) mod mcp_trial;
 pub(crate) mod migration_schema;
 pub(crate) mod migrations;

@@ -11,6 +11,7 @@ impl RoleService {
         tenant: &TenantContext,
         decision: &ApprovalDecided,
         guardrails: &crate::guardrail::GuardrailService,
+        via_mcp: bool,
     ) -> Result<(), Error> {
         let Some(id) = decision.reference.as_deref().and_then(|raw| raw.parse::<Uuid>().ok())
         else {
@@ -96,7 +97,8 @@ impl RoleService {
         if out_of_scope {
             after.reason = "approver_out_of_scope".to_owned();
         }
-        let actor = row.decided_by.map_or_else(Actor::system, Actor::user);
+        let mut actor = row.decided_by.map_or_else(Actor::system, Actor::user);
+        actor.via_mcp = via_mcp;
         let subject = events::user_subject(row.user_id);
         if approved {
             let event = events::RoleActivated(Change::created(after));
