@@ -110,9 +110,14 @@ impl Timestamp {
         self.0.as_nanosecond()
     }
 
-    /// From nanoseconds since 1970-01-01T00:00:00Z, keeping them all. `None` outside the range `jiff` can represent.
+    /// From nanoseconds since 1970-01-01T00:00:00Z, keeping them all. `None` before [`MIN`](Self::MIN) or past what
+    /// `jiff` can represent.
+    //
+    // Cursor do client gửi lại: năm trước 1 thì Postgres không đọc được. Biên trên KHÔNG kẹp ở `MAX`: dòng SQLite cũ
+    // có thể mang nano giây quá `MAX`, và cursor phải bằng đúng giá trị đã lưu.
     pub(crate) fn from_unix_nanos(nanos: i128) -> Option<Self> {
-        jiff::Timestamp::from_nanosecond(nanos).ok().map(Timestamp)
+        let at = Timestamp(jiff::Timestamp::from_nanosecond(nanos).ok()?);
+        (at >= Timestamp::MIN).then_some(at)
     }
 
     /// Microseconds since 1970-01-01T00:00:00Z (the smaller part is truncated).

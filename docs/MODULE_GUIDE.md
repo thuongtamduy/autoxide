@@ -934,7 +934,7 @@ let client = app.mcp("ada").await.unwrap();              // a real MCP client
 ```
 
 - Also: `app.database()`, `app.api::<dyn Trait>()`, `app.module_names()`, `app.control_plane_tables()`.
-- Domains: `.domain(tenant, host)` / `.domain_on(tenant, host, org)` ([Request domain](#the-domain-a-request-came-through)).
+- Domains: `.domain(tenant, host)` / `.domain_on(tenant, host, org)` ([One site per unit](#one-site-per-unit)).
 - Read-only plan: keep a `FakePlans`, pass it with `.plans(&plans)`, then `plans.set_read_only(tenant_id, true)`. Use a
   tenant declared with `.tenant(…)`: the platform tenant and `always_enabled` modules are never restricted by a plan.
 - Events and jobs run only when the test asks: `app.deliver_events()` is one delivery round, `app.run_jobs()` one round

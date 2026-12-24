@@ -370,6 +370,8 @@ fn dau_vao_cat_micro_giay_va_nam_tu_1() {
     assert_eq!(Timestamp::from_utc(0, 12, 31, 23, 0, 0), None);
     assert_eq!(Timestamp::from_unix_seconds(-62_135_596_801), None);
     assert_eq!(Timestamp::from_unix(253_402_207_200, 999_999_001), None);
+    assert_eq!(Timestamp::from_unix_nanos(-62_135_596_800_000_000_001), None);
+    assert_eq!(Timestamp::from_unix_nanos(-62_135_596_800_000_000_000), Some(Timestamp::MIN));
     assert_eq!(Timestamp::MIN.checked_sub(Duration::from_micros(1)), None);
     assert_eq!(Timestamp::MAX.checked_add(Duration::from_micros(1)), None);
     assert_eq!(Timestamp::from(jiff::Timestamp::MIN), Timestamp::MIN);

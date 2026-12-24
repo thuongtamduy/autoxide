@@ -113,6 +113,7 @@ impl ValueType for Timestamp {
         text_of(&value, TIMESTAMPTZ)
             .and_then(|text| format::parse_lenient_timestamp(&text))
             .map(Timestamp::exact)
+            .filter(|at| *at >= Timestamp::MIN)
             .ok_or(ValueTypeErr)
     }
 
