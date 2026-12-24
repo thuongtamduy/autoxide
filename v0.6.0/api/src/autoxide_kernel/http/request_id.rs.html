@@ -1,0 +1,47 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `crates/kernel/src/http/request_id.rs`."><title>request_id.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../../" data-static-root-path="../../../static.files/" data-current-crate="autoxide_kernel" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../static.files/src-script-813739b1.js"></script><script defer src="../../../src-files.js"></script><script defer src="../../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">autoxide_kernel/http/</div>request_id.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-2"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! Request ID: the `x-request-id` header.
+<a href=#2 id=2 data-nosnippet>2</a>//!
+<a href=#3 id=3 data-nosnippet>3</a>//! Used to trace a request through the logs and for users to report errors ("the request id is ...").
+<a href=#4 id=4 data-nosnippet>4</a>
+<a href=#5 id=5 data-nosnippet>5</a></span><span class="kw">use </span>axum::extract::Request;
+<a href=#6 id=6 data-nosnippet>6</a><span class="kw">use </span>axum::http::{HeaderName, HeaderValue};
+<a href=#7 id=7 data-nosnippet>7</a><span class="kw">use </span>axum::middleware::Next;
+<a href=#8 id=8 data-nosnippet>8</a><span class="kw">use </span>axum::response::Response;
+<a href=#9 id=9 data-nosnippet>9</a><span class="kw">use </span>tower_http::request_id::{MakeRequestId, RequestId};
+<a href=#10 id=10 data-nosnippet>10</a><span class="kw">use </span>uuid::Uuid;
+<a href=#11 id=11 data-nosnippet>11</a>
+<a href=#12 id=12 data-nosnippet>12</a><span class="doccomment">/// Name of the header carrying the request ID, on both request and response.
+<a href=#13 id=13 data-nosnippet>13</a></span><span class="kw">pub const </span>REQUEST_ID_HEADER: <span class="kw-2">&amp;</span>str = <span class="string">"x-request-id"</span>;
+<a href=#14 id=14 data-nosnippet>14</a>
+<a href=#15 id=15 data-nosnippet>15</a><span class="doccomment">/// [`REQUEST_ID_HEADER`] as the HTTP library's header name (for the layers that set and copy it).
+<a href=#16 id=16 data-nosnippet>16</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">const </span>REQUEST_ID: HeaderName = HeaderName::from_static(REQUEST_ID_HEADER);
+<a href=#17 id=17 data-nosnippet>17</a>
+<a href=#18 id=18 data-nosnippet>18</a><span class="doccomment">/// A client-sent ID longer than this is dropped: the length events store it with (`RequestOrigin::request_id`), so
+<a href=#19 id=19 data-nosnippet>19</a>/// the id in the logs and the one an event or audit entry carries are the same.
+<a href=#20 id=20 data-nosnippet>20</a></span><span class="kw">const </span>MAX_CLIENT_ID_LENGTH: usize = <span class="kw">crate</span>::event::origin::MAX_REQUEST_ID;
+<a href=#21 id=21 data-nosnippet>21</a>
+<a href=#22 id=22 data-nosnippet>22</a><span class="doccomment">/// Generates an ID for a request that has none: UUIDv7, so IDs sort by time.
+<a href=#23 id=23 data-nosnippet>23</a></span><span class="attr">#[derive(Debug, Clone, Copy)]
+<a href=#24 id=24 data-nosnippet>24</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">struct </span>MakeUuidV7;
+<a href=#25 id=25 data-nosnippet>25</a>
+<a href=#26 id=26 data-nosnippet>26</a><span class="kw">impl </span>MakeRequestId <span class="kw">for </span>MakeUuidV7 {
+<a href=#27 id=27 data-nosnippet>27</a>    <span class="kw">fn </span>make_request_id&lt;B&gt;(<span class="kw-2">&amp;mut </span><span class="self">self</span>, _request: <span class="kw-2">&amp;</span>axum::http::Request&lt;B&gt;) -&gt; <span class="prelude-ty">Option</span>&lt;RequestId&gt; {
+<a href=#28 id=28 data-nosnippet>28</a>        HeaderValue::from_str(<span class="kw-2">&amp;</span>Uuid::now_v7().to_string()).ok().map(RequestId::new)
+<a href=#29 id=29 data-nosnippet>29</a>    }
+<a href=#30 id=30 data-nosnippet>30</a>}
+<a href=#31 id=31 data-nosnippet>31</a>
+<a href=#32 id=32 data-nosnippet>32</a><span class="doccomment">/// Drops a client-sent `x-request-id` if it is untrustworthy: too long, or containing characters other than
+<a href=#33 id=33 data-nosnippet>33</a>/// letters, digits and `-_.:`. This ID goes into the log; clients must not be able to inject arbitrary
+<a href=#34 id=34 data-nosnippet>34</a>/// content. The next layer generates a new ID for that request.
+<a href=#35 id=35 data-nosnippet>35</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>drop_untrusted(<span class="kw-2">mut </span>request: Request, next: Next) -&gt; Response {
+<a href=#36 id=36 data-nosnippet>36</a>    <span class="kw">let </span>trusted = request.headers().get(REQUEST_ID_HEADER).is_none_or(|value| {
+<a href=#37 id=37 data-nosnippet>37</a>        <span class="kw">let </span>bytes = value.as_bytes();
+<a href=#38 id=38 data-nosnippet>38</a>        !bytes.is_empty()
+<a href=#39 id=39 data-nosnippet>39</a>            &amp;&amp; bytes.len() &lt;= MAX_CLIENT_ID_LENGTH
+<a href=#40 id=40 data-nosnippet>40</a>            &amp;&amp; bytes.iter().all(|byte| byte.is_ascii_alphanumeric() || <span class="string">b"-_.:"</span>.contains(byte))
+<a href=#41 id=41 data-nosnippet>41</a>    });
+<a href=#42 id=42 data-nosnippet>42</a>    <span class="kw">if </span>!trusted {
+<a href=#43 id=43 data-nosnippet>43</a>        request.headers_mut().remove(REQUEST_ID_HEADER);
+<a href=#44 id=44 data-nosnippet>44</a>    }
+<a href=#45 id=45 data-nosnippet>45</a>    next.run(request).<span class="kw">await
+<a href=#46 id=46 data-nosnippet>46</a></span>}
+</code></pre></div></section></main></body></html>

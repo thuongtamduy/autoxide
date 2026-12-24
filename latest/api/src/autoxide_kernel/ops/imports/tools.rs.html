@@ -13,7 +13,7 @@
 <a href=#13 id=13 data-nosnippet>13</a><span class="kw">use </span><span class="kw">crate</span>::access::Principal;
 <a href=#14 id=14 data-nosnippet>14</a><span class="kw">use </span><span class="kw">crate</span>::error::{Error, FieldError};
 <a href=#15 id=15 data-nosnippet>15</a><span class="kw">use </span><span class="kw">crate</span>::http::Validate;
-<a href=#16 id=16 data-nosnippet>16</a><span class="kw">use </span><span class="kw">crate</span>::mcp::{PageInput, Tool};
+<a href=#16 id=16 data-nosnippet>16</a><span class="kw">use </span><span class="kw">crate</span>::mcp::{PageInput, Tool, language};
 <a href=#17 id=17 data-nosnippet>17</a><span class="kw">use </span><span class="kw">crate</span>::tenancy::TenantContext;
 <a href=#18 id=18 data-nosnippet>18</a>
 <a href=#19 id=19 data-nosnippet>19</a><span class="doccomment">/// A file to import and how.
@@ -177,14 +177,14 @@
 <a href=#177 id=177 data-nosnippet>177</a>                    };
 <a href=#178 id=178 data-nosnippet>178</a>                    <span class="kw">match </span>source {
 <a href=#179 id=179 data-nosnippet>179</a>                        Source::Upload(id) =&gt; {
-<a href=#180 id=180 data-nosnippet>180</a>                            create.create_from_upload(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, request, id).<span class="kw">await
+<a href=#180 id=180 data-nosnippet>180</a>                            create.create_from_upload(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, request, id, language()).<span class="kw">await
 <a href=#181 id=181 data-nosnippet>181</a>                        </span>}
 <a href=#182 id=182 data-nosnippet>182</a>                        Source::Bytes(bytes) =&gt; {
 <a href=#183 id=183 data-nosnippet>183</a>                            <span class="kw">let </span>stream: <span class="kw">crate</span>::stream::ByteStream = futures_util::stream::once(
 <a href=#184 id=184 data-nosnippet>184</a>                                <span class="kw">async move </span>{ <span class="prelude-val">Ok</span>(bytes::Bytes::from(bytes)) },
 <a href=#185 id=185 data-nosnippet>185</a>                            )
 <a href=#186 id=186 data-nosnippet>186</a>                            .boxed();
-<a href=#187 id=187 data-nosnippet>187</a>                            create.create(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, request, stream).<span class="kw">await
+<a href=#187 id=187 data-nosnippet>187</a>                            create.create(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, request, stream, language()).<span class="kw">await
 <a href=#188 id=188 data-nosnippet>188</a>                        </span>}
 <a href=#189 id=189 data-nosnippet>189</a>                    }
 <a href=#190 id=190 data-nosnippet>190</a>                }
@@ -196,7 +196,7 @@
 <a href=#196 id=196 data-nosnippet>196</a>            <span class="string">"List bulk imports, newest first: your own, or every one of your tenant with `kernel.imports.manage`."</span>,
 <a href=#197 id=197 data-nosnippet>197</a>            <span class="kw">move </span>|tenant: TenantContext, principal: Principal, input: PageInput| {
 <a href=#198 id=198 data-nosnippet>198</a>                <span class="kw">let </span>list = list.clone();
-<a href=#199 id=199 data-nosnippet>199</a>                <span class="kw">async move </span>{ list.list(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, <span class="kw-2">&amp;</span>input.page()<span class="question-mark">?</span>).<span class="kw">await </span>}
+<a href=#199 id=199 data-nosnippet>199</a>                <span class="kw">async move </span>{ list.list(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, <span class="kw-2">&amp;</span>input.page()<span class="question-mark">?</span>, language()).<span class="kw">await </span>}
 <a href=#200 id=200 data-nosnippet>200</a>            },
 <a href=#201 id=201 data-nosnippet>201</a>        )
 <a href=#202 id=202 data-nosnippet>202</a>        .for_any_signed_in()
@@ -206,7 +206,7 @@
 <a href=#206 id=206 data-nosnippet>206</a>            <span class="string">"Get a bulk import: its status and progress (rows read, valid, failed, written)."</span>,
 <a href=#207 id=207 data-nosnippet>207</a>            <span class="kw">move </span>|tenant: TenantContext, principal: Principal, input: ImportRef| {
 <a href=#208 id=208 data-nosnippet>208</a>                <span class="kw">let </span>get = get.clone();
-<a href=#209 id=209 data-nosnippet>209</a>                <span class="kw">async move </span>{ get.get(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, input.id).<span class="kw">await </span>}
+<a href=#209 id=209 data-nosnippet>209</a>                <span class="kw">async move </span>{ get.get(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, input.id, language()).<span class="kw">await </span>}
 <a href=#210 id=210 data-nosnippet>210</a>            },
 <a href=#211 id=211 data-nosnippet>211</a>        )
 <a href=#212 id=212 data-nosnippet>212</a>        .for_any_signed_in()
@@ -216,7 +216,7 @@
 <a href=#216 id=216 data-nosnippet>216</a>            <span class="string">"Cancel a bulk import that has not ended: it stops before its next batch (rows already written stay)."</span>,
 <a href=#217 id=217 data-nosnippet>217</a>            <span class="kw">move </span>|tenant: TenantContext, principal: Principal, input: ImportRef| {
 <a href=#218 id=218 data-nosnippet>218</a>                <span class="kw">let </span>cancel = cancel.clone();
-<a href=#219 id=219 data-nosnippet>219</a>                <span class="kw">async move </span>{ cancel.cancel(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, input.id).<span class="kw">await </span>}
+<a href=#219 id=219 data-nosnippet>219</a>                <span class="kw">async move </span>{ cancel.cancel(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, input.id, language()).<span class="kw">await </span>}
 <a href=#220 id=220 data-nosnippet>220</a>            },
 <a href=#221 id=221 data-nosnippet>221</a>        )
 <a href=#222 id=222 data-nosnippet>222</a>        .for_any_signed_in()
@@ -230,7 +230,7 @@
 <a href=#230 id=230 data-nosnippet>230</a>                    <span class="kw">let </span>page = PageInput::new(input.limit, input.cursor, <span class="prelude-val">None</span>)
 <a href=#231 id=231 data-nosnippet>231</a>                        .with_count(input.count.unwrap_or(<span class="bool-val">false</span>))
 <a href=#232 id=232 data-nosnippet>232</a>                        .natural_page()<span class="question-mark">?</span>;
-<a href=#233 id=233 data-nosnippet>233</a>                    errors.errors(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, input.id, <span class="kw-2">&amp;</span>page).<span class="kw">await
+<a href=#233 id=233 data-nosnippet>233</a>                    errors.errors(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, input.id, <span class="kw-2">&amp;</span>page, language()).<span class="kw">await
 <a href=#234 id=234 data-nosnippet>234</a>                </span>}
 <a href=#235 id=235 data-nosnippet>235</a>            },
 <a href=#236 id=236 data-nosnippet>236</a>        )

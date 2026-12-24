@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Personal data compliance (privacy) - Autoxide documentation v0.5.0</title>
+        <title>Personal data compliance (privacy) - Autoxide documentation v0.6.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-6e455604.js";
+            window.path_to_searchindex_js = "../searchindex-22a5d30b.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-45bb1520.js"></script>
+        <script src="../toc-22e60d72.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.5.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.6.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -301,6 +301,11 @@ published in between is refused with <code>privacy.notice_outdated</code>, and t
 withdrawal of any subject (<code>api::withdrawal</code> keeps returning users only).</p>
 </li>
 <li>
+<p><strong>Exported files</strong>: a <a href="guides/bulk-export.html">bulk export</a> made by a member of staff may name people. Deleting an account
+deletes the files that person made; erasing someone does not reach into files others made, which is why the server
+keeps them only <code>AUTOXIDE_EXPORT_RETENTION_DAYS</code> days (7).</p>
+</li>
+<li>
 <p><strong>Withdrawing without an account</strong>: put a withdrawal link in every mail. Its token comes from
 <code>SubjectConsents::withdrawal_token</code> or <code>GET /subjects/{id}/withdrawal-token?purpose_id=…</code>; the page behind the link
 sends it to the public <code>POST /withdrawals</code>. The token is signed per tenant, never expires and can only withdraw, so a
@@ -334,6 +339,14 @@ Erasing closes the subject’s open requests like an account deletion (evidence
 <code>{"subject_erased": {"by": …, "modules": ["forms"]}}</code>, <code>modules: null</code> when they were left out).</li>
 <li>Users are exported and erased through their account instead (<code>409 privacy.subject_is_user</code>).</li>
 </ul>
+</li>
+<li>
+<p><strong>Commands of AI agents waiting for a person</strong> (kernel): erasing clears the content of every approval request that
+names the email address, phone number or record, masks the address or number in its summary and reason, and expires it
+if it has not run; who decided what, and when, stays. The export of a command that also names somebody else holds only
+the parts that name the person (<code>left_out</code> lists what was left out, by path: <code>contact.name</code>, <code>to[]</code>); a name with no address, number or id next to it is not
+recognized as somebody else, so read the export before handing it over. A name alone, without one of those, is not found. A user is
+found by account id: an email address of theirs typed into a command is cleared 30 days after the request expired.</p>
 </li>
 <li>
 <p><strong>A module takes part</strong> by contributing the stable kernel contract <code>dyn autoxide_kernel::privacy::SubjectData</code>

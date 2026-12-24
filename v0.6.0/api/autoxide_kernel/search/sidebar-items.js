@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["create_text_index","drop_text_index","fold","normalize","word_key"],"struct":["TextQuery","TextSearch"]};

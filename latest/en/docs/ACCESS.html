@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Access control - Autoxide documentation v0.5.0</title>
+        <title>Access control - Autoxide documentation v0.6.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-6e455604.js";
+            window.path_to_searchindex_js = "../searchindex-22a5d30b.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-45bb1520.js"></script>
+        <script src="../toc-22e60d72.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.5.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.6.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -266,7 +266,8 @@ sees only those records.</li>
 <code>auth.api_keys.approve</code> calls <code>POST /all-api-keys/{id}/approve</code>; a key cannot approve.</li>
 <li><code>kind</code> <code>human</code> (default) / <code>service</code> / <code>agent</code>. An <code>x-approval: agent</code> endpoint answers an agent key 202 with an
 approval request (<a href="guides/mcp.html#commands-that-wait-for-a-person">flow</a>). One approval = one run, valid 24 hours,
-that credential only (409 <code>kernel.approval_invalid</code>), never reaching further than the agent did when it asked. MCP
+that credential only (409 <code>kernel.approval_invalid</code>), never reaching further than the agent did when it asked, and,
+where the endpoint takes <code>If-Match</code>, for that version of the record (412 <code>kernel.approval_outdated</code>). MCP
 tools marked so answer 403 <code>approval_required</code>: call REST.</li>
 </ul>
 <h3 id="ai-agents-and-mcp"><a class="header" href="#ai-agents-and-mcp">AI agents and MCP</a></h3>

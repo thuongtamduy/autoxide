@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["PushDelivery"],"fn":["mobile_push_disabled","web_push_disabled"],"struct":["DeviceToken","PushContent","WebPushSubscription"],"trait":["MobilePushSender","WebPushSender"]};

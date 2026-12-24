@@ -128,340 +128,389 @@
 <a href=#128 id=128 data-nosnippet>128</a>    };
 <a href=#129 id=129 data-nosnippet>129</a>    <span class="kw">let </span>store = TenantStorage::new(storage.clone(), tenant);
 <a href=#130 id=130 data-nosnippet>130</a>    forget_user_marks(tenant, outbox, user_id).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#131 id=131 data-nosnippet>131</a>    <span class="kw">let </span><span class="kw-2">mut </span>kept: u64 = <span class="number">0</span>;
-<a href=#132 id=132 data-nosnippet>132</a>    <span class="comment">// Lượt tải lên TRƯỚC file: một lệnh hoàn tất chạy song song thì hoặc thấy lượt đã mất (bỏ file chép dở), hoặc đã
-<a href=#133 id=133 data-nosnippet>133</a>    // tạo file trước đó — file ấy bị xoá ở vòng dưới.
-<a href=#134 id=134 data-nosnippet>134</a>    </span><span class="kw">let </span>uploads = <span class="kw">crate</span>::uploads::erase_user_uploads(tenant, <span class="kw-2">&amp;</span>store, entitlements, user_id).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#135 id=135 data-nosnippet>135</a>    <span class="kw">let </span><span class="kw-2">mut </span>removed: u64 = <span class="number">0</span>;
-<a href=#136 id=136 data-nosnippet>136</a>    <span class="kw">loop </span>{
-<a href=#137 id=137 data-nosnippet>137</a>        <span class="comment">// `read_latest()`: thấy ngay lượt xoá trước (không qua bản sao đọc) mà không chiếm khoá ghi. Kể cả file
-<a href=#138 id=138 data-nosnippet>138</a>        // trong thùng rác: nội dung của nó còn ở nơi lưu.
-<a href=#139 id=139 data-nosnippet>139</a>        </span><span class="kw">let </span>files = tenant
-<a href=#140 id=140 data-nosnippet>140</a>            .db()
-<a href=#141 id=141 data-nosnippet>141</a>            .read_latest()
-<a href=#142 id=142 data-nosnippet>142</a>            .find::&lt;FileRow&gt;()
-<a href=#143 id=143 data-nosnippet>143</a>            .with_deleted()
-<a href=#144 id=144 data-nosnippet>144</a>            .filter(FileRow::OWNER_ID.eq(user_id))
-<a href=#145 id=145 data-nosnippet>145</a>            .order_asc(FileRow::ID)
-<a href=#146 id=146 data-nosnippet>146</a>            .limit(ERASE_BATCH)
-<a href=#147 id=147 data-nosnippet>147</a>            .all()
-<a href=#148 id=148 data-nosnippet>148</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#149 id=149 data-nosnippet>149</a>        <span class="kw">if </span>files.is_empty() {
-<a href=#150 id=150 data-nosnippet>150</a>            <span class="kw">break</span>;
-<a href=#151 id=151 data-nosnippet>151</a>        }
-<a href=#152 id=152 data-nosnippet>152</a>        <span class="comment">// Giữ chỗ lô này trong một transaction có khoá: file vừa được gắn vào bản ghi (lệnh gắn chạy song song, đã
-<a href=#153 id=153 data-nosnippet>153</a>        // commit trước khi ta khoá) thì giữ lại và bỏ dấu người tải (`owner_id` = `NO_OWNER`); file còn lại đưa vào
-<a href=#154 id=154 data-nosnippet>154</a>        // thùng rác (nếu chưa), nên từ đây không lệnh gắn nào nhận nó nữa (gắn chỉ nhận file còn sống). Lệnh gắn tới
-<a href=#155 id=155 data-nosnippet>155</a>        // sau chờ khoá rồi thấy file đã vào thùng rác.
-<a href=#156 id=156 data-nosnippet>156</a>        </span><span class="kw">let </span>(ids, held) = claim_erasable(tenant, outbox, <span class="kw-2">&amp;</span>files).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#157 id=157 data-nosnippet>157</a>        kept += held;
-<a href=#158 id=158 data-nosnippet>158</a>        <span class="kw">if </span>ids.is_empty() {
-<a href=#159 id=159 data-nosnippet>159</a>            <span class="kw">continue</span>;
-<a href=#160 id=160 data-nosnippet>160</a>        }
-<a href=#161 id=161 data-nosnippet>161</a>        <span class="kw">let </span>files: Vec&lt;FileRecord&gt; =
-<a href=#162 id=162 data-nosnippet>162</a>            files.into_iter().filter(|file| ids.contains(<span class="kw-2">&amp;</span>file.id)).collect();
-<a href=#163 id=163 data-nosnippet>163</a>        <span class="comment">// Xoá nội dung TRƯỚC, dòng sau: xoá nội dung lỗi thì trả lỗi khi dòng còn nguyên, event được thử lại và
-<a href=#164 id=164 data-nosnippet>164</a>        // lần sau xoá trọn (nội dung đã mất thì `delete` coi là xong). Xoá dòng trước thì lỗi giữa chừng để lại
-<a href=#165 id=165 data-nosnippet>165</a>        // nội dung không còn ai trỏ tới — khi module tắt không có job dọn file mồ côi.
-<a href=#166 id=166 data-nosnippet>166</a>        </span><span class="kw">let </span>variants = tenant
-<a href=#167 id=167 data-nosnippet>167</a>            .db()
-<a href=#168 id=168 data-nosnippet>168</a>            .read_latest()
-<a href=#169 id=169 data-nosnippet>169</a>            .find::&lt;<span class="kw">crate</span>::entity::VariantRow&gt;()
-<a href=#170 id=170 data-nosnippet>170</a>            .filter(<span class="kw">crate</span>::entity::VariantRow::FILE_ID.is_in(ids.clone()))
-<a href=#171 id=171 data-nosnippet>171</a>            .all()
-<a href=#172 id=172 data-nosnippet>172</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#173 id=173 data-nosnippet>173</a>        <span class="kw">for </span>key <span class="kw">in </span>variants.iter().map(<span class="kw">crate</span>::entity::VariantRow::storage_key) {
-<a href=#174 id=174 data-nosnippet>174</a>            store.delete(<span class="kw-2">&amp;</span>key).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#175 id=175 data-nosnippet>175</a>        }
-<a href=#176 id=176 data-nosnippet>176</a>        <span class="kw">for </span>file <span class="kw">in </span><span class="kw-2">&amp;</span>files {
-<a href=#177 id=177 data-nosnippet>177</a>            store.delete(<span class="kw-2">&amp;</span>file.storage_key()).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#178 id=178 data-nosnippet>178</a>        }
-<a href=#179 id=179 data-nosnippet>179</a>        <span class="kw">let </span>transaction = tenant.db().begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#180 id=180 data-nosnippet>180</a>        <span class="comment">// Mọi dòng của lô còn mang người đó làm chủ, trong hay ngoài thùng rác: nội dung đã xoá ở trên, nên một file
-<a href=#181 id=181 data-nosnippet>181</a>        // người quản lý vừa khôi phục (và có thể vừa gắn vào bản ghi) cũng xoá dòng — không để lại dòng không nội dung,
-<a href=#182 id=182 data-nosnippet>182</a>        // không giữ dữ liệu của người đã xoá. Khoá theo ID tăng dần như mọi đường khác.
-<a href=#183 id=183 data-nosnippet>183</a>        </span><span class="kw">let </span>still = transaction
-<a href=#184 id=184 data-nosnippet>184</a>            .find::&lt;FileRow&gt;()
-<a href=#185 id=185 data-nosnippet>185</a>            .with_deleted()
-<a href=#186 id=186 data-nosnippet>186</a>            .filter(FileRow::ID.is_in(ids.clone()))
-<a href=#187 id=187 data-nosnippet>187</a>            .filter(FileRow::OWNER_ID.eq(user_id))
-<a href=#188 id=188 data-nosnippet>188</a>            .order_asc(FileRow::ID)
-<a href=#189 id=189 data-nosnippet>189</a>            .for_update()
-<a href=#190 id=190 data-nosnippet>190</a>            .all()
-<a href=#191 id=191 data-nosnippet>191</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#192 id=192 data-nosnippet>192</a>        <span class="kw">let </span>ids: Vec&lt;Uuid&gt; = still.iter().map(|file| file.id).collect();
-<a href=#193 id=193 data-nosnippet>193</a>        <span class="kw">let </span>dropped = <span class="kw">crate</span>::variants::drop_dependents(<span class="kw-2">&amp;</span>transaction, <span class="kw-2">&amp;</span>ids).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#194 id=194 data-nosnippet>194</a>        <span class="comment">// `delete` xoá cả dòng trong thùng rác (khác `update` / `find`).
-<a href=#195 id=195 data-nosnippet>195</a>        </span>transaction.delete::&lt;FileRow&gt;().filter(FileRow::ID.is_in(ids.clone())).exec().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#196 id=196 data-nosnippet>196</a>        <span class="comment">// Sau dòng file (như `purge`): liên kết không bao giờ trỏ tới file đã mất.
-<a href=#197 id=197 data-nosnippet>197</a>        </span><span class="kw">crate</span>::attachments::drop_links(<span class="kw-2">&amp;</span>transaction, <span class="kw-2">&amp;</span>ids).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#198 id=198 data-nosnippet>198</a>        transaction.commit().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#199 id=199 data-nosnippet>199</a>        <span class="comment">// Ảnh thu nhỏ một job vừa lưu giữa lần đọc trên và transaction này: xoá nội dung sau commit (lỗi chỉ ghi log —
-<a href=#200 id=200 data-nosnippet>200</a>        // dòng đã mất, job dọn mồ côi xoá sau). Trả hạn mức của mọi ảnh đã xoá; lỗi chỉ ghi log (bộ đếm đối soát sửa).
-<a href=#201 id=201 data-nosnippet>201</a>        </span><span class="kw">for </span>variant <span class="kw">in </span>dropped.iter().filter(|row| !variants.iter().any(|seen| seen.id == row.id)) {
-<a href=#202 id=202 data-nosnippet>202</a>            <span class="kw">if let </span><span class="prelude-val">Err</span>(error) = store.delete(<span class="kw-2">&amp;</span>variant.storage_key()).<span class="kw">await </span>{
-<a href=#203 id=203 data-nosnippet>203</a>                <span class="macro">tracing::warn!</span>(file_id = %variant.file_id, error = %error, <span class="string">"thumbnail deleted but its content remains"</span>);
-<a href=#204 id=204 data-nosnippet>204</a>            }
-<a href=#205 id=205 data-nosnippet>205</a>        }
-<a href=#206 id=206 data-nosnippet>206</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(entitlements) = entitlements {
-<a href=#207 id=207 data-nosnippet>207</a>            <span class="kw">for </span>variant <span class="kw">in </span><span class="kw-2">&amp;</span>dropped {
-<a href=#208 id=208 data-nosnippet>208</a>                <span class="kw">let </span>reference = <span class="kw">crate</span>::variants::variant_reference(variant);
-<a href=#209 id=209 data-nosnippet>209</a>                <span class="kw">if let </span><span class="prelude-val">Err</span>(error) =
-<a href=#210 id=210 data-nosnippet>210</a>                    entitlements.release(tenant.id(), <span class="kw-2">&amp;</span>STORAGE_LIMIT, <span class="kw-2">&amp;</span>reference).<span class="kw">await
-<a href=#211 id=211 data-nosnippet>211</a>                </span>{
-<a href=#212 id=212 data-nosnippet>212</a>                    <span class="macro">tracing::warn!</span>(file_id = %variant.file_id, error = %error, <span class="string">"cannot release a thumbnail's quota"</span>);
-<a href=#213 id=213 data-nosnippet>213</a>                }
-<a href=#214 id=214 data-nosnippet>214</a>            }
-<a href=#215 id=215 data-nosnippet>215</a>        }
-<a href=#216 id=216 data-nosnippet>216</a>        removed += ids.len() <span class="kw">as </span>u64;
-<a href=#217 id=217 data-nosnippet>217</a>    }
-<a href=#218 id=218 data-nosnippet>218</a>    <span class="comment">// Link chia sẻ người đó tạo cho file của người khác: cũng là dữ liệu về họ. Khoá file của các link đó theo ID
-<a href=#219 id=219 data-nosnippet>219</a>    // trước (như mọi đường chạm file rồi link), rồi mới xoá link.
-<a href=#220 id=220 data-nosnippet>220</a>    </span><span class="kw">let </span>transaction = tenant.db().begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#221 id=221 data-nosnippet>221</a>    <span class="kw">let </span><span class="kw-2">mut </span>shared: Vec&lt;Uuid&gt; = transaction
-<a href=#222 id=222 data-nosnippet>222</a>        .find::&lt;<span class="kw">crate</span>::entity::ShareLinkRow&gt;()
-<a href=#223 id=223 data-nosnippet>223</a>        .filter(<span class="kw">crate</span>::entity::ShareLinkRow::CREATED_BY.eq(user_id))
-<a href=#224 id=224 data-nosnippet>224</a>        .all()
-<a href=#225 id=225 data-nosnippet>225</a>        .<span class="kw">await</span><span class="question-mark">?
-<a href=#226 id=226 data-nosnippet>226</a>        </span>.into_iter()
-<a href=#227 id=227 data-nosnippet>227</a>        .map(|link| link.file_id)
-<a href=#228 id=228 data-nosnippet>228</a>        .collect();
-<a href=#229 id=229 data-nosnippet>229</a>    shared.sort_unstable();
-<a href=#230 id=230 data-nosnippet>230</a>    shared.dedup();
-<a href=#231 id=231 data-nosnippet>231</a>    <span class="kw">if </span>!shared.is_empty() {
-<a href=#232 id=232 data-nosnippet>232</a>        transaction
-<a href=#233 id=233 data-nosnippet>233</a>            .find::&lt;FileRow&gt;()
-<a href=#234 id=234 data-nosnippet>234</a>            .with_deleted()
-<a href=#235 id=235 data-nosnippet>235</a>            .filter(FileRow::ID.is_in(shared.clone()))
-<a href=#236 id=236 data-nosnippet>236</a>            .order_asc(FileRow::ID)
-<a href=#237 id=237 data-nosnippet>237</a>            .for_update()
-<a href=#238 id=238 data-nosnippet>238</a>            .all()
-<a href=#239 id=239 data-nosnippet>239</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#240 id=240 data-nosnippet>240</a>        transaction
-<a href=#241 id=241 data-nosnippet>241</a>            .delete::&lt;<span class="kw">crate</span>::entity::ShareLinkRow&gt;()
-<a href=#242 id=242 data-nosnippet>242</a>            .filter(<span class="kw">crate</span>::entity::ShareLinkRow::CREATED_BY.eq(user_id))
-<a href=#243 id=243 data-nosnippet>243</a>            .filter(<span class="kw">crate</span>::entity::ShareLinkRow::FILE_ID.is_in(shared))
-<a href=#244 id=244 data-nosnippet>244</a>            .exec()
-<a href=#245 id=245 data-nosnippet>245</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#246 id=246 data-nosnippet>246</a>    }
-<a href=#247 id=247 data-nosnippet>247</a>    transaction.commit().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#248 id=248 data-nosnippet>248</a>    <span class="comment">// Lần cuối: liên kết tới bản ghi mang ID người đó mà một lệnh gắn thêm trong lúc xoá (sau lần đầu) — gỡ, và đưa file
-<a href=#249 id=249 data-nosnippet>249</a>    // không còn ai giữ vào thùng rác. Lệnh gắn tới SAU khi xoá xong thì `files` không chặn được: module chủ không gắn
-<a href=#250 id=250 data-nosnippet>250</a>    // vào bản ghi của người đã xoá (xem `api::Attachments`).
-<a href=#251 id=251 data-nosnippet>251</a>    </span>forget_user_marks(tenant, outbox, user_id).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#252 id=252 data-nosnippet>252</a>    <span class="macro">tracing::info!</span>(user_id = %user_id, files = removed, kept, uploads, <span class="string">"files of a deleted user removed"</span>);
-<a href=#253 id=253 data-nosnippet>253</a>    <span class="prelude-val">Ok</span>(())
-<a href=#254 id=254 data-nosnippet>254</a>}
-<a href=#255 id=255 data-nosnippet>255</a>
-<a href=#256 id=256 data-nosnippet>256</a><span class="doccomment">/// Bước đầu khi xoá tài khoản `user_id`: gỡ liên kết tới mọi bản ghi mang chính ID người đó (bất kể loại:
-<a href=#257 id=257 data-nosnippet>257</a>/// `auth.user:&lt;id&gt;`, `hr.employee:&lt;id&gt;`… — bản ghi định danh bằng người đó là dữ liệu về họ; không event: payload sẽ
-<a href=#258 id=258 data-nosnippet>258</a>/// mang lại ID); file không còn chủ mà không còn bản ghi nào giữ sau đó thì vào thùng rác (`trash_unowned`). Cùng lúc
-<a href=#259 id=259 data-nosnippet>259</a>/// xoá dấu người đó ở chỗ khác của module: người đưa file vào thùng rác (`deleted_by`), người thu hồi link
-<a href=#260 id=260 data-nosnippet>260</a>/// (`revoked_by`). Khoá các file chạm tới theo ID tăng dần TRƯỚC khi chạm liên kết, cùng thứ tự với gắn / gỡ. Giữ /
-<a href=#261 id=261 data-nosnippet>261</a>/// xoá file của chính người đó làm từng lô sau (`claim_erasable`). Gọi lại: không còn gì khớp.
-<a href=#262 id=262 data-nosnippet>262</a></span><span class="kw">async fn </span>forget_user_marks(
-<a href=#263 id=263 data-nosnippet>263</a>    tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#264 id=264 data-nosnippet>264</a>    outbox: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>Outbox&gt;,
-<a href=#265 id=265 data-nosnippet>265</a>    user_id: Uuid,
-<a href=#266 id=266 data-nosnippet>266</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
-<a href=#267 id=267 data-nosnippet>267</a>    <span class="kw">let </span>transaction = tenant.db().begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#268 id=268 data-nosnippet>268</a>    <span class="kw">let </span><span class="kw-2">mut </span>linked: Vec&lt;Uuid&gt; = transaction
-<a href=#269 id=269 data-nosnippet>269</a>        .find::&lt;AttachmentRow&gt;()
-<a href=#270 id=270 data-nosnippet>270</a>        .filter(<span class="kw">crate</span>::attachments::own_record(user_id))
-<a href=#271 id=271 data-nosnippet>271</a>        .all()
-<a href=#272 id=272 data-nosnippet>272</a>        .<span class="kw">await</span><span class="question-mark">?
-<a href=#273 id=273 data-nosnippet>273</a>        </span>.into_iter()
-<a href=#274 id=274 data-nosnippet>274</a>        .map(|row| row.file_id)
-<a href=#275 id=275 data-nosnippet>275</a>        .collect();
-<a href=#276 id=276 data-nosnippet>276</a>    linked.sort_unstable();
-<a href=#277 id=277 data-nosnippet>277</a>    linked.dedup();
-<a href=#278 id=278 data-nosnippet>278</a>    <span class="kw">let </span>marked: Vec&lt;Uuid&gt; = transaction
-<a href=#279 id=279 data-nosnippet>279</a>        .find::&lt;FileRow&gt;()
-<a href=#280 id=280 data-nosnippet>280</a>        .with_deleted()
-<a href=#281 id=281 data-nosnippet>281</a>        .filter(FileRow::DELETED_BY.eq(<span class="prelude-val">Some</span>(user_id)))
-<a href=#282 id=282 data-nosnippet>282</a>        .all()
-<a href=#283 id=283 data-nosnippet>283</a>        .<span class="kw">await</span><span class="question-mark">?
-<a href=#284 id=284 data-nosnippet>284</a>        </span>.into_iter()
-<a href=#285 id=285 data-nosnippet>285</a>        .map(|file| file.id)
-<a href=#286 id=286 data-nosnippet>286</a>        .collect();
-<a href=#287 id=287 data-nosnippet>287</a>    <span class="comment">// File của các link người đó đã thu hồi: khoá cùng lượt (theo ID) trước khi đổi `revoked_by` của link.
-<a href=#288 id=288 data-nosnippet>288</a>    </span><span class="kw">let </span>revoked: Vec&lt;Uuid&gt; = transaction
-<a href=#289 id=289 data-nosnippet>289</a>        .find::&lt;<span class="kw">crate</span>::entity::ShareLinkRow&gt;()
-<a href=#290 id=290 data-nosnippet>290</a>        .filter(<span class="kw">crate</span>::entity::ShareLinkRow::REVOKED_BY.eq(<span class="prelude-val">Some</span>(user_id)))
-<a href=#291 id=291 data-nosnippet>291</a>        .all()
-<a href=#292 id=292 data-nosnippet>292</a>        .<span class="kw">await</span><span class="question-mark">?
-<a href=#293 id=293 data-nosnippet>293</a>        </span>.into_iter()
-<a href=#294 id=294 data-nosnippet>294</a>        .map(|link| link.file_id)
-<a href=#295 id=295 data-nosnippet>295</a>        .collect();
-<a href=#296 id=296 data-nosnippet>296</a>    <span class="kw">let </span><span class="kw-2">mut </span>touched: Vec&lt;Uuid&gt; =
-<a href=#297 id=297 data-nosnippet>297</a>        linked.iter().chain(marked.iter()).chain(revoked.iter()).copied().collect();
-<a href=#298 id=298 data-nosnippet>298</a>    touched.sort_unstable();
-<a href=#299 id=299 data-nosnippet>299</a>    touched.dedup();
-<a href=#300 id=300 data-nosnippet>300</a>    <span class="kw">let </span><span class="kw-2">mut </span>own: Vec&lt;Uuid&gt; = Vec::new();
-<a href=#301 id=301 data-nosnippet>301</a>    <span class="kw">if </span>!touched.is_empty() {
-<a href=#302 id=302 data-nosnippet>302</a>        <span class="kw">let </span>files = transaction
-<a href=#303 id=303 data-nosnippet>303</a>            .find::&lt;FileRow&gt;()
-<a href=#304 id=304 data-nosnippet>304</a>            .with_deleted()
-<a href=#305 id=305 data-nosnippet>305</a>            .filter(FileRow::ID.is_in(touched))
-<a href=#306 id=306 data-nosnippet>306</a>            .order_asc(FileRow::ID)
-<a href=#307 id=307 data-nosnippet>307</a>            .for_update()
-<a href=#308 id=308 data-nosnippet>308</a>            .all()
-<a href=#309 id=309 data-nosnippet>309</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#310 id=310 data-nosnippet>310</a>        own.extend(files.iter().filter(|file| file.owner_id == user_id).map(|file| file.id));
-<a href=#311 id=311 data-nosnippet>311</a>    }
-<a href=#312 id=312 data-nosnippet>312</a>    <span class="kw">let </span><span class="kw-2">mut </span>lost: Vec&lt;AttachmentRow&gt; = Vec::new();
-<a href=#313 id=313 data-nosnippet>313</a>    <span class="kw">if </span>!linked.is_empty() {
-<a href=#314 id=314 data-nosnippet>314</a>        <span class="comment">// Đọc lại sau khi khoá file: dấu ẩn của liên kết là bản mới nhất.
-<a href=#315 id=315 data-nosnippet>315</a>        </span>lost = transaction
-<a href=#316 id=316 data-nosnippet>316</a>            .find::&lt;AttachmentRow&gt;()
-<a href=#317 id=317 data-nosnippet>317</a>            .filter(<span class="kw">crate</span>::attachments::own_record(user_id))
-<a href=#318 id=318 data-nosnippet>318</a>            .filter(AttachmentRow::FILE_ID.is_in(linked.clone()))
-<a href=#319 id=319 data-nosnippet>319</a>            .all()
-<a href=#320 id=320 data-nosnippet>320</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#321 id=321 data-nosnippet>321</a>        transaction
-<a href=#322 id=322 data-nosnippet>322</a>            .delete::&lt;AttachmentRow&gt;()
-<a href=#323 id=323 data-nosnippet>323</a>            .filter(<span class="kw">crate</span>::attachments::own_record(user_id))
-<a href=#324 id=324 data-nosnippet>324</a>            .filter(AttachmentRow::FILE_ID.is_in(linked.clone()))
-<a href=#325 id=325 data-nosnippet>325</a>            .exec()
-<a href=#326 id=326 data-nosnippet>326</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#327 id=327 data-nosnippet>327</a>    }
-<a href=#328 id=328 data-nosnippet>328</a>    <span class="kw">if </span>!marked.is_empty() {
-<a href=#329 id=329 data-nosnippet>329</a>        transaction
-<a href=#330 id=330 data-nosnippet>330</a>            .update::&lt;FileRow&gt;()
-<a href=#331 id=331 data-nosnippet>331</a>            .with_deleted()
-<a href=#332 id=332 data-nosnippet>332</a>            .set(FileRow::DELETED_BY, <span class="prelude-val">None</span>)
-<a href=#333 id=333 data-nosnippet>333</a>            .filter(FileRow::ID.is_in(marked))
-<a href=#334 id=334 data-nosnippet>334</a>            .filter(FileRow::DELETED_BY.eq(<span class="prelude-val">Some</span>(user_id)))
-<a href=#335 id=335 data-nosnippet>335</a>            .exec()
-<a href=#336 id=336 data-nosnippet>336</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#337 id=337 data-nosnippet>337</a>    }
-<a href=#338 id=338 data-nosnippet>338</a>    <span class="kw">if </span>!revoked.is_empty() {
-<a href=#339 id=339 data-nosnippet>339</a>        transaction
-<a href=#340 id=340 data-nosnippet>340</a>            .update::&lt;<span class="kw">crate</span>::entity::ShareLinkRow&gt;()
-<a href=#341 id=341 data-nosnippet>341</a>            .set(<span class="kw">crate</span>::entity::ShareLinkRow::REVOKED_BY, <span class="prelude-val">None</span>)
-<a href=#342 id=342 data-nosnippet>342</a>            .filter(<span class="kw">crate</span>::entity::ShareLinkRow::REVOKED_BY.eq(<span class="prelude-val">Some</span>(user_id)))
-<a href=#343 id=343 data-nosnippet>343</a>            .filter(<span class="kw">crate</span>::entity::ShareLinkRow::FILE_ID.is_in(revoked))
-<a href=#344 id=344 data-nosnippet>344</a>            .exec()
-<a href=#345 id=345 data-nosnippet>345</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#346 id=346 data-nosnippet>346</a>    }
-<a href=#347 id=347 data-nosnippet>347</a>    <span class="comment">// File của chính người này mà bản ghi khác còn giữ thì được giữ: bỏ dấu người tải ngay (như `claim_erasable`), nên event
-<a href=#348 id=348 data-nosnippet>348</a>    // ở dưới không mang ID của họ. File còn lại của họ sẽ bị xoá ở bước sau: không event (payload mang ID và tên file).
-<a href=#349 id=349 data-nosnippet>349</a>    </span><span class="kw">let </span>held = holding(<span class="kw-2">&amp;</span>transaction, <span class="kw-2">&amp;</span>own).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#350 id=350 data-nosnippet>350</a>    disown(<span class="kw-2">&amp;</span>transaction, <span class="kw-2">&amp;</span>held).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#351 id=351 data-nosnippet>351</a>    own.retain(|id| !held.contains(id));
-<a href=#352 id=352 data-nosnippet>352</a>    <span class="comment">// File vừa mất bản ghi về người này (ảnh chân dung do nhân sự tải lên) mà không bản ghi nào khác giữ: thôi công khai,
-<a href=#353 id=353 data-nosnippet>353</a>    // như module chủ gọi `RecordFiles::withdraw` — lệnh đó tới sau thì không còn thấy liên kết nào.
-<a href=#354 id=354 data-nosnippet>354</a>    </span><span class="kw">let </span>(mine, others): (Vec&lt;AttachmentRow&gt;, Vec&lt;AttachmentRow&gt;) =
-<a href=#355 id=355 data-nosnippet>355</a>        lost.into_iter().partition(|link| own.contains(<span class="kw-2">&amp;</span>link.file_id));
-<a href=#356 id=356 data-nosnippet>356</a>    <span class="kw">for </span>(links, outbox) <span class="kw">in </span>[(<span class="kw-2">&amp;</span>mine, <span class="prelude-val">None</span>), (<span class="kw-2">&amp;</span>others, outbox)] {
-<a href=#357 id=357 data-nosnippet>357</a>        <span class="kw">let </span>writing = Writing { transaction: <span class="kw-2">&amp;</span>transaction, tenant, outbox, actor: Actor::system() };
-<a href=#358 id=358 data-nosnippet>358</a>        settle(<span class="kw-2">&amp;</span>writing, links, Cause::AccountDeleted, <span class="bool-val">true</span>).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#359 id=359 data-nosnippet>359</a>    }
-<a href=#360 id=360 data-nosnippet>360</a>    <span class="comment">// File (của người khác, đã bỏ dấu chủ) chỉ còn gắn vào bản ghi của người này: không ai giữ nữa — vào thùng rác.
-<a href=#361 id=361 data-nosnippet>361</a>    </span><span class="kw">crate</span>::attachments::trash_unowned(<span class="kw-2">&amp;</span>transaction, tenant, outbox, <span class="kw-2">&amp;</span>linked).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#362 id=362 data-nosnippet>362</a>    transaction.commit().<span class="kw">await
-<a href=#363 id=363 data-nosnippet>363</a></span>}
-<a href=#364 id=364 data-nosnippet>364</a>
-<a href=#365 id=365 data-nosnippet>365</a><span class="doccomment">/// Giữ chỗ lô `files` của người vừa xoá tài khoản (xem vòng trong `erase_deleted_user`): khoá các dòng theo ID, đọc
-<a href=#366 id=366 data-nosnippet>366</a>/// lại liên kết bằng câu mới; file đang gắn bản ghi của module khác thì giữ (thuộc chủ bản ghi; kể cả trong thùng
-<a href=#367 id=367 data-nosnippet>367</a>/// rác) và bỏ dấu người tải (`owner_id` = [`NO_OWNER`]); file còn lại vào thùng rác nếu chưa. Trả ID các file sẽ xoá
-<a href=#368 id=368 data-nosnippet>368</a>/// và số file được giữ.
-<a href=#369 id=369 data-nosnippet>369</a></span><span class="kw">async fn </span>claim_erasable(
-<a href=#370 id=370 data-nosnippet>370</a>    tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#371 id=371 data-nosnippet>371</a>    outbox: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>Outbox&gt;,
-<a href=#372 id=372 data-nosnippet>372</a>    files: <span class="kw-2">&amp;</span>[FileRecord],
-<a href=#373 id=373 data-nosnippet>373</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(Vec&lt;Uuid&gt;, u64), Error&gt; {
-<a href=#374 id=374 data-nosnippet>374</a>    <span class="kw">let </span>ids: Vec&lt;Uuid&gt; = files.iter().map(|file| file.id).collect();
-<a href=#375 id=375 data-nosnippet>375</a>    <span class="kw">let </span>owner = files.first().map(|file| file.owner_id).unwrap_or(NO_OWNER);
-<a href=#376 id=376 data-nosnippet>376</a>    <span class="kw">let </span>transaction = tenant.db().begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#377 id=377 data-nosnippet>377</a>    <span class="kw">let </span>locked = transaction
-<a href=#378 id=378 data-nosnippet>378</a>        .find::&lt;FileRow&gt;()
-<a href=#379 id=379 data-nosnippet>379</a>        .with_deleted()
-<a href=#380 id=380 data-nosnippet>380</a>        .filter(FileRow::ID.is_in(ids.clone()))
-<a href=#381 id=381 data-nosnippet>381</a>        .filter(FileRow::OWNER_ID.eq(owner))
-<a href=#382 id=382 data-nosnippet>382</a>        .order_asc(FileRow::ID)
-<a href=#383 id=383 data-nosnippet>383</a>        .for_update()
-<a href=#384 id=384 data-nosnippet>384</a>        .all()
-<a href=#385 id=385 data-nosnippet>385</a>        .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#386 id=386 data-nosnippet>386</a>    <span class="comment">// Liên kết tới bản ghi mang chính ID người đó mà một lệnh gắn vừa thêm sau `forget_user_marks`: cũng là dữ liệu
-<a href=#387 id=387 data-nosnippet>387</a>    // về người đó — gỡ, không coi là bản ghi giữ file.
-<a href=#388 id=388 data-nosnippet>388</a>    </span><span class="kw">let </span>locked_ids: Vec&lt;Uuid&gt; = locked.iter().map(|file| file.id).collect();
-<a href=#389 id=389 data-nosnippet>389</a>    <span class="kw">let </span><span class="kw-2">mut </span>lost: Vec&lt;AttachmentRow&gt; = Vec::new();
-<a href=#390 id=390 data-nosnippet>390</a>    <span class="kw">if </span>!locked_ids.is_empty() {
-<a href=#391 id=391 data-nosnippet>391</a>        lost = transaction
-<a href=#392 id=392 data-nosnippet>392</a>            .find::&lt;AttachmentRow&gt;()
-<a href=#393 id=393 data-nosnippet>393</a>            .filter(<span class="kw">crate</span>::attachments::own_record(owner))
-<a href=#394 id=394 data-nosnippet>394</a>            .filter(AttachmentRow::FILE_ID.is_in(locked_ids.clone()))
-<a href=#395 id=395 data-nosnippet>395</a>            .all()
-<a href=#396 id=396 data-nosnippet>396</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#397 id=397 data-nosnippet>397</a>        transaction
-<a href=#398 id=398 data-nosnippet>398</a>            .delete::&lt;AttachmentRow&gt;()
-<a href=#399 id=399 data-nosnippet>399</a>            .filter(<span class="kw">crate</span>::attachments::own_record(owner))
-<a href=#400 id=400 data-nosnippet>400</a>            .filter(AttachmentRow::FILE_ID.is_in(locked_ids))
-<a href=#401 id=401 data-nosnippet>401</a>            .exec()
-<a href=#402 id=402 data-nosnippet>402</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#403 id=403 data-nosnippet>403</a>    }
-<a href=#404 id=404 data-nosnippet>404</a>    <span class="comment">// Câu đọc mới sau khi khoá: thấy cả liên kết một lệnh gắn vừa commit trong lúc ta chờ khoá.
-<a href=#405 id=405 data-nosnippet>405</a>    </span><span class="kw">let </span>attached = holding(<span class="kw-2">&amp;</span>transaction, <span class="kw-2">&amp;</span>ids).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#406 id=406 data-nosnippet>406</a>    <span class="kw">let </span>(kept, erasable): (Vec&lt;Uuid&gt;, Vec&lt;Uuid&gt;) =
-<a href=#407 id=407 data-nosnippet>407</a>        locked.iter().map(|file| file.id).partition(|id| attached.contains(id));
-<a href=#408 id=408 data-nosnippet>408</a>    <span class="kw">let </span>held = kept.len() <span class="kw">as </span>u64;
-<a href=#409 id=409 data-nosnippet>409</a>    <span class="kw">if </span>!kept.is_empty() {
-<a href=#410 id=410 data-nosnippet>410</a>        disown(<span class="kw-2">&amp;</span>transaction, <span class="kw-2">&amp;</span>kept).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#411 id=411 data-nosnippet>411</a>        <span class="comment">// Liên kết vừa gỡ ở trên có thể là liên kết đang ẩn file: giữ đúng luật của `withheld_at` (`takedown.rs`). Dòng
-<a href=#412 id=412 data-nosnippet>412</a>        // file đã bỏ dấu người tải, nên event không mang ID người đó.
-<a href=#413 id=413 data-nosnippet>413</a>        </span>lost.retain(|link| kept.contains(<span class="kw-2">&amp;</span>link.file_id));
-<a href=#414 id=414 data-nosnippet>414</a>        <span class="kw">let </span>writing = Writing { transaction: <span class="kw-2">&amp;</span>transaction, tenant, outbox, actor: Actor::system() };
-<a href=#415 id=415 data-nosnippet>415</a>        settle(<span class="kw-2">&amp;</span>writing, <span class="kw-2">&amp;</span>lost, Cause::AccountDeleted, <span class="bool-val">true</span>).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#416 id=416 data-nosnippet>416</a>    }
-<a href=#417 id=417 data-nosnippet>417</a>    <span class="kw">if </span>!erasable.is_empty() {
-<a href=#418 id=418 data-nosnippet>418</a>        transaction
-<a href=#419 id=419 data-nosnippet>419</a>            .trash::&lt;FileRow&gt;(<span class="prelude-val">None</span>)
-<a href=#420 id=420 data-nosnippet>420</a>            .filter(FileRow::ID.is_in(erasable.clone()))
-<a href=#421 id=421 data-nosnippet>421</a>            .exec()
-<a href=#422 id=422 data-nosnippet>422</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#423 id=423 data-nosnippet>423</a>        <span class="comment">// Như mọi lần vào thùng rác: thôi công khai, thu hồi link — xoá nội dung hỏng giữa chừng hay người quản lý khôi
-<a href=#424 id=424 data-nosnippet>424</a>        // phục trước khi xoá xong thì file không công khai trở lại.
-<a href=#425 id=425 data-nosnippet>425</a>        </span><span class="kw">for </span>id <span class="kw">in </span><span class="kw-2">&amp;</span>erasable {
-<a href=#426 id=426 data-nosnippet>426</a>            <span class="kw">crate</span>::share::close_public_access(<span class="kw-2">&amp;</span>transaction, <span class="kw-2">*</span>id).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#427 id=427 data-nosnippet>427</a>        }
+<a href=#131 id=131 data-nosnippet>131</a>    <span class="kw">crate</span>::evidence::erase_about(tenant, <span class="kw-2">&amp;</span>store, entitlements, user_id).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#132 id=132 data-nosnippet>132</a>    <span class="kw">let </span><span class="kw-2">mut </span>kept: u64 = <span class="number">0</span>;
+<a href=#133 id=133 data-nosnippet>133</a>    <span class="comment">// Lượt tải lên TRƯỚC file: một lệnh hoàn tất chạy song song thì hoặc thấy lượt đã mất (bỏ file chép dở), hoặc đã
+<a href=#134 id=134 data-nosnippet>134</a>    // tạo file trước đó — file ấy bị xoá ở vòng dưới.
+<a href=#135 id=135 data-nosnippet>135</a>    </span><span class="kw">let </span>uploads = <span class="kw">crate</span>::uploads::erase_user_uploads(tenant, <span class="kw-2">&amp;</span>store, entitlements, user_id).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#136 id=136 data-nosnippet>136</a>    <span class="kw">let </span><span class="kw-2">mut </span>removed: u64 = <span class="number">0</span>;
+<a href=#137 id=137 data-nosnippet>137</a>    <span class="kw">loop </span>{
+<a href=#138 id=138 data-nosnippet>138</a>        <span class="comment">// `read_latest()`: thấy ngay lượt xoá trước (không qua bản sao đọc) mà không chiếm khoá ghi. Kể cả file
+<a href=#139 id=139 data-nosnippet>139</a>        // trong thùng rác: nội dung của nó còn ở nơi lưu.
+<a href=#140 id=140 data-nosnippet>140</a>        </span><span class="kw">let </span>files = tenant
+<a href=#141 id=141 data-nosnippet>141</a>            .db()
+<a href=#142 id=142 data-nosnippet>142</a>            .read_latest()
+<a href=#143 id=143 data-nosnippet>143</a>            .find::&lt;FileRow&gt;()
+<a href=#144 id=144 data-nosnippet>144</a>            .with_deleted()
+<a href=#145 id=145 data-nosnippet>145</a>            .filter(FileRow::OWNER_ID.eq(user_id))
+<a href=#146 id=146 data-nosnippet>146</a>            .order_asc(FileRow::ID)
+<a href=#147 id=147 data-nosnippet>147</a>            .limit(ERASE_BATCH)
+<a href=#148 id=148 data-nosnippet>148</a>            .all()
+<a href=#149 id=149 data-nosnippet>149</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#150 id=150 data-nosnippet>150</a>        <span class="kw">if </span>files.is_empty() {
+<a href=#151 id=151 data-nosnippet>151</a>            <span class="kw">break</span>;
+<a href=#152 id=152 data-nosnippet>152</a>        }
+<a href=#153 id=153 data-nosnippet>153</a>        <span class="comment">// Giữ chỗ lô này trong một transaction có khoá: file vừa được gắn vào bản ghi (lệnh gắn chạy song song, đã
+<a href=#154 id=154 data-nosnippet>154</a>        // commit trước khi ta khoá) thì giữ lại và bỏ dấu người tải (`owner_id` = `NO_OWNER`); file còn lại đưa vào
+<a href=#155 id=155 data-nosnippet>155</a>        // thùng rác (nếu chưa), nên từ đây không lệnh gắn nào nhận nó nữa (gắn chỉ nhận file còn sống). Lệnh gắn tới
+<a href=#156 id=156 data-nosnippet>156</a>        // sau chờ khoá rồi thấy file đã vào thùng rác.
+<a href=#157 id=157 data-nosnippet>157</a>        </span><span class="kw">let </span>(ids, held) = claim_erasable(tenant, outbox, <span class="kw-2">&amp;</span>files).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#158 id=158 data-nosnippet>158</a>        kept += held;
+<a href=#159 id=159 data-nosnippet>159</a>        <span class="kw">if </span>ids.is_empty() {
+<a href=#160 id=160 data-nosnippet>160</a>            <span class="kw">continue</span>;
+<a href=#161 id=161 data-nosnippet>161</a>        }
+<a href=#162 id=162 data-nosnippet>162</a>        <span class="kw">let </span>files: Vec&lt;FileRecord&gt; =
+<a href=#163 id=163 data-nosnippet>163</a>            files.into_iter().filter(|file| ids.contains(<span class="kw-2">&amp;</span>file.id)).collect();
+<a href=#164 id=164 data-nosnippet>164</a>        <span class="comment">// Xoá nội dung TRƯỚC, dòng sau: xoá nội dung lỗi thì trả lỗi khi dòng còn nguyên, event được thử lại và
+<a href=#165 id=165 data-nosnippet>165</a>        // lần sau xoá trọn (nội dung đã mất thì `delete` coi là xong). Xoá dòng trước thì lỗi giữa chừng để lại
+<a href=#166 id=166 data-nosnippet>166</a>        // nội dung không còn ai trỏ tới — khi module tắt không có job dọn file mồ côi.
+<a href=#167 id=167 data-nosnippet>167</a>        </span><span class="kw">let </span>variants = tenant
+<a href=#168 id=168 data-nosnippet>168</a>            .db()
+<a href=#169 id=169 data-nosnippet>169</a>            .read_latest()
+<a href=#170 id=170 data-nosnippet>170</a>            .find::&lt;<span class="kw">crate</span>::entity::VariantRow&gt;()
+<a href=#171 id=171 data-nosnippet>171</a>            .filter(<span class="kw">crate</span>::entity::VariantRow::FILE_ID.is_in(ids.clone()))
+<a href=#172 id=172 data-nosnippet>172</a>            .all()
+<a href=#173 id=173 data-nosnippet>173</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#174 id=174 data-nosnippet>174</a>        <span class="kw">for </span>key <span class="kw">in </span>variants.iter().map(<span class="kw">crate</span>::entity::VariantRow::storage_key) {
+<a href=#175 id=175 data-nosnippet>175</a>            store.delete(<span class="kw-2">&amp;</span>key).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#176 id=176 data-nosnippet>176</a>        }
+<a href=#177 id=177 data-nosnippet>177</a>        <span class="kw">for </span>file <span class="kw">in </span><span class="kw-2">&amp;</span>files {
+<a href=#178 id=178 data-nosnippet>178</a>            store.delete(<span class="kw-2">&amp;</span>file.storage_key()).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#179 id=179 data-nosnippet>179</a>        }
+<a href=#180 id=180 data-nosnippet>180</a>        <span class="kw">let </span>transaction = tenant.db().begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#181 id=181 data-nosnippet>181</a>        <span class="comment">// Mọi dòng của lô còn mang người đó làm chủ, trong hay ngoài thùng rác: nội dung đã xoá ở trên, nên một file
+<a href=#182 id=182 data-nosnippet>182</a>        // người quản lý vừa khôi phục (và có thể vừa gắn vào bản ghi) cũng xoá dòng — không để lại dòng không nội dung,
+<a href=#183 id=183 data-nosnippet>183</a>        // không giữ dữ liệu của người đã xoá; cả khi module vừa đánh dấu phải giữ (`keep.rs`) — không còn gì để giữ. Khoá theo ID tăng dần như mọi đường khác.
+<a href=#184 id=184 data-nosnippet>184</a>        </span><span class="kw">let </span>still = transaction
+<a href=#185 id=185 data-nosnippet>185</a>            .find::&lt;FileRow&gt;()
+<a href=#186 id=186 data-nosnippet>186</a>            .with_deleted()
+<a href=#187 id=187 data-nosnippet>187</a>            .filter(FileRow::ID.is_in(ids.clone()))
+<a href=#188 id=188 data-nosnippet>188</a>            .filter(FileRow::OWNER_ID.eq(user_id))
+<a href=#189 id=189 data-nosnippet>189</a>            .order_asc(FileRow::ID)
+<a href=#190 id=190 data-nosnippet>190</a>            .for_update()
+<a href=#191 id=191 data-nosnippet>191</a>            .all()
+<a href=#192 id=192 data-nosnippet>192</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#193 id=193 data-nosnippet>193</a>        <span class="kw">let </span>ids: Vec&lt;Uuid&gt; = still.iter().map(|file| file.id).collect();
+<a href=#194 id=194 data-nosnippet>194</a>        <span class="kw">let </span>dropped = <span class="kw">crate</span>::variants::drop_dependents(<span class="kw-2">&amp;</span>transaction, <span class="kw-2">&amp;</span>ids).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#195 id=195 data-nosnippet>195</a>        <span class="comment">// `delete` xoá cả dòng trong thùng rác (khác `update` / `find`).
+<a href=#196 id=196 data-nosnippet>196</a>        </span>transaction.delete::&lt;FileRow&gt;().filter(FileRow::ID.is_in(ids.clone())).exec().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#197 id=197 data-nosnippet>197</a>        <span class="comment">// Sau dòng file (như `purge`): liên kết không bao giờ trỏ tới file đã mất.
+<a href=#198 id=198 data-nosnippet>198</a>        </span><span class="kw">crate</span>::attachments::drop_links(<span class="kw-2">&amp;</span>transaction, <span class="kw-2">&amp;</span>ids).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#199 id=199 data-nosnippet>199</a>        transaction.commit().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#200 id=200 data-nosnippet>200</a>        <span class="comment">// Ảnh thu nhỏ một job vừa lưu giữa lần đọc trên và transaction này: xoá nội dung sau commit (lỗi chỉ ghi log —
+<a href=#201 id=201 data-nosnippet>201</a>        // dòng đã mất, job dọn mồ côi xoá sau). Trả hạn mức của mọi ảnh đã xoá; lỗi chỉ ghi log (bộ đếm đối soát sửa).
+<a href=#202 id=202 data-nosnippet>202</a>        </span><span class="kw">for </span>variant <span class="kw">in </span>dropped.iter().filter(|row| !variants.iter().any(|seen| seen.id == row.id)) {
+<a href=#203 id=203 data-nosnippet>203</a>            <span class="kw">if let </span><span class="prelude-val">Err</span>(error) = store.delete(<span class="kw-2">&amp;</span>variant.storage_key()).<span class="kw">await </span>{
+<a href=#204 id=204 data-nosnippet>204</a>                <span class="macro">tracing::warn!</span>(file_id = %variant.file_id, error = %error, <span class="string">"thumbnail deleted but its content remains"</span>);
+<a href=#205 id=205 data-nosnippet>205</a>            }
+<a href=#206 id=206 data-nosnippet>206</a>        }
+<a href=#207 id=207 data-nosnippet>207</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(entitlements) = entitlements {
+<a href=#208 id=208 data-nosnippet>208</a>            <span class="kw">for </span>variant <span class="kw">in </span><span class="kw-2">&amp;</span>dropped {
+<a href=#209 id=209 data-nosnippet>209</a>                <span class="kw">let </span>reference = <span class="kw">crate</span>::variants::variant_reference(variant);
+<a href=#210 id=210 data-nosnippet>210</a>                <span class="kw">if let </span><span class="prelude-val">Err</span>(error) =
+<a href=#211 id=211 data-nosnippet>211</a>                    entitlements.release(tenant.id(), <span class="kw-2">&amp;</span>STORAGE_LIMIT, <span class="kw-2">&amp;</span>reference).<span class="kw">await
+<a href=#212 id=212 data-nosnippet>212</a>                </span>{
+<a href=#213 id=213 data-nosnippet>213</a>                    <span class="macro">tracing::warn!</span>(file_id = %variant.file_id, error = %error, <span class="string">"cannot release a thumbnail's quota"</span>);
+<a href=#214 id=214 data-nosnippet>214</a>                }
+<a href=#215 id=215 data-nosnippet>215</a>            }
+<a href=#216 id=216 data-nosnippet>216</a>        }
+<a href=#217 id=217 data-nosnippet>217</a>        removed += ids.len() <span class="kw">as </span>u64;
+<a href=#218 id=218 data-nosnippet>218</a>    }
+<a href=#219 id=219 data-nosnippet>219</a>    <span class="comment">// Link chia sẻ người đó tạo cho file của người khác: cũng là dữ liệu về họ. Khoá file của các link đó theo ID
+<a href=#220 id=220 data-nosnippet>220</a>    // trước (như mọi đường chạm file rồi link), rồi mới xoá link.
+<a href=#221 id=221 data-nosnippet>221</a>    </span><span class="kw">let </span>transaction = tenant.db().begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#222 id=222 data-nosnippet>222</a>    <span class="kw">let </span><span class="kw-2">mut </span>shared: Vec&lt;Uuid&gt; = transaction
+<a href=#223 id=223 data-nosnippet>223</a>        .find::&lt;<span class="kw">crate</span>::entity::ShareLinkRow&gt;()
+<a href=#224 id=224 data-nosnippet>224</a>        .filter(<span class="kw">crate</span>::entity::ShareLinkRow::CREATED_BY.eq(user_id))
+<a href=#225 id=225 data-nosnippet>225</a>        .all()
+<a href=#226 id=226 data-nosnippet>226</a>        .<span class="kw">await</span><span class="question-mark">?
+<a href=#227 id=227 data-nosnippet>227</a>        </span>.into_iter()
+<a href=#228 id=228 data-nosnippet>228</a>        .map(|link| link.file_id)
+<a href=#229 id=229 data-nosnippet>229</a>        .collect();
+<a href=#230 id=230 data-nosnippet>230</a>    shared.sort_unstable();
+<a href=#231 id=231 data-nosnippet>231</a>    shared.dedup();
+<a href=#232 id=232 data-nosnippet>232</a>    <span class="kw">if </span>!shared.is_empty() {
+<a href=#233 id=233 data-nosnippet>233</a>        transaction
+<a href=#234 id=234 data-nosnippet>234</a>            .find::&lt;FileRow&gt;()
+<a href=#235 id=235 data-nosnippet>235</a>            .with_deleted()
+<a href=#236 id=236 data-nosnippet>236</a>            .filter(FileRow::ID.is_in(shared.clone()))
+<a href=#237 id=237 data-nosnippet>237</a>            .order_asc(FileRow::ID)
+<a href=#238 id=238 data-nosnippet>238</a>            .for_update()
+<a href=#239 id=239 data-nosnippet>239</a>            .all()
+<a href=#240 id=240 data-nosnippet>240</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#241 id=241 data-nosnippet>241</a>        transaction
+<a href=#242 id=242 data-nosnippet>242</a>            .delete::&lt;<span class="kw">crate</span>::entity::ShareLinkRow&gt;()
+<a href=#243 id=243 data-nosnippet>243</a>            .filter(<span class="kw">crate</span>::entity::ShareLinkRow::CREATED_BY.eq(user_id))
+<a href=#244 id=244 data-nosnippet>244</a>            .filter(<span class="kw">crate</span>::entity::ShareLinkRow::FILE_ID.is_in(shared))
+<a href=#245 id=245 data-nosnippet>245</a>            .exec()
+<a href=#246 id=246 data-nosnippet>246</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#247 id=247 data-nosnippet>247</a>    }
+<a href=#248 id=248 data-nosnippet>248</a>    transaction.commit().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#249 id=249 data-nosnippet>249</a>    <span class="comment">// Lần cuối: liên kết tới bản ghi mang ID người đó mà một lệnh gắn thêm trong lúc xoá (sau lần đầu) — gỡ, và đưa file
+<a href=#250 id=250 data-nosnippet>250</a>    // không còn ai giữ vào thùng rác. Lệnh gắn tới SAU khi xoá xong thì `files` không chặn được: module chủ không gắn
+<a href=#251 id=251 data-nosnippet>251</a>    // vào bản ghi của người đã xoá (xem `api::Attachments`).
+<a href=#252 id=252 data-nosnippet>252</a>    </span>forget_user_marks(tenant, outbox, user_id).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#253 id=253 data-nosnippet>253</a>    <span class="comment">// Cũng vậy với chứng cứ mà một job giữ đang chép dở lúc lần dọn đầu chạy.
+<a href=#254 id=254 data-nosnippet>254</a>    </span><span class="kw">crate</span>::evidence::erase_about(tenant, <span class="kw-2">&amp;</span>store, entitlements, user_id).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#255 id=255 data-nosnippet>255</a>    <span class="macro">tracing::info!</span>(user_id = %user_id, files = removed, kept, uploads, <span class="string">"files of a deleted user removed"</span>);
+<a href=#256 id=256 data-nosnippet>256</a>    <span class="prelude-val">Ok</span>(())
+<a href=#257 id=257 data-nosnippet>257</a>}
+<a href=#258 id=258 data-nosnippet>258</a>
+<a href=#259 id=259 data-nosnippet>259</a><span class="doccomment">/// Bước đầu khi xoá tài khoản `user_id`: gỡ liên kết tới mọi bản ghi mang chính ID người đó (bất kể loại:
+<a href=#260 id=260 data-nosnippet>260</a>/// `auth.user:&lt;id&gt;`, `hr.employee:&lt;id&gt;`… — bản ghi định danh bằng người đó là dữ liệu về họ; không event: payload sẽ
+<a href=#261 id=261 data-nosnippet>261</a>/// mang lại ID); file không còn chủ mà không còn bản ghi nào giữ sau đó thì vào thùng rác (`trash_unowned`). Cùng lúc
+<a href=#262 id=262 data-nosnippet>262</a>/// xoá dấu người đó ở chỗ khác của module: người đưa file vào thùng rác (`deleted_by`), người thu hồi link
+<a href=#263 id=263 data-nosnippet>263</a>/// (`revoked_by`). Khoá các file chạm tới theo ID tăng dần TRƯỚC khi chạm liên kết, cùng thứ tự với gắn / gỡ. Giữ /
+<a href=#264 id=264 data-nosnippet>264</a>/// xoá file của chính người đó làm từng lô sau (`claim_erasable`). Gọi lại: không còn gì khớp.
+<a href=#265 id=265 data-nosnippet>265</a></span><span class="kw">async fn </span>forget_user_marks(
+<a href=#266 id=266 data-nosnippet>266</a>    tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#267 id=267 data-nosnippet>267</a>    outbox: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>Outbox&gt;,
+<a href=#268 id=268 data-nosnippet>268</a>    user_id: Uuid,
+<a href=#269 id=269 data-nosnippet>269</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#270 id=270 data-nosnippet>270</a>    <span class="kw">let </span>transaction = tenant.db().begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#271 id=271 data-nosnippet>271</a>    <span class="kw">let </span><span class="kw-2">mut </span>linked: Vec&lt;Uuid&gt; = transaction
+<a href=#272 id=272 data-nosnippet>272</a>        .find::&lt;AttachmentRow&gt;()
+<a href=#273 id=273 data-nosnippet>273</a>        .filter(<span class="kw">crate</span>::attachments::own_record(user_id))
+<a href=#274 id=274 data-nosnippet>274</a>        .all()
+<a href=#275 id=275 data-nosnippet>275</a>        .<span class="kw">await</span><span class="question-mark">?
+<a href=#276 id=276 data-nosnippet>276</a>        </span>.into_iter()
+<a href=#277 id=277 data-nosnippet>277</a>        .map(|row| row.file_id)
+<a href=#278 id=278 data-nosnippet>278</a>        .collect();
+<a href=#279 id=279 data-nosnippet>279</a>    linked.sort_unstable();
+<a href=#280 id=280 data-nosnippet>280</a>    linked.dedup();
+<a href=#281 id=281 data-nosnippet>281</a>    <span class="kw">let </span>marked: Vec&lt;Uuid&gt; = transaction
+<a href=#282 id=282 data-nosnippet>282</a>        .find::&lt;FileRow&gt;()
+<a href=#283 id=283 data-nosnippet>283</a>        .with_deleted()
+<a href=#284 id=284 data-nosnippet>284</a>        .filter(FileRow::DELETED_BY.eq(<span class="prelude-val">Some</span>(user_id)))
+<a href=#285 id=285 data-nosnippet>285</a>        .all()
+<a href=#286 id=286 data-nosnippet>286</a>        .<span class="kw">await</span><span class="question-mark">?
+<a href=#287 id=287 data-nosnippet>287</a>        </span>.into_iter()
+<a href=#288 id=288 data-nosnippet>288</a>        .map(|file| file.id)
+<a href=#289 id=289 data-nosnippet>289</a>        .collect();
+<a href=#290 id=290 data-nosnippet>290</a>    <span class="comment">// File của các link người đó đã thu hồi: khoá cùng lượt (theo ID) trước khi đổi `revoked_by` của link.
+<a href=#291 id=291 data-nosnippet>291</a>    </span><span class="kw">let </span>revoked: Vec&lt;Uuid&gt; = transaction
+<a href=#292 id=292 data-nosnippet>292</a>        .find::&lt;<span class="kw">crate</span>::entity::ShareLinkRow&gt;()
+<a href=#293 id=293 data-nosnippet>293</a>        .filter(<span class="kw">crate</span>::entity::ShareLinkRow::REVOKED_BY.eq(<span class="prelude-val">Some</span>(user_id)))
+<a href=#294 id=294 data-nosnippet>294</a>        .all()
+<a href=#295 id=295 data-nosnippet>295</a>        .<span class="kw">await</span><span class="question-mark">?
+<a href=#296 id=296 data-nosnippet>296</a>        </span>.into_iter()
+<a href=#297 id=297 data-nosnippet>297</a>        .map(|link| link.file_id)
+<a href=#298 id=298 data-nosnippet>298</a>        .collect();
+<a href=#299 id=299 data-nosnippet>299</a>    <span class="kw">let </span><span class="kw-2">mut </span>touched: Vec&lt;Uuid&gt; =
+<a href=#300 id=300 data-nosnippet>300</a>        linked.iter().chain(marked.iter()).chain(revoked.iter()).copied().collect();
+<a href=#301 id=301 data-nosnippet>301</a>    touched.sort_unstable();
+<a href=#302 id=302 data-nosnippet>302</a>    touched.dedup();
+<a href=#303 id=303 data-nosnippet>303</a>    <span class="kw">let </span><span class="kw-2">mut </span>files: Vec&lt;FileRecord&gt; = Vec::new();
+<a href=#304 id=304 data-nosnippet>304</a>    <span class="kw">if </span>!touched.is_empty() {
+<a href=#305 id=305 data-nosnippet>305</a>        files = transaction
+<a href=#306 id=306 data-nosnippet>306</a>            .find::&lt;FileRow&gt;()
+<a href=#307 id=307 data-nosnippet>307</a>            .with_deleted()
+<a href=#308 id=308 data-nosnippet>308</a>            .filter(FileRow::ID.is_in(touched))
+<a href=#309 id=309 data-nosnippet>309</a>            .order_asc(FileRow::ID)
+<a href=#310 id=310 data-nosnippet>310</a>            .for_update()
+<a href=#311 id=311 data-nosnippet>311</a>            .all()
+<a href=#312 id=312 data-nosnippet>312</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#313 id=313 data-nosnippet>313</a>    }
+<a href=#314 id=314 data-nosnippet>314</a>    <span class="kw">let </span><span class="kw-2">mut </span>own: Vec&lt;Uuid&gt; =
+<a href=#315 id=315 data-nosnippet>315</a>        files.iter().filter(|file| file.owner_id == user_id).map(|file| file.id).collect();
+<a href=#316 id=316 data-nosnippet>316</a>    <span class="kw">let </span><span class="kw-2">mut </span>lost: Vec&lt;AttachmentRow&gt; = Vec::new();
+<a href=#317 id=317 data-nosnippet>317</a>    <span class="kw">if </span>!linked.is_empty() {
+<a href=#318 id=318 data-nosnippet>318</a>        <span class="comment">// Đọc lại sau khi khoá file: dấu ẩn của liên kết là bản mới nhất.
+<a href=#319 id=319 data-nosnippet>319</a>        </span>lost = transaction
+<a href=#320 id=320 data-nosnippet>320</a>            .find::&lt;AttachmentRow&gt;()
+<a href=#321 id=321 data-nosnippet>321</a>            .filter(<span class="kw">crate</span>::attachments::own_record(user_id))
+<a href=#322 id=322 data-nosnippet>322</a>            .filter(AttachmentRow::FILE_ID.is_in(linked.clone()))
+<a href=#323 id=323 data-nosnippet>323</a>            .all()
+<a href=#324 id=324 data-nosnippet>324</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#325 id=325 data-nosnippet>325</a>        transaction
+<a href=#326 id=326 data-nosnippet>326</a>            .delete::&lt;AttachmentRow&gt;()
+<a href=#327 id=327 data-nosnippet>327</a>            .filter(<span class="kw">crate</span>::attachments::own_record(user_id))
+<a href=#328 id=328 data-nosnippet>328</a>            .filter(AttachmentRow::FILE_ID.is_in(linked.clone()))
+<a href=#329 id=329 data-nosnippet>329</a>            .exec()
+<a href=#330 id=330 data-nosnippet>330</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#331 id=331 data-nosnippet>331</a>        <span class="kw">let </span>writing = Writing { transaction: <span class="kw-2">&amp;</span>transaction, tenant, outbox, actor: Actor::system() };
+<a href=#332 id=332 data-nosnippet>332</a>        drop_loans(<span class="kw-2">&amp;</span>writing, user_id, <span class="kw-2">&amp;</span>files, <span class="kw-2">&amp;mut </span>lost).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#333 id=333 data-nosnippet>333</a>    }
+<a href=#334 id=334 data-nosnippet>334</a>    <span class="kw">if </span>!marked.is_empty() {
+<a href=#335 id=335 data-nosnippet>335</a>        transaction
+<a href=#336 id=336 data-nosnippet>336</a>            .update::&lt;FileRow&gt;()
+<a href=#337 id=337 data-nosnippet>337</a>            .with_deleted()
+<a href=#338 id=338 data-nosnippet>338</a>            .set(FileRow::DELETED_BY, <span class="prelude-val">None</span>)
+<a href=#339 id=339 data-nosnippet>339</a>            .filter(FileRow::ID.is_in(marked))
+<a href=#340 id=340 data-nosnippet>340</a>            .filter(FileRow::DELETED_BY.eq(<span class="prelude-val">Some</span>(user_id)))
+<a href=#341 id=341 data-nosnippet>341</a>            .exec()
+<a href=#342 id=342 data-nosnippet>342</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#343 id=343 data-nosnippet>343</a>    }
+<a href=#344 id=344 data-nosnippet>344</a>    <span class="kw">if </span>!revoked.is_empty() {
+<a href=#345 id=345 data-nosnippet>345</a>        transaction
+<a href=#346 id=346 data-nosnippet>346</a>            .update::&lt;<span class="kw">crate</span>::entity::ShareLinkRow&gt;()
+<a href=#347 id=347 data-nosnippet>347</a>            .set(<span class="kw">crate</span>::entity::ShareLinkRow::REVOKED_BY, <span class="prelude-val">None</span>)
+<a href=#348 id=348 data-nosnippet>348</a>            .filter(<span class="kw">crate</span>::entity::ShareLinkRow::REVOKED_BY.eq(<span class="prelude-val">Some</span>(user_id)))
+<a href=#349 id=349 data-nosnippet>349</a>            .filter(<span class="kw">crate</span>::entity::ShareLinkRow::FILE_ID.is_in(revoked))
+<a href=#350 id=350 data-nosnippet>350</a>            .exec()
+<a href=#351 id=351 data-nosnippet>351</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#352 id=352 data-nosnippet>352</a>    }
+<a href=#353 id=353 data-nosnippet>353</a>    <span class="comment">// File của chính người này mà bản ghi khác còn giữ thì được giữ: bỏ dấu người tải ngay (như `claim_erasable`), nên event
+<a href=#354 id=354 data-nosnippet>354</a>    // ở dưới không mang ID của họ. File còn lại của họ sẽ bị xoá ở bước sau: không event (payload mang ID và tên file).
+<a href=#355 id=355 data-nosnippet>355</a>    </span><span class="kw">let </span>mine: Vec&lt;<span class="kw-2">&amp;</span>FileRecord&gt; = files.iter().filter(|file| own.contains(<span class="kw-2">&amp;</span>file.id)).collect();
+<a href=#356 id=356 data-nosnippet>356</a>    <span class="kw">let </span>held = holding(<span class="kw-2">&amp;</span>transaction, <span class="kw-2">&amp;</span>mine).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#357 id=357 data-nosnippet>357</a>    disown(<span class="kw-2">&amp;</span>transaction, <span class="kw-2">&amp;</span>held).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#358 id=358 data-nosnippet>358</a>    own.retain(|id| !held.contains(id));
+<a href=#359 id=359 data-nosnippet>359</a>    <span class="comment">// File vừa mất bản ghi về người này (ảnh chân dung do nhân sự tải lên) mà không bản ghi nào khác giữ: thôi công khai,
+<a href=#360 id=360 data-nosnippet>360</a>    // như module chủ gọi `RecordFiles::withdraw` — lệnh đó tới sau thì không còn thấy liên kết nào.
+<a href=#361 id=361 data-nosnippet>361</a>    </span><span class="kw">let </span>(mine, others): (Vec&lt;AttachmentRow&gt;, Vec&lt;AttachmentRow&gt;) =
+<a href=#362 id=362 data-nosnippet>362</a>        lost.into_iter().partition(|link| own.contains(<span class="kw-2">&amp;</span>link.file_id));
+<a href=#363 id=363 data-nosnippet>363</a>    <span class="kw">for </span>(links, outbox) <span class="kw">in </span>[(<span class="kw-2">&amp;</span>mine, <span class="prelude-val">None</span>), (<span class="kw-2">&amp;</span>others, outbox)] {
+<a href=#364 id=364 data-nosnippet>364</a>        <span class="kw">let </span>writing = Writing { transaction: <span class="kw-2">&amp;</span>transaction, tenant, outbox, actor: Actor::system() };
+<a href=#365 id=365 data-nosnippet>365</a>        settle(<span class="kw-2">&amp;</span>writing, links, Cause::AccountDeleted, <span class="bool-val">true</span>).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#366 id=366 data-nosnippet>366</a>    }
+<a href=#367 id=367 data-nosnippet>367</a>    <span class="comment">// Ảnh các bản ghi khác đang mượn thành của chúng.
+<a href=#368 id=368 data-nosnippet>368</a>    </span><span class="kw">crate</span>::attachments::trash_unowned(<span class="kw-2">&amp;</span>transaction, tenant, outbox, <span class="kw-2">&amp;</span>held).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#369 id=369 data-nosnippet>369</a>    <span class="comment">// File (của người khác, đã bỏ dấu chủ) chỉ còn gắn vào bản ghi của người này: không ai giữ nữa — vào thùng rác.
+<a href=#370 id=370 data-nosnippet>370</a>    </span><span class="kw">crate</span>::attachments::trash_unowned(<span class="kw-2">&amp;</span>transaction, tenant, outbox, <span class="kw-2">&amp;</span>linked).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#371 id=371 data-nosnippet>371</a>    transaction.commit().<span class="kw">await
+<a href=#372 id=372 data-nosnippet>372</a></span>}
+<a href=#373 id=373 data-nosnippet>373</a>
+<a href=#374 id=374 data-nosnippet>374</a><span class="doccomment">/// Giữ chỗ lô `files` của người vừa xoá tài khoản (xem vòng trong `erase_deleted_user`): khoá các dòng theo ID, đọc
+<a href=#375 id=375 data-nosnippet>375</a>/// lại liên kết bằng câu mới; file đang gắn bản ghi của module khác thì giữ (thuộc chủ bản ghi; kể cả trong thùng
+<a href=#376 id=376 data-nosnippet>376</a>/// rác) và bỏ dấu người tải (`owner_id` = [`NO_OWNER`]); file còn lại vào thùng rác nếu chưa. Trả ID các file sẽ xoá
+<a href=#377 id=377 data-nosnippet>377</a>/// và số file được giữ.
+<a href=#378 id=378 data-nosnippet>378</a></span><span class="kw">async fn </span>claim_erasable(
+<a href=#379 id=379 data-nosnippet>379</a>    tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#380 id=380 data-nosnippet>380</a>    outbox: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>Outbox&gt;,
+<a href=#381 id=381 data-nosnippet>381</a>    files: <span class="kw-2">&amp;</span>[FileRecord],
+<a href=#382 id=382 data-nosnippet>382</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(Vec&lt;Uuid&gt;, u64), Error&gt; {
+<a href=#383 id=383 data-nosnippet>383</a>    <span class="kw">let </span>ids: Vec&lt;Uuid&gt; = files.iter().map(|file| file.id).collect();
+<a href=#384 id=384 data-nosnippet>384</a>    <span class="kw">let </span>owner = files.first().map(|file| file.owner_id).unwrap_or(NO_OWNER);
+<a href=#385 id=385 data-nosnippet>385</a>    <span class="kw">let </span>transaction = tenant.db().begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#386 id=386 data-nosnippet>386</a>    <span class="kw">let </span>locked = transaction
+<a href=#387 id=387 data-nosnippet>387</a>        .find::&lt;FileRow&gt;()
+<a href=#388 id=388 data-nosnippet>388</a>        .with_deleted()
+<a href=#389 id=389 data-nosnippet>389</a>        .filter(FileRow::ID.is_in(ids.clone()))
+<a href=#390 id=390 data-nosnippet>390</a>        .filter(FileRow::OWNER_ID.eq(owner))
+<a href=#391 id=391 data-nosnippet>391</a>        .order_asc(FileRow::ID)
+<a href=#392 id=392 data-nosnippet>392</a>        .for_update()
+<a href=#393 id=393 data-nosnippet>393</a>        .all()
+<a href=#394 id=394 data-nosnippet>394</a>        .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#395 id=395 data-nosnippet>395</a>    <span class="comment">// Liên kết tới bản ghi mang chính ID người đó mà một lệnh gắn vừa thêm sau `forget_user_marks`: cũng là dữ liệu
+<a href=#396 id=396 data-nosnippet>396</a>    // về người đó — gỡ, không coi là bản ghi giữ file.
+<a href=#397 id=397 data-nosnippet>397</a>    </span><span class="kw">let </span>locked_ids: Vec&lt;Uuid&gt; = locked.iter().map(|file| file.id).collect();
+<a href=#398 id=398 data-nosnippet>398</a>    <span class="kw">let </span><span class="kw-2">mut </span>lost: Vec&lt;AttachmentRow&gt; = Vec::new();
+<a href=#399 id=399 data-nosnippet>399</a>    <span class="kw">if </span>!locked_ids.is_empty() {
+<a href=#400 id=400 data-nosnippet>400</a>        lost = transaction
+<a href=#401 id=401 data-nosnippet>401</a>            .find::&lt;AttachmentRow&gt;()
+<a href=#402 id=402 data-nosnippet>402</a>            .filter(<span class="kw">crate</span>::attachments::own_record(owner))
+<a href=#403 id=403 data-nosnippet>403</a>            .filter(AttachmentRow::FILE_ID.is_in(locked_ids.clone()))
+<a href=#404 id=404 data-nosnippet>404</a>            .all()
+<a href=#405 id=405 data-nosnippet>405</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#406 id=406 data-nosnippet>406</a>        transaction
+<a href=#407 id=407 data-nosnippet>407</a>            .delete::&lt;AttachmentRow&gt;()
+<a href=#408 id=408 data-nosnippet>408</a>            .filter(<span class="kw">crate</span>::attachments::own_record(owner))
+<a href=#409 id=409 data-nosnippet>409</a>            .filter(AttachmentRow::FILE_ID.is_in(locked_ids))
+<a href=#410 id=410 data-nosnippet>410</a>            .exec()
+<a href=#411 id=411 data-nosnippet>411</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#412 id=412 data-nosnippet>412</a>        <span class="kw">let </span>writing = Writing { transaction: <span class="kw-2">&amp;</span>transaction, tenant, outbox, actor: Actor::system() };
+<a href=#413 id=413 data-nosnippet>413</a>        drop_loans(<span class="kw-2">&amp;</span>writing, owner, <span class="kw-2">&amp;</span>locked, <span class="kw-2">&amp;mut </span>lost).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#414 id=414 data-nosnippet>414</a>    }
+<a href=#415 id=415 data-nosnippet>415</a>    <span class="comment">// Câu đọc mới sau khi khoá: thấy cả liên kết một lệnh gắn vừa commit trong lúc ta chờ khoá.
+<a href=#416 id=416 data-nosnippet>416</a>    </span><span class="kw">let </span>attached = holding(<span class="kw-2">&amp;</span>transaction, <span class="kw-2">&amp;</span>locked.iter().collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;()).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#417 id=417 data-nosnippet>417</a>    <span class="kw">let </span>(kept, erasable): (Vec&lt;Uuid&gt;, Vec&lt;Uuid&gt;) =
+<a href=#418 id=418 data-nosnippet>418</a>        locked.iter().map(|file| file.id).partition(|id| attached.contains(id));
+<a href=#419 id=419 data-nosnippet>419</a>    <span class="kw">let </span>held = kept.len() <span class="kw">as </span>u64;
+<a href=#420 id=420 data-nosnippet>420</a>    <span class="kw">if </span>!kept.is_empty() {
+<a href=#421 id=421 data-nosnippet>421</a>        disown(<span class="kw-2">&amp;</span>transaction, <span class="kw-2">&amp;</span>kept).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#422 id=422 data-nosnippet>422</a>        <span class="comment">// Liên kết vừa gỡ ở trên có thể là liên kết đang ẩn file: giữ đúng luật của `withheld_at` (`takedown.rs`). Dòng
+<a href=#423 id=423 data-nosnippet>423</a>        // file đã bỏ dấu người tải, nên event không mang ID người đó.
+<a href=#424 id=424 data-nosnippet>424</a>        </span>lost.retain(|link| kept.contains(<span class="kw-2">&amp;</span>link.file_id));
+<a href=#425 id=425 data-nosnippet>425</a>        <span class="kw">let </span>writing = Writing { transaction: <span class="kw-2">&amp;</span>transaction, tenant, outbox, actor: Actor::system() };
+<a href=#426 id=426 data-nosnippet>426</a>        settle(<span class="kw-2">&amp;</span>writing, <span class="kw-2">&amp;</span>lost, Cause::AccountDeleted, <span class="bool-val">true</span>).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#427 id=427 data-nosnippet>427</a>        <span class="kw">crate</span>::attachments::trash_unowned(<span class="kw-2">&amp;</span>transaction, tenant, outbox, <span class="kw-2">&amp;</span>kept).<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#428 id=428 data-nosnippet>428</a>    }
-<a href=#429 id=429 data-nosnippet>429</a>    transaction.commit().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#430 id=430 data-nosnippet>430</a>    <span class="prelude-val">Ok</span>((erasable, held))
-<a href=#431 id=431 data-nosnippet>431</a>}
-<a href=#432 id=432 data-nosnippet>432</a>
-<a href=#433 id=433 data-nosnippet>433</a><span class="doccomment">/// Các file trong `ids` còn gắn vào ít nhất một bản ghi.
-<a href=#434 id=434 data-nosnippet>434</a></span><span class="kw">async fn </span>holding(
-<a href=#435 id=435 data-nosnippet>435</a>    transaction: <span class="kw-2">&amp;</span>autoxide_kernel::db::TenantTx,
-<a href=#436 id=436 data-nosnippet>436</a>    ids: <span class="kw-2">&amp;</span>[Uuid],
-<a href=#437 id=437 data-nosnippet>437</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;Uuid&gt;, Error&gt; {
-<a href=#438 id=438 data-nosnippet>438</a>    <span class="kw">if </span>ids.is_empty() {
-<a href=#439 id=439 data-nosnippet>439</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(Vec::new());
+<a href=#429 id=429 data-nosnippet>429</a>    <span class="kw">if </span>!erasable.is_empty() {
+<a href=#430 id=430 data-nosnippet>430</a>        transaction
+<a href=#431 id=431 data-nosnippet>431</a>            .trash::&lt;FileRow&gt;(<span class="prelude-val">None</span>)
+<a href=#432 id=432 data-nosnippet>432</a>            .filter(FileRow::ID.is_in(erasable.clone()))
+<a href=#433 id=433 data-nosnippet>433</a>            .exec()
+<a href=#434 id=434 data-nosnippet>434</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#435 id=435 data-nosnippet>435</a>        <span class="comment">// Như mọi lần vào thùng rác: thôi công khai, thu hồi link — xoá nội dung hỏng giữa chừng hay người quản lý khôi
+<a href=#436 id=436 data-nosnippet>436</a>        // phục trước khi xoá xong thì file không công khai trở lại.
+<a href=#437 id=437 data-nosnippet>437</a>        </span><span class="kw">for </span>id <span class="kw">in </span><span class="kw-2">&amp;</span>erasable {
+<a href=#438 id=438 data-nosnippet>438</a>            <span class="kw">crate</span>::share::close_public_access(<span class="kw-2">&amp;</span>transaction, <span class="kw-2">*</span>id).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#439 id=439 data-nosnippet>439</a>        }
 <a href=#440 id=440 data-nosnippet>440</a>    }
-<a href=#441 id=441 data-nosnippet>441</a>    <span class="kw">let </span>links = transaction
-<a href=#442 id=442 data-nosnippet>442</a>        .find::&lt;AttachmentRow&gt;()
-<a href=#443 id=443 data-nosnippet>443</a>        .filter(AttachmentRow::FILE_ID.is_in(ids.iter().copied()))
-<a href=#444 id=444 data-nosnippet>444</a>        .all()
-<a href=#445 id=445 data-nosnippet>445</a>        .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#446 id=446 data-nosnippet>446</a>    <span class="kw">let </span><span class="kw-2">mut </span>held: Vec&lt;Uuid&gt; = links.into_iter().map(|link| link.file_id).collect();
-<a href=#447 id=447 data-nosnippet>447</a>    held.sort_unstable();
-<a href=#448 id=448 data-nosnippet>448</a>    held.dedup();
-<a href=#449 id=449 data-nosnippet>449</a>    <span class="prelude-val">Ok</span>(held)
-<a href=#450 id=450 data-nosnippet>450</a>}
-<a href=#451 id=451 data-nosnippet>451</a>
-<a href=#452 id=452 data-nosnippet>452</a><span class="doccomment">/// Bỏ dấu người tải của các file `ids` (cả trong thùng rác): từ đây file thuộc bản ghi giữ nó ([`NO_OWNER`]).
-<a href=#453 id=453 data-nosnippet>453</a></span><span class="kw">async fn </span>disown(transaction: <span class="kw-2">&amp;</span>autoxide_kernel::db::TenantTx, ids: <span class="kw-2">&amp;</span>[Uuid]) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
-<a href=#454 id=454 data-nosnippet>454</a>    <span class="kw">if </span>ids.is_empty() {
-<a href=#455 id=455 data-nosnippet>455</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(());
-<a href=#456 id=456 data-nosnippet>456</a>    }
-<a href=#457 id=457 data-nosnippet>457</a>    transaction
-<a href=#458 id=458 data-nosnippet>458</a>        .update::&lt;FileRow&gt;()
-<a href=#459 id=459 data-nosnippet>459</a>        .with_deleted()
-<a href=#460 id=460 data-nosnippet>460</a>        .set(FileRow::OWNER_ID, NO_OWNER)
-<a href=#461 id=461 data-nosnippet>461</a>        .set(FileRow::UPDATED_AT, Timestamp::now())
-<a href=#462 id=462 data-nosnippet>462</a>        .filter(FileRow::ID.is_in(ids.iter().copied()))
-<a href=#463 id=463 data-nosnippet>463</a>        .exec()
-<a href=#464 id=464 data-nosnippet>464</a>        .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#465 id=465 data-nosnippet>465</a>    <span class="prelude-val">Ok</span>(())
-<a href=#466 id=466 data-nosnippet>466</a>}
+<a href=#441 id=441 data-nosnippet>441</a>    transaction.commit().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#442 id=442 data-nosnippet>442</a>    <span class="prelude-val">Ok</span>((erasable, held))
+<a href=#443 id=443 data-nosnippet>443</a>}
+<a href=#444 id=444 data-nosnippet>444</a>
+<a href=#445 id=445 data-nosnippet>445</a><span class="doccomment">/// File là dữ liệu về người bị xoá `user_id` khi nó vừa mất liên kết `lost` tới bản ghi mang ID họ và chính họ tải lên, hay
+<a href=#446 id=446 data-nosnippet>446</a>/// bản ghi đó được GIAO file (ảnh chân dung do nhân sự tải lên). Bản ghi chỉ MƯỢN nó lúc nó công khai
+<a href=#447 id=447 data-nosnippet>447</a>/// (`AttachmentRow::is_borrowed`) không giữ nó lại và không để nó công khai tiếp: không còn bản ghi nào được giao file thì
+<a href=#448 id=448 data-nosnippet>448</a>/// gỡ luôn các liên kết mượn, thêm vào `lost`. Ảnh của người khác mà bản ghi về họ cũng chỉ mượn (ảnh mặc định dùng chung)
+<a href=#449 id=449 data-nosnippet>449</a>/// thì không phải dữ liệu về họ: để yên. `files`: các dòng file đã khoá trong transaction.
+<a href=#450 id=450 data-nosnippet>450</a></span><span class="kw">async fn </span>drop_loans(
+<a href=#451 id=451 data-nosnippet>451</a>    writing: <span class="kw-2">&amp;</span>Writing&lt;<span class="lifetime">'_</span>&gt;,
+<a href=#452 id=452 data-nosnippet>452</a>    user_id: Uuid,
+<a href=#453 id=453 data-nosnippet>453</a>    files: <span class="kw-2">&amp;</span>[FileRecord],
+<a href=#454 id=454 data-nosnippet>454</a>    lost: <span class="kw-2">&amp;mut </span>Vec&lt;AttachmentRow&gt;,
+<a href=#455 id=455 data-nosnippet>455</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#456 id=456 data-nosnippet>456</a>    <span class="kw">let </span>about: Vec&lt;<span class="kw-2">&amp;</span>FileRecord&gt; = files
+<a href=#457 id=457 data-nosnippet>457</a>        .iter()
+<a href=#458 id=458 data-nosnippet>458</a>        .filter(|file| {
+<a href=#459 id=459 data-nosnippet>459</a>            lost.iter().any(|link| {
+<a href=#460 id=460 data-nosnippet>460</a>                link.file_id == file.id &amp;&amp; (file.owner_id == user_id || !link.is_borrowed())
+<a href=#461 id=461 data-nosnippet>461</a>            })
+<a href=#462 id=462 data-nosnippet>462</a>        })
+<a href=#463 id=463 data-nosnippet>463</a>        .collect();
+<a href=#464 id=464 data-nosnippet>464</a>    <span class="kw">let </span>ids: Vec&lt;Uuid&gt; = about.iter().map(|file| file.id).collect();
+<a href=#465 id=465 data-nosnippet>465</a>    <span class="kw">let </span>links = <span class="kw">crate</span>::takedown::links_of(writing.transaction, <span class="kw-2">&amp;</span>ids).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#466 id=466 data-nosnippet>466</a>    <span class="kw">for </span>file <span class="kw">in </span>about {
+<a href=#467 id=467 data-nosnippet>467</a>        <span class="kw">let </span>links = links.get(<span class="kw-2">&amp;</span>file.id).map(Vec::as_slice).unwrap_or_default();
+<a href=#468 id=468 data-nosnippet>468</a>        <span class="kw">if </span>links.is_empty() || !links.iter().all(|link| link.is_borrowed()) {
+<a href=#469 id=469 data-nosnippet>469</a>            <span class="kw">continue</span>;
+<a href=#470 id=470 data-nosnippet>470</a>        }
+<a href=#471 id=471 data-nosnippet>471</a>        writing
+<a href=#472 id=472 data-nosnippet>472</a>            .transaction
+<a href=#473 id=473 data-nosnippet>473</a>            .delete::&lt;AttachmentRow&gt;()
+<a href=#474 id=474 data-nosnippet>474</a>            .filter(AttachmentRow::FILE_ID.eq(file.id))
+<a href=#475 id=475 data-nosnippet>475</a>            .exec()
+<a href=#476 id=476 data-nosnippet>476</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#477 id=477 data-nosnippet>477</a>        <span class="comment">// File của chính người đó thì không event, như mọi thứ của họ.
+<a href=#478 id=478 data-nosnippet>478</a>        </span><span class="kw">for </span>link <span class="kw">in </span>links.iter().filter(|<span class="kw">_</span>| file.owner_id != user_id) {
+<a href=#479 id=479 data-nosnippet>479</a>            <span class="kw">let </span>event =
+<a href=#480 id=480 data-nosnippet>480</a>                events::FileDetached(<span class="kw">crate</span>::attachments::snapshot(<span class="kw-2">&amp;</span>link.record, link.file_id));
+<a href=#481 id=481 data-nosnippet>481</a>            writing.record(file.id, <span class="kw-2">&amp;</span>event).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#482 id=482 data-nosnippet>482</a>        }
+<a href=#483 id=483 data-nosnippet>483</a>        lost.extend(links.iter().cloned());
+<a href=#484 id=484 data-nosnippet>484</a>    }
+<a href=#485 id=485 data-nosnippet>485</a>    <span class="prelude-val">Ok</span>(())
+<a href=#486 id=486 data-nosnippet>486</a>}
+<a href=#487 id=487 data-nosnippet>487</a>
+<a href=#488 id=488 data-nosnippet>488</a><span class="doccomment">/// Các file trong `files` (đã khoá, còn mang ID người tải) mà ít nhất một bản ghi giữ lại khi tài khoản người đó bị xoá.
+<a href=#489 id=489 data-nosnippet>489</a></span><span class="kw">async fn </span>holding(
+<a href=#490 id=490 data-nosnippet>490</a>    transaction: <span class="kw-2">&amp;</span>autoxide_kernel::db::TenantTx,
+<a href=#491 id=491 data-nosnippet>491</a>    files: <span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span>FileRecord],
+<a href=#492 id=492 data-nosnippet>492</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;Uuid&gt;, Error&gt; {
+<a href=#493 id=493 data-nosnippet>493</a>    <span class="kw">let </span>ids: Vec&lt;Uuid&gt; = files.iter().map(|file| file.id).collect();
+<a href=#494 id=494 data-nosnippet>494</a>    <span class="kw">let </span>links = <span class="kw">crate</span>::takedown::links_of(transaction, <span class="kw-2">&amp;</span>ids).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#495 id=495 data-nosnippet>495</a>    <span class="kw">let </span>held = files.iter().filter(|file| {
+<a href=#496 id=496 data-nosnippet>496</a>        links.get(<span class="kw-2">&amp;</span>file.id).is_some_and(|links| links.iter().any(|link| link.outlives_owner(file)))
+<a href=#497 id=497 data-nosnippet>497</a>    });
+<a href=#498 id=498 data-nosnippet>498</a>    <span class="prelude-val">Ok</span>(held.map(|file| file.id).collect())
+<a href=#499 id=499 data-nosnippet>499</a>}
+<a href=#500 id=500 data-nosnippet>500</a>
+<a href=#501 id=501 data-nosnippet>501</a><span class="doccomment">/// Bỏ dấu người tải của các file `ids` (cả trong thùng rác): từ đây file thuộc bản ghi giữ nó ([`NO_OWNER`]).
+<a href=#502 id=502 data-nosnippet>502</a></span><span class="kw">async fn </span>disown(transaction: <span class="kw-2">&amp;</span>autoxide_kernel::db::TenantTx, ids: <span class="kw-2">&amp;</span>[Uuid]) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#503 id=503 data-nosnippet>503</a>    <span class="kw">if </span>ids.is_empty() {
+<a href=#504 id=504 data-nosnippet>504</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(());
+<a href=#505 id=505 data-nosnippet>505</a>    }
+<a href=#506 id=506 data-nosnippet>506</a>    transaction
+<a href=#507 id=507 data-nosnippet>507</a>        .update::&lt;FileRow&gt;()
+<a href=#508 id=508 data-nosnippet>508</a>        .with_deleted()
+<a href=#509 id=509 data-nosnippet>509</a>        .set(FileRow::OWNER_ID, NO_OWNER)
+<a href=#510 id=510 data-nosnippet>510</a>        .set(FileRow::UPDATED_AT, Timestamp::now())
+<a href=#511 id=511 data-nosnippet>511</a>        .filter(FileRow::ID.is_in(ids.iter().copied()))
+<a href=#512 id=512 data-nosnippet>512</a>        .exec()
+<a href=#513 id=513 data-nosnippet>513</a>        .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#514 id=514 data-nosnippet>514</a>    <span class="prelude-val">Ok</span>(())
+<a href=#515 id=515 data-nosnippet>515</a>}
 </code></pre></div></section></main></body></html>

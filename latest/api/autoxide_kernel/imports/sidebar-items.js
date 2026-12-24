@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["ColumnKind"],"struct":["ImportBatch","ImportColumn","ImportContext","ImportRow","Importer"],"trait":["ImportHandler"]};

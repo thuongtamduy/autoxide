@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Uploading files - Autoxide documentation v0.5.0</title>
+        <title>Uploading files - Autoxide documentation v0.6.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-6e455604.js";
+            window.path_to_searchindex_js = "../../searchindex-22a5d30b.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-45bb1520.js"></script>
+        <script src="../../toc-22e60d72.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.5.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.6.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -272,6 +272,8 @@
 <pre><code class="language-bash">curl -sS "$API$DOWNLOAD"
 # expect: 200
 </code></pre>
+<h2 id="delete"><a class="header" href="#delete">Delete</a></h2>
+<p><code>DELETE /api/v1/files/{id}</code> moves a file to the trash (<code>POST …/restore</code> brings it back), <code>DELETE /api/v1/files/trash/{id}</code> deletes it for good. <code>409 files.file_kept</code>: a record of another module needs the file (a sold download, an accounting document) and nobody can delete it, <code>files.manage</code> included, until that record lets it go; the message names the kind of the record. A module may hold its own copy of a file as evidence (a reported picture): the file is deleted as usual, and only that module reads the copy until its date.</p>
 <h2 id="list-filter-and-rename"><a class="header" href="#list-filter-and-rename">List, filter and rename</a></h2>
 <p><code>GET /api/v1/files</code> lists your files (with <code>files.manage</code>, everyone’s in the tenant), newest first, paged by cursor. Every filter given must match:</p>
 <div class="table-wrapper">
@@ -317,6 +319,7 @@
 <tr><td>403</td><td><code>files.upload_link_invalid</code>, <code>files.upload_link_expired</code></td><td>Fresh addresses: <code>GET /api/v1/files/uploads/{id}/parts</code></td></tr>
 <tr><td>403</td><td><code>files.download_link_invalid</code>, <code>files.download_link_expired</code></td><td>Fresh address: <code>GET /api/v1/files/{id}/download-url</code></td></tr>
 <tr><td>409</td><td><code>files.file_withheld</code></td><td>Wait until the record holding the file is shown again</td></tr>
+<tr><td>409</td><td><code>files.file_kept</code></td><td>Do not retry: a record needs the file; end that need first, in the module the message names</td></tr>
 <tr><td>409</td><td><code>files.upload_incomplete</code></td><td>Send the missing part(s), complete again</td></tr>
 <tr><td>409</td><td><code>files.upload_expired</code>, <code>files.upload_failed</code></td><td>Start a new upload</td></tr>
 <tr><td>409</td><td><code>files.upload_completing</code>, <code>files.upload_completed</code></td><td>Poll the upload, or use its file</td></tr>

@@ -3,7 +3,7 @@
 <a href=#3 id=3 data-nosnippet>3</a></span><span class="kw">use super</span>::<span class="kw-2">*</span>;
 <a href=#4 id=4 data-nosnippet>4</a>
 <a href=#5 id=5 data-nosnippet>5</a><span class="doccomment">/// Work inbox: pending requests the caller can decide.
-<a href=#6 id=6 data-nosnippet>6</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>ApprovalsWork;
+<a href=#6 id=6 data-nosnippet>6</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>ApprovalsWork(<span class="kw">pub</span>(<span class="kw">crate</span>) ApprovalsState);
 <a href=#7 id=7 data-nosnippet>7</a>
 <a href=#8 id=8 data-nosnippet>8</a><span class="attr">#[async_trait::async_trait]
 <a href=#9 id=9 data-nosnippet>9</a></span><span class="kw">impl </span><span class="kw">crate</span>::ops::work::WorkSource <span class="kw">for </span>ApprovalsWork {
@@ -26,7 +26,7 @@
 <a href=#26 id=26 data-nosnippet>26</a>        principal: <span class="kw-2">&amp;</span>Principal,
 <a href=#27 id=27 data-nosnippet>27</a>        _target: <span class="kw">crate</span>::access::OrgTarget,
 <a href=#28 id=28 data-nosnippet>28</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;u64, Error&gt; {
-<a href=#29 id=29 data-nosnippet>29</a>        <span class="kw">let </span>mine = decidable(tenant, principal).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#29 id=29 data-nosnippet>29</a>        <span class="kw">let </span>mine = decidable(<span class="kw-2">&amp;</span><span class="self">self</span>.<span class="number">0</span>, tenant, principal).<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#30 id=30 data-nosnippet>30</a>        <span class="prelude-val">Ok</span>(&lt;u64 <span class="kw">as </span>TryFrom&lt;usize&gt;&gt;::try_from(mine.len()).unwrap_or(u64::MAX))
 <a href=#31 id=31 data-nosnippet>31</a>    }
 <a href=#32 id=32 data-nosnippet>32</a>
@@ -37,7 +37,7 @@
 <a href=#37 id=37 data-nosnippet>37</a>        _target: <span class="kw">crate</span>::access::OrgTarget,
 <a href=#38 id=38 data-nosnippet>38</a>        limit: u16,
 <a href=#39 id=39 data-nosnippet>39</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;<span class="kw">crate</span>::ops::work::WorkItem&gt;, Error&gt; {
-<a href=#40 id=40 data-nosnippet>40</a>        <span class="kw">let </span>mine = decidable(tenant, principal).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#40 id=40 data-nosnippet>40</a>        <span class="kw">let </span>mine = decidable(<span class="kw-2">&amp;</span><span class="self">self</span>.<span class="number">0</span>, tenant, principal).<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#41 id=41 data-nosnippet>41</a>        <span class="prelude-val">Ok</span>(mine
 <a href=#42 id=42 data-nosnippet>42</a>            .into_iter()
 <a href=#43 id=43 data-nosnippet>43</a>            .take(usize::from(limit))

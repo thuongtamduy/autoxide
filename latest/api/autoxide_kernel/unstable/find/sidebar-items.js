@@ -1,1 +1,0 @@
-window.SIDEBAR_ITEMS = {"enum":["SearchOp","SearchScope"],"struct":["FinderSources","Found","SearchFilter","SearchQuery"],"trait":["FinderSource"]};

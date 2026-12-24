@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["create_text_index","drop_text_index","exact_key","fold","is_text_index","is_text_index_table","normalize","text_index_name","word_key"],"struct":["TextQuery","TextSearch"]};
+window.SIDEBAR_ITEMS = {"fn":["is_text_index","is_text_index_table"]};

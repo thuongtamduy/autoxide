@@ -355,248 +355,264 @@
 <a href=#355 id=355 data-nosnippet>355</a>        <span class="self">self</span>.job_kinds.extend(kinds);
 <a href=#356 id=356 data-nosnippet>356</a>    }
 <a href=#357 id=357 data-nosnippet>357</a>
-<a href=#358 id=358 data-nosnippet>358</a>    <span class="doccomment">/// The job kinds nobody says anything about.
-<a href=#359 id=359 data-nosnippet>359</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>undeclared_jobs(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw">impl </span>Iterator&lt;Item = <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt; {
-<a href=#360 id=360 data-nosnippet>360</a>        <span class="self">self</span>.job_kinds.iter().copied().filter(|kind| !<span class="self">self</span>.jobs.contains_key(kind))
-<a href=#361 id=361 data-nosnippet>361</a>    }
-<a href=#362 id=362 data-nosnippet>362</a>
-<a href=#363 id=363 data-nosnippet>363</a>    <span class="doccomment">/// What happens to waiting jobs of `kind`; `None`: nobody says.
-<a href=#364 id=364 data-nosnippet>364</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>job_policy(<span class="kw-2">&amp;</span><span class="self">self</span>, kind: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Option</span>&lt;JobPolicy&gt; {
-<a href=#365 id=365 data-nosnippet>365</a>        <span class="self">self</span>.jobs.get(kind).copied()
-<a href=#366 id=366 data-nosnippet>366</a>    }
-<a href=#367 id=367 data-nosnippet>367</a>
-<a href=#368 id=368 data-nosnippet>368</a>    <span class="doccomment">/// Whether `queue` belongs to a turned-off module.
-<a href=#369 id=369 data-nosnippet>369</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>is_dormant(<span class="kw-2">&amp;</span><span class="self">self</span>, queue: <span class="kw-2">&amp;</span>str) -&gt; bool {
-<a href=#370 id=370 data-nosnippet>370</a>        <span class="self">self</span>.dormant_queues.contains_key(queue)
-<a href=#371 id=371 data-nosnippet>371</a>    }
-<a href=#372 id=372 data-nosnippet>372</a>
-<a href=#373 id=373 data-nosnippet>373</a>    <span class="doccomment">/// Declares turned-off module `module` (dormant mode): of its job queue, only the job kinds in `kinds` (its
-<a href=#374 id=374 data-nosnippet>374</a>    /// retention jobs) still run, and nobody delivers its outbox. Waiting for the rest would never end, so the drain
-<a href=#375 id=375 data-nosnippet>375</a>    /// step leaves those rows where they are.
-<a href=#376 id=376 data-nosnippet>376</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>add_dormant(<span class="kw-2">&amp;mut </span><span class="self">self</span>, module: <span class="kw-2">&amp;</span>str, kinds: Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;) {
-<a href=#377 id=377 data-nosnippet>377</a>        <span class="self">self</span>.dormant_queues.insert(<span class="kw">crate</span>::job::table_name(module), kinds);
-<a href=#378 id=378 data-nosnippet>378</a>        <span class="self">self</span>.dormant_queues.insert(<span class="kw">crate</span>::event::table_name(module), Vec::new());
-<a href=#379 id=379 data-nosnippet>379</a>    }
-<a href=#380 id=380 data-nosnippet>380</a>
-<a href=#381 id=381 data-nosnippet>381</a>    <span class="doccomment">/// The rows of tenant `tenant` the drain step waits for in queue `table` of kind `kind`: jobs still to run and
-<a href=#382 id=382 data-nosnippet>382</a>    /// events still to deliver. In a queue of a turned-off module, only its retention jobs (the only work that runs
-<a href=#383 id=383 data-nosnippet>383</a>    /// there); its other jobs and its events stay at the source, untouched, until the module is turned on again.
-<a href=#384 id=384 data-nosnippet>384</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>pending(<span class="kw-2">&amp;</span><span class="self">self</span>, table: <span class="kw-2">&amp;</span>str, kind: TableKind, tenant: TenantId) -&gt; Condition {
-<a href=#385 id=385 data-nosnippet>385</a>        <span class="kw">let </span>condition = <span class="kw">super</span>::plan::pending(kind, tenant);
-<a href=#386 id=386 data-nosnippet>386</a>        <span class="kw">match </span><span class="self">self</span>.dormant_queues.get(table) {
-<a href=#387 id=387 data-nosnippet>387</a>            <span class="prelude-val">None </span>=&gt; condition,
-<a href=#388 id=388 data-nosnippet>388</a>            <span class="prelude-val">Some</span>(kinds) <span class="kw">if </span>kind == TableKind::Jobs &amp;&amp; !kinds.is_empty() =&gt; {
-<a href=#389 id=389 data-nosnippet>389</a>                condition.add(Expr::col(Alias::new(<span class="string">"kind"</span>)).is_in(kinds.iter().copied()))
-<a href=#390 id=390 data-nosnippet>390</a>            }
-<a href=#391 id=391 data-nosnippet>391</a>            <span class="comment">// Không job nào ở đó chạy: điều kiện mâu thuẫn với `pending` (đã xong / đã giao), không dòng nào khớp.
-<a href=#392 id=392 data-nosnippet>392</a>            </span><span class="prelude-val">Some</span>(<span class="kw">_</span>) =&gt; condition.add(
-<a href=#393 id=393 data-nosnippet>393</a>                Expr::col(Alias::new(<span class="kw">match </span>kind {
-<a href=#394 id=394 data-nosnippet>394</a>                    TableKind::Jobs =&gt; <span class="string">"completed_at"</span>,
-<a href=#395 id=395 data-nosnippet>395</a>                    <span class="kw">_ </span>=&gt; <span class="string">"delivered_at"</span>,
-<a href=#396 id=396 data-nosnippet>396</a>                }))
-<a href=#397 id=397 data-nosnippet>397</a>                .is_not_null(),
-<a href=#398 id=398 data-nosnippet>398</a>            ),
-<a href=#399 id=399 data-nosnippet>399</a>        }
-<a href=#400 id=400 data-nosnippet>400</a>    }
-<a href=#401 id=401 data-nosnippet>401</a>
-<a href=#402 id=402 data-nosnippet>402</a>    <span class="doccomment">/// The rows of tenant `tenant` in queue `table` (of kind `kind`) of a turned-off module that will never run
-<a href=#403 id=403 data-nosnippet>403</a>    /// there: its jobs other than its retention jobs, and its undelivered events. `None`: not a queue of a
-<a href=#404 id=404 data-nosnippet>404</a>    /// turned-off module. A split or merge marks them failed (dead-letter queue, with the reason) instead of leaving
-<a href=#405 id=405 data-nosnippet>405</a>    /// them to run later under a tenant that no longer holds their data.
-<a href=#406 id=406 data-nosnippet>406</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>left_behind(
-<a href=#407 id=407 data-nosnippet>407</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#408 id=408 data-nosnippet>408</a>        table: <span class="kw-2">&amp;</span>str,
-<a href=#409 id=409 data-nosnippet>409</a>        kind: TableKind,
-<a href=#410 id=410 data-nosnippet>410</a>        tenant: TenantId,
-<a href=#411 id=411 data-nosnippet>411</a>    ) -&gt; <span class="prelude-ty">Option</span>&lt;Condition&gt; {
-<a href=#412 id=412 data-nosnippet>412</a>        <span class="kw">let </span>kinds = <span class="self">self</span>.dormant_queues.get(table)<span class="question-mark">?</span>;
-<a href=#413 id=413 data-nosnippet>413</a>        <span class="comment">// Dòng đang có người giữ (bản máy chủ khác còn bật module, lúc đổi cấu hình): để nó chạy xong.
-<a href=#414 id=414 data-nosnippet>414</a>        </span><span class="kw">let </span>free = Condition::any()
-<a href=#415 id=415 data-nosnippet>415</a>            .add(Expr::col(Alias::new(<span class="string">"claimed_until"</span>)).is_null())
-<a href=#416 id=416 data-nosnippet>416</a>            .add(Expr::col(Alias::new(<span class="string">"claimed_until"</span>)).lte(<span class="kw">crate</span>::time::Timestamp::now()));
-<a href=#417 id=417 data-nosnippet>417</a>        <span class="kw">let </span>condition =
-<a href=#418 id=418 data-nosnippet>418</a>            tenant_is(tenant).add(Expr::col(Alias::new(<span class="string">"failed_at"</span>)).is_null()).add(free);
-<a href=#419 id=419 data-nosnippet>419</a>        <span class="comment">// Job đã khai đi theo bản ghi nào thì không bị bỏ lại: nó sang cùng bản ghi, hay ở lại cùng bản ghi, và chạy khi
-<a href=#420 id=420 data-nosnippet>420</a>        // module bật lại.
-<a href=#421 id=421 data-nosnippet>421</a>        </span><span class="kw">let </span>handled: Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt; =
-<a href=#422 id=422 data-nosnippet>422</a>            kinds.iter().copied().chain(<span class="self">self</span>.jobs.keys().copied()).collect();
-<a href=#423 id=423 data-nosnippet>423</a>        <span class="prelude-val">Some</span>(<span class="kw">match </span>kind {
-<a href=#424 id=424 data-nosnippet>424</a>            TableKind::Jobs <span class="kw">if </span>handled.is_empty() =&gt; {
-<a href=#425 id=425 data-nosnippet>425</a>                condition.add(Expr::col(Alias::new(<span class="string">"completed_at"</span>)).is_null())
-<a href=#426 id=426 data-nosnippet>426</a>            }
-<a href=#427 id=427 data-nosnippet>427</a>            TableKind::Jobs =&gt; condition
-<a href=#428 id=428 data-nosnippet>428</a>                .add(Expr::col(Alias::new(<span class="string">"completed_at"</span>)).is_null())
-<a href=#429 id=429 data-nosnippet>429</a>                .add(Expr::col(Alias::new(<span class="string">"kind"</span>)).is_not_in(handled)),
-<a href=#430 id=430 data-nosnippet>430</a>            <span class="kw">_ </span>=&gt; condition.add(Expr::col(Alias::new(<span class="string">"delivered_at"</span>)).is_null()),
-<a href=#431 id=431 data-nosnippet>431</a>        })
-<a href=#432 id=432 data-nosnippet>432</a>    }
-<a href=#433 id=433 data-nosnippet>433</a>
-<a href=#434 id=434 data-nosnippet>434</a>    <span class="doccomment">/// The rows of tenant `tenant` in a queue that run `note` marked failed (see [`left_behind_note`]): a run that
-<a href=#435 id=435 data-nosnippet>435</a>    /// fails at the freeze step gives them back, so work it marked before a crash and a later refusal is not lost.
-<a href=#436 id=436 data-nosnippet>436</a>    /// Every queue, not only those of modules turned off now: the module may have been turned on since the mark.
-<a href=#437 id=437 data-nosnippet>437</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>marked_by(tenant: TenantId, note: <span class="kw-2">&amp;</span>str) -&gt; Condition {
-<a href=#438 id=438 data-nosnippet>438</a>        tenant_is(tenant)
-<a href=#439 id=439 data-nosnippet>439</a>            .add(Expr::col(Alias::new(<span class="string">"failed_at"</span>)).is_not_null())
-<a href=#440 id=440 data-nosnippet>440</a>            .add(Expr::col(Alias::new(<span class="string">"last_error"</span>)).eq(note))
-<a href=#441 id=441 data-nosnippet>441</a>    }
-<a href=#442 id=442 data-nosnippet>442</a>
-<a href=#443 id=443 data-nosnippet>443</a>    <span class="doccomment">/// Switch-step hooks, every module.
-<a href=#444 id=444 data-nosnippet>444</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>switch_hooks(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span>[std::sync::Arc&lt;<span class="kw">dyn </span><span class="kw">super</span>::SwitchHook&gt;] {
-<a href=#445 id=445 data-nosnippet>445</a>        <span class="kw-2">&amp;</span><span class="self">self</span>.switch_hooks
-<a href=#446 id=446 data-nosnippet>446</a>    }
-<a href=#447 id=447 data-nosnippet>447</a>
-<a href=#448 id=448 data-nosnippet>448</a>    <span class="doccomment">/// Every declared secret column, every module.
-<a href=#449 id=449 data-nosnippet>449</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>sealed_columns(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span>[SealedColumn] {
-<a href=#450 id=450 data-nosnippet>450</a>        <span class="kw-2">&amp;</span><span class="self">self</span>.sealed
-<a href=#451 id=451 data-nosnippet>451</a>    }
-<a href=#452 id=452 data-nosnippet>452</a>
-<a href=#453 id=453 data-nosnippet>453</a>    <span class="doccomment">/// Secret columns of `table`.
-<a href=#454 id=454 data-nosnippet>454</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>sealed(<span class="kw-2">&amp;</span><span class="self">self</span>, table: <span class="kw-2">&amp;</span>str) -&gt; Vec&lt;SealedColumn&gt; {
-<a href=#455 id=455 data-nosnippet>455</a>        <span class="self">self</span>.sealed.iter().filter(|sealed| sealed.table == table).copied().collect()
-<a href=#456 id=456 data-nosnippet>456</a>    }
-<a href=#457 id=457 data-nosnippet>457</a>
-<a href=#458 id=458 data-nosnippet>458</a>    <span class="doccomment">/// The UUID column naming the organization unit of the rows of `table`: the column of a
-<a href=#459 id=459 data-nosnippet>459</a>    /// [`TablePolicy::ByOrg`] policy, else `org_id` when the table has one; `None` for a queue, a table
-<a href=#460 id=460 data-nosnippet>460</a>    /// mirroring the tree itself, a table whose unit decides access ([`Relocation::access_scoped`]), or a table
-<a href=#461 id=461 data-nosnippet>461</a>    /// with no unit.
-<a href=#462 id=462 data-nosnippet>462</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>unit_column(<span class="kw-2">&amp;</span><span class="self">self</span>, tables: <span class="kw-2">&amp;</span>TenantTables, table: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt; {
-<a href=#463 id=463 data-nosnippet>463</a>        <span class="comment">// Bảng mà đơn vị quyết định quyền (membership, rào của API key…): gắn lại về nút khác là cấp quyền — không xét.
-<a href=#464 id=464 data-nosnippet>464</a>        </span><span class="kw">if </span>tables.kind(table) != TableKind::Data || <span class="self">self</span>.access.contains(table) {
-<a href=#465 id=465 data-nosnippet>465</a>            <span class="kw">return </span><span class="prelude-val">None</span>;
-<a href=#466 id=466 data-nosnippet>466</a>        }
-<a href=#467 id=467 data-nosnippet>467</a>        <span class="kw">let </span>column = <span class="kw">match </span><span class="self">self</span>.policy(tables, table).<span class="number">0 </span>{
-<a href=#468 id=468 data-nosnippet>468</a>            TablePolicy::ByOrg { column } | TablePolicy::SharedFromAbove { column, .. } =&gt; column,
-<a href=#469 id=469 data-nosnippet>469</a>            TablePolicy::OrgTree { .. } =&gt; <span class="kw">return </span><span class="prelude-val">None</span>,
-<a href=#470 id=470 data-nosnippet>470</a>            <span class="kw">_ </span>=&gt; <span class="string">"org_id"</span>,
-<a href=#471 id=471 data-nosnippet>471</a>        };
-<a href=#472 id=472 data-nosnippet>472</a>        tables.is_uuid_column(table, column).then_some(column)
-<a href=#473 id=473 data-nosnippet>473</a>    }
-<a href=#474 id=474 data-nosnippet>474</a>
-<a href=#475 id=475 data-nosnippet>475</a>    <span class="doccomment">/// Policy of `table`: declared, or inferred from its shape (whether for certain: [`known`](Self::known)).
-<a href=#476 id=476 data-nosnippet>476</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>policy(<span class="kw-2">&amp;</span><span class="self">self</span>, tables: <span class="kw-2">&amp;</span>TenantTables, table: <span class="kw-2">&amp;</span>str) -&gt; (TablePolicy, bool) {
-<a href=#477 id=477 data-nosnippet>477</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(policy) = <span class="self">self</span>.tables.get(table) {
-<a href=#478 id=478 data-nosnippet>478</a>            <span class="kw">return </span>(policy.clone(), <span class="bool-val">false</span>);
-<a href=#479 id=479 data-nosnippet>479</a>        }
-<a href=#480 id=480 data-nosnippet>480</a>        <span class="kw">let </span>inferred = <span class="kw">if </span>tables.kind(table) != TableKind::Data {
-<a href=#481 id=481 data-nosnippet>481</a>            TablePolicy::MustBeEmpty
-<a href=#482 id=482 data-nosnippet>482</a>        } <span class="kw">else if </span>is_temporary_helper(table) {
-<a href=#483 id=483 data-nosnippet>483</a>            TablePolicy::TenantWide { on_split: OnSplit::Stay, on_merge: OnMerge::Skip }
-<a href=#484 id=484 data-nosnippet>484</a>        } <span class="kw">else if </span>tables.is_uuid_column(table, <span class="string">"org_id"</span>) {
-<a href=#485 id=485 data-nosnippet>485</a>            TablePolicy::ByOrg { column: <span class="string">"org_id" </span>}
-<a href=#486 id=486 data-nosnippet>486</a>        } <span class="kw">else </span>{
-<a href=#487 id=487 data-nosnippet>487</a>            <span class="comment">// Không chắc: chỉ để kế hoạch liệt kê bảng; lượt bị chặn (`declared.rs`), không dòng nào đi theo cách này.
-<a href=#488 id=488 data-nosnippet>488</a>            </span>TablePolicy::TenantWide { on_split: OnSplit::Stay, on_merge: OnMerge::Import }
-<a href=#489 id=489 data-nosnippet>489</a>        };
-<a href=#490 id=490 data-nosnippet>490</a>        (inferred, <span class="bool-val">true</span>)
-<a href=#491 id=491 data-nosnippet>491</a>    }
-<a href=#492 id=492 data-nosnippet>492</a>
-<a href=#493 id=493 data-nosnippet>493</a>    <span class="doccomment">/// Whether the kernel knows for certain how `table` travels: a module declares it, it is a queue or another helper
-<a href=#494 id=494 data-nosnippet>494</a>    /// table of the kernel, or its rows name their organization unit.
-<a href=#495 id=495 data-nosnippet>495</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>known(<span class="kw-2">&amp;</span><span class="self">self</span>, tables: <span class="kw-2">&amp;</span>TenantTables, table: <span class="kw-2">&amp;</span>str) -&gt; bool {
-<a href=#496 id=496 data-nosnippet>496</a>        <span class="self">self</span>.tables.contains_key(table)
-<a href=#497 id=497 data-nosnippet>497</a>            || tables.kind(table) != TableKind::Data
-<a href=#498 id=498 data-nosnippet>498</a>            || is_temporary_helper(table)
-<a href=#499 id=499 data-nosnippet>499</a>            || tables.is_uuid_column(table, <span class="string">"org_id"</span>)
-<a href=#500 id=500 data-nosnippet>500</a>    }
-<a href=#501 id=501 data-nosnippet>501</a>
-<a href=#502 id=502 data-nosnippet>502</a>    <span class="doccomment">/// The tables declared to hold one row per tenant.
-<a href=#503 id=503 data-nosnippet>503</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>one_per_tenant(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw">impl </span>Iterator&lt;Item = <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt; {
-<a href=#504 id=504 data-nosnippet>504</a>        <span class="self">self</span>.tables
-<a href=#505 id=505 data-nosnippet>505</a>            .iter()
-<a href=#506 id=506 data-nosnippet>506</a>            .filter(|(<span class="kw">_</span>, policy)| <span class="macro">matches!</span>(policy, TablePolicy::OnePerTenant { .. }))
-<a href=#507 id=507 data-nosnippet>507</a>            .map(|(table, <span class="kw">_</span>)| <span class="kw-2">*</span>table)
-<a href=#508 id=508 data-nosnippet>508</a>    }
-<a href=#509 id=509 data-nosnippet>509</a>
-<a href=#510 id=510 data-nosnippet>510</a>    <span class="comment">// Bảng một dòng mỗi khách không đi cùng `merge_remap`: dòng đó có thể ở lại hay được gộp chứ không chép, tham chiếu
-<a href=#511 id=511 data-nosnippet>511</a>    // trong nó không được viết lại.
-<a href=#512 id=512 data-nosnippet>512</a>    </span><span class="kw">fn </span>one_row_problems(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Vec&lt;String&gt; {
-<a href=#513 id=513 data-nosnippet>513</a>        <span class="kw">let </span>one =
-<a href=#514 id=514 data-nosnippet>514</a>            |table: <span class="kw-2">&amp;</span>str| <span class="macro">matches!</span>(<span class="self">self</span>.tables.get(table), <span class="prelude-val">Some</span>(TablePolicy::OnePerTenant { .. }));
-<a href=#515 id=515 data-nosnippet>515</a>        <span class="kw">let </span><span class="kw-2">mut </span>problems = Vec::new();
-<a href=#516 id=516 data-nosnippet>516</a>        <span class="kw">for </span>remap <span class="kw">in </span><span class="kw-2">&amp;</span><span class="self">self</span>.remaps {
-<a href=#517 id=517 data-nosnippet>517</a>            <span class="kw">let </span>tables = std::iter::once(remap.table)
-<a href=#518 id=518 data-nosnippet>518</a>                .chain(remap.references.iter().map(|(table, <span class="kw">_</span>)| <span class="kw-2">*</span>table));
-<a href=#519 id=519 data-nosnippet>519</a>            <span class="kw">for </span>table <span class="kw">in </span>tables.filter(|table| one(table)) {
-<a href=#520 id=520 data-nosnippet>520</a>                problems.push(<span class="macro">format!</span>(
-<a href=#521 id=521 data-nosnippet>521</a>                    <span class="string">"the merge remap of `{}` covers `{table}`, a table with one row per tenant: a merge may keep or \
-<a href=#522 id=522 data-nosnippet>522</a>                     combine that row instead of copying it"</span>,
-<a href=#523 id=523 data-nosnippet>523</a>                    remap.table
-<a href=#524 id=524 data-nosnippet>524</a>                ));
-<a href=#525 id=525 data-nosnippet>525</a>            }
-<a href=#526 id=526 data-nosnippet>526</a>        }
-<a href=#527 id=527 data-nosnippet>527</a>        problems
-<a href=#528 id=528 data-nosnippet>528</a>    }
-<a href=#529 id=529 data-nosnippet>529</a>
-<a href=#530 id=530 data-nosnippet>530</a>    <span class="doccomment">/// The work for every tenant-level table in `tables` (in table creation order) for the run `asked`.
-<a href=#531 id=531 data-nosnippet>531</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>resolve(
-<a href=#532 id=532 data-nosnippet>532</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#533 id=533 data-nosnippet>533</a>        tables: <span class="kw-2">&amp;</span>TenantTables,
-<a href=#534 id=534 data-nosnippet>534</a>        asked: Asked&lt;<span class="lifetime">'_</span>&gt;,
-<a href=#535 id=535 data-nosnippet>535</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;Resolved&gt;, Error&gt; {
-<a href=#536 id=536 data-nosnippet>536</a>        <span class="kw">let </span><span class="kw-2">mut </span>resolver = Resolver::new(<span class="self">self</span>, tables, asked);
-<a href=#537 id=537 data-nosnippet>537</a>        <span class="kw">let </span><span class="kw-2">mut </span>resolved = Vec::new();
-<a href=#538 id=538 data-nosnippet>538</a>        <span class="kw">let </span>order: HashMap&lt;<span class="kw-2">&amp;</span>str, usize&gt; =
-<a href=#539 id=539 data-nosnippet>539</a>            tables.names().into_iter().enumerate().map(|(index, name)| (name, index)).collect();
-<a href=#540 id=540 data-nosnippet>540</a>        <span class="kw">for </span>name <span class="kw">in </span>tables.names() {
-<a href=#541 id=541 data-nosnippet>541</a>            <span class="kw">let </span>(policy, inferred) = <span class="self">self</span>.policy(tables, name);
-<a href=#542 id=542 data-nosnippet>542</a>            <span class="comment">// Dọn xoá theo thứ tự ngược thứ tự tạo bảng: bảng con phải được tạo sau bảng cha nó
-<a href=#543 id=543 data-nosnippet>543</a>            // theo, không thì điều kiện của con không còn thấy dòng cha khi tới lượt xoá.
-<a href=#544 id=544 data-nosnippet>544</a>            </span><span class="kw">if let </span>TablePolicy::FollowParent { parent_table, .. }
-<a href=#545 id=545 data-nosnippet>545</a>            | TablePolicy::FollowLeaving { parent_table, .. } = <span class="kw-2">&amp;</span>policy
-<a href=#546 id=546 data-nosnippet>546</a>                &amp;&amp; order.get(parent_table).is_some_and(|parent| <span class="kw-2">*</span>parent &gt; order[name])
-<a href=#547 id=547 data-nosnippet>547</a>            {
-<a href=#548 id=548 data-nosnippet>548</a>                <span class="kw">return </span><span class="prelude-val">Err</span>(Error::internal(<span class="macro">format!</span>(
-<a href=#549 id=549 data-nosnippet>549</a>                    <span class="string">"table `{name}` follows `{parent_table}`, which is created after it"
-<a href=#550 id=550 data-nosnippet>550</a>                </span>)));
-<a href=#551 id=551 data-nosnippet>551</a>            }
-<a href=#552 id=552 data-nosnippet>552</a>            <span class="kw">let </span>treatment = resolver.treatment(name).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#553 id=553 data-nosnippet>553</a>            <span class="kw">let </span>org_tree = <span class="kw">match </span><span class="kw-2">&amp;</span>policy {
-<a href=#554 id=554 data-nosnippet>554</a>                TablePolicy::OrgTree { id, parent } =&gt; <span class="prelude-val">Some</span>((<span class="kw-2">*</span>id, <span class="kw-2">*</span>parent)),
-<a href=#555 id=555 data-nosnippet>555</a>                <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
-<a href=#556 id=556 data-nosnippet>556</a>            };
-<a href=#557 id=557 data-nosnippet>557</a>            <span class="kw">let </span>rehomed = <span class="kw">match </span><span class="kw-2">&amp;</span>policy {
-<a href=#558 id=558 data-nosnippet>558</a>                TablePolicy::SharedFromAbove { column, .. }
-<a href=#559 id=559 data-nosnippet>559</a>                    <span class="kw">if </span>asked.kind == RelocationKind::Split =&gt;
-<a href=#560 id=560 data-nosnippet>560</a>                {
-<a href=#561 id=561 data-nosnippet>561</a>                    <span class="prelude-val">Some</span>(<span class="kw-2">*</span>column)
-<a href=#562 id=562 data-nosnippet>562</a>                }
-<a href=#563 id=563 data-nosnippet>563</a>                <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
-<a href=#564 id=564 data-nosnippet>564</a>            };
-<a href=#565 id=565 data-nosnippet>565</a>            resolved.push(Resolved {
-<a href=#566 id=566 data-nosnippet>566</a>                table: name.to_owned(),
-<a href=#567 id=567 data-nosnippet>567</a>                policy: policy.name(),
-<a href=#568 id=568 data-nosnippet>568</a>                treatment,
-<a href=#569 id=569 data-nosnippet>569</a>                inferred,
-<a href=#570 id=570 data-nosnippet>570</a>                occupied: <span class="macro">matches!</span>(policy, TablePolicy::OnePerTenant { .. })
-<a href=#571 id=571 data-nosnippet>571</a>                    &amp;&amp; asked.kind == RelocationKind::Merge
-<a href=#572 id=572 data-nosnippet>572</a>                    &amp;&amp; asked.occupied.contains(name),
-<a href=#573 id=573 data-nosnippet>573</a>                dropped: resolver.dropped.get(name).cloned(),
-<a href=#574 id=574 data-nosnippet>574</a>                org_tree,
-<a href=#575 id=575 data-nosnippet>575</a>                rehomed,
-<a href=#576 id=576 data-nosnippet>576</a>            });
-<a href=#577 id=577 data-nosnippet>577</a>        }
-<a href=#578 id=578 data-nosnippet>578</a>        <span class="prelude-val">Ok</span>(resolved)
-<a href=#579 id=579 data-nosnippet>579</a>    }
-<a href=#580 id=580 data-nosnippet>580</a>}
-<a href=#581 id=581 data-nosnippet>581</a>
-<a href=#582 id=582 data-nosnippet>582</a><span class="comment">// Module chỉ thấy khách của nó: cùng transaction, handle lọc theo khách đó thay cho handle mọi khách.
-<a href=#583 id=583 data-nosnippet>583</a></span><span class="kw">fn </span>within(all: AllTenantsTx, tenant: TenantId) -&gt; TenantTx {
-<a href=#584 id=584 data-nosnippet>584</a>    Tx { transaction: all.transaction, access: InTenant(tenant.as_uuid(), <span class="bool-val">false</span>) }
-<a href=#585 id=585 data-nosnippet>585</a>}
-<a href=#586 id=586 data-nosnippet>586</a>
-<a href=#587 id=587 data-nosnippet>587</a><span class="doccomment">/// Whether `table` is a helper table the kernel creates in a module for short-lived rows
-<a href=#588 id=588 data-nosnippet>588</a>/// (`HelperTable::{Throttle, AntispamNonces}`): it stays with the source tenant. The worker finds and purges them by the
-<a href=#589 id=589 data-nosnippet>589</a>/// same names (`data::helper_rows`), so no module keeps data of its own under them.
-<a href=#590 id=590 data-nosnippet>590</a></span><span class="kw">fn </span>is_temporary_helper(table: <span class="kw-2">&amp;</span>str) -&gt; bool {
-<a href=#591 id=591 data-nosnippet>591</a>    table.ends_with(<span class="string">"_throttle"</span>) || table.ends_with(<span class="string">"_antispam_nonces"</span>)
-<a href=#592 id=592 data-nosnippet>592</a>}
-<a href=#593 id=593 data-nosnippet>593</a>
-<a href=#594 id=594 data-nosnippet>594</a><span class="doccomment">/// The reason written on work of a turned-off module that split / merge run `run` left behind; it names the run, so
-<a href=#595 id=595 data-nosnippet>595</a>/// the run gives back exactly what it marked if it fails ([`Policies::marked_by`]).
-<a href=#596 id=596 data-nosnippet>596</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>left_behind_note(run: uuid::Uuid) -&gt; String {
-<a href=#597 id=597 data-nosnippet>597</a>    <span class="macro">format!</span>(
-<a href=#598 id=598 data-nosnippet>598</a>        <span class="string">"the tenant was split or merged (run {run}) while this module was turned off; this work was left behind \
-<a href=#599 id=599 data-nosnippet>599</a>         and never ran"
-<a href=#600 id=600 data-nosnippet>600</a>    </span>)
+<a href=#358 id=358 data-nosnippet>358</a>    <span class="doccomment">/// The kinds of the jobs the kernel queues for a module: one per tenant and turn of a schedule
+<a href=#359 id=359 data-nosnippet>359</a>    /// (`Schedule::for_each_tenant`), which stays on a split and goes on a merge unless the module says otherwise, and the
+<a href=#360 id=360 data-nosnippet>360</a>    /// one that catches up with missed events (`Manifest::after_missed_events`), which both tenants of a split need.
+<a href=#361 id=361 data-nosnippet>361</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>add_kernel_jobs(
+<a href=#362 id=362 data-nosnippet>362</a>        <span class="kw-2">&amp;mut </span><span class="self">self</span>,
+<a href=#363 id=363 data-nosnippet>363</a>        each_tenant: <span class="kw">impl </span>IntoIterator&lt;Item = <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;,
+<a href=#364 id=364 data-nosnippet>364</a>        after_missed_events: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;,
+<a href=#365 id=365 data-nosnippet>365</a>    ) {
+<a href=#366 id=366 data-nosnippet>366</a>        <span class="kw">for </span>kind <span class="kw">in </span>each_tenant {
+<a href=#367 id=367 data-nosnippet>367</a>            <span class="self">self</span>.jobs.entry(kind).or_insert(JobPolicy::Stay);
+<a href=#368 id=368 data-nosnippet>368</a>        }
+<a href=#369 id=369 data-nosnippet>369</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(kind) = after_missed_events {
+<a href=#370 id=370 data-nosnippet>370</a>            <span class="self">self</span>.jobs.insert(kind, JobPolicy::Both);
+<a href=#371 id=371 data-nosnippet>371</a>        }
+<a href=#372 id=372 data-nosnippet>372</a>    }
+<a href=#373 id=373 data-nosnippet>373</a>
+<a href=#374 id=374 data-nosnippet>374</a>    <span class="doccomment">/// The job kinds nobody says anything about.
+<a href=#375 id=375 data-nosnippet>375</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>undeclared_jobs(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw">impl </span>Iterator&lt;Item = <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt; {
+<a href=#376 id=376 data-nosnippet>376</a>        <span class="self">self</span>.job_kinds.iter().copied().filter(|kind| !<span class="self">self</span>.jobs.contains_key(kind))
+<a href=#377 id=377 data-nosnippet>377</a>    }
+<a href=#378 id=378 data-nosnippet>378</a>
+<a href=#379 id=379 data-nosnippet>379</a>    <span class="doccomment">/// What happens to waiting jobs of `kind`; `None`: nobody says.
+<a href=#380 id=380 data-nosnippet>380</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>job_policy(<span class="kw-2">&amp;</span><span class="self">self</span>, kind: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Option</span>&lt;JobPolicy&gt; {
+<a href=#381 id=381 data-nosnippet>381</a>        <span class="self">self</span>.jobs.get(kind).copied()
+<a href=#382 id=382 data-nosnippet>382</a>    }
+<a href=#383 id=383 data-nosnippet>383</a>
+<a href=#384 id=384 data-nosnippet>384</a>    <span class="doccomment">/// Whether `queue` belongs to a turned-off module.
+<a href=#385 id=385 data-nosnippet>385</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>is_dormant(<span class="kw-2">&amp;</span><span class="self">self</span>, queue: <span class="kw-2">&amp;</span>str) -&gt; bool {
+<a href=#386 id=386 data-nosnippet>386</a>        <span class="self">self</span>.dormant_queues.contains_key(queue)
+<a href=#387 id=387 data-nosnippet>387</a>    }
+<a href=#388 id=388 data-nosnippet>388</a>
+<a href=#389 id=389 data-nosnippet>389</a>    <span class="doccomment">/// Declares turned-off module `module` (dormant mode): of its job queue, only the job kinds in `kinds` (its
+<a href=#390 id=390 data-nosnippet>390</a>    /// retention jobs) still run, and nobody delivers its outbox. Waiting for the rest would never end, so the drain
+<a href=#391 id=391 data-nosnippet>391</a>    /// step leaves those rows where they are.
+<a href=#392 id=392 data-nosnippet>392</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>add_dormant(<span class="kw-2">&amp;mut </span><span class="self">self</span>, module: <span class="kw-2">&amp;</span>str, kinds: Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;) {
+<a href=#393 id=393 data-nosnippet>393</a>        <span class="self">self</span>.dormant_queues.insert(<span class="kw">crate</span>::job::table_name(module), kinds);
+<a href=#394 id=394 data-nosnippet>394</a>        <span class="self">self</span>.dormant_queues.insert(<span class="kw">crate</span>::event::table_name(module), Vec::new());
+<a href=#395 id=395 data-nosnippet>395</a>    }
+<a href=#396 id=396 data-nosnippet>396</a>
+<a href=#397 id=397 data-nosnippet>397</a>    <span class="doccomment">/// The rows of tenant `tenant` the drain step waits for in queue `table` of kind `kind`: jobs still to run and
+<a href=#398 id=398 data-nosnippet>398</a>    /// events still to deliver. In a queue of a turned-off module, only its retention jobs (the only work that runs
+<a href=#399 id=399 data-nosnippet>399</a>    /// there); its other jobs and its events stay at the source, untouched, until the module is turned on again.
+<a href=#400 id=400 data-nosnippet>400</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>pending(<span class="kw-2">&amp;</span><span class="self">self</span>, table: <span class="kw-2">&amp;</span>str, kind: TableKind, tenant: TenantId) -&gt; Condition {
+<a href=#401 id=401 data-nosnippet>401</a>        <span class="kw">let </span>condition = <span class="kw">super</span>::plan::pending(kind, tenant);
+<a href=#402 id=402 data-nosnippet>402</a>        <span class="kw">match </span><span class="self">self</span>.dormant_queues.get(table) {
+<a href=#403 id=403 data-nosnippet>403</a>            <span class="prelude-val">None </span>=&gt; condition,
+<a href=#404 id=404 data-nosnippet>404</a>            <span class="prelude-val">Some</span>(kinds) <span class="kw">if </span>kind == TableKind::Jobs &amp;&amp; !kinds.is_empty() =&gt; {
+<a href=#405 id=405 data-nosnippet>405</a>                condition.add(Expr::col(Alias::new(<span class="string">"kind"</span>)).is_in(kinds.iter().copied()))
+<a href=#406 id=406 data-nosnippet>406</a>            }
+<a href=#407 id=407 data-nosnippet>407</a>            <span class="comment">// Không job nào ở đó chạy: điều kiện mâu thuẫn với `pending` (đã xong / đã giao), không dòng nào khớp.
+<a href=#408 id=408 data-nosnippet>408</a>            </span><span class="prelude-val">Some</span>(<span class="kw">_</span>) =&gt; condition.add(
+<a href=#409 id=409 data-nosnippet>409</a>                Expr::col(Alias::new(<span class="kw">match </span>kind {
+<a href=#410 id=410 data-nosnippet>410</a>                    TableKind::Jobs =&gt; <span class="string">"completed_at"</span>,
+<a href=#411 id=411 data-nosnippet>411</a>                    <span class="kw">_ </span>=&gt; <span class="string">"delivered_at"</span>,
+<a href=#412 id=412 data-nosnippet>412</a>                }))
+<a href=#413 id=413 data-nosnippet>413</a>                .is_not_null(),
+<a href=#414 id=414 data-nosnippet>414</a>            ),
+<a href=#415 id=415 data-nosnippet>415</a>        }
+<a href=#416 id=416 data-nosnippet>416</a>    }
+<a href=#417 id=417 data-nosnippet>417</a>
+<a href=#418 id=418 data-nosnippet>418</a>    <span class="doccomment">/// The rows of tenant `tenant` in queue `table` (of kind `kind`) of a turned-off module that will never run
+<a href=#419 id=419 data-nosnippet>419</a>    /// there: its jobs other than its retention jobs, and its undelivered events. `None`: not a queue of a
+<a href=#420 id=420 data-nosnippet>420</a>    /// turned-off module. A split or merge marks them failed (dead-letter queue, with the reason) instead of leaving
+<a href=#421 id=421 data-nosnippet>421</a>    /// them to run later under a tenant that no longer holds their data.
+<a href=#422 id=422 data-nosnippet>422</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>left_behind(
+<a href=#423 id=423 data-nosnippet>423</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#424 id=424 data-nosnippet>424</a>        table: <span class="kw-2">&amp;</span>str,
+<a href=#425 id=425 data-nosnippet>425</a>        kind: TableKind,
+<a href=#426 id=426 data-nosnippet>426</a>        tenant: TenantId,
+<a href=#427 id=427 data-nosnippet>427</a>    ) -&gt; <span class="prelude-ty">Option</span>&lt;Condition&gt; {
+<a href=#428 id=428 data-nosnippet>428</a>        <span class="kw">let </span>kinds = <span class="self">self</span>.dormant_queues.get(table)<span class="question-mark">?</span>;
+<a href=#429 id=429 data-nosnippet>429</a>        <span class="comment">// Dòng đang có người giữ (bản máy chủ khác còn bật module, lúc đổi cấu hình): để nó chạy xong.
+<a href=#430 id=430 data-nosnippet>430</a>        </span><span class="kw">let </span>free = Condition::any()
+<a href=#431 id=431 data-nosnippet>431</a>            .add(Expr::col(Alias::new(<span class="string">"claimed_until"</span>)).is_null())
+<a href=#432 id=432 data-nosnippet>432</a>            .add(Expr::col(Alias::new(<span class="string">"claimed_until"</span>)).lte(<span class="kw">crate</span>::time::Timestamp::now()));
+<a href=#433 id=433 data-nosnippet>433</a>        <span class="kw">let </span>condition =
+<a href=#434 id=434 data-nosnippet>434</a>            tenant_is(tenant).add(Expr::col(Alias::new(<span class="string">"failed_at"</span>)).is_null()).add(free);
+<a href=#435 id=435 data-nosnippet>435</a>        <span class="comment">// Job đã khai đi theo bản ghi nào thì không bị bỏ lại: nó sang cùng bản ghi, hay ở lại cùng bản ghi, và chạy khi
+<a href=#436 id=436 data-nosnippet>436</a>        // module bật lại.
+<a href=#437 id=437 data-nosnippet>437</a>        </span><span class="kw">let </span>handled: Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt; =
+<a href=#438 id=438 data-nosnippet>438</a>            kinds.iter().copied().chain(<span class="self">self</span>.jobs.keys().copied()).collect();
+<a href=#439 id=439 data-nosnippet>439</a>        <span class="prelude-val">Some</span>(<span class="kw">match </span>kind {
+<a href=#440 id=440 data-nosnippet>440</a>            TableKind::Jobs <span class="kw">if </span>handled.is_empty() =&gt; {
+<a href=#441 id=441 data-nosnippet>441</a>                condition.add(Expr::col(Alias::new(<span class="string">"completed_at"</span>)).is_null())
+<a href=#442 id=442 data-nosnippet>442</a>            }
+<a href=#443 id=443 data-nosnippet>443</a>            TableKind::Jobs =&gt; condition
+<a href=#444 id=444 data-nosnippet>444</a>                .add(Expr::col(Alias::new(<span class="string">"completed_at"</span>)).is_null())
+<a href=#445 id=445 data-nosnippet>445</a>                .add(Expr::col(Alias::new(<span class="string">"kind"</span>)).is_not_in(handled)),
+<a href=#446 id=446 data-nosnippet>446</a>            <span class="kw">_ </span>=&gt; condition.add(Expr::col(Alias::new(<span class="string">"delivered_at"</span>)).is_null()),
+<a href=#447 id=447 data-nosnippet>447</a>        })
+<a href=#448 id=448 data-nosnippet>448</a>    }
+<a href=#449 id=449 data-nosnippet>449</a>
+<a href=#450 id=450 data-nosnippet>450</a>    <span class="doccomment">/// The rows of tenant `tenant` in a queue that run `note` marked failed (see [`left_behind_note`]): a run that
+<a href=#451 id=451 data-nosnippet>451</a>    /// fails at the freeze step gives them back, so work it marked before a crash and a later refusal is not lost.
+<a href=#452 id=452 data-nosnippet>452</a>    /// Every queue, not only those of modules turned off now: the module may have been turned on since the mark.
+<a href=#453 id=453 data-nosnippet>453</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>marked_by(tenant: TenantId, note: <span class="kw-2">&amp;</span>str) -&gt; Condition {
+<a href=#454 id=454 data-nosnippet>454</a>        tenant_is(tenant)
+<a href=#455 id=455 data-nosnippet>455</a>            .add(Expr::col(Alias::new(<span class="string">"failed_at"</span>)).is_not_null())
+<a href=#456 id=456 data-nosnippet>456</a>            .add(Expr::col(Alias::new(<span class="string">"last_error"</span>)).eq(note))
+<a href=#457 id=457 data-nosnippet>457</a>    }
+<a href=#458 id=458 data-nosnippet>458</a>
+<a href=#459 id=459 data-nosnippet>459</a>    <span class="doccomment">/// Switch-step hooks, every module.
+<a href=#460 id=460 data-nosnippet>460</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>switch_hooks(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span>[std::sync::Arc&lt;<span class="kw">dyn </span><span class="kw">super</span>::SwitchHook&gt;] {
+<a href=#461 id=461 data-nosnippet>461</a>        <span class="kw-2">&amp;</span><span class="self">self</span>.switch_hooks
+<a href=#462 id=462 data-nosnippet>462</a>    }
+<a href=#463 id=463 data-nosnippet>463</a>
+<a href=#464 id=464 data-nosnippet>464</a>    <span class="doccomment">/// Every declared secret column, every module.
+<a href=#465 id=465 data-nosnippet>465</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>sealed_columns(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span>[SealedColumn] {
+<a href=#466 id=466 data-nosnippet>466</a>        <span class="kw-2">&amp;</span><span class="self">self</span>.sealed
+<a href=#467 id=467 data-nosnippet>467</a>    }
+<a href=#468 id=468 data-nosnippet>468</a>
+<a href=#469 id=469 data-nosnippet>469</a>    <span class="doccomment">/// Secret columns of `table`.
+<a href=#470 id=470 data-nosnippet>470</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>sealed(<span class="kw-2">&amp;</span><span class="self">self</span>, table: <span class="kw-2">&amp;</span>str) -&gt; Vec&lt;SealedColumn&gt; {
+<a href=#471 id=471 data-nosnippet>471</a>        <span class="self">self</span>.sealed.iter().filter(|sealed| sealed.table == table).copied().collect()
+<a href=#472 id=472 data-nosnippet>472</a>    }
+<a href=#473 id=473 data-nosnippet>473</a>
+<a href=#474 id=474 data-nosnippet>474</a>    <span class="doccomment">/// The UUID column naming the organization unit of the rows of `table`: the column of a
+<a href=#475 id=475 data-nosnippet>475</a>    /// [`TablePolicy::ByOrg`] policy, else `org_id` when the table has one; `None` for a queue, a table
+<a href=#476 id=476 data-nosnippet>476</a>    /// mirroring the tree itself, a table whose unit decides access ([`Relocation::access_scoped`]), or a table
+<a href=#477 id=477 data-nosnippet>477</a>    /// with no unit.
+<a href=#478 id=478 data-nosnippet>478</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>unit_column(<span class="kw-2">&amp;</span><span class="self">self</span>, tables: <span class="kw-2">&amp;</span>TenantTables, table: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt; {
+<a href=#479 id=479 data-nosnippet>479</a>        <span class="comment">// Bảng mà đơn vị quyết định quyền (membership, rào của API key…): gắn lại về nút khác là cấp quyền — không xét.
+<a href=#480 id=480 data-nosnippet>480</a>        </span><span class="kw">if </span>tables.kind(table) != TableKind::Data || <span class="self">self</span>.access.contains(table) {
+<a href=#481 id=481 data-nosnippet>481</a>            <span class="kw">return </span><span class="prelude-val">None</span>;
+<a href=#482 id=482 data-nosnippet>482</a>        }
+<a href=#483 id=483 data-nosnippet>483</a>        <span class="kw">let </span>column = <span class="kw">match </span><span class="self">self</span>.policy(tables, table).<span class="number">0 </span>{
+<a href=#484 id=484 data-nosnippet>484</a>            TablePolicy::ByOrg { column } | TablePolicy::SharedFromAbove { column, .. } =&gt; column,
+<a href=#485 id=485 data-nosnippet>485</a>            TablePolicy::OrgTree { .. } =&gt; <span class="kw">return </span><span class="prelude-val">None</span>,
+<a href=#486 id=486 data-nosnippet>486</a>            <span class="kw">_ </span>=&gt; <span class="string">"org_id"</span>,
+<a href=#487 id=487 data-nosnippet>487</a>        };
+<a href=#488 id=488 data-nosnippet>488</a>        tables.is_uuid_column(table, column).then_some(column)
+<a href=#489 id=489 data-nosnippet>489</a>    }
+<a href=#490 id=490 data-nosnippet>490</a>
+<a href=#491 id=491 data-nosnippet>491</a>    <span class="doccomment">/// Policy of `table`: declared, or inferred from its shape (whether for certain: [`known`](Self::known)).
+<a href=#492 id=492 data-nosnippet>492</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>policy(<span class="kw-2">&amp;</span><span class="self">self</span>, tables: <span class="kw-2">&amp;</span>TenantTables, table: <span class="kw-2">&amp;</span>str) -&gt; (TablePolicy, bool) {
+<a href=#493 id=493 data-nosnippet>493</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(policy) = <span class="self">self</span>.tables.get(table) {
+<a href=#494 id=494 data-nosnippet>494</a>            <span class="kw">return </span>(policy.clone(), <span class="bool-val">false</span>);
+<a href=#495 id=495 data-nosnippet>495</a>        }
+<a href=#496 id=496 data-nosnippet>496</a>        <span class="kw">let </span>inferred = <span class="kw">if </span>tables.kind(table) != TableKind::Data {
+<a href=#497 id=497 data-nosnippet>497</a>            TablePolicy::MustBeEmpty
+<a href=#498 id=498 data-nosnippet>498</a>        } <span class="kw">else if </span>is_temporary_helper(table) {
+<a href=#499 id=499 data-nosnippet>499</a>            TablePolicy::TenantWide { on_split: OnSplit::Stay, on_merge: OnMerge::Skip }
+<a href=#500 id=500 data-nosnippet>500</a>        } <span class="kw">else if </span>tables.is_uuid_column(table, <span class="string">"org_id"</span>) {
+<a href=#501 id=501 data-nosnippet>501</a>            TablePolicy::ByOrg { column: <span class="string">"org_id" </span>}
+<a href=#502 id=502 data-nosnippet>502</a>        } <span class="kw">else </span>{
+<a href=#503 id=503 data-nosnippet>503</a>            <span class="comment">// Không chắc: chỉ để kế hoạch liệt kê bảng; lượt bị chặn (`declared.rs`), không dòng nào đi theo cách này.
+<a href=#504 id=504 data-nosnippet>504</a>            </span>TablePolicy::TenantWide { on_split: OnSplit::Stay, on_merge: OnMerge::Import }
+<a href=#505 id=505 data-nosnippet>505</a>        };
+<a href=#506 id=506 data-nosnippet>506</a>        (inferred, <span class="bool-val">true</span>)
+<a href=#507 id=507 data-nosnippet>507</a>    }
+<a href=#508 id=508 data-nosnippet>508</a>
+<a href=#509 id=509 data-nosnippet>509</a>    <span class="doccomment">/// Whether the kernel knows for certain how `table` travels: a module declares it, it is a queue or another helper
+<a href=#510 id=510 data-nosnippet>510</a>    /// table of the kernel, or its rows name their organization unit.
+<a href=#511 id=511 data-nosnippet>511</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>known(<span class="kw-2">&amp;</span><span class="self">self</span>, tables: <span class="kw-2">&amp;</span>TenantTables, table: <span class="kw-2">&amp;</span>str) -&gt; bool {
+<a href=#512 id=512 data-nosnippet>512</a>        <span class="self">self</span>.tables.contains_key(table)
+<a href=#513 id=513 data-nosnippet>513</a>            || tables.kind(table) != TableKind::Data
+<a href=#514 id=514 data-nosnippet>514</a>            || is_temporary_helper(table)
+<a href=#515 id=515 data-nosnippet>515</a>            || tables.is_uuid_column(table, <span class="string">"org_id"</span>)
+<a href=#516 id=516 data-nosnippet>516</a>    }
+<a href=#517 id=517 data-nosnippet>517</a>
+<a href=#518 id=518 data-nosnippet>518</a>    <span class="doccomment">/// The tables declared to hold one row per tenant.
+<a href=#519 id=519 data-nosnippet>519</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>one_per_tenant(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw">impl </span>Iterator&lt;Item = <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt; {
+<a href=#520 id=520 data-nosnippet>520</a>        <span class="self">self</span>.tables
+<a href=#521 id=521 data-nosnippet>521</a>            .iter()
+<a href=#522 id=522 data-nosnippet>522</a>            .filter(|(<span class="kw">_</span>, policy)| <span class="macro">matches!</span>(policy, TablePolicy::OnePerTenant { .. }))
+<a href=#523 id=523 data-nosnippet>523</a>            .map(|(table, <span class="kw">_</span>)| <span class="kw-2">*</span>table)
+<a href=#524 id=524 data-nosnippet>524</a>    }
+<a href=#525 id=525 data-nosnippet>525</a>
+<a href=#526 id=526 data-nosnippet>526</a>    <span class="comment">// Bảng một dòng mỗi khách không đi cùng `merge_remap`: dòng đó có thể ở lại hay được gộp chứ không chép, tham chiếu
+<a href=#527 id=527 data-nosnippet>527</a>    // trong nó không được viết lại.
+<a href=#528 id=528 data-nosnippet>528</a>    </span><span class="kw">fn </span>one_row_problems(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Vec&lt;String&gt; {
+<a href=#529 id=529 data-nosnippet>529</a>        <span class="kw">let </span>one =
+<a href=#530 id=530 data-nosnippet>530</a>            |table: <span class="kw-2">&amp;</span>str| <span class="macro">matches!</span>(<span class="self">self</span>.tables.get(table), <span class="prelude-val">Some</span>(TablePolicy::OnePerTenant { .. }));
+<a href=#531 id=531 data-nosnippet>531</a>        <span class="kw">let </span><span class="kw-2">mut </span>problems = Vec::new();
+<a href=#532 id=532 data-nosnippet>532</a>        <span class="kw">for </span>remap <span class="kw">in </span><span class="kw-2">&amp;</span><span class="self">self</span>.remaps {
+<a href=#533 id=533 data-nosnippet>533</a>            <span class="kw">let </span>tables = std::iter::once(remap.table)
+<a href=#534 id=534 data-nosnippet>534</a>                .chain(remap.references.iter().map(|(table, <span class="kw">_</span>)| <span class="kw-2">*</span>table));
+<a href=#535 id=535 data-nosnippet>535</a>            <span class="kw">for </span>table <span class="kw">in </span>tables.filter(|table| one(table)) {
+<a href=#536 id=536 data-nosnippet>536</a>                problems.push(<span class="macro">format!</span>(
+<a href=#537 id=537 data-nosnippet>537</a>                    <span class="string">"the merge remap of `{}` covers `{table}`, a table with one row per tenant: a merge may keep or \
+<a href=#538 id=538 data-nosnippet>538</a>                     combine that row instead of copying it"</span>,
+<a href=#539 id=539 data-nosnippet>539</a>                    remap.table
+<a href=#540 id=540 data-nosnippet>540</a>                ));
+<a href=#541 id=541 data-nosnippet>541</a>            }
+<a href=#542 id=542 data-nosnippet>542</a>        }
+<a href=#543 id=543 data-nosnippet>543</a>        problems
+<a href=#544 id=544 data-nosnippet>544</a>    }
+<a href=#545 id=545 data-nosnippet>545</a>
+<a href=#546 id=546 data-nosnippet>546</a>    <span class="doccomment">/// The work for every tenant-level table in `tables` (in table creation order) for the run `asked`.
+<a href=#547 id=547 data-nosnippet>547</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>resolve(
+<a href=#548 id=548 data-nosnippet>548</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#549 id=549 data-nosnippet>549</a>        tables: <span class="kw-2">&amp;</span>TenantTables,
+<a href=#550 id=550 data-nosnippet>550</a>        asked: Asked&lt;<span class="lifetime">'_</span>&gt;,
+<a href=#551 id=551 data-nosnippet>551</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;Resolved&gt;, Error&gt; {
+<a href=#552 id=552 data-nosnippet>552</a>        <span class="kw">let </span><span class="kw-2">mut </span>resolver = Resolver::new(<span class="self">self</span>, tables, asked);
+<a href=#553 id=553 data-nosnippet>553</a>        <span class="kw">let </span><span class="kw-2">mut </span>resolved = Vec::new();
+<a href=#554 id=554 data-nosnippet>554</a>        <span class="kw">let </span>order: HashMap&lt;<span class="kw-2">&amp;</span>str, usize&gt; =
+<a href=#555 id=555 data-nosnippet>555</a>            tables.names().into_iter().enumerate().map(|(index, name)| (name, index)).collect();
+<a href=#556 id=556 data-nosnippet>556</a>        <span class="kw">for </span>name <span class="kw">in </span>tables.names() {
+<a href=#557 id=557 data-nosnippet>557</a>            <span class="kw">let </span>(policy, inferred) = <span class="self">self</span>.policy(tables, name);
+<a href=#558 id=558 data-nosnippet>558</a>            <span class="comment">// Dọn xoá theo thứ tự ngược thứ tự tạo bảng: bảng con phải được tạo sau bảng cha nó
+<a href=#559 id=559 data-nosnippet>559</a>            // theo, không thì điều kiện của con không còn thấy dòng cha khi tới lượt xoá.
+<a href=#560 id=560 data-nosnippet>560</a>            </span><span class="kw">if let </span>TablePolicy::FollowParent { parent_table, .. }
+<a href=#561 id=561 data-nosnippet>561</a>            | TablePolicy::FollowLeaving { parent_table, .. } = <span class="kw-2">&amp;</span>policy
+<a href=#562 id=562 data-nosnippet>562</a>                &amp;&amp; order.get(parent_table).is_some_and(|parent| <span class="kw-2">*</span>parent &gt; order[name])
+<a href=#563 id=563 data-nosnippet>563</a>            {
+<a href=#564 id=564 data-nosnippet>564</a>                <span class="kw">return </span><span class="prelude-val">Err</span>(Error::internal(<span class="macro">format!</span>(
+<a href=#565 id=565 data-nosnippet>565</a>                    <span class="string">"table `{name}` follows `{parent_table}`, which is created after it"
+<a href=#566 id=566 data-nosnippet>566</a>                </span>)));
+<a href=#567 id=567 data-nosnippet>567</a>            }
+<a href=#568 id=568 data-nosnippet>568</a>            <span class="kw">let </span>treatment = resolver.treatment(name).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#569 id=569 data-nosnippet>569</a>            <span class="kw">let </span>org_tree = <span class="kw">match </span><span class="kw-2">&amp;</span>policy {
+<a href=#570 id=570 data-nosnippet>570</a>                TablePolicy::OrgTree { id, parent } =&gt; <span class="prelude-val">Some</span>((<span class="kw-2">*</span>id, <span class="kw-2">*</span>parent)),
+<a href=#571 id=571 data-nosnippet>571</a>                <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
+<a href=#572 id=572 data-nosnippet>572</a>            };
+<a href=#573 id=573 data-nosnippet>573</a>            <span class="kw">let </span>rehomed = <span class="kw">match </span><span class="kw-2">&amp;</span>policy {
+<a href=#574 id=574 data-nosnippet>574</a>                TablePolicy::SharedFromAbove { column, .. }
+<a href=#575 id=575 data-nosnippet>575</a>                    <span class="kw">if </span>asked.kind == RelocationKind::Split =&gt;
+<a href=#576 id=576 data-nosnippet>576</a>                {
+<a href=#577 id=577 data-nosnippet>577</a>                    <span class="prelude-val">Some</span>(<span class="kw-2">*</span>column)
+<a href=#578 id=578 data-nosnippet>578</a>                }
+<a href=#579 id=579 data-nosnippet>579</a>                <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
+<a href=#580 id=580 data-nosnippet>580</a>            };
+<a href=#581 id=581 data-nosnippet>581</a>            resolved.push(Resolved {
+<a href=#582 id=582 data-nosnippet>582</a>                table: name.to_owned(),
+<a href=#583 id=583 data-nosnippet>583</a>                policy: policy.name(),
+<a href=#584 id=584 data-nosnippet>584</a>                treatment,
+<a href=#585 id=585 data-nosnippet>585</a>                inferred,
+<a href=#586 id=586 data-nosnippet>586</a>                occupied: <span class="macro">matches!</span>(policy, TablePolicy::OnePerTenant { .. })
+<a href=#587 id=587 data-nosnippet>587</a>                    &amp;&amp; asked.kind == RelocationKind::Merge
+<a href=#588 id=588 data-nosnippet>588</a>                    &amp;&amp; asked.occupied.contains(name),
+<a href=#589 id=589 data-nosnippet>589</a>                dropped: resolver.dropped.get(name).cloned(),
+<a href=#590 id=590 data-nosnippet>590</a>                org_tree,
+<a href=#591 id=591 data-nosnippet>591</a>                rehomed,
+<a href=#592 id=592 data-nosnippet>592</a>            });
+<a href=#593 id=593 data-nosnippet>593</a>        }
+<a href=#594 id=594 data-nosnippet>594</a>        <span class="prelude-val">Ok</span>(resolved)
+<a href=#595 id=595 data-nosnippet>595</a>    }
+<a href=#596 id=596 data-nosnippet>596</a>}
+<a href=#597 id=597 data-nosnippet>597</a>
+<a href=#598 id=598 data-nosnippet>598</a><span class="comment">// Module chỉ thấy khách của nó: cùng transaction, handle lọc theo khách đó thay cho handle mọi khách.
+<a href=#599 id=599 data-nosnippet>599</a></span><span class="kw">fn </span>within(all: AllTenantsTx, tenant: TenantId) -&gt; TenantTx {
+<a href=#600 id=600 data-nosnippet>600</a>    Tx { transaction: all.transaction, access: InTenant(tenant.as_uuid(), <span class="bool-val">false</span>) }
 <a href=#601 id=601 data-nosnippet>601</a>}
+<a href=#602 id=602 data-nosnippet>602</a>
+<a href=#603 id=603 data-nosnippet>603</a><span class="doccomment">/// Whether `table` is a helper table the kernel creates in a module for short-lived rows
+<a href=#604 id=604 data-nosnippet>604</a>/// (`HelperTable::{Throttle, AntispamNonces}`): it stays with the source tenant. The worker finds and purges them by the
+<a href=#605 id=605 data-nosnippet>605</a>/// same names (`data::helper_rows`), so no module keeps data of its own under them.
+<a href=#606 id=606 data-nosnippet>606</a></span><span class="kw">fn </span>is_temporary_helper(table: <span class="kw-2">&amp;</span>str) -&gt; bool {
+<a href=#607 id=607 data-nosnippet>607</a>    table.ends_with(<span class="string">"_throttle"</span>) || table.ends_with(<span class="string">"_antispam_nonces"</span>)
+<a href=#608 id=608 data-nosnippet>608</a>}
+<a href=#609 id=609 data-nosnippet>609</a>
+<a href=#610 id=610 data-nosnippet>610</a><span class="doccomment">/// The reason written on work of a turned-off module that split / merge run `run` left behind; it names the run, so
+<a href=#611 id=611 data-nosnippet>611</a>/// the run gives back exactly what it marked if it fails ([`Policies::marked_by`]).
+<a href=#612 id=612 data-nosnippet>612</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>left_behind_note(run: uuid::Uuid) -&gt; String {
+<a href=#613 id=613 data-nosnippet>613</a>    <span class="macro">format!</span>(
+<a href=#614 id=614 data-nosnippet>614</a>        <span class="string">"the tenant was split or merged (run {run}) while this module was turned off; this work was left behind \
+<a href=#615 id=615 data-nosnippet>615</a>         and never ran"
+<a href=#616 id=616 data-nosnippet>616</a>    </span>)
+<a href=#617 id=617 data-nosnippet>617</a>}
 </code></pre></div></section></main></body></html>

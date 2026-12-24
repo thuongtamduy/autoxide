@@ -241,16 +241,86 @@
 <a href=#241 id=241 data-nosnippet>241</a>    <span class="doccomment">/// Module chủ đang ẩn file này ở bản ghi (`takedown.rs`): [`HIDDEN_WITH_RECORD`] hay [`HIDDEN_BY_NAME`]; `None`:
 <a href=#242 id=242 data-nosnippet>242</a>    /// không ẩn.
 <a href=#243 id=243 data-nosnippet>243</a>    </span><span class="kw">pub </span>hidden: <span class="prelude-ty">Option</span>&lt;String&gt;,
-<a href=#244 id=244 data-nosnippet>244</a>}
-<a href=#245 id=245 data-nosnippet>245</a>
-<a href=#246 id=246 data-nosnippet>246</a><span class="doccomment">/// Ẩn cùng cả bản ghi: bản ghi khác đang dùng file thì file vẫn mở.
-<a href=#247 id=247 data-nosnippet>247</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">const </span>HIDDEN_WITH_RECORD: <span class="kw-2">&amp;</span>str = <span class="string">"record"</span>;
-<a href=#248 id=248 data-nosnippet>248</a><span class="doccomment">/// Module chủ nêu đích danh file phải ẩn: không mở, dù bản ghi khác đang dùng.
-<a href=#249 id=249 data-nosnippet>249</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">const </span>HIDDEN_BY_NAME: <span class="kw-2">&amp;</span>str = <span class="string">"file"</span>;
-<a href=#250 id=250 data-nosnippet>250</a>
-<a href=#251 id=251 data-nosnippet>251</a><span class="doccomment">/// `owner_id` của file mà tài khoản người tải lên đã bị xoá nhưng file được giữ vì gắn vào bản ghi
-<a href=#252 id=252 data-nosnippet>252</a>/// (`attachments.rs`). Không bao giờ là ID của người dùng thật (UUIDv7 không bao giờ bằng 0), và không ai "là chủ" của
-<a href=#253 id=253 data-nosnippet>253</a>/// nó: luật xem file bỏ qua giá trị này (`service::visible`). Giữ cột NOT NULL (đổi sang NULL buộc dựng lại bảng trên
-<a href=#254 id=254 data-nosnippet>254</a>/// SQLite) — API trả `owner_id: null`.
-<a href=#255 id=255 data-nosnippet>255</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">const </span>NO_OWNER: Uuid = Uuid::nil();
+<a href=#244 id=244 data-nosnippet>244</a>    <span class="doccomment">/// Module chủ cần file này (`keep.rs`): còn liên kết thì không ai xoá được file. `None` là "không".
+<a href=#245 id=245 data-nosnippet>245</a>    </span><span class="kw">pub </span>kept: <span class="prelude-ty">Option</span>&lt;bool&gt;,
+<a href=#246 id=246 data-nosnippet>246</a>    <span class="doccomment">/// Gắn được chỉ vì file đang công khai, người gắn không có quyền xem file (xem [`Self::is_borrowed`]). `None` là
+<a href=#247 id=247 data-nosnippet>247</a>    /// "không".
+<a href=#248 id=248 data-nosnippet>248</a>    </span><span class="kw">pub </span>borrowed: <span class="prelude-ty">Option</span>&lt;bool&gt;,
+<a href=#249 id=249 data-nosnippet>249</a>    <span class="doccomment">/// Lượt tách đưa bản ghi sang khách này mà không có người tải lên, nên nó được giao bản chép của file; ở khách cũ nó chỉ
+<a href=#250 id=250 data-nosnippet>250</a>    /// mượn. Gộp về nơi file còn người tải lên thì lại là mượn (`relocation.rs`). Còn dấu này trên một liên kết mượn: lúc gộp
+<a href=#251 id=251 data-nosnippet>251</a>    /// bản ghi đang đọc được file mà file không mở công khai, nên nó đọc tiếp được ([`Self::reads`]) tới khi chủ thôi công khai file. `None` là "không".
+<a href=#252 id=252 data-nosnippet>252</a>    </span><span class="kw">pub </span>lent_elsewhere: <span class="prelude-ty">Option</span>&lt;bool&gt;,
+<a href=#253 id=253 data-nosnippet>253</a>}
+<a href=#254 id=254 data-nosnippet>254</a>
+<a href=#255 id=255 data-nosnippet>255</a><span class="kw">impl </span>AttachmentRow {
+<a href=#256 id=256 data-nosnippet>256</a>    <span class="doccomment">/// Liên kết này chỉ MƯỢN file: của người tải lên, hay của bản ghi được giao nó khi không còn người tải lên. Bản ghi đọc
+<a href=#257 id=257 data-nosnippet>257</a>    /// được file chừng nào nó còn công khai, không giữ được file khi chủ xoá, và số phận của bản ghi không đóng / mở file.
+<a href=#258 id=258 data-nosnippet>258</a>    /// File không còn chủ lẫn bản ghi nào được giao thì các bản ghi đang mượn thành được giao (`attachments::settle_unowned`).
+<a href=#259 id=259 data-nosnippet>259</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>is_borrowed(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+<a href=#260 id=260 data-nosnippet>260</a>        <span class="self">self</span>.borrowed == <span class="prelude-val">Some</span>(<span class="bool-val">true</span>)
+<a href=#261 id=261 data-nosnippet>261</a>    }
+<a href=#262 id=262 data-nosnippet>262</a>
+<a href=#263 id=263 data-nosnippet>263</a>    <span class="doccomment">/// Bản ghi đọc được nội dung `file` qua liên kết này. File mượn: chỉ khi ai cũng tải được nó (chủ file thôi công khai, hay
+<a href=#264 id=264 data-nosnippet>264</a>    /// một bản ghi khác đang giữ nó lại, thì thôi), trừ bản ghi từng được giao bản chép ([`Self::lent_elsewhere`]).
+<a href=#265 id=265 data-nosnippet>265</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>reads(<span class="kw-2">&amp;</span><span class="self">self</span>, file: <span class="kw-2">&amp;</span>FileRow) -&gt; bool {
+<a href=#266 id=266 data-nosnippet>266</a>        <span class="self">self</span>.lent_elsewhere == <span class="prelude-val">Some</span>(<span class="bool-val">true</span>) || <span class="self">self</span>.outlives_owner(file)
+<a href=#267 id=267 data-nosnippet>267</a>    }
+<a href=#268 id=268 data-nosnippet>268</a>
+<a href=#269 id=269 data-nosnippet>269</a>    <span class="doccomment">/// Liên kết giữ được `file` khi tài khoản người tải lên bị xoá: được giao, hay mượn một file ai cũng tải được.
+<a href=#270 id=270 data-nosnippet>270</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>outlives_owner(<span class="kw-2">&amp;</span><span class="self">self</span>, file: <span class="kw-2">&amp;</span>FileRow) -&gt; bool {
+<a href=#271 id=271 data-nosnippet>271</a>        !<span class="self">self</span>.is_borrowed() || (file.published_at.is_some() &amp;&amp; file.withheld_at.is_none())
+<a href=#272 id=272 data-nosnippet>272</a>    }
+<a href=#273 id=273 data-nosnippet>273</a>
+<a href=#274 id=274 data-nosnippet>274</a>    <span class="doccomment">/// Chủ `file` chưa rút nó lại: file mượn còn dấu công khai, dù một bản ghi đang giữ nó khỏi mắt người lạ. Đủ để giữ làm
+<a href=#275 id=275 data-nosnippet>275</a>    /// chứng cứ và để bản chép sang khách mới khi tách thuộc về bản ghi.
+<a href=#276 id=276 data-nosnippet>276</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>still_lent(<span class="kw-2">&amp;</span><span class="self">self</span>, file: <span class="kw-2">&amp;</span>FileRow) -&gt; bool {
+<a href=#277 id=277 data-nosnippet>277</a>        !<span class="self">self</span>.is_borrowed()
+<a href=#278 id=278 data-nosnippet>278</a>            || file.published_at.is_some()
+<a href=#279 id=279 data-nosnippet>279</a>            || (<span class="self">self</span>.lent_elsewhere == <span class="prelude-val">Some</span>(<span class="bool-val">true</span>) &amp;&amp; file.deleted_at.is_none())
+<a href=#280 id=280 data-nosnippet>280</a>    }
+<a href=#281 id=281 data-nosnippet>281</a>}
+<a href=#282 id=282 data-nosnippet>282</a>
+<a href=#283 id=283 data-nosnippet>283</a><span class="doccomment">/// Bản giữ làm chứng cứ của một file, cho bản ghi `record` của module khác (`evidence.rs`), nội dung riêng ở
+<a href=#284 id=284 data-nosnippet>284</a>/// [`EvidenceRow::storage_key`]. Khoá chính (`tenant_id`, `id`). Không mang ai tải lên hay ai giữ.
+<a href=#285 id=285 data-nosnippet>285</a></span><span class="attr">#[derive(Record, Clone, Debug, PartialEq, Eq)]
+<a href=#286 id=286 data-nosnippet>286</a>#[record(table = <span class="string">"files_evidence"</span>, scope = tenant)]
+<a href=#287 id=287 data-nosnippet>287</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>EvidenceRow {
+<a href=#288 id=288 data-nosnippet>288</a>    <span class="kw">pub </span>tenant_id: TenantKey,
+<a href=#289 id=289 data-nosnippet>289</a>    <span class="kw">pub </span>id: Uuid,
+<a href=#290 id=290 data-nosnippet>290</a>    <span class="kw">pub </span>record: String,
+<a href=#291 id=291 data-nosnippet>291</a>    <span class="doccomment">/// File gốc, có thể không còn.
+<a href=#292 id=292 data-nosnippet>292</a>    </span><span class="kw">pub </span>file_id: Uuid,
+<a href=#293 id=293 data-nosnippet>293</a>    <span class="kw">pub </span>name: String,
+<a href=#294 id=294 data-nosnippet>294</a>    <span class="kw">pub </span>content_type: String,
+<a href=#295 id=295 data-nosnippet>295</a>    <span class="kw">pub </span>size: i64,
+<a href=#296 id=296 data-nosnippet>296</a>    <span class="kw">pub </span>sha256: String,
+<a href=#297 id=297 data-nosnippet>297</a>    <span class="doccomment">/// Kết quả quét của nội dung này: chép từ file gốc, rồi theo kết quả các lần quét sau của file gốc.
+<a href=#298 id=298 data-nosnippet>298</a>    </span><span class="kw">pub </span>scan_status: String,
+<a href=#299 id=299 data-nosnippet>299</a>    <span class="kw">pub </span>file_created_at: Timestamp,
+<a href=#300 id=300 data-nosnippet>300</a>    <span class="kw">pub </span>created_at: Timestamp,
+<a href=#301 id=301 data-nosnippet>301</a>    <span class="doccomment">/// Giữ tới lúc này; `None`: tới khi module bỏ giữ.
+<a href=#302 id=302 data-nosnippet>302</a>    </span><span class="kw">pub </span>held_until: <span class="prelude-ty">Option</span>&lt;Timestamp&gt;,
+<a href=#303 id=303 data-nosnippet>303</a>}
+<a href=#304 id=304 data-nosnippet>304</a>
+<a href=#305 id=305 data-nosnippet>305</a><span class="kw">impl </span>EvidenceRow {
+<a href=#306 id=306 data-nosnippet>306</a>    <span class="doccomment">/// Khoá nội dung. ID của dòng nằm ngay sau thư mục: tách / gộp khách chép nội dung theo dòng.
+<a href=#307 id=307 data-nosnippet>307</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>storage_key(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; String {
+<a href=#308 id=308 data-nosnippet>308</a>        evidence_key(<span class="self">self</span>.id)
+<a href=#309 id=309 data-nosnippet>309</a>    }
+<a href=#310 id=310 data-nosnippet>310</a>}
+<a href=#311 id=311 data-nosnippet>311</a>
+<a href=#312 id=312 data-nosnippet>312</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>evidence_key(id: Uuid) -&gt; String {
+<a href=#313 id=313 data-nosnippet>313</a>    <span class="macro">format!</span>(<span class="string">"files-evidence/{id}"</span>)
+<a href=#314 id=314 data-nosnippet>314</a>}
+<a href=#315 id=315 data-nosnippet>315</a>
+<a href=#316 id=316 data-nosnippet>316</a><span class="doccomment">/// Ẩn cùng cả bản ghi: bản ghi khác đang dùng file thì file vẫn mở.
+<a href=#317 id=317 data-nosnippet>317</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">const </span>HIDDEN_WITH_RECORD: <span class="kw-2">&amp;</span>str = <span class="string">"record"</span>;
+<a href=#318 id=318 data-nosnippet>318</a><span class="doccomment">/// Module chủ nêu đích danh file phải ẩn: không mở, dù bản ghi khác đang dùng.
+<a href=#319 id=319 data-nosnippet>319</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">const </span>HIDDEN_BY_NAME: <span class="kw-2">&amp;</span>str = <span class="string">"file"</span>;
+<a href=#320 id=320 data-nosnippet>320</a>
+<a href=#321 id=321 data-nosnippet>321</a><span class="doccomment">/// `owner_id` của file mà tài khoản người tải lên đã bị xoá nhưng file được giữ vì gắn vào bản ghi
+<a href=#322 id=322 data-nosnippet>322</a>/// (`attachments.rs`). Không bao giờ là ID của người dùng thật (UUIDv7 không bao giờ bằng 0), và không ai "là chủ" của
+<a href=#323 id=323 data-nosnippet>323</a>/// nó: luật xem file bỏ qua giá trị này (`service::visible`). Giữ cột NOT NULL (đổi sang NULL buộc dựng lại bảng trên
+<a href=#324 id=324 data-nosnippet>324</a>/// SQLite) — API trả `owner_id: null`.
+<a href=#325 id=325 data-nosnippet>325</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">const </span>NO_OWNER: Uuid = Uuid::nil();
 </code></pre></div></section></main></body></html>

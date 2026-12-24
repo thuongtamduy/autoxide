@@ -14,12 +14,21 @@
 <a href=#14 id=14 data-nosnippet>14</a>        <span class="self">self</span>.apis.contributions()
 <a href=#15 id=15 data-nosnippet>15</a>    }
 <a href=#16 id=16 data-nosnippet>16</a>
-<a href=#17 id=17 data-nosnippet>17</a>    <span class="doccomment">/// Collects the sandbox copies (`contribute::&lt;dyn SandboxCopy&gt;`) in registration order.
-<a href=#18 id=18 data-nosnippet>18</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>fill_sandbox(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;(), ModuleError&gt; {
-<a href=#19 id=19 data-nosnippet>19</a>        <span class="kw">let </span>copies = <span class="self">self</span>.per_module::&lt;<span class="kw">dyn </span><span class="kw">crate</span>::tenancy::sandbox::SandboxCopy&gt;()<span class="question-mark">?</span>;
-<a href=#20 id=20 data-nosnippet>20</a>        <span class="kw">let </span>authenticator = <span class="self">self</span>.apis.get::&lt;<span class="kw">dyn </span><span class="kw">crate</span>::access::Authenticator&gt;();
-<a href=#21 id=21 data-nosnippet>21</a>        <span class="self">self</span>.sandbox.fill(copies, authenticator);
-<a href=#22 id=22 data-nosnippet>22</a>        <span class="prelude-val">Ok</span>(())
-<a href=#23 id=23 data-nosnippet>23</a>    }
-<a href=#24 id=24 data-nosnippet>24</a>}
+<a href=#17 id=17 data-nosnippet>17</a>    <span class="doccomment">/// What module `module` contributed for `T`, if anything.
+<a href=#18 id=18 data-nosnippet>18</a>    </span><span class="kw">pub fn </span>contribution_of&lt;T&gt;(<span class="kw-2">&amp;</span><span class="self">self</span>, module: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Option</span>&lt;Arc&lt;T&gt;&gt;
+<a href=#19 id=19 data-nosnippet>19</a>    <span class="kw">where
+<a href=#20 id=20 data-nosnippet>20</a>        </span>T: <span class="question-mark">?</span>Sized + Send + Sync + <span class="lifetime">'static</span>,
+<a href=#21 id=21 data-nosnippet>21</a>    {
+<a href=#22 id=22 data-nosnippet>22</a>        <span class="kw">let </span>contributed = <span class="self">self</span>.apis.contributions_named::&lt;T&gt;();
+<a href=#23 id=23 data-nosnippet>23</a>        contributed.into_iter().find(|(owner, <span class="kw">_</span>)| <span class="kw-2">*</span>owner == module).map(|(<span class="kw">_</span>, api)| api)
+<a href=#24 id=24 data-nosnippet>24</a>    }
+<a href=#25 id=25 data-nosnippet>25</a>
+<a href=#26 id=26 data-nosnippet>26</a>    <span class="doccomment">/// Collects the sandbox copies (`contribute::&lt;dyn SandboxCopy&gt;`) in registration order.
+<a href=#27 id=27 data-nosnippet>27</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>fill_sandbox(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;(), ModuleError&gt; {
+<a href=#28 id=28 data-nosnippet>28</a>        <span class="kw">let </span>copies = <span class="self">self</span>.per_module::&lt;<span class="kw">dyn </span><span class="kw">crate</span>::tenancy::sandbox::SandboxCopy&gt;()<span class="question-mark">?</span>;
+<a href=#29 id=29 data-nosnippet>29</a>        <span class="kw">let </span>authenticator = <span class="self">self</span>.apis.get::&lt;<span class="kw">dyn </span><span class="kw">crate</span>::access::Authenticator&gt;();
+<a href=#30 id=30 data-nosnippet>30</a>        <span class="self">self</span>.sandbox.fill(copies, authenticator);
+<a href=#31 id=31 data-nosnippet>31</a>        <span class="prelude-val">Ok</span>(())
+<a href=#32 id=32 data-nosnippet>32</a>    }
+<a href=#33 id=33 data-nosnippet>33</a>}
 </code></pre></div></section></main></body></html>

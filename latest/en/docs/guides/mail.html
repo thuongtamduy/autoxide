@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Mail: delivery, bounces, suppression and test mails - Autoxide documentation v0.5.0</title>
+        <title>Mail: delivery, bounces, suppression and test mails - Autoxide documentation v0.6.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-6e455604.js";
+            window.path_to_searchindex_js = "../../searchindex-22a5d30b.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-45bb1520.js"></script>
+        <script src="../../toc-22e60d72.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.5.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.6.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -207,6 +207,11 @@ waits (status <code>waiting</code>), is not dropped and not a failed attempt. Se
 database). Plan limits <code>mail.rate_per_minute</code> / <code>mail.rate_per_hour</code> override the server level (<code>0</code> holds all
 mail); tenant settings <code>mail.rate.per_minute</code> / <code>mail.rate.per_hour</code> can only lower it. Metric:
 <code>mail_rate_limited_total</code>.</li>
+<li><strong>Mail no longer wanted:</strong> a module can have its mail checked again right before it is sent (<code>Mail::recheck</code>), e.g. a
+newsletter to someone who unsubscribed while it waited. Not wanted: never sent, status <code>withdrawn</code>, no event. While that
+module is not running, the mail is held without using up attempts, for up to 30 days (then <code>failed</code>, <code>failure</code>
+<code>mail.sender_module_absent</code>);
+a module that fails to answer uses up an attempt, like any temporary error. Metric: <code>mail_withdrawn_total</code>.</li>
 <li><strong>Account mail has its own budget:</strong> mail a module marks <code>MailPriority::Account</code> (email verification, password reset,
 sign-in link) counts against <code>AUTOXIDE_MAIL_ACCOUNT_PER_MINUTE</code> / <code>_PER_HOUR</code> instead, so a big batch of other mail
 does not hold it back past the expiry of its link. Within each budget the queue is FIFO.</li>
@@ -217,7 +222,7 @@ rights of <code>Mail::on_behalf_of</code> when queued and again when sent; at mo
 <code>AUTOXIDE_MAIL_MAX_ATTACHMENT_BYTES</code> together. A file that cannot be read any more fails the mail
 (<code>mail.attachment_unavailable</code>, <code>access_revoked</code>, <code>credential_revoked</code>) without retries.</li>
 <li><strong>Mail log</strong> (<code>GET /api/v1/mail/messages</code>, <code>mail.messages.read</code>): one row per mail, recipient masked, template key,
-status (<code>queued</code>, <code>waiting</code>, <code>sent</code>, <code>failed</code>, <code>bounced</code>, <code>complained</code>, <code>skipped</code>), times, server code. Subject and
+status (<code>queued</code>, <code>waiting</code>, <code>sent</code>, <code>failed</code>, <code>bounced</code>, <code>complained</code>, <code>skipped</code>, <code>withdrawn</code>), times, server code. Subject and
 body are never kept. Filter <code>email</code> matches a keyed hash (HMAC under a tenant key from <code>AUTOXIDE_SECRET_KEY</code>), so
 the address itself is not stored. Kept <code>AUTOXIDE_MAIL_MESSAGE_RETENTION_DAYS</code>.</li>
 <li><strong>Suppression</strong> (per tenant) when:
@@ -251,7 +256,7 @@ plain <code>smtp://user:password@…</code> and <code>?tls=opportunistic</code> 
 <code>List-Id</code> and <code>Auto-Submitted</code> are allowed. The core sends only security and transaction mail; <code>notifications</code> adds
 these headers to email of kinds people may turn off (<a href="../NOTIFICATIONS.html#turning-email-off-from-the-mail">NOTIFICATIONS.md</a>).</li>
 <li>Permissions: <code>mail.bounces.read</code> (list, stats), <code>mail.bounces.manage</code> (suppress, release, delete). MCP tools:
-<code>mail.*</code> in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.5.0/docs/mcp-tools.json"><code>mcp-tools.json</code></a>.</li>
+<code>mail.*</code> in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.6.0/docs/mcp-tools.json"><code>mcp-tools.json</code></a>.</li>
 </ul>
 <h2 id="example"><a class="header" href="#example">Example</a></h2>
 <!-- example: sign-in -->

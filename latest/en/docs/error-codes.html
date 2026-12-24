@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Error codes - Autoxide documentation v0.5.0</title>
+        <title>Error codes - Autoxide documentation v0.6.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-6e455604.js";
+            window.path_to_searchindex_js = "../searchindex-22a5d30b.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-45bb1520.js"></script>
+        <script src="../toc-22e60d72.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.5.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.6.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -232,6 +232,17 @@
 <tr><td><a id="db.query_timeout"></a><code>db.query_timeout</code></td><td><a href="#status-503">503</a></td><td>The query ran longer than its time limit.</td></tr>
 <tr><td><a id="db.tenant_key_missing"></a><code>db.tenant_key_missing</code></td><td><a href="#status-500">500</a></td><td>The key of tenant {tenant} is missing from the key store, or the key store holds another key. Restore the key store from its backup; a new key is never created in its place.</td></tr>
 <tr><td><a id="db.unique_violation"></a><code>db.unique_violation</code></td><td><a href="#status-409">409</a></td><td>A record with the same unique value already exists.</td></tr>
+<tr><td><a id="export_access_narrowed"></a><code>export_access_narrowed</code></td><td><a href="#status-403">403</a></td><td>What you may see with this sign-in or API key is narrower than when this export was made. Start the export again to get a file of what you may see now.</td></tr>
+<tr><td><a id="export_expired"></a><code>export_expired</code></td><td><a href="#status-410">410</a></td><td>The file of export <code>{id}</code> is no longer kept. Start the export again.</td></tr>
+<tr><td><a id="export_exporter_not_found"></a><code>export_exporter_not_found</code></td><td><a href="#status-404">404</a></td><td>No installed module offers exporter <code>{key}</code>; list them with <code>GET /api/v1/kernel/exports/exporters</code>.</td></tr>
+<tr><td><a id="export_job_failed"></a><code>export_job_failed</code></td><td><a href="#status-503">503</a></td><td>The export stopped after repeated errors on the server; start it again.</td></tr>
+<tr><td><a id="export_not_found"></a><code>export_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no export <code>{id}</code> you may see.</td></tr>
+<tr><td><a id="export_not_ready"></a><code>export_not_ready</code></td><td><a href="#status-409">409</a></td><td>Export <code>{id}</code> has no file (<code>{status}</code>): wait until it is <code>succeeded</code>, or start it again if it failed.</td></tr>
+<tr><td><a id="export_not_yours"></a><code>export_not_yours</code></td><td><a href="#status-403">403</a></td><td>Only the person who started an export gets its file: it holds what that person may see. Start your own export.</td></tr>
+<tr><td><a id="export_stopped"></a><code>export_stopped</code></td><td><a href="#status-409">409</a></td><td>The export was stopped because it is being deleted.</td></tr>
+<tr><td><a id="export_too_large_for_tool"></a><code>export_too_large_for_tool</code></td><td><a href="#status-409">409</a></td><td>The file has {size} bytes, more than the {max} a tool answers with: download it with <code>GET /api/v1/kernel/exports/{id}/download</code>.</td></tr>
+<tr><td><a id="export_too_many_open"></a><code>export_too_many_open</code></td><td><a href="#status-409">409</a></td><td>You already have {max} exports queued or running. Wait until one ends, or delete one.</td></tr>
+<tr><td><a id="export_too_many_rows"></a><code>export_too_many_rows</code></td><td><a href="#status-409">409</a></td><td>There are more than {max} rows to export (<code>AUTOXIDE_EXPORT_MAX_ROWS</code>).</td></tr>
 <tr><td><a id="feature_flag_not_found"></a><code>feature_flag_not_found</code></td><td><a href="#status-404">404</a></td><td>No feature flag <code>{key}</code> is declared by an installed module.</td></tr>
 <tr><td><a id="feature_flag_off"></a><code>feature_flag_off</code></td><td><a href="#status-404">404</a></td><td>This feature is not available to you yet (feature flag <code>{flag}</code> is off).</td></tr>
 <tr><td><a id="feature_not_enabled"></a><code>feature_not_enabled</code></td><td><a href="#status-403">403</a></td><td>Your current plan does not include the feature <code>{feature}</code>.</td></tr>
@@ -266,10 +277,16 @@
 <tr><td><a id="idempotency_result_too_large"></a><code>idempotency_result_too_large</code></td><td><a href="#status-409">409</a></td><td>The first request with this <code>Idempotency-Key</code> was already handled (it may have succeeded or failed), but its response was too large to keep. Do not repeat it: look the result up instead, or use a new key to send it again.</td></tr>
 <tr><td><a id="idempotency_result_unknown"></a><code>idempotency_result_unknown</code></td><td><a href="#status-409">409</a></td><td>The first request with this <code>Idempotency-Key</code> did not finish in time (or its result could not be saved), so the server cannot tell whether it took effect. Look the result up before repeating it, then use a new key.</td></tr>
 <tr><td><a id="import_cancelled"></a><code>import_cancelled</code></td><td><a href="#status-409">409</a></td><td>Import <code>{id}</code> was cancelled while its file was uploading; nothing will be imported.</td></tr>
+<tr><td><a id="import_duplicate_column"></a><code>import_duplicate_column</code></td><td><a href="#status-409">409</a></td><td>Column <code>{column}</code> appears twice in the header of the file.</td></tr>
+<tr><td><a id="import_empty_file"></a><code>import_empty_file</code></td><td><a href="#status-409">409</a></td><td>The file has no header row: put the column names in the first row.</td></tr>
 <tr><td><a id="import_importer_not_found"></a><code>import_importer_not_found</code></td><td><a href="#status-404">404</a></td><td>No installed module offers importer <code>{key}</code>; list them with <code>GET /api/v1/kernel/imports/importers</code>.</td></tr>
+<tr><td><a id="import_job_failed"></a><code>import_job_failed</code></td><td><a href="#status-503">503</a></td><td>The import stopped after repeated errors on the server; start it again.</td></tr>
+<tr><td><a id="import_missing_columns"></a><code>import_missing_columns</code></td><td><a href="#status-409">409</a></td><td>The header of the file has no column {columns}: name the columns in the first row, or map them with <code>mapping</code>.</td></tr>
 <tr><td><a id="import_not_cancellable"></a><code>import_not_cancellable</code></td><td><a href="#status-409">409</a></td><td>Import <code>{id}</code> already ended (<code>{status}</code>): there is nothing to cancel.</td></tr>
 <tr><td><a id="import_not_found"></a><code>import_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no import <code>{id}</code> you may see.</td></tr>
 <tr><td><a id="import_too_large"></a><code>import_too_large</code></td><td><a href="#status-413">413</a></td><td>The file is larger than {max} bytes (<code>AUTOXIDE_IMPORT_MAX_BYTES</code>): split it into smaller files.</td></tr>
+<tr><td><a id="import_too_many_rows"></a><code>import_too_many_rows</code></td><td><a href="#status-409">409</a></td><td>The file has more than {max} rows (<code>AUTOXIDE_IMPORT_MAX_ROWS</code>): split it into smaller files.</td></tr>
+<tr><td><a id="import_unreadable_file"></a><code>import_unreadable_file</code></td><td><a href="#status-422">422</a></td><td>The file cannot be read: {problem}.</td></tr>
 <tr><td><a id="import_upload_interrupted"></a><code>import_upload_interrupted</code></td><td><a href="#status-400">400</a></td><td>The upload was cut off before the whole file arrived. Send it again.</td></tr>
 <tr><td><a id="input_declined"></a><code>input_declined</code></td><td><a href="#status-400">400</a></td><td>The user did not give the input <code>{tool}</code> asked for, so it did not run.</td></tr>
 <tr><td><a id="internal_error"></a><code>internal_error</code></td><td><a href="#status-500">500</a></td><td>An internal error occurred. Retry later; if it persists, report the request id.<br>The server could not answer this field.</td></tr>
@@ -283,12 +300,14 @@
 <tr><td><a id="kernel.approval_busy"></a><code>kernel.approval_busy</code></td><td><a href="#status-503">503</a></td><td>The approval request for this command is changing; send it again.</td></tr>
 <tr><td><a id="kernel.approval_decided"></a><code>kernel.approval_decided</code></td><td><a href="#status-409">409</a></td><td>Approval request <code>{id}</code> is not pending any more (it is <code>{status}</code>).</td></tr>
 <tr><td><a id="kernel.approval_forbidden"></a><code>kernel.approval_forbidden</code></td><td><a href="#status-403">403</a></td><td>Only a person holding one of the command’s permissions decides: {permissions}.</td></tr>
-<tr><td><a id="kernel.approval_invalid"></a><code>kernel.approval_invalid</code></td><td><a href="#status-409">409</a></td><td>The <code>Autoxide-Approval</code> header names no approved request for exactly this command (same method, address and body) by you: it may be pending, rejected, expired, already used, or for another command.</td></tr>
+<tr><td><a id="kernel.approval_invalid"></a><code>kernel.approval_invalid</code></td><td><a href="#status-409">409</a></td><td>The <code>Autoxide-Approval</code> header names no approved request for exactly this command (same method, address, <code>If-Match</code> and body) by you: it may be pending, rejected, expired, already used, or for another command. <code>GET /api/v1/kernel/approvals</code> tells which. If it is used but you never got an answer, check whether the command took effect; to ask again, send the command without this header.</td></tr>
 <tr><td><a id="kernel.approval_members_only"></a><code>kernel.approval_members_only</code></td><td><a href="#status-403">403</a></td><td>Only a person of this workspace, signed in to it directly, decides this request.</td></tr>
 <tr><td><a id="kernel.approval_not_found"></a><code>kernel.approval_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no approval request <code>{id}</code> for you.</td></tr>
 <tr><td><a id="kernel.approval_out_of_scope"></a><code>kernel.approval_out_of_scope</code></td><td><a href="#status-403">403</a></td><td>The agent asked with {permissions}: you lack one of them, or hold it over a narrower part of the organization than the agent; someone who holds every one at least as widely decides.</td></tr>
+<tr><td><a id="kernel.approval_outdated"></a><code>kernel.approval_outdated</code></td><td><a href="#status-412">412</a></td><td>The record changed after this command was sent for approval, so nothing was done and the approval is used up. Read the record again, then ask again: send the command with the new <code>ETag</code> in <code>If-Match</code>, a new <code>Idempotency-Key</code> and no <code>Autoxide-Approval</code>.</td></tr>
 <tr><td><a id="kernel.approval_self"></a><code>kernel.approval_self</code></td><td><a href="#status-403">403</a></td><td>You asked for this yourself: another person holding {permissions} decides.</td></tr>
 <tr><td><a id="kernel.approval_session_required"></a><code>kernel.approval_session_required</code></td><td><a href="#status-403">403</a></td><td>Only a person signed in with a session decides an approval request, not an API key or an agent.</td></tr>
+<tr><td><a id="kernel.approval_version_required"></a><code>kernel.approval_version_required</code></td><td><a href="#status-428">428</a></td><td>A person approves this command for the version of the record they looked at: read the record, then send its <code>ETag</code> in <code>If-Match</code> (not <code>*</code>).</td></tr>
 <tr><td><a id="kernel.connection_untestable"></a><code>kernel.connection_untestable</code></td><td><a href="#status-404">404</a></td><td>Setting <code>{name}</code> belongs to no partner connection that can be tested.</td></tr>
 <tr><td><a id="kernel.data_key_changed"></a><code>kernel.data_key_changed</code></td><td><a href="#status-409">409</a></td><td>A data key changed while it was being retired or wrapped again (another server or <code>{program} keys rotate-kek</code>); retry.</td></tr>
 <tr><td><a id="kernel.data_key_unreadable"></a><code>kernel.data_key_unreadable</code></td><td><a href="#status-500">500</a></td><td>A stored data key cannot be opened: its row was changed, copied from another tenant or wrapped with another key. Restore the row from a backup.</td></tr>
@@ -321,6 +340,7 @@
 <tr><td><a id="kernel.reseal_unreadable"></a><code>kernel.reseal_unreadable</code></td><td><a href="#status-409">409</a></td><td>A stored value of <code>{place}</code> (row <code>{row}</code>) cannot be opened: it is damaged or was copied from another row or tenant. Set that secret again through the API, then run <code>{program} secrets reseal</code> again.</td></tr>
 <tr><td><a id="kernel.secret_key_required"></a><code>kernel.secret_key_required</code></td><td><a href="#status-500">500</a></td><td>AUTOXIDE_SECRET_KEY is not set, and the key generated earlier was removed from the database after AUTOXIDE_SECRET_KEY replaced it: set AUTOXIDE_SECRET_KEY to the key this installation uses.</td></tr>
 <tr><td><a id="kernel.secret_key_retired"></a><code>kernel.secret_key_retired</code></td><td><a href="#status-500">500</a></td><td>The root key in use (AUTOXIDE_SECRET_KEY, or the key generated earlier in the database when it is unset) was retired by <code>{program} secrets reseal</code> after it encrypted every stored value with a newer key: set AUTOXIDE_SECRET_KEY to the current key on every server (an old key may stay in AUTOXIDE_SECRET_KEY_PREVIOUS). To return to this key on purpose, run <code>{program} secrets reinstate-key</code> with it, then <code>{program} secrets reseal</code>.</td></tr>
+<tr><td><a id="kernel.setting_check_timeout"></a><code>kernel.setting_check_timeout</code></td><td><a href="#status-503">503</a></td><td>Checking the new value took too long, so nothing was changed. Try again in a moment.</td></tr>
 <tr><td><a id="kernel.setting_secret_rest_only"></a><code>kernel.setting_secret_rest_only</code></td><td><a href="#status-403">403</a></td><td>Setting <code>{name}</code> is secret: set it with <code>PUT /api/v1/kernel/settings/{name}</code>, not through a tool.</td></tr>
 <tr><td><a id="kernel.share_busy"></a><code>kernel.share_busy</code></td><td><a href="#status-409">409</a></td><td>This record was being shared with the same subject at the same moment. Send the request again.</td></tr>
 <tr><td><a id="kernel.share_escalation"></a><code>kernel.share_escalation</code></td><td><a href="#status-403">403</a></td><td>You cannot share access you do not have yourself: you lack <code>{permission}</code> on this record. Choose a relation that gives only permissions you hold on it.</td></tr>
@@ -688,6 +708,8 @@
 <tbody>
 <tr><td><a id="files.download_link_expired"></a><code>files.download_link_expired</code></td><td><a href="#status-403">403</a></td><td>This download address has expired. Get a fresh one with <code>GET /api/v1/files/{id}/download-url</code>.</td></tr>
 <tr><td><a id="files.download_link_invalid"></a><code>files.download_link_invalid</code></td><td><a href="#status-403">403</a></td><td>This download address is not valid. Get a fresh one with <code>GET /api/v1/files/{id}/download-url</code>.</td></tr>
+<tr><td><a id="files.evidence_unavailable"></a><code>files.evidence_unavailable</code></td><td><a href="#status-503">503</a></td><td>Evidence needs the <code>files</code> module, which is not running on this server.</td></tr>
+<tr><td><a id="files.file_kept"></a><code>files.file_kept</code></td><td><a href="#status-409">409</a></td><td>File <code>{id}</code> cannot be deleted: it is needed by a record of kind {kinds}. It can be deleted once that record no longer needs it.</td></tr>
 <tr><td><a id="files.file_not_found"></a><code>files.file_not_found</code></td><td><a href="#status-404">404</a></td><td>File <code>{id}</code> does not exist.</td></tr>
 <tr><td><a id="files.file_unowned"></a><code>files.file_unowned</code></td><td><a href="#status-409">409</a></td><td>File <code>{id}</code> cannot be restored: its uploader’s account was deleted and no record holds it any more. It stays in the trash until it is deleted for good.</td></tr>
 <tr><td><a id="files.file_withheld"></a><code>files.file_withheld</code></td><td><a href="#status-409">409</a></td><td>File <code>{id}</code> cannot be made public or shared by link now: a record it is attached to is hidden (for example after a complaint). It can be again once that record is shown.</td></tr>

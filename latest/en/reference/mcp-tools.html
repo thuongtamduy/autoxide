@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>MCP tools - Autoxide documentation v0.5.0</title>
+        <title>MCP tools - Autoxide documentation v0.6.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-6e455604.js";
+            window.path_to_searchindex_js = "../searchindex-22a5d30b.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-45bb1520.js"></script>
+        <script src="../toc-22e60d72.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.5.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.6.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -280,7 +280,7 @@
 <li><strong><code>files.cancel_upload</code></strong> (destructive): Cancel an upload that is not completed; what was sent is removed. Same access as <code>files.get_upload</code>.</li>
 <li><strong><code>files.complete_upload</code></strong> (changes data): Complete an upload once its bytes were sent: the server checks the size, the SHA-256 (if declared) and the real type read from the content, then creates the file. A one-part upload answers with <code>status</code> <code>completed</code> and the <code>file</code>; a larger one with <code>completing</code> — call <code>files.get_upload</code> until it is <code>completed</code> or <code>failed</code>. Calling it again does not do it twice. Same access as <code>files.get_upload</code>.</li>
 <li><strong><code>files.create_share_link</code></strong> (changes data): Share a file with a public link (no sign-in needed to download) until <code>expires_at</code>, optionally for at most <code>max_downloads</code> downloads; <code>permanent: true</code> (no <code>expires_at</code>) makes a link with no end date, which also needs <code>files.share_permanent</code>. The answer holds the <code>url</code> once. Needs <code>files.share</code> and seeing the file (<code>files.upload</code> for your own, <code>files.manage</code> for anyone’s); refused while the file is hidden with a record it is attached to (<code>files.file_withheld</code>).</li>
-<li><strong><code>files.delete_file</code></strong> (changes data): Move a file to the trash; restore it with <code>restore_file</code> until the daily purge deletes it for good (30 days by default). Same access as <code>get_file</code>.</li>
+<li><strong><code>files.delete_file</code></strong> (changes data): Move a file to the trash; restore it with <code>restore_file</code> until the daily purge deletes it for good (30 days by default). Refused with <code>files.file_kept</code> while a record must keep the file. Same access as <code>get_file</code>.</li>
 <li><strong><code>files.get_download_url</code></strong> (read-only): Get an address to download a file (or, with <code>variant</code>, one of its thumbnails) without signing in, valid for a few minutes: for files of any size, and straight from S3-compatible storage when files are kept there. Same access as <code>get_file</code>.</li>
 <li><strong><code>files.get_file</code></strong> (read-only): Get the details of a file (name, type, size, SHA-256). Your own files need <code>files.upload</code>; anyone’s need <code>files.manage</code>.</li>
 <li><strong><code>files.get_upload</code></strong> (read-only): See an upload: <code>status</code> (<code>pending</code>, <code>completing</code>, <code>completed</code> with the <code>file</code>, or <code>failed</code> with <code>error</code>) and <code>expires_at</code>. Your own uploads need <code>files.upload</code>; anyone’s need <code>files.manage</code>.</li>
@@ -291,7 +291,7 @@
 <li><strong><code>files.list_trashed_files</code></strong> (read-only): List the files in the trash you may see, with when each is deleted for good; follow <code>pagination.next_cursor</code> for more.</li>
 <li><strong><code>files.list_upload_parts</code></strong> (read-only): List the parts of an upload in part order, each with a fresh address to send it to (method, URL, headers) and whether it has arrived. Follow <code>pagination.next_cursor</code> for more. Same access as <code>files.get_upload</code>.</li>
 <li><strong><code>files.publish_file</code></strong> (changes data): Make a file public: anyone may download it at the returned <code>url</code> without signing in (for images on a website). The address stays the same when made public again. Needs <code>files.share</code>, <code>files.share_permanent</code> and seeing the file (<code>files.upload</code> for your own, <code>files.manage</code> for anyone’s); the file must be cleared by the virus scan and not hidden with a record it is attached to (<code>files.file_withheld</code>).</li>
-<li><strong><code>files.purge_file</code></strong> (destructive): Delete a file in the trash for good, with its content; it cannot be restored. Same access as <code>get_file</code>.</li>
+<li><strong><code>files.purge_file</code></strong> (destructive): Delete a file in the trash for good, with its content; it cannot be restored. Refused with <code>files.file_kept</code> while a record must keep the file. Same access as <code>get_file</code>.</li>
 <li><strong><code>files.read_file</code></strong> (read-only): Get a file with its content as base64, for files up to 1 MiB; download larger ones with <code>GET /api/v1/files/{id}/content</code>. Same access as <code>get_file</code>. A file not cleared by the virus scan answers <code>files.scan_pending</code>, <code>files.infected</code> or <code>files.scan_failed</code>.</li>
 <li><strong><code>files.rename_file</code></strong> (changes data): Rename a file (the content and its type do not change). The name is cleaned like at upload and becomes the name in <code>Content-Disposition</code> on download. Always overwrites the current name (there is no <code>If-Match</code>; use <code>PATCH /api/v1/files/{id}</code> to guard against a rename made meanwhile). Same access as <code>get_file</code>.</li>
 <li><strong><code>files.rescan_files</code></strong> (changes data): Scan again, in the background, every file in some virus scan states (<code>scan_status</code>: <code>unscanned</code>, <code>scan_failed</code>, <code>clean</code>, <code>infected</code>): they are <code>pending_scan</code> (not downloadable) until scanned; follow them with <code>list_files</code> and <code>scan_status</code> <code>pending_scan</code>.</li>
@@ -305,6 +305,7 @@
 <li><strong><code>kernel.cancel_import</code></strong> (changes data): Cancel a bulk import that has not ended: it stops before its next batch (rows already written stay).</li>
 <li><strong><code>kernel.cancel_tenant_export</code></strong> (changes data): Cancel a data export of a tenant that is still <code>pending</code> or <code>running</code>: it stops within a few seconds and its partial file is deleted. Only the person who asked for it, or platform staff. Cancelling again returns it unchanged.</li>
 <li><strong><code>kernel.count_work</code></strong> (read-only): Count the work waiting for you at <code>org_id</code>, by source; <code>work</code> is the total.</li>
+<li><strong><code>kernel.create_export</code></strong> (changes data): Start a bulk export of the rows you may see into a CSV file with an exporter; needs the exporter’s permission. It runs in the background: follow it with <code>get_export</code>, then read the file with <code>download_export</code>.</li>
 <li><strong><code>kernel.create_import</code></strong> (changes data): Start a bulk import of a CSV file (text in <code>content</code>), an .xlsx / CSV file (base64 in <code>content_base64</code>) or a file you already uploaded (<code>file_id</code>) with an importer; needs the importer’s permission. It runs in the background: follow it with <code>get_import</code>, then <code>list_import_errors</code>. With <code>dry_run</code> nothing is written.</li>
 <li><strong><code>kernel.create_plan</code></strong> (changes data): Create a plan: a code, a name, the modules and features it includes (<code>["*"]</code>, the default: everything) and a level per limit key (<code>null</code>: unlimited; an unlisted limit does not limit). <code>is_default</code> makes it the plan of every tenant without one (platform staff only).</li>
 <li><strong><code>kernel.create_sandbox</code></strong> (changes data): Create a sandbox of your tenant: a test copy with its configuration and no personal data, where partners are simulated and mail and webhooks do not leave. Enter it with the header <code>Autoxide-Tenant: &lt;id&gt;</code> once it is active.</li>
@@ -312,16 +313,19 @@
 <li><strong><code>kernel.create_tenant_export_link</code></strong> (changes data): Create a download link for a <code>ready</code> data export of a tenant: it works without signing in for 24 hours, and a new link replaces the previous one. This is how to get the file’s content. An AI agent’s call waits for a person’s approval; any other API key or OAuth client is refused (<code>step_up_not_delegable</code>).</li>
 <li><strong><code>kernel.current_tenant</code></strong> (read-only): Tell which tenant (customer) this request is for, and whether the installation runs one tenant or many.</li>
 <li><strong><code>kernel.decide_approval</code></strong> (changes data): Approve or reject a command an AI agent asked to run. Only a person holding one of the command’s permissions at least as widely as the agent decides; an agent cannot.</li>
+<li><strong><code>kernel.delete_export</code></strong> (destructive): Delete a bulk export and its file now instead of when it expires; one still running stops.</li>
 <li><strong><code>kernel.delete_plan</code></strong> (destructive): Delete a plan no tenant is on (platform staff only).</li>
 <li><strong><code>kernel.delete_sandbox</code></strong> (destructive): Delete a sandbox of your tenant now, with everything tried in it; this cannot be undone.</li>
 <li><strong><code>kernel.delete_setting</code></strong> (destructive): Remove a setting of the current tenant; the module then works as when it was never set (a partner connection stops working until it is set again).</li>
 <li><strong><code>kernel.delete_setting_of_tenant</code></strong> (destructive): Remove a setting of one tenant of the platform (platform staff only): the server-wide configuration applies to it again. Removing a setting it never set changes nothing.</li>
+<li><strong><code>kernel.download_export</code></strong> (read-only): Read the CSV file of a <code>succeeded</code> bulk export you started, up to 1 MiB; download a larger one over REST. The download is recorded in the audit log.</li>
 <li><strong><code>kernel.download_import_template</code></strong> (read-only): Get the CSV template of an importer you may run: one header line with the columns it reads. Fill in rows below it and send the file to <code>create_import</code>.</li>
 <li><strong><code>kernel.erase_tenant</code></strong> (destructive): Delete a suspended tenant of the platform and its data for good (platform staff only); this cannot be undone. <code>confirm</code> must repeat its slug. Export its data first if it is wanted (<code>kernel.export_tenant</code>).</li>
 <li><strong><code>kernel.export_tenant</code></strong> (changes data): Start an export of all the data of a tenant (yours by default) into one JSON Lines file, in the background; follow it with <code>kernel.get_tenant_export</code> until it is <code>ready</code>, then get a download link with <code>kernel.create_tenant_export_link</code>. Needs a person who signed in a moment ago: an API key or OAuth client is always refused (<code>step_up_not_delegable</code>).</li>
 <li><strong><code>kernel.extend_sandbox</code></strong> (changes data): Extend a sandbox of your tenant: it is then deleted <code>AUTOXIDE_TENANCY_SANDBOX_DAYS</code> days from now.</li>
-<li><strong><code>kernel.find_records</code></strong> (read-only): Find records across modules whose title (or name, email…) contains <code>q</code>, among the types you may read at <code>org_id</code>; grouped by type, each with the screen that opens it. Operators: <code>is:&lt;type&gt;</code>, <code>field:value</code>, <code>field&gt;value</code>, <code>field:from..to</code>, <code>-</code> to exclude. Sources that failed are named in <code>incomplete</code>.</li>
+<li><strong><code>kernel.find_records</code></strong> (read-only): Find records across modules whose title (or name, email…) contains <code>q</code>, among the types you may read (in the units you may see, or at <code>org_id</code>); grouped by type. Operators: <code>is:&lt;type&gt;</code>, <code>field:value</code>, <code>field&gt;value</code>, <code>field:from..to</code>, <code>-</code> to exclude. Sources that failed are named in <code>incomplete</code>.</li>
 <li><strong><code>kernel.get_approval</code></strong> (read-only): Read one approval request with <code>details</code>: every field of the command the AI agent asked to run (secrets masked), shown to the agent’s credential and to people who may decide it.</li>
+<li><strong><code>kernel.get_export</code></strong> (read-only): Get a bulk export: its status, the rows written so far, when it expires.</li>
 <li><strong><code>kernel.get_import</code></strong> (read-only): Get a bulk import: its status and progress (rows read, valid, failed, written).</li>
 <li><strong><code>kernel.get_job</code></strong> (read-only): Get a tracked background job: its status, progress, result, and the error when it failed.</li>
 <li><strong><code>kernel.get_migration_run</code></strong> (read-only): Get a placement migration run: its <code>status</code> (<code>pending</code>, <code>running</code>, <code>done</code>, <code>failed</code>), the migrations applied per placement and the error.</li>
@@ -339,7 +343,10 @@
 <li><strong><code>kernel.list_dead_event_deliveries</code></strong> (read-only): List the events that one subscribing module never got because its handler kept failing (the dead-letter queue of events), newest first, with the last error. Fix the cause, then queue each again with <code>retry_dead_event_delivery</code>.</li>
 <li><strong><code>kernel.list_dead_jobs</code></strong> (read-only): List the jobs of one module’s queue that failed for good (the dead-letter queue), newest first, with the error of their last run. Fix the cause, then queue them again with <code>retry_dead_job</code>.</li>
 <li><strong><code>kernel.list_domains</code></strong> (read-only): List the current tenant’s own domains, newest first, with their status (<code>pending</code>, <code>verified</code>, <code>failed</code>) and the DNS TXT record that verifies each.</li>
+<li><strong><code>kernel.list_exporters</code></strong> (read-only): List the exporters you may run (bulk export to a CSV file), by key, with the columns each writes and their types.</li>
+<li><strong><code>kernel.list_exports</code></strong> (read-only): List bulk exports, newest first: your own, or every one of your tenant with <code>kernel.exports.manage</code>.</li>
 <li><strong><code>kernel.list_feature_flags</code></strong> (read-only): List the feature flags of the installed modules, by key, with each one’s platform-wide default and rollout percentage and your tenant’s override.</li>
+<li><strong><code>kernel.list_figures</code></strong> (read-only): List the key figures of the modules you have permission for (work waiting, totals), counted over the units you may see or <code>org_id</code>. A figure with <code>available: false</code> could not be read now.</li>
 <li><strong><code>kernel.list_import_errors</code></strong> (read-only): List the errors of the rows of a bulk import, by row: the row number, the column and what to fix.</li>
 <li><strong><code>kernel.list_importers</code></strong> (read-only): List the importers you may run (bulk import of CSV / Excel files), by key, with the columns each reads and their types.</li>
 <li><strong><code>kernel.list_imports</code></strong> (read-only): List bulk imports, newest first: your own, or every one of your tenant with <code>kernel.imports.manage</code>.</li>
@@ -391,7 +398,7 @@
 <li><strong><code>mail.get_mail_bounce_stats</code></strong> (read-only): Get bounce figures of this tenant: addresses on record, suppressed, bounced and skipped in the last 30 days.</li>
 <li><strong><code>mail.get_mail_message</code></strong> (read-only): Get one mail of this tenant’s mail log.</li>
 <li><strong><code>mail.list_mail_bounces</code></strong> (read-only): List the mail addresses of this tenant that bounced, drew a spam complaint or were suppressed, newest first; filter by <code>email</code> to answer “why does this person get no mail”. Follow <code>pagination.next_cursor</code> for more.</li>
-<li><strong><code>mail.list_mail_messages</code></strong> (read-only): List this tenant’s outgoing mail, newest first: masked recipient, template, status (<code>queued</code>, <code>waiting</code> for the sending limit, <code>sent</code>, <code>failed</code>, <code>bounced</code>, <code>complained</code>, <code>skipped</code>) and provider code — never the subject or body; mail whose sender marked its recipient private is not listed. Filter by <code>email</code> to answer “did the mail to this person go out”. Follow <code>pagination.next_cursor</code> for more.</li>
+<li><strong><code>mail.list_mail_messages</code></strong> (read-only): List this tenant’s outgoing mail, newest first: masked recipient, template, status (<code>queued</code>, <code>waiting</code> for the sending limit, <code>sent</code>, <code>failed</code>, <code>bounced</code>, <code>complained</code>, <code>skipped</code>, <code>withdrawn</code>) and provider code — never the subject or body; mail whose sender marked its recipient private is not listed. Filter by <code>email</code> to answer “did the mail to this person go out”. Follow <code>pagination.next_cursor</code> for more.</li>
 <li><strong><code>mail.record_mail_feedback</code></strong> (changes data): Record what a mail provider reported about one recipient address of this tenant: <code>hard_bounce</code> (the address was refused for good; suppressed after <code>AUTOXIDE_MAIL_HARD_BOUNCE_LIMIT</code> bounces at least 24 hours apart) or <code>complaint</code> (reported as spam; suppressed at once). Give <code>message_id</code> (the mail’s <code>Message-ID</code>) when known: the report then reaches exactly that mail. Sending the same report again does not suppress twice (a hard bounce resent within 24 hours is not counted toward the limit) but adds to the address’s report counts.</li>
 <li><strong><code>mail.release_mail_bounce</code></strong> (changes data): Take an address off the suppression list, so new mail to it is sent again. Use it once the address works again.</li>
 <li><strong><code>mail.send_test_mail</code></strong> (changes data): Queue a fixed test mail to an address, to check that this tenant’s mail is delivered. At most 10 an hour per tenant.</li>

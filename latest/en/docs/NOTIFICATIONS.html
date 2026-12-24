@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Notifications - Autoxide documentation v0.5.0</title>
+        <title>Notifications - Autoxide documentation v0.6.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-6e455604.js";
+            window.path_to_searchindex_js = "../searchindex-22a5d30b.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-45bb1520.js"></script>
+        <script src="../toc-22e60d72.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.5.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.6.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -214,8 +214,8 @@ kinds cannot require consent; plain transactional kinds never ask.</p>
 <h2 id="how-a-notification-is-sent"><a class="header" href="#how-a-notification-is-sent">How a notification is sent</a></h2>
 <ol>
 <li>A module calls <code>Notifier::notify</code> (from an event handler or job, never inside its own write transaction) with kind,
-recipient (user, email, phone number, every tenant admin, or <a href="#sending-to-a-group">everyone holding a permission at a
-unit</a>), text values, optional link and a <strong>required</strong>
+recipient (user, email, phone number, every tenant admin, or everyone holding a permission at <a href="#sending-to-a-group">a
+unit</a> or at <a href="#one-message-about-several-units">any of several</a>), text values, optional link and a <strong>required</strong>
 <code>dedupe_key</code>.</li>
 <li>Channels = the kind’s, minus those the person turned off (security ignores preferences), minus those without an
 address (account email, phone, push subscriptions), minus those with no provider on the server. Each recipient gets
@@ -229,6 +229,10 @@ with backoff, up to 10 runs; permanent errors (and a temporary one on the last r
 mark it <code>failed</code> with an <code>error_code</code>; <code>POST /messages/{id}/retry</code> sends it again.</li>
 <li><a href="#quiet-hours-and-email-digest">Quiet hours and digest</a> may hold a transactional message; security never.</li>
 </ol>
+<p>A tenant whose plan is read-only still gets its notifications on every channel, digests and retries included: this module
+and <code>mail</code> are foundation modules, whose jobs no plan holds back. The jobs and event handlers of <strong>your</strong> module do wait
+or are skipped then, unless marked
+<a href="MODULE_GUIDE.html#work-that-must-run-while-a-tenant-is-read-only"><code>allowed_while_read_only()</code></a>.</p>
 <p>Skipped channels appear in the result (<code>skipped</code>) and the send log with a reason: <code>preference_off</code>, <code>no_address</code>,
 <code>channel_disabled</code>, <code>throttled</code>, <code>no_consent</code>.</p>
 <h2 id="channels-and-providers"><a class="header" href="#channels-and-providers">Channels and providers</a></h2>
@@ -352,8 +356,47 @@ past it while being sent stops there. A background job sends 50 people at a time
 quiet hours and consent, never twice. A <code>dedupe_key</code> may not start with <code>~</code> (reserved for the keys of each person’s
 messages). Sending the same kind and <code>dedupe_key</code> to the same group again queues nothing new (<code>queued: false</code>); the same key
 with another group (another permission, unit, option or <code>members</code>) is a send of its own.</p>
+<h3 id="one-message-about-several-units"><a class="header" href="#one-message-about-several-units">One message about several units</a></h3>
+<p>For modules only (<code>Recipient::HoldersAcross(HolderUnits)</code>; no REST or MCP form). When one thing concerns many units at
+once (“orders wait at 12 branches”), do not send once per unit: whoever holds the permission above them gets one message
+per unit, and the hourly limit drops the rest. Send once, with each unit’s numbers and link:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let mut units = HolderUnits::new("orders.approve"); // or HolderUnits::members()
+for branch in waiting {
+    units = units.unit(
+        UnitShare::new(branch.id)
+            .number("waiting", branch.waiting)
+            .number("units", 1) // adds up to how many branches the person reaches
+            .link(format!("/orders?unit={}", branch.id)),
+    );
+}
+// Kind text: "{waiting} orders wait in {units} branches".
+let notification = Notification::new(WAITING.key(), Recipient::HoldersAcross(units), json!({}), "2026-12-24")
+    .link("/orders");
+notifier.notify(tenant_id, notification).await?;
+<span class="boring">}</span></code></pre>
+<ul>
+<li>Each person gets <strong>one</strong> message: every number is the sum over exactly the units that person reaches. “Reaches” means
+that a send to that unit alone, with the same options (<code>not_inherited</code>, <code>including_below</code>), would reach them.</li>
+<li>Link: the unit’s own when the person reaches one unit, else the notification’s (also when that unit has none). So a
+person who reaches one unit gets the message a send to that unit alone would give.</li>
+<li>A message, its link and its send-log row say nothing about units the person does not reach. The notification’s own
+<code>params</code> and link go to everyone: never put a total over all units or a unit’s name or id there.</li>
+<li>Give each unit only its own number. A person who reaches a unit and one below it gets both added.</li>
+<li>Checked at once, every problem in one 422: 1 to 500 units (<code>length</code> on <code>recipient.units</code>), each once (<code>duplicate</code>), the
+same number names in each (<code>numbers</code>), no name repeated in <code>params</code> (<code>conflict</code>), sums that fit 64 bits (<code>too_large</code>),
+total size (<code>size</code>), valid links. A unit that is not in the tenant is 404 <code>org_not_found</code> (one that leaves
+the tenant after that is left out, the others are still sent). The people of the whole send
+count towards <code>AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS</code>, each once.</li>
+<li><code>dedupe_key</code>: one key is one send to the holders of that permission (or the members) with those options, <strong>whatever the
+units</strong>. A job that runs again and counts differently sends nothing new. Splitting more than 500 units takes a key per part.</li>
+<li>Sent in the background 50 people at a time. Who reaches what is read again for each page: a person who lost the
+permission before their page gets nothing, one who lost a unit no longer gets its number.</li>
+<li>Tests: <code>FakeNotifier::content_for(&amp;notification, &amp;[unit])</code> gives the values and link of a person who reaches those units.</li>
+</ul>
 <p>Every endpoint has an MCP tool with the same permission, input and paging (full list with permissions:
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.5.0/docs/mcp-tools.json"><code>mcp-tools.json</code></a>), except publishing, unpublishing and rolling back a template, which stay REST only
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.6.0/docs/mcp-tools.json"><code>mcp-tools.json</code></a>), except publishing, unpublishing and rolling back a template, which stay REST only
 so a person publishes what customers receive. <code>delete_notification_template_draft</code> and <code>send_notification_email</code>
 refuse an AI agent’s call; ask for a person’s approval over REST. A tool declares at most two permissions, so
 <code>get_notification_branding</code> needs <code>notifications.templates.read</code> or <code>notifications.branding.manage</code> (REST also
@@ -413,7 +456,8 @@ Text used: the published template, else the default in the person’s language. 
 data falls back to the default text; the message is still sent, marked <code>error_code = template_fallback</code>.</li>
 </ul>
 <h2 id="declaring-a-kind-in-a-module"><a class="header" href="#declaring-a-kind-in-a-module">Declaring a kind in a module</a></h2>
-<p>Your module starts after <code>notifications</code>, so it can take <code>dyn Notifier</code>:</p>
+<p>Declare <code>Manifest::optional::&lt;dyn Notifier&gt;()</code>: the kernel starts <code>notifications</code> first, and your module still runs
+without it.</p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
 </span><span class="boring">fn main() {
 </span>use autoxide_notifications::api::{Category, Channel, Notification, NotificationKind, NotificationTemplate, Notifier, Recipient};
@@ -426,7 +470,7 @@ const SHARED: NotificationKind = NotificationKind::new(
 );
 
 // Module::start:
-let notifier = context.require::&lt;dyn Notifier&gt;().ok();
+let notifier = context.optional::&lt;dyn Notifier&gt;()?;
 if let Some(notifier) = &amp;notifier { notifier.declare(SHARED)?; }
 
 // Event handler or job (optional `.reason(Reason::Assigned)`):

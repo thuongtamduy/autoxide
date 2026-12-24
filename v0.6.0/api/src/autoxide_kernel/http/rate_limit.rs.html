@@ -1,0 +1,608 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `crates/kernel/src/http/rate_limit.rs`."><title>rate_limit.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../../" data-static-root-path="../../../static.files/" data-current-crate="autoxide_kernel" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../static.files/src-script-813739b1.js"></script><script defer src="../../../src-files.js"></script><script defer src="../../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">autoxide_kernel/http/</div>rate_limit.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! Rate limiting: limits the number of requests from each client address.
+<a href=#2 id=2 data-nosnippet>2</a>//!
+<a href=#3 id=3 data-nosnippet>3</a>//! The GCRA algorithm (Generic Cell Rate Algorithm - a "token bucket" style calculation that needs to
+<a href=#4 id=4 data-nosnippet>4</a>//! remember only ONE timestamp per client): each request pushes the "theoretical arrival time of the next
+<a href=#5 id=5 data-nosnippet>5</a>//! request" (`tat`) forward by an `interval` (= 1 minute / requests per minute). A request is rejected when
+<a href=#6 id=6 data-nosnippet>6</a>//! that timestamp is more than `tolerance` (= `interval` × (burst − 1)) ahead of the present - meaning the
+<a href=#7 id=7 data-nosnippet>7</a>//! client has used up its burst allowance and is sending faster than the permitted rate.
+<a href=#8 id=8 data-nosnippet>8</a>//!
+<a href=#9 id=9 data-nosnippet>9</a>//! Counting is in each process's memory: with several servers, each server counts separately. That is
+<a href=#10 id=10 data-nosnippet>10</a>//! enough to stop one client from bursting; stopping password guessing is the job of login throttling
+<a href=#11 id=11 data-nosnippet>11</a>//! (counted in the database, shared by all servers). The per-API-key limit can be counted jointly through
+<a href=#12 id=12 data-nosnippet>12</a>//! the database when `AUTOXIDE_HTTP_RATE_LIMIT_STORE=database` (`rate_limit_store`).
+<a href=#13 id=13 data-nosnippet>13</a>
+<a href=#14 id=14 data-nosnippet>14</a></span><span class="kw">use </span>std::collections::HashMap;
+<a href=#15 id=15 data-nosnippet>15</a><span class="kw">use </span>std::net::{IpAddr, Ipv6Addr};
+<a href=#16 id=16 data-nosnippet>16</a><span class="kw">use </span>std::sync::Arc;
+<a href=#17 id=17 data-nosnippet>17</a><span class="kw">use </span>std::sync::Mutex;
+<a href=#18 id=18 data-nosnippet>18</a><span class="kw">use </span>std::sync::atomic::{AtomicU64, Ordering};
+<a href=#19 id=19 data-nosnippet>19</a><span class="kw">use </span>std::time::{Duration, Instant};
+<a href=#20 id=20 data-nosnippet>20</a>
+<a href=#21 id=21 data-nosnippet>21</a><span class="kw">use </span>axum::extract::Request;
+<a href=#22 id=22 data-nosnippet>22</a><span class="kw">use </span>axum::middleware::Next;
+<a href=#23 id=23 data-nosnippet>23</a><span class="kw">use </span>axum::response::{IntoResponse, Response};
+<a href=#24 id=24 data-nosnippet>24</a>
+<a href=#25 id=25 data-nosnippet>25</a><span class="kw">use </span>uuid::Uuid;
+<a href=#26 id=26 data-nosnippet>26</a>
+<a href=#27 id=27 data-nosnippet>27</a><span class="kw">use </span><span class="kw">super</span>::client::ClientIp;
+<a href=#28 id=28 data-nosnippet>28</a><span class="kw">use </span><span class="kw">crate</span>::access::{Authenticator, Principal};
+<a href=#29 id=29 data-nosnippet>29</a><span class="kw">use </span><span class="kw">crate</span>::config::RateLimit;
+<a href=#30 id=30 data-nosnippet>30</a><span class="kw">use </span><span class="kw">crate</span>::error::{Error, RateLimitPolicy};
+<a href=#31 id=31 data-nosnippet>31</a>
+<a href=#32 id=32 data-nosnippet>32</a><span class="doccomment">/// Cleans up clients that have gone "cold" after this many requests.
+<a href=#33 id=33 data-nosnippet>33</a></span><span class="kw">const </span>PRUNE_EVERY: u64 = <span class="number">1024</span>;
+<a href=#34 id=34 data-nosnippet>34</a>
+<a href=#35 id=35 data-nosnippet>35</a><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">struct </span>RateLimiter {
+<a href=#36 id=36 data-nosnippet>36</a>    cells: Gcra&lt;IpAddr&gt;,
+<a href=#37 id=37 data-nosnippet>37</a>    policy: RateLimitPolicy,
+<a href=#38 id=38 data-nosnippet>38</a>}
+<a href=#39 id=39 data-nosnippet>39</a>
+<a href=#40 id=40 data-nosnippet>40</a><span class="doccomment">/// The GCRA counter for any kind of key (`K`: client address, API key ID...).
+<a href=#41 id=41 data-nosnippet>41</a></span><span class="comment">//
+<a href=#42 id=42 data-nosnippet>42</a>// `K: Eq + Hash + Copy`: khoá làm chìa của `HashMap` và chép được rẻ (như `IpAddr`, `Uuid`).
+<a href=#43 id=43 data-nosnippet>43</a></span><span class="kw">struct </span>Gcra&lt;K&gt; {
+<a href=#44 id=44 data-nosnippet>44</a>    interval: Duration,
+<a href=#45 id=45 data-nosnippet>45</a>    tolerance: Duration,
+<a href=#46 id=46 data-nosnippet>46</a>    <span class="comment">// `Mutex` của thư viện chuẩn (không phải của tokio): đoạn giữ khoá rất ngắn và
+<a href=#47 id=47 data-nosnippet>47</a>    // không có `await` bên trong, nên khoá chặn kiểu thường là đúng và nhanh hơn.
+<a href=#48 id=48 data-nosnippet>48</a>    </span>clients: Mutex&lt;HashMap&lt;K, Instant&gt;&gt;,
+<a href=#49 id=49 data-nosnippet>49</a>    requests: AtomicU64,
+<a href=#50 id=50 data-nosnippet>50</a>}
+<a href=#51 id=51 data-nosnippet>51</a>
+<a href=#52 id=52 data-nosnippet>52</a><span class="kw">impl</span>&lt;K: Eq + std::hash::Hash + Copy&gt; Gcra&lt;K&gt; {
+<a href=#53 id=53 data-nosnippet>53</a>    <span class="doccomment">/// `None` when disabled (`per_minute = 0`).
+<a href=#54 id=54 data-nosnippet>54</a>    </span><span class="kw">fn </span>new(limit: RateLimit) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="self">Self</span>&gt; {
+<a href=#55 id=55 data-nosnippet>55</a>        <span class="kw">if </span>limit.per_minute == <span class="number">0 </span>{
+<a href=#56 id=56 data-nosnippet>56</a>            <span class="kw">return </span><span class="prelude-val">None</span>;
+<a href=#57 id=57 data-nosnippet>57</a>        }
+<a href=#58 id=58 data-nosnippet>58</a>        <span class="kw">let </span>interval = Duration::from_secs(<span class="number">60</span>) / limit.per_minute;
+<a href=#59 id=59 data-nosnippet>59</a>        <span class="prelude-val">Some</span>(Gcra {
+<a href=#60 id=60 data-nosnippet>60</a>            interval,
+<a href=#61 id=61 data-nosnippet>61</a>            tolerance: interval * (limit.burst - <span class="number">1</span>),
+<a href=#62 id=62 data-nosnippet>62</a>            clients: Mutex::new(HashMap::new()),
+<a href=#63 id=63 data-nosnippet>63</a>            requests: AtomicU64::new(<span class="number">0</span>),
+<a href=#64 id=64 data-nosnippet>64</a>        })
+<a href=#65 id=65 data-nosnippet>65</a>    }
+<a href=#66 id=66 data-nosnippet>66</a>
+<a href=#67 id=67 data-nosnippet>67</a>    <span class="kw">fn </span>check(<span class="kw-2">&amp;</span><span class="self">self</span>, client: K, now: Instant) -&gt; Decision {
+<a href=#68 id=68 data-nosnippet>68</a>        <span class="kw">let </span><span class="prelude-val">Ok</span>(<span class="kw-2">mut </span>clients) = <span class="self">self</span>.clients.lock() <span class="kw">else </span>{
+<a href=#69 id=69 data-nosnippet>69</a>            <span class="comment">// Khoá chỉ "hỏng" khi một thread panic lúc đang giữ nó; không chặn ai cả còn hơn chặn tất cả.
+<a href=#70 id=70 data-nosnippet>70</a>            </span><span class="kw">return </span>Decision::Allow;
+<a href=#71 id=71 data-nosnippet>71</a>        };
+<a href=#72 id=72 data-nosnippet>72</a>        <span class="kw">if </span><span class="self">self</span>.requests.fetch_add(<span class="number">1</span>, Ordering::Relaxed).is_multiple_of(PRUNE_EVERY) {
+<a href=#73 id=73 data-nosnippet>73</a>            <span class="comment">// Mốc đã lùi về quá khứ thì client như mới: bỏ đi cho bảng không phình.
+<a href=#74 id=74 data-nosnippet>74</a>            </span>clients.retain(|<span class="kw">_</span>, tat| <span class="kw-2">*</span>tat &gt; now);
+<a href=#75 id=75 data-nosnippet>75</a>        }
+<a href=#76 id=76 data-nosnippet>76</a>        <span class="kw">let </span>tat = clients.get(<span class="kw-2">&amp;</span>client).copied().unwrap_or(now).max(now);
+<a href=#77 id=77 data-nosnippet>77</a>        <span class="kw">let </span>ahead = tat - now;
+<a href=#78 id=78 data-nosnippet>78</a>        <span class="kw">if </span>ahead &gt; <span class="self">self</span>.tolerance {
+<a href=#79 id=79 data-nosnippet>79</a>            <span class="kw">return </span>Decision::Deny(ahead - <span class="self">self</span>.tolerance);
+<a href=#80 id=80 data-nosnippet>80</a>        }
+<a href=#81 id=81 data-nosnippet>81</a>        clients.insert(client, tat + <span class="self">self</span>.interval);
+<a href=#82 id=82 data-nosnippet>82</a>        Decision::Allow
+<a href=#83 id=83 data-nosnippet>83</a>    }
+<a href=#84 id=84 data-nosnippet>84</a>
+<a href=#85 id=85 data-nosnippet>85</a>    <span class="doccomment">/// What is left for `client` now, without counting a request: the number of further requests accepted right
+<a href=#86 id=86 data-nosnippet>86</a>    /// now, and how long until the whole burst is back (for the `RateLimit` header). `None` when unknown.
+<a href=#87 id=87 data-nosnippet>87</a>    </span><span class="comment">//
+<a href=#88 id=88 data-nosnippet>88</a>    // Đọc sau khi request chạy xong, nên đã gồm mọi lượt tính thêm trong lúc chạy (`charge`).
+<a href=#89 id=89 data-nosnippet>89</a>    </span><span class="kw">fn </span>remaining(<span class="kw-2">&amp;</span><span class="self">self</span>, client: K, now: Instant) -&gt; <span class="prelude-ty">Option</span>&lt;(u32, Duration)&gt; {
+<a href=#90 id=90 data-nosnippet>90</a>        <span class="comment">// Khoá hỏng: không biết còn bao nhiêu thì không gửi header (gửi `a=0` thì client làm đúng chuẩn tưởng đã
+<a href=#91 id=91 data-nosnippet>91</a>        // hết hạn mức).
+<a href=#92 id=92 data-nosnippet>92</a>        </span><span class="kw">let </span>clients = <span class="self">self</span>.clients.lock().ok()<span class="question-mark">?</span>;
+<a href=#93 id=93 data-nosnippet>93</a>        <span class="kw">let </span>ahead = clients.get(<span class="kw-2">&amp;</span>client).copied().unwrap_or(now).max(now) - now;
+<a href=#94 id=94 data-nosnippet>94</a>        <span class="comment">// Request kế được nhận khi `ahead ≤ tolerance`, mỗi request đẩy `ahead` thêm một `interval`: còn
+<a href=#95 id=95 data-nosnippet>95</a>        // `(tolerance − ahead) / interval + 1` lượt; hết lượt thì báo bao lâu nữa request kế được nhận.
+<a href=#96 id=96 data-nosnippet>96</a>        </span><span class="prelude-val">Some</span>(<span class="kw">match </span><span class="self">self</span>.tolerance.checked_sub(ahead) {
+<a href=#97 id=97 data-nosnippet>97</a>            <span class="prelude-val">Some</span>(room) =&gt; {
+<a href=#98 id=98 data-nosnippet>98</a>                <span class="kw">let </span>more = room.as_nanos() / <span class="self">self</span>.interval.as_nanos().max(<span class="number">1</span>);
+<a href=#99 id=99 data-nosnippet>99</a>                (u32::try_from(more + <span class="number">1</span>).unwrap_or(u32::MAX), ahead)
+<a href=#100 id=100 data-nosnippet>100</a>            }
+<a href=#101 id=101 data-nosnippet>101</a>            <span class="prelude-val">None </span>=&gt; (<span class="number">0</span>, ahead - <span class="self">self</span>.tolerance),
+<a href=#102 id=102 data-nosnippet>102</a>        })
+<a href=#103 id=103 data-nosnippet>103</a>    }
+<a href=#104 id=104 data-nosnippet>104</a>}
+<a href=#105 id=105 data-nosnippet>105</a>
+<a href=#106 id=106 data-nosnippet>106</a><span class="kw">impl</span>&lt;K: Eq + std::hash::Hash + Copy&gt; Gcra&lt;K&gt; {
+<a href=#107 id=107 data-nosnippet>107</a>    <span class="doccomment">/// Charges `units` more requests to a request already let through (an expensive one), pushing the client's next
+<a href=#108 id=108 data-nosnippet>108</a>    /// allowed time by `units` intervals. Allowed while that time is at most one interval past the burst tolerance
+<a href=#109 id=109 data-nosnippet>109</a>    /// (the most a request just admitted can leave); other requests from the same client admitted in between can push
+<a href=#110 id=110 data-nosnippet>110</a>    /// it further, and then this is denied.
+<a href=#111 id=111 data-nosnippet>111</a>    </span><span class="kw">fn </span>charge(<span class="kw-2">&amp;</span><span class="self">self</span>, client: K, units: u32, now: Instant) -&gt; Decision {
+<a href=#112 id=112 data-nosnippet>112</a>        <span class="kw">let </span><span class="prelude-val">Ok</span>(<span class="kw-2">mut </span>clients) = <span class="self">self</span>.clients.lock() <span class="kw">else </span>{
+<a href=#113 id=113 data-nosnippet>113</a>            <span class="kw">return </span>Decision::Allow;
+<a href=#114 id=114 data-nosnippet>114</a>        };
+<a href=#115 id=115 data-nosnippet>115</a>        <span class="kw">let </span>tat = clients.get(<span class="kw-2">&amp;</span>client).copied().unwrap_or(now).max(now);
+<a href=#116 id=116 data-nosnippet>116</a>        <span class="kw">let </span>ahead = tat - now;
+<a href=#117 id=117 data-nosnippet>117</a>        <span class="comment">// Request đang chạy đã được lớp ngoài nhận (đẩy `tat` thêm một `interval`): còn trong trạng thái đó thì được.
+<a href=#118 id=118 data-nosnippet>118</a>        </span><span class="kw">let </span>room = <span class="self">self</span>.tolerance + <span class="self">self</span>.interval;
+<a href=#119 id=119 data-nosnippet>119</a>        <span class="kw">if </span>ahead &gt; room {
+<a href=#120 id=120 data-nosnippet>120</a>            <span class="kw">return </span>Decision::Deny(ahead - room);
+<a href=#121 id=121 data-nosnippet>121</a>        }
+<a href=#122 id=122 data-nosnippet>122</a>        clients.insert(client, tat + <span class="self">self</span>.interval * units);
+<a href=#123 id=123 data-nosnippet>123</a>        Decision::Allow
+<a href=#124 id=124 data-nosnippet>124</a>    }
+<a href=#125 id=125 data-nosnippet>125</a>}
+<a href=#126 id=126 data-nosnippet>126</a>
+<a href=#127 id=127 data-nosnippet>127</a><span class="doccomment">/// The outcome of evaluating a request.
+<a href=#128 id=128 data-nosnippet>128</a></span><span class="attr">#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+<a href=#129 id=129 data-nosnippet>129</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">enum </span>Decision {
+<a href=#130 id=130 data-nosnippet>130</a>    Allow,
+<a href=#131 id=131 data-nosnippet>131</a>    <span class="doccomment">/// Rejected; the client should wait this long.
+<a href=#132 id=132 data-nosnippet>132</a>    </span>Deny(Duration),
+<a href=#133 id=133 data-nosnippet>133</a>}
+<a href=#134 id=134 data-nosnippet>134</a>
+<a href=#135 id=135 data-nosnippet>135</a><span class="kw">impl </span>RateLimiter {
+<a href=#136 id=136 data-nosnippet>136</a>    <span class="doccomment">/// `None` when rate limiting is disabled (`per_minute = 0`).
+<a href=#137 id=137 data-nosnippet>137</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>new(limit: RateLimit) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="self">Self</span>&gt; {
+<a href=#138 id=138 data-nosnippet>138</a>        Gcra::new(limit).map(|cells| RateLimiter {
+<a href=#139 id=139 data-nosnippet>139</a>            cells,
+<a href=#140 id=140 data-nosnippet>140</a>            policy: <span class="kw">super</span>::rate_limit_headers::gcra_policy(<span class="string">"address"</span>, limit),
+<a href=#141 id=141 data-nosnippet>141</a>        })
+<a href=#142 id=142 data-nosnippet>142</a>    }
+<a href=#143 id=143 data-nosnippet>143</a>
+<a href=#144 id=144 data-nosnippet>144</a>    <span class="doccomment">/// Charges `units` more requests to a request from `client` already let through (see `Gcra::charge`); `Some(wait)`
+<a href=#145 id=145 data-nosnippet>145</a>    /// when the client has no room left (answer with [`refused`]). An unknown address is not limited.
+<a href=#146 id=146 data-nosnippet>146</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>charge(<span class="kw-2">&amp;</span><span class="self">self</span>, client: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>ClientIp&gt;, units: u32) -&gt; <span class="prelude-ty">Option</span>&lt;Duration&gt; {
+<a href=#147 id=147 data-nosnippet>147</a>        <span class="kw">let </span>client = client.and_then(|ip| ip.<span class="number">0</span>).map(group)<span class="question-mark">?</span>;
+<a href=#148 id=148 data-nosnippet>148</a>        <span class="kw">match </span><span class="self">self</span>.cells.charge(client, units, Instant::now()) {
+<a href=#149 id=149 data-nosnippet>149</a>            Decision::Allow =&gt; <span class="prelude-val">None</span>,
+<a href=#150 id=150 data-nosnippet>150</a>            Decision::Deny(wait) =&gt; <span class="prelude-val">Some</span>(wait),
+<a href=#151 id=151 data-nosnippet>151</a>        }
+<a href=#152 id=152 data-nosnippet>152</a>    }
+<a href=#153 id=153 data-nosnippet>153</a>
+<a href=#154 id=154 data-nosnippet>154</a>    <span class="doccomment">/// Evaluates one request from `client` at time `now`.
+<a href=#155 id=155 data-nosnippet>155</a>    </span><span class="kw">fn </span>check(<span class="kw-2">&amp;</span><span class="self">self</span>, client: IpAddr, now: Instant) -&gt; Decision {
+<a href=#156 id=156 data-nosnippet>156</a>        <span class="self">self</span>.cells.check(client, now)
+<a href=#157 id=157 data-nosnippet>157</a>    }
+<a href=#158 id=158 data-nosnippet>158</a>}
+<a href=#159 id=159 data-nosnippet>159</a>
+<a href=#160 id=160 data-nosnippet>160</a><span class="doccomment">/// Groups IPv6 addresses by /64 block: a machine usually owns the whole block, and changing address within
+<a href=#161 id=161 data-nosnippet>161</a>/// the block does not count as a new client. An IPv4 address written as IPv6 (`::ffff:a.b.c.d`, when the
+<a href=#162 id=162 data-nosnippet>162</a>/// server listens on `[::]`) is treated as IPv4 - otherwise every IPv4 client would fall into the same
+<a href=#163 id=163 data-nosnippet>163</a>/// `::/64` block and one client would get the whole group blocked.
+<a href=#164 id=164 data-nosnippet>164</a></span><span class="kw">fn </span>group(address: IpAddr) -&gt; IpAddr {
+<a href=#165 id=165 data-nosnippet>165</a>    <span class="kw">match </span>address.to_canonical() {
+<a href=#166 id=166 data-nosnippet>166</a>        IpAddr::V6(v6) =&gt; {
+<a href=#167 id=167 data-nosnippet>167</a>            <span class="kw">let </span>segments = v6.segments();
+<a href=#168 id=168 data-nosnippet>168</a>            IpAddr::V6(Ipv6Addr::new(
+<a href=#169 id=169 data-nosnippet>169</a>                segments[<span class="number">0</span>],
+<a href=#170 id=170 data-nosnippet>170</a>                segments[<span class="number">1</span>],
+<a href=#171 id=171 data-nosnippet>171</a>                segments[<span class="number">2</span>],
+<a href=#172 id=172 data-nosnippet>172</a>                segments[<span class="number">3</span>],
+<a href=#173 id=173 data-nosnippet>173</a>                <span class="number">0</span>,
+<a href=#174 id=174 data-nosnippet>174</a>                <span class="number">0</span>,
+<a href=#175 id=175 data-nosnippet>175</a>                <span class="number">0</span>,
+<a href=#176 id=176 data-nosnippet>176</a>                <span class="number">0</span>,
+<a href=#177 id=177 data-nosnippet>177</a>            ))
+<a href=#178 id=178 data-nosnippet>178</a>        }
+<a href=#179 id=179 data-nosnippet>179</a>        v4 =&gt; v4,
+<a href=#180 id=180 data-nosnippet>180</a>    }
+<a href=#181 id=181 data-nosnippet>181</a>}
+<a href=#182 id=182 data-nosnippet>182</a>
+<a href=#183 id=183 data-nosnippet>183</a><span class="doccomment">/// The per-API-key limit: wraps the authenticator, counting one request each time an API key is
+<a href=#184 id=184 data-nosnippet>184</a>/// authenticated (REST's `Principal` extractor, MCP's authentication layer - once per request). A request
+<a href=#185 id=185 data-nosnippet>185</a>/// using a login session is not counted here (the per-address limit already applies).
+<a href=#186 id=186 data-nosnippet>186</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">struct </span>ApiKeyLimited {
+<a href=#187 id=187 data-nosnippet>187</a>    inner: Arc&lt;<span class="kw">dyn </span>Authenticator&gt;,
+<a href=#188 id=188 data-nosnippet>188</a>    counter: KeyCounter,
+<a href=#189 id=189 data-nosnippet>189</a>    policy: RateLimitPolicy,
+<a href=#190 id=190 data-nosnippet>190</a>}
+<a href=#191 id=191 data-nosnippet>191</a>
+<a href=#192 id=192 data-nosnippet>192</a><span class="doccomment">/// Where the per-API-key limit is counted.
+<a href=#193 id=193 data-nosnippet>193</a></span><span class="kw">enum </span>KeyCounter {
+<a href=#194 id=194 data-nosnippet>194</a>    <span class="doccomment">/// Each process counts separately.
+<a href=#195 id=195 data-nosnippet>195</a>    </span>Memory(Gcra&lt;Uuid&gt;),
+<a href=#196 id=196 data-nosnippet>196</a>    <span class="doccomment">/// Counted jointly through the database, in batches.
+<a href=#197 id=197 data-nosnippet>197</a>    </span>Database(<span class="kw">super</span>::rate_limit_store::SharedCounter),
+<a href=#198 id=198 data-nosnippet>198</a>}
+<a href=#199 id=199 data-nosnippet>199</a>
+<a href=#200 id=200 data-nosnippet>200</a><span class="kw">impl </span>ApiKeyLimited {
+<a href=#201 id=201 data-nosnippet>201</a>    <span class="doccomment">/// Wraps `inner` with the limit `limit`, counted in memory; when disabled (`per_minute = 0`) it returns
+<a href=#202 id=202 data-nosnippet>202</a>    /// `inner` unchanged.
+<a href=#203 id=203 data-nosnippet>203</a>    </span><span class="attr">#[cfg(test)]
+<a href=#204 id=204 data-nosnippet>204</a>    </span><span class="kw">fn </span>wrap(inner: Arc&lt;<span class="kw">dyn </span>Authenticator&gt;, limit: RateLimit) -&gt; Arc&lt;<span class="kw">dyn </span>Authenticator&gt; {
+<a href=#205 id=205 data-nosnippet>205</a>        <span class="self">Self</span>::wrap_in(inner, limit, <span class="prelude-val">None</span>)
+<a href=#206 id=206 data-nosnippet>206</a>    }
+<a href=#207 id=207 data-nosnippet>207</a>
+<a href=#208 id=208 data-nosnippet>208</a>    <span class="doccomment">/// Wraps `inner` with the limit `limit`; with a `registry` it counts jointly through the default
+<a href=#209 id=209 data-nosnippet>209</a>    /// tenant's database, otherwise in memory. When disabled (`per_minute = 0`) it returns `inner`
+<a href=#210 id=210 data-nosnippet>210</a>    /// unchanged.
+<a href=#211 id=211 data-nosnippet>211</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>wrap_in(
+<a href=#212 id=212 data-nosnippet>212</a>        inner: Arc&lt;<span class="kw">dyn </span>Authenticator&gt;,
+<a href=#213 id=213 data-nosnippet>213</a>        limit: RateLimit,
+<a href=#214 id=214 data-nosnippet>214</a>        registry: <span class="prelude-ty">Option</span>&lt;<span class="kw">crate</span>::tenancy::DatabaseRegistry&gt;,
+<a href=#215 id=215 data-nosnippet>215</a>    ) -&gt; Arc&lt;<span class="kw">dyn </span>Authenticator&gt; {
+<a href=#216 id=216 data-nosnippet>216</a>        <span class="kw">let </span>(counter, policy) = <span class="kw">match </span>registry {
+<a href=#217 id=217 data-nosnippet>217</a>            <span class="prelude-val">Some</span>(registry) =&gt; (
+<a href=#218 id=218 data-nosnippet>218</a>                <span class="kw">super</span>::rate_limit_store::SharedCounter::new(limit, registry)
+<a href=#219 id=219 data-nosnippet>219</a>                    .map(KeyCounter::Database),
+<a href=#220 id=220 data-nosnippet>220</a>                <span class="kw">super</span>::rate_limit_headers::window_policy(<span class="string">"api-key"</span>, limit),
+<a href=#221 id=221 data-nosnippet>221</a>            ),
+<a href=#222 id=222 data-nosnippet>222</a>            <span class="prelude-val">None </span>=&gt; (
+<a href=#223 id=223 data-nosnippet>223</a>                Gcra::new(limit).map(KeyCounter::Memory),
+<a href=#224 id=224 data-nosnippet>224</a>                <span class="kw">super</span>::rate_limit_headers::gcra_policy(<span class="string">"api-key"</span>, limit),
+<a href=#225 id=225 data-nosnippet>225</a>            ),
+<a href=#226 id=226 data-nosnippet>226</a>        };
+<a href=#227 id=227 data-nosnippet>227</a>        <span class="kw">match </span>counter {
+<a href=#228 id=228 data-nosnippet>228</a>            <span class="prelude-val">Some</span>(counter) =&gt; Arc::new(ApiKeyLimited { inner, counter, policy }),
+<a href=#229 id=229 data-nosnippet>229</a>            <span class="prelude-val">None </span>=&gt; inner,
+<a href=#230 id=230 data-nosnippet>230</a>        }
+<a href=#231 id=231 data-nosnippet>231</a>    }
+<a href=#232 id=232 data-nosnippet>232</a>}
+<a href=#233 id=233 data-nosnippet>233</a>
+<a href=#234 id=234 data-nosnippet>234</a><span class="attr">#[async_trait::async_trait]
+<a href=#235 id=235 data-nosnippet>235</a></span><span class="kw">impl </span>Authenticator <span class="kw">for </span>ApiKeyLimited {
+<a href=#236 id=236 data-nosnippet>236</a>    <span class="kw">async fn </span>authenticate(
+<a href=#237 id=237 data-nosnippet>237</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#238 id=238 data-nosnippet>238</a>        authorization: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>str&gt;,
+<a href=#239 id=239 data-nosnippet>239</a>        hint: <span class="kw-2">&amp;</span><span class="kw">crate</span>::tenancy::TenantHint,
+<a href=#240 id=240 data-nosnippet>240</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Principal, Error&gt; {
+<a href=#241 id=241 data-nosnippet>241</a>        <span class="kw">let </span>principal = <span class="self">self</span>.inner.authenticate(authorization, hint).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#242 id=242 data-nosnippet>242</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(key) = principal.credential_id() <span class="kw">else </span>{ <span class="kw">return </span><span class="prelude-val">Ok</span>(principal) };
+<a href=#243 id=243 data-nosnippet>243</a>        <span class="kw">let </span>decision = <span class="kw">match </span><span class="kw-2">&amp;</span><span class="self">self</span>.counter {
+<a href=#244 id=244 data-nosnippet>244</a>            KeyCounter::Memory(cells) =&gt; cells.check(key, Instant::now()),
+<a href=#245 id=245 data-nosnippet>245</a>            KeyCounter::Database(shared) =&gt; shared.check(principal.tenant_id(), key).<span class="kw">await</span>,
+<a href=#246 id=246 data-nosnippet>246</a>        };
+<a href=#247 id=247 data-nosnippet>247</a>        <span class="kw">if let </span>Decision::Deny(wait) = decision {
+<a href=#248 id=248 data-nosnippet>248</a>            <span class="macro">metrics::counter!</span>(<span class="string">"http_api_key_rate_limited_total"</span>).increment(<span class="number">1</span>);
+<a href=#249 id=249 data-nosnippet>249</a>            <span class="kw">let </span>seconds = wait.as_secs() + u64::from(wait.subsec_nanos() &gt; <span class="number">0</span>);
+<a href=#250 id=250 data-nosnippet>250</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(Error::too_many_requests(
+<a href=#251 id=251 data-nosnippet>251</a>                <span class="string">"rate_limited"</span>,
+<a href=#252 id=252 data-nosnippet>252</a>                <span class="string">"Too many requests with this API key. Wait {seconds} seconds, then retry; send \
+<a href=#253 id=253 data-nosnippet>253</a>                 requests more slowly to avoid this."</span>,
+<a href=#254 id=254 data-nosnippet>254</a>            )
+<a href=#255 id=255 data-nosnippet>255</a>            .with_param(<span class="string">"seconds"</span>, seconds)
+<a href=#256 id=256 data-nosnippet>256</a>            .with_retry_after(seconds)
+<a href=#257 id=257 data-nosnippet>257</a>            .with_rate_limit(<span class="self">self</span>.policy));
+<a href=#258 id=258 data-nosnippet>258</a>        }
+<a href=#259 id=259 data-nosnippet>259</a>        <span class="prelude-val">Ok</span>(principal)
+<a href=#260 id=260 data-nosnippet>260</a>    }
+<a href=#261 id=261 data-nosnippet>261</a>
+<a href=#262 id=262 data-nosnippet>262</a>    <span class="kw">async fn </span>enter(
+<a href=#263 id=263 data-nosnippet>263</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#264 id=264 data-nosnippet>264</a>        principal: <span class="kw-2">&amp;</span>Principal,
+<a href=#265 id=265 data-nosnippet>265</a>        target: <span class="kw-2">&amp;</span><span class="kw">crate</span>::tenancy::TenantContext,
+<a href=#266 id=266 data-nosnippet>266</a>        hint: <span class="kw-2">&amp;</span><span class="kw">crate</span>::tenancy::TenantHint,
+<a href=#267 id=267 data-nosnippet>267</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;Principal&gt;, Error&gt; {
+<a href=#268 id=268 data-nosnippet>268</a>        <span class="self">self</span>.inner.enter(principal, target, hint).<span class="kw">await
+<a href=#269 id=269 data-nosnippet>269</a>    </span>}
+<a href=#270 id=270 data-nosnippet>270</a>
+<a href=#271 id=271 data-nosnippet>271</a>    <span class="kw">fn </span>decides_entry(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+<a href=#272 id=272 data-nosnippet>272</a>        <span class="self">self</span>.inner.decides_entry()
+<a href=#273 id=273 data-nosnippet>273</a>    }
+<a href=#274 id=274 data-nosnippet>274</a>
+<a href=#275 id=275 data-nosnippet>275</a>    <span class="kw">async fn </span>principal_of(
+<a href=#276 id=276 data-nosnippet>276</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#277 id=277 data-nosnippet>277</a>        tenant: <span class="kw-2">&amp;</span><span class="kw">crate</span>::tenancy::TenantContext,
+<a href=#278 id=278 data-nosnippet>278</a>        user_id: uuid::Uuid,
+<a href=#279 id=279 data-nosnippet>279</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;Principal&gt;, Error&gt; {
+<a href=#280 id=280 data-nosnippet>280</a>        <span class="self">self</span>.inner.principal_of(tenant, user_id).<span class="kw">await
+<a href=#281 id=281 data-nosnippet>281</a>    </span>}
+<a href=#282 id=282 data-nosnippet>282</a>
+<a href=#283 id=283 data-nosnippet>283</a>    <span class="kw">async fn </span>acting_principal_of(
+<a href=#284 id=284 data-nosnippet>284</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#285 id=285 data-nosnippet>285</a>        tenant: <span class="kw-2">&amp;</span><span class="kw">crate</span>::tenancy::TenantContext,
+<a href=#286 id=286 data-nosnippet>286</a>        user_id: uuid::Uuid,
+<a href=#287 id=287 data-nosnippet>287</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;Principal&gt;, Error&gt; {
+<a href=#288 id=288 data-nosnippet>288</a>        <span class="self">self</span>.inner.acting_principal_of(tenant, user_id).<span class="kw">await
+<a href=#289 id=289 data-nosnippet>289</a>    </span>}
+<a href=#290 id=290 data-nosnippet>290</a>
+<a href=#291 id=291 data-nosnippet>291</a>    <span class="kw">async fn </span>credential_active(
+<a href=#292 id=292 data-nosnippet>292</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#293 id=293 data-nosnippet>293</a>        tenant: <span class="kw-2">&amp;</span><span class="kw">crate</span>::tenancy::TenantContext,
+<a href=#294 id=294 data-nosnippet>294</a>        credential: Uuid,
+<a href=#295 id=295 data-nosnippet>295</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;bool, Error&gt; {
+<a href=#296 id=296 data-nosnippet>296</a>        <span class="self">self</span>.inner.credential_active(tenant, credential).<span class="kw">await
+<a href=#297 id=297 data-nosnippet>297</a>    </span>}
+<a href=#298 id=298 data-nosnippet>298</a>
+<a href=#299 id=299 data-nosnippet>299</a>    <span class="kw">async fn </span>session_active(
+<a href=#300 id=300 data-nosnippet>300</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#301 id=301 data-nosnippet>301</a>        tenant: <span class="kw-2">&amp;</span><span class="kw">crate</span>::tenancy::TenantContext,
+<a href=#302 id=302 data-nosnippet>302</a>        user_id: Uuid,
+<a href=#303 id=303 data-nosnippet>303</a>        session: Uuid,
+<a href=#304 id=304 data-nosnippet>304</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;bool, Error&gt; {
+<a href=#305 id=305 data-nosnippet>305</a>        <span class="self">self</span>.inner.session_active(tenant, user_id, session).<span class="kw">await
+<a href=#306 id=306 data-nosnippet>306</a>    </span>}
+<a href=#307 id=307 data-nosnippet>307</a>
+<a href=#308 id=308 data-nosnippet>308</a>    <span class="kw">async fn </span>role_exists(
+<a href=#309 id=309 data-nosnippet>309</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#310 id=310 data-nosnippet>310</a>        tenant: <span class="kw-2">&amp;</span><span class="kw">crate</span>::tenancy::TenantContext,
+<a href=#311 id=311 data-nosnippet>311</a>        role: Uuid,
+<a href=#312 id=312 data-nosnippet>312</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;bool&gt;, Error&gt; {
+<a href=#313 id=313 data-nosnippet>313</a>        <span class="self">self</span>.inner.role_exists(tenant, role).<span class="kw">await
+<a href=#314 id=314 data-nosnippet>314</a>    </span>}
+<a href=#315 id=315 data-nosnippet>315</a>}
+<a href=#316 id=316 data-nosnippet>316</a>
+<a href=#317 id=317 data-nosnippet>317</a><span class="doccomment">/// The HTTP layer: rejects with 429 `rate_limited` and `Retry-After`; every counted response carries the
+<a href=#318 id=318 data-nosnippet>318</a>/// `RateLimit-Policy` / `RateLimit` headers of policy `address`.
+<a href=#319 id=319 data-nosnippet>319</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>limit(
+<a href=#320 id=320 data-nosnippet>320</a>    limiter: <span class="prelude-ty">Option</span>&lt;Arc&lt;RateLimiter&gt;&gt;,
+<a href=#321 id=321 data-nosnippet>321</a>    request: Request,
+<a href=#322 id=322 data-nosnippet>322</a>    next: Next,
+<a href=#323 id=323 data-nosnippet>323</a>) -&gt; Response {
+<a href=#324 id=324 data-nosnippet>324</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(limiter) = limiter <span class="kw">else </span>{
+<a href=#325 id=325 data-nosnippet>325</a>        <span class="kw">return </span>next.run(request).<span class="kw">await</span>;
+<a href=#326 id=326 data-nosnippet>326</a>    };
+<a href=#327 id=327 data-nosnippet>327</a>    <span class="comment">// Health check do hệ thống vận hành gọi liên tục: không đếm.
+<a href=#328 id=328 data-nosnippet>328</a>    </span><span class="kw">if </span>request.uri().path().starts_with(<span class="string">"/health/"</span>) {
+<a href=#329 id=329 data-nosnippet>329</a>        <span class="kw">return </span>next.run(request).<span class="kw">await</span>;
+<a href=#330 id=330 data-nosnippet>330</a>    }
+<a href=#331 id=331 data-nosnippet>331</a>    <span class="comment">// Địa chỉ do lớp `client::attach` giải (theo số proxy tin cậy). Không biết địa chỉ
+<a href=#332 id=332 data-nosnippet>332</a>    // client (vd request không đi qua socket) thì không giới hạn.
+<a href=#333 id=333 data-nosnippet>333</a>    </span><span class="kw">let </span><span class="prelude-val">Some</span>(client) = request.extensions().get::&lt;ClientIp&gt;().and_then(|ip| ip.<span class="number">0</span>).map(group) <span class="kw">else </span>{
+<a href=#334 id=334 data-nosnippet>334</a>        <span class="kw">return </span>next.run(request).<span class="kw">await</span>;
+<a href=#335 id=335 data-nosnippet>335</a>    };
+<a href=#336 id=336 data-nosnippet>336</a>    <span class="kw">if let </span>Decision::Deny(wait) = limiter.check(client, Instant::now()) {
+<a href=#337 id=337 data-nosnippet>337</a>        <span class="kw">return </span>refused(<span class="kw-2">&amp;</span>limiter, wait).into_response();
+<a href=#338 id=338 data-nosnippet>338</a>    }
+<a href=#339 id=339 data-nosnippet>339</a>    <span class="kw">let </span><span class="kw-2">mut </span>response = next.run(request).<span class="kw">await</span>;
+<a href=#340 id=340 data-nosnippet>340</a>    <span class="comment">// Request đã bị từ chối bên trong vì tính thêm (`refused`): lỗi đã mang mục `address` của nó.
+<a href=#341 id=341 data-nosnippet>341</a>    </span><span class="kw">let </span>reported =
+<a href=#342 id=342 data-nosnippet>342</a>        response.headers().get_all(<span class="kw">super</span>::rate_limit_headers::RATE_LIMIT).iter().any(|value| {
+<a href=#343 id=343 data-nosnippet>343</a>            value.as_bytes().starts_with(<span class="macro">format!</span>(<span class="string">"\"{}\""</span>, limiter.policy.name).as_bytes())
+<a href=#344 id=344 data-nosnippet>344</a>        });
+<a href=#345 id=345 data-nosnippet>345</a>    <span class="comment">// Bản nháp: tránh gửi ở 3xx (client có thể chần chừ không theo chuyển hướng). Trạng thái đọc SAU khi request
+<a href=#346 id=346 data-nosnippet>346</a>    // chạy, để gồm cả lượt tính thêm cho request nặng.
+<a href=#347 id=347 data-nosnippet>347</a>    </span><span class="kw">if </span>!reported
+<a href=#348 id=348 data-nosnippet>348</a>        &amp;&amp; !response.status().is_redirection()
+<a href=#349 id=349 data-nosnippet>349</a>        &amp;&amp; <span class="kw">let </span><span class="prelude-val">Some</span>((available, full)) = limiter.cells.remaining(client, Instant::now())
+<a href=#350 id=350 data-nosnippet>350</a>    {
+<a href=#351 id=351 data-nosnippet>351</a>        <span class="kw">let </span>seconds = full.as_secs() + u64::from(full.subsec_nanos() &gt; <span class="number">0</span>);
+<a href=#352 id=352 data-nosnippet>352</a>        <span class="kw">super</span>::rate_limit_headers::append(
+<a href=#353 id=353 data-nosnippet>353</a>            response.headers_mut(),
+<a href=#354 id=354 data-nosnippet>354</a>            limiter.policy,
+<a href=#355 id=355 data-nosnippet>355</a>            available,
+<a href=#356 id=356 data-nosnippet>356</a>            seconds,
+<a href=#357 id=357 data-nosnippet>357</a>        );
+<a href=#358 id=358 data-nosnippet>358</a>    }
+<a href=#359 id=359 data-nosnippet>359</a>    response
+<a href=#360 id=360 data-nosnippet>360</a>}
+<a href=#361 id=361 data-nosnippet>361</a>
+<a href=#362 id=362 data-nosnippet>362</a><span class="doccomment">/// The `429 rate_limited` error for a client that must wait `wait`.
+<a href=#363 id=363 data-nosnippet>363</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>refused(limiter: <span class="kw-2">&amp;</span>RateLimiter, wait: Duration) -&gt; Error {
+<a href=#364 id=364 data-nosnippet>364</a>    <span class="macro">metrics::counter!</span>(<span class="string">"http_rate_limited_total"</span>).increment(<span class="number">1</span>);
+<a href=#365 id=365 data-nosnippet>365</a>    <span class="comment">// Làm tròn lên: chờ đúng số giây báo thì chắc chắn được nhận.
+<a href=#366 id=366 data-nosnippet>366</a>    </span><span class="kw">let </span>seconds = wait.as_secs() + u64::from(wait.subsec_nanos() &gt; <span class="number">0</span>);
+<a href=#367 id=367 data-nosnippet>367</a>    Error::too_many_requests(
+<a href=#368 id=368 data-nosnippet>368</a>        <span class="string">"rate_limited"</span>,
+<a href=#369 id=369 data-nosnippet>369</a>        <span class="string">"Too many requests from your address. Wait {seconds} seconds, then retry; send \
+<a href=#370 id=370 data-nosnippet>370</a>         requests more slowly to avoid this."</span>,
+<a href=#371 id=371 data-nosnippet>371</a>    )
+<a href=#372 id=372 data-nosnippet>372</a>    .with_param(<span class="string">"seconds"</span>, seconds)
+<a href=#373 id=373 data-nosnippet>373</a>    .with_retry_after(seconds)
+<a href=#374 id=374 data-nosnippet>374</a>    .with_rate_limit(limiter.policy)
+<a href=#375 id=375 data-nosnippet>375</a>}
+<a href=#376 id=376 data-nosnippet>376</a>
+<a href=#377 id=377 data-nosnippet>377</a><span class="attr">#[cfg(test)]
+<a href=#378 id=378 data-nosnippet>378</a></span><span class="kw">mod </span>tests {
+<a href=#379 id=379 data-nosnippet>379</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
+<a href=#380 id=380 data-nosnippet>380</a>
+<a href=#381 id=381 data-nosnippet>381</a>    <span class="kw">fn </span>limiter(per_minute: u32, burst: u32) -&gt; RateLimiter {
+<a href=#382 id=382 data-nosnippet>382</a>        RateLimiter::new(RateLimit { per_minute, burst }).unwrap()
+<a href=#383 id=383 data-nosnippet>383</a>    }
+<a href=#384 id=384 data-nosnippet>384</a>
+<a href=#385 id=385 data-nosnippet>385</a>    <span class="kw">fn </span>ip(text: <span class="kw-2">&amp;</span>str) -&gt; IpAddr {
+<a href=#386 id=386 data-nosnippet>386</a>        text.parse().unwrap()
+<a href=#387 id=387 data-nosnippet>387</a>    }
+<a href=#388 id=388 data-nosnippet>388</a>
+<a href=#389 id=389 data-nosnippet>389</a>    <span class="doccomment">/// A fake authenticator: the token is the API key's ID (or `session` for a login session).
+<a href=#390 id=390 data-nosnippet>390</a>    </span><span class="kw">struct </span>Keys;
+<a href=#391 id=391 data-nosnippet>391</a>
+<a href=#392 id=392 data-nosnippet>392</a>    <span class="attr">#[async_trait::async_trait]
+<a href=#393 id=393 data-nosnippet>393</a>    </span><span class="kw">impl </span>Authenticator <span class="kw">for </span>Keys {
+<a href=#394 id=394 data-nosnippet>394</a>        <span class="kw">async fn </span>authenticate(
+<a href=#395 id=395 data-nosnippet>395</a>            <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#396 id=396 data-nosnippet>396</a>            authorization: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>str&gt;,
+<a href=#397 id=397 data-nosnippet>397</a>            <span class="kw">_</span>: <span class="kw-2">&amp;</span><span class="kw">crate</span>::tenancy::TenantHint,
+<a href=#398 id=398 data-nosnippet>398</a>        ) -&gt; <span class="prelude-ty">Result</span>&lt;Principal, Error&gt; {
+<a href=#399 id=399 data-nosnippet>399</a>            <span class="kw">let </span>principal = Principal::new(Uuid::from_u128(<span class="number">1</span>), Vec::&lt;String&gt;::new());
+<a href=#400 id=400 data-nosnippet>400</a>            <span class="prelude-val">Ok</span>(<span class="kw">match </span>authorization {
+<a href=#401 id=401 data-nosnippet>401</a>                <span class="prelude-val">Some</span>(<span class="string">"session"</span>) | <span class="prelude-val">None </span>=&gt; principal,
+<a href=#402 id=402 data-nosnippet>402</a>                <span class="prelude-val">Some</span>(key) =&gt; principal.via_api_key(key.parse().map_err(Error::internal)<span class="question-mark">?</span>),
+<a href=#403 id=403 data-nosnippet>403</a>            })
+<a href=#404 id=404 data-nosnippet>404</a>        }
+<a href=#405 id=405 data-nosnippet>405</a>    }
+<a href=#406 id=406 data-nosnippet>406</a>
+<a href=#407 id=407 data-nosnippet>407</a>    <span class="attr">#[tokio::test]
+<a href=#408 id=408 data-nosnippet>408</a>    </span><span class="kw">async fn </span>api_key_dem_rieng_tung_key_phien_dang_nhap_khong_dem() {
+<a href=#409 id=409 data-nosnippet>409</a>        <span class="kw">let </span>limited = ApiKeyLimited::wrap(Arc::new(Keys), RateLimit { per_minute: <span class="number">60</span>, burst: <span class="number">2 </span>});
+<a href=#410 id=410 data-nosnippet>410</a>        <span class="kw">let </span>(a, b) = (Uuid::from_u128(<span class="number">10</span>).to_string(), Uuid::from_u128(<span class="number">11</span>).to_string());
+<a href=#411 id=411 data-nosnippet>411</a>        <span class="kw">for _ in </span><span class="number">0</span>..<span class="number">2 </span>{
+<a href=#412 id=412 data-nosnippet>412</a>            limited.authenticate(<span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>a), <span class="kw-2">&amp;</span><span class="kw">crate</span>::tenancy::TenantHint::none()).<span class="kw">await</span>.unwrap();
+<a href=#413 id=413 data-nosnippet>413</a>        }
+<a href=#414 id=414 data-nosnippet>414</a>        <span class="kw">let </span>error =
+<a href=#415 id=415 data-nosnippet>415</a>            limited.authenticate(<span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>a), <span class="kw-2">&amp;</span><span class="kw">crate</span>::tenancy::TenantHint::none()).<span class="kw">await</span>.unwrap_err();
+<a href=#416 id=416 data-nosnippet>416</a>        <span class="macro">assert_eq!</span>((error.code(), error.retry_after()), (<span class="string">"rate_limited"</span>, <span class="prelude-val">Some</span>(<span class="number">1</span>)));
+<a href=#417 id=417 data-nosnippet>417</a>        <span class="kw">let </span>policy = RateLimitPolicy { name: <span class="string">"api-key"</span>, quota: <span class="number">2</span>, window: <span class="number">2 </span>};
+<a href=#418 id=418 data-nosnippet>418</a>        <span class="macro">assert_eq!</span>(error.rate_limit(), <span class="prelude-val">Some</span>(policy));
+<a href=#419 id=419 data-nosnippet>419</a>        <span class="comment">// Key khác vẫn chạy; phiên đăng nhập không bị đếm.
+<a href=#420 id=420 data-nosnippet>420</a>        </span>limited.authenticate(<span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>b), <span class="kw-2">&amp;</span><span class="kw">crate</span>::tenancy::TenantHint::none()).<span class="kw">await</span>.unwrap();
+<a href=#421 id=421 data-nosnippet>421</a>        <span class="kw">for _ in </span><span class="number">0</span>..<span class="number">5 </span>{
+<a href=#422 id=422 data-nosnippet>422</a>            limited
+<a href=#423 id=423 data-nosnippet>423</a>                .authenticate(<span class="prelude-val">Some</span>(<span class="string">"session"</span>), <span class="kw-2">&amp;</span><span class="kw">crate</span>::tenancy::TenantHint::none())
+<a href=#424 id=424 data-nosnippet>424</a>                .<span class="kw">await
+<a href=#425 id=425 data-nosnippet>425</a>                </span>.unwrap();
+<a href=#426 id=426 data-nosnippet>426</a>        }
+<a href=#427 id=427 data-nosnippet>427</a>        <span class="comment">// Tắt: trả nguyên bộ xác thực.
+<a href=#428 id=428 data-nosnippet>428</a>        </span><span class="kw">let </span>off = ApiKeyLimited::wrap(Arc::new(Keys), RateLimit { per_minute: <span class="number">0</span>, burst: <span class="number">1 </span>});
+<a href=#429 id=429 data-nosnippet>429</a>        <span class="kw">for _ in </span><span class="number">0</span>..<span class="number">5 </span>{
+<a href=#430 id=430 data-nosnippet>430</a>            off.authenticate(<span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>a), <span class="kw-2">&amp;</span><span class="kw">crate</span>::tenancy::TenantHint::none()).<span class="kw">await</span>.unwrap();
+<a href=#431 id=431 data-nosnippet>431</a>        }
+<a href=#432 id=432 data-nosnippet>432</a>    }
+<a href=#433 id=433 data-nosnippet>433</a>
+<a href=#434 id=434 data-nosnippet>434</a>    <span class="doccomment">/// A fake authenticator whose standing principal (`principal_of`) and acting principal
+<a href=#435 id=435 data-nosnippet>435</a>    /// (`acting_principal_of`) differ, to tell which one a wrapper forwards.
+<a href=#436 id=436 data-nosnippet>436</a>    </span><span class="kw">struct </span>TwoFaces;
+<a href=#437 id=437 data-nosnippet>437</a>
+<a href=#438 id=438 data-nosnippet>438</a>    <span class="attr">#[async_trait::async_trait]
+<a href=#439 id=439 data-nosnippet>439</a>    </span><span class="kw">impl </span>Authenticator <span class="kw">for </span>TwoFaces {
+<a href=#440 id=440 data-nosnippet>440</a>        <span class="kw">async fn </span>authenticate(
+<a href=#441 id=441 data-nosnippet>441</a>            <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#442 id=442 data-nosnippet>442</a>            <span class="kw">_</span>: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>str&gt;,
+<a href=#443 id=443 data-nosnippet>443</a>            <span class="kw">_</span>: <span class="kw-2">&amp;</span><span class="kw">crate</span>::tenancy::TenantHint,
+<a href=#444 id=444 data-nosnippet>444</a>        ) -&gt; <span class="prelude-ty">Result</span>&lt;Principal, Error&gt; {
+<a href=#445 id=445 data-nosnippet>445</a>            <span class="prelude-val">Ok</span>(Principal::new(Uuid::from_u128(<span class="number">1</span>), Vec::&lt;String&gt;::new()))
+<a href=#446 id=446 data-nosnippet>446</a>        }
+<a href=#447 id=447 data-nosnippet>447</a>
+<a href=#448 id=448 data-nosnippet>448</a>        <span class="kw">async fn </span>principal_of(
+<a href=#449 id=449 data-nosnippet>449</a>            <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#450 id=450 data-nosnippet>450</a>            <span class="kw">_</span>: <span class="kw-2">&amp;</span><span class="kw">crate</span>::tenancy::TenantContext,
+<a href=#451 id=451 data-nosnippet>451</a>            user_id: Uuid,
+<a href=#452 id=452 data-nosnippet>452</a>        ) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;Principal&gt;, Error&gt; {
+<a href=#453 id=453 data-nosnippet>453</a>            <span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>(Principal::new(user_id, [<span class="string">"standing"</span>.to_owned()])))
+<a href=#454 id=454 data-nosnippet>454</a>        }
+<a href=#455 id=455 data-nosnippet>455</a>
+<a href=#456 id=456 data-nosnippet>456</a>        <span class="kw">async fn </span>acting_principal_of(
+<a href=#457 id=457 data-nosnippet>457</a>            <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#458 id=458 data-nosnippet>458</a>            <span class="kw">_</span>: <span class="kw-2">&amp;</span><span class="kw">crate</span>::tenancy::TenantContext,
+<a href=#459 id=459 data-nosnippet>459</a>            user_id: Uuid,
+<a href=#460 id=460 data-nosnippet>460</a>        ) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;Principal&gt;, Error&gt; {
+<a href=#461 id=461 data-nosnippet>461</a>            <span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>(Principal::new(user_id, [<span class="string">"acting"</span>.to_owned()])))
+<a href=#462 id=462 data-nosnippet>462</a>        }
+<a href=#463 id=463 data-nosnippet>463</a>
+<a href=#464 id=464 data-nosnippet>464</a>        <span class="kw">async fn </span>credential_active(
+<a href=#465 id=465 data-nosnippet>465</a>            <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#466 id=466 data-nosnippet>466</a>            <span class="kw">_</span>: <span class="kw-2">&amp;</span><span class="kw">crate</span>::tenancy::TenantContext,
+<a href=#467 id=467 data-nosnippet>467</a>            <span class="kw">_</span>: Uuid,
+<a href=#468 id=468 data-nosnippet>468</a>        ) -&gt; <span class="prelude-ty">Result</span>&lt;bool, Error&gt; {
+<a href=#469 id=469 data-nosnippet>469</a>            <span class="prelude-val">Ok</span>(<span class="bool-val">true</span>)
+<a href=#470 id=470 data-nosnippet>470</a>        }
+<a href=#471 id=471 data-nosnippet>471</a>
+<a href=#472 id=472 data-nosnippet>472</a>        <span class="kw">async fn </span>session_active(
+<a href=#473 id=473 data-nosnippet>473</a>            <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#474 id=474 data-nosnippet>474</a>            <span class="kw">_</span>: <span class="kw-2">&amp;</span><span class="kw">crate</span>::tenancy::TenantContext,
+<a href=#475 id=475 data-nosnippet>475</a>            <span class="kw">_</span>: Uuid,
+<a href=#476 id=476 data-nosnippet>476</a>            <span class="kw">_</span>: Uuid,
+<a href=#477 id=477 data-nosnippet>477</a>        ) -&gt; <span class="prelude-ty">Result</span>&lt;bool, Error&gt; {
+<a href=#478 id=478 data-nosnippet>478</a>            <span class="prelude-val">Ok</span>(<span class="bool-val">true</span>)
+<a href=#479 id=479 data-nosnippet>479</a>        }
+<a href=#480 id=480 data-nosnippet>480</a>    }
+<a href=#481 id=481 data-nosnippet>481</a>
+<a href=#482 id=482 data-nosnippet>482</a>    <span class="comment">// Lớp giới hạn API key bọc ngoài bộ xác thực thật: nó phải chuyển `acting_principal_of` vào trong,
+<a href=#483 id=483 data-nosnippet>483</a>    // không rơi về mặc định của trait (gọi `principal_of`) — nếu không, luật tự động chạy ngoài khung giờ
+<a href=#484 id=484 data-nosnippet>484</a>    // của membership vẫn mang đủ quyền.
+<a href=#485 id=485 data-nosnippet>485</a>    </span><span class="attr">#[tokio::test]
+<a href=#486 id=486 data-nosnippet>486</a>    </span><span class="kw">async fn </span>api_key_limited_chuyen_tiep_acting_principal_of() {
+<a href=#487 id=487 data-nosnippet>487</a>        <span class="kw">use </span><span class="kw">crate</span>::database::Database;
+<a href=#488 id=488 data-nosnippet>488</a>        <span class="kw">use </span><span class="kw">crate</span>::tenancy::{MAIN_PLACEMENT, TenantContext, TenantId, TenantStatus};
+<a href=#489 id=489 data-nosnippet>489</a>        <span class="kw">let </span>tenant = TenantContext::new(
+<a href=#490 id=490 data-nosnippet>490</a>            TenantId::from_uuid(Uuid::now_v7()),
+<a href=#491 id=491 data-nosnippet>491</a>            <span class="string">"acme"</span>,
+<a href=#492 id=492 data-nosnippet>492</a>            <span class="string">"Acme"</span>,
+<a href=#493 id=493 data-nosnippet>493</a>            TenantStatus::Active,
+<a href=#494 id=494 data-nosnippet>494</a>            MAIN_PLACEMENT,
+<a href=#495 id=495 data-nosnippet>495</a>            Database::detached(),
+<a href=#496 id=496 data-nosnippet>496</a>        );
+<a href=#497 id=497 data-nosnippet>497</a>        <span class="kw">let </span>limited =
+<a href=#498 id=498 data-nosnippet>498</a>            ApiKeyLimited::wrap(Arc::new(TwoFaces), RateLimit { per_minute: <span class="number">60</span>, burst: <span class="number">2 </span>});
+<a href=#499 id=499 data-nosnippet>499</a>        <span class="kw">let </span>user = Uuid::from_u128(<span class="number">7</span>);
+<a href=#500 id=500 data-nosnippet>500</a>        <span class="kw">let </span>acting = limited.acting_principal_of(<span class="kw-2">&amp;</span>tenant, user).<span class="kw">await</span>.unwrap().unwrap();
+<a href=#501 id=501 data-nosnippet>501</a>        <span class="macro">assert_eq!</span>(acting.permissions(), [<span class="string">"acting"</span>]);
+<a href=#502 id=502 data-nosnippet>502</a>        <span class="kw">let </span>standing = limited.principal_of(<span class="kw-2">&amp;</span>tenant, user).<span class="kw">await</span>.unwrap().unwrap();
+<a href=#503 id=503 data-nosnippet>503</a>        <span class="macro">assert_eq!</span>(standing.permissions(), [<span class="string">"standing"</span>]);
+<a href=#504 id=504 data-nosnippet>504</a>        <span class="comment">// Mặc định của trait là `false` (đóng): lớp bọc không chuyển tiếp thì mọi job bắt đầu bằng key / phiên
+<a href=#505 id=505 data-nosnippet>505</a>        // bị từ chối dù key, phiên còn sống.
+<a href=#506 id=506 data-nosnippet>506</a>        </span><span class="macro">assert!</span>(limited.credential_active(<span class="kw-2">&amp;</span>tenant, user).<span class="kw">await</span>.unwrap());
+<a href=#507 id=507 data-nosnippet>507</a>        <span class="macro">assert!</span>(limited.session_active(<span class="kw-2">&amp;</span>tenant, user, user).<span class="kw">await</span>.unwrap());
+<a href=#508 id=508 data-nosnippet>508</a>    }
+<a href=#509 id=509 data-nosnippet>509</a>
+<a href=#510 id=510 data-nosnippet>510</a>    <span class="attr">#[test]
+<a href=#511 id=511 data-nosnippet>511</a>    </span><span class="kw">fn </span>tinh_them_luot_cho_request_nang() {
+<a href=#512 id=512 data-nosnippet>512</a>        <span class="comment">// 600/phút, burst 60: mỗi lần tính thêm 19 lượt; ba lần liền được, lần thứ tư phải chờ.
+<a href=#513 id=513 data-nosnippet>513</a>        </span><span class="kw">let </span>limiter = limiter(<span class="number">600</span>, <span class="number">60</span>);
+<a href=#514 id=514 data-nosnippet>514</a>        <span class="kw">let </span>client = ip(<span class="string">"203.0.113.9"</span>);
+<a href=#515 id=515 data-nosnippet>515</a>        <span class="kw">let </span>now = Instant::now();
+<a href=#516 id=516 data-nosnippet>516</a>        <span class="kw">for _ in </span><span class="number">0</span>..<span class="number">3 </span>{
+<a href=#517 id=517 data-nosnippet>517</a>            <span class="macro">assert_eq!</span>(limiter.check(client, now), Decision::Allow);
+<a href=#518 id=518 data-nosnippet>518</a>            <span class="macro">assert_eq!</span>(limiter.cells.charge(client, <span class="number">19</span>, now), Decision::Allow);
+<a href=#519 id=519 data-nosnippet>519</a>        }
+<a href=#520 id=520 data-nosnippet>520</a>        <span class="comment">// Lần thứ tư bị chặn (ở lớp ngoài hay lúc tính thêm).
+<a href=#521 id=521 data-nosnippet>521</a>        </span><span class="kw">let </span>fourth = <span class="kw">match </span>limiter.check(client, now) {
+<a href=#522 id=522 data-nosnippet>522</a>            Decision::Allow =&gt; limiter.cells.charge(client, <span class="number">19</span>, now),
+<a href=#523 id=523 data-nosnippet>523</a>            denied =&gt; denied,
+<a href=#524 id=524 data-nosnippet>524</a>        };
+<a href=#525 id=525 data-nosnippet>525</a>        <span class="macro">assert!</span>(<span class="macro">matches!</span>(fourth, Decision::Deny(<span class="kw">_</span>)));
+<a href=#526 id=526 data-nosnippet>526</a>        <span class="comment">// Một phút sau: đủ chỗ cho ~30 lần nặng mỗi phút (600 / 20), tức lại được.
+<a href=#527 id=527 data-nosnippet>527</a>        </span><span class="kw">let </span>later = now + Duration::from_secs(<span class="number">60</span>);
+<a href=#528 id=528 data-nosnippet>528</a>        <span class="macro">assert_eq!</span>(limiter.check(client, later), Decision::Allow);
+<a href=#529 id=529 data-nosnippet>529</a>        <span class="macro">assert_eq!</span>(limiter.cells.charge(client, <span class="number">19</span>, later), Decision::Allow);
+<a href=#530 id=530 data-nosnippet>530</a>    }
+<a href=#531 id=531 data-nosnippet>531</a>
+<a href=#532 id=532 data-nosnippet>532</a>    <span class="attr">#[test]
+<a href=#533 id=533 data-nosnippet>533</a>    </span><span class="kw">fn </span>tat_thi_khong_co_bo_gioi_han() {
+<a href=#534 id=534 data-nosnippet>534</a>        <span class="macro">assert!</span>(RateLimiter::new(RateLimit { per_minute: <span class="number">0</span>, burst: <span class="number">10 </span>}).is_none());
+<a href=#535 id=535 data-nosnippet>535</a>    }
+<a href=#536 id=536 data-nosnippet>536</a>
+<a href=#537 id=537 data-nosnippet>537</a>    <span class="attr">#[test]
+<a href=#538 id=538 data-nosnippet>538</a>    </span><span class="kw">fn </span>cho_gui_don_toi_burst_roi_theo_toc_do() {
+<a href=#539 id=539 data-nosnippet>539</a>        <span class="comment">// 60 request/phút = 1 request/giây, gửi dồn được 3.
+<a href=#540 id=540 data-nosnippet>540</a>        </span><span class="kw">let </span>limiter = limiter(<span class="number">60</span>, <span class="number">3</span>);
+<a href=#541 id=541 data-nosnippet>541</a>        <span class="kw">let </span>start = Instant::now();
+<a href=#542 id=542 data-nosnippet>542</a>        <span class="kw">let </span>client = ip(<span class="string">"203.0.113.7"</span>);
+<a href=#543 id=543 data-nosnippet>543</a>
+<a href=#544 id=544 data-nosnippet>544</a>        <span class="kw">for _ in </span><span class="number">0</span>..<span class="number">3 </span>{
+<a href=#545 id=545 data-nosnippet>545</a>            <span class="macro">assert_eq!</span>(limiter.check(client, start), Decision::Allow);
+<a href=#546 id=546 data-nosnippet>546</a>        }
+<a href=#547 id=547 data-nosnippet>547</a>        <span class="macro">assert_eq!</span>(limiter.check(client, start), Decision::Deny(Duration::from_secs(<span class="number">1</span>)));
+<a href=#548 id=548 data-nosnippet>548</a>        <span class="comment">// Một giây sau có thêm đúng một lượt.
+<a href=#549 id=549 data-nosnippet>549</a>        </span><span class="kw">let </span>later = start + Duration::from_secs(<span class="number">1</span>);
+<a href=#550 id=550 data-nosnippet>550</a>        <span class="macro">assert_eq!</span>(limiter.check(client, later), Decision::Allow);
+<a href=#551 id=551 data-nosnippet>551</a>        <span class="macro">assert!</span>(<span class="macro">matches!</span>(limiter.check(client, later), Decision::Deny(<span class="kw">_</span>)));
+<a href=#552 id=552 data-nosnippet>552</a>        <span class="comment">// Client khác không bị ảnh hưởng.
+<a href=#553 id=553 data-nosnippet>553</a>        </span><span class="macro">assert_eq!</span>(limiter.check(ip(<span class="string">"203.0.113.8"</span>), start), Decision::Allow);
+<a href=#554 id=554 data-nosnippet>554</a>    }
+<a href=#555 id=555 data-nosnippet>555</a>
+<a href=#556 id=556 data-nosnippet>556</a>    <span class="attr">#[test]
+<a href=#557 id=557 data-nosnippet>557</a>    </span><span class="kw">fn </span>con_lai_bao_nhieu_va_bao_lau_thi_day_lai() {
+<a href=#558 id=558 data-nosnippet>558</a>        <span class="comment">// 60 request/phút, dồn 3: sau request đầu còn 2, đầy lại sau 1 giây.
+<a href=#559 id=559 data-nosnippet>559</a>        </span><span class="kw">let </span>limiter = limiter(<span class="number">60</span>, <span class="number">3</span>);
+<a href=#560 id=560 data-nosnippet>560</a>        <span class="kw">let </span>start = Instant::now();
+<a href=#561 id=561 data-nosnippet>561</a>        <span class="kw">let </span>client = ip(<span class="string">"203.0.113.9"</span>);
+<a href=#562 id=562 data-nosnippet>562</a>        <span class="kw">let </span>after = |expected: (u32, u64)| {
+<a href=#563 id=563 data-nosnippet>563</a>            <span class="macro">assert_eq!</span>(limiter.check(client, start), Decision::Allow);
+<a href=#564 id=564 data-nosnippet>564</a>            <span class="kw">let </span>(available, seconds) = expected;
+<a href=#565 id=565 data-nosnippet>565</a>            <span class="macro">assert_eq!</span>(
+<a href=#566 id=566 data-nosnippet>566</a>                limiter.cells.remaining(client, start),
+<a href=#567 id=567 data-nosnippet>567</a>                <span class="prelude-val">Some</span>((available, Duration::from_secs(seconds)))
+<a href=#568 id=568 data-nosnippet>568</a>            );
+<a href=#569 id=569 data-nosnippet>569</a>        };
+<a href=#570 id=570 data-nosnippet>570</a>        after((<span class="number">2</span>, <span class="number">1</span>));
+<a href=#571 id=571 data-nosnippet>571</a>        after((<span class="number">1</span>, <span class="number">2</span>));
+<a href=#572 id=572 data-nosnippet>572</a>        <span class="comment">// Hết lượt: báo bao lâu nữa request kế được nhận.
+<a href=#573 id=573 data-nosnippet>573</a>        </span>after((<span class="number">0</span>, <span class="number">1</span>));
+<a href=#574 id=574 data-nosnippet>574</a>        <span class="macro">assert_eq!</span>(limiter.check(client, start), Decision::Deny(Duration::from_secs(<span class="number">1</span>)));
+<a href=#575 id=575 data-nosnippet>575</a>        <span class="comment">// Request nặng tính thêm: trạng thái đọc sau đó gồm cả lượt tính thêm.
+<a href=#576 id=576 data-nosnippet>576</a>        </span><span class="kw">let </span>other = ip(<span class="string">"203.0.113.10"</span>);
+<a href=#577 id=577 data-nosnippet>577</a>        <span class="macro">assert_eq!</span>(limiter.check(other, start), Decision::Allow);
+<a href=#578 id=578 data-nosnippet>578</a>        <span class="macro">assert_eq!</span>(limiter.cells.charge(other, <span class="number">1</span>, start), Decision::Allow);
+<a href=#579 id=579 data-nosnippet>579</a>        <span class="macro">assert_eq!</span>(limiter.cells.remaining(other, start), <span class="prelude-val">Some</span>((<span class="number">1</span>, Duration::from_secs(<span class="number">2</span>))));
+<a href=#580 id=580 data-nosnippet>580</a>        <span class="macro">assert_eq!</span>(limiter.policy, RateLimitPolicy { name: <span class="string">"address"</span>, quota: <span class="number">3</span>, window: <span class="number">3 </span>});
+<a href=#581 id=581 data-nosnippet>581</a>    }
+<a href=#582 id=582 data-nosnippet>582</a>
+<a href=#583 id=583 data-nosnippet>583</a>    <span class="attr">#[test]
+<a href=#584 id=584 data-nosnippet>584</a>    </span><span class="kw">fn </span>ipv6_cung_khoi_64_tinh_la_mot_client() {
+<a href=#585 id=585 data-nosnippet>585</a>        <span class="macro">assert_eq!</span>(group(ip(<span class="string">"2001:db8:1:2:aaaa::1"</span>)), group(ip(<span class="string">"2001:db8:1:2:bbbb::9"</span>)));
+<a href=#586 id=586 data-nosnippet>586</a>        <span class="macro">assert_ne!</span>(group(ip(<span class="string">"2001:db8:1:2::1"</span>)), group(ip(<span class="string">"2001:db8:1:3::1"</span>)));
+<a href=#587 id=587 data-nosnippet>587</a>        <span class="macro">assert_eq!</span>(group(ip(<span class="string">"192.0.2.1"</span>)), ip(<span class="string">"192.0.2.1"</span>));
+<a href=#588 id=588 data-nosnippet>588</a>        <span class="comment">// IPv4 viết dạng IPv6: mỗi địa chỉ IPv4 vẫn là một client.
+<a href=#589 id=589 data-nosnippet>589</a>        </span><span class="macro">assert_eq!</span>(group(ip(<span class="string">"::ffff:192.0.2.1"</span>)), ip(<span class="string">"192.0.2.1"</span>));
+<a href=#590 id=590 data-nosnippet>590</a>        <span class="macro">assert_ne!</span>(group(ip(<span class="string">"::ffff:192.0.2.1"</span>)), group(ip(<span class="string">"::ffff:192.0.2.2"</span>)));
+<a href=#591 id=591 data-nosnippet>591</a>    }
+<a href=#592 id=592 data-nosnippet>592</a>
+<a href=#593 id=593 data-nosnippet>593</a>    <span class="attr">#[test]
+<a href=#594 id=594 data-nosnippet>594</a>    </span><span class="kw">fn </span>client_nguoi_duoc_don_khoi_bang() {
+<a href=#595 id=595 data-nosnippet>595</a>        <span class="kw">let </span>limiter = limiter(<span class="number">60</span>, <span class="number">1</span>);
+<a href=#596 id=596 data-nosnippet>596</a>        <span class="kw">let </span>start = Instant::now();
+<a href=#597 id=597 data-nosnippet>597</a>        limiter.check(ip(<span class="string">"192.0.2.1"</span>), start);
+<a href=#598 id=598 data-nosnippet>598</a>        <span class="comment">// Lần dọn chạy ở request thứ PRUNE_EVERY + 1, lúc client cũ đã nguội.
+<a href=#599 id=599 data-nosnippet>599</a>        </span>limiter.cells.requests.store(PRUNE_EVERY, Ordering::Relaxed);
+<a href=#600 id=600 data-nosnippet>600</a>
+<a href=#601 id=601 data-nosnippet>601</a>        limiter.check(ip(<span class="string">"192.0.2.2"</span>), start + Duration::from_secs(<span class="number">5</span>));
+<a href=#602 id=602 data-nosnippet>602</a>
+<a href=#603 id=603 data-nosnippet>603</a>        <span class="kw">let </span>clients = limiter.cells.clients.lock().unwrap();
+<a href=#604 id=604 data-nosnippet>604</a>        <span class="macro">assert!</span>(!clients.contains_key(<span class="kw-2">&amp;</span>ip(<span class="string">"192.0.2.1"</span>)));
+<a href=#605 id=605 data-nosnippet>605</a>        <span class="macro">assert!</span>(clients.contains_key(<span class="kw-2">&amp;</span>ip(<span class="string">"192.0.2.2"</span>)));
+<a href=#606 id=606 data-nosnippet>606</a>    }
+<a href=#607 id=607 data-nosnippet>607</a>}
+</code></pre></div></section></main></body></html>

@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Features and modules - Autoxide documentation v0.5.0</title>
+        <title>Features and modules - Autoxide documentation v0.6.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-6e455604.js";
+            window.path_to_searchindex_js = "../searchindex-22a5d30b.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-45bb1520.js"></script>
+        <script src="../toc-22e60d72.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.5.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.6.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -179,7 +179,7 @@
                     <main>
                         <h1 id="features-and-modules"><a class="header" href="#features-and-modules">Features and modules</a></h1>
 <p>The one list of what Autoxide contains. Endpoints, fields and permissions: the OpenAPI document
-(<code>/api/v1/openapi.json</code>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.5.0/docs/openapi.json"><code>openapi.json</code></a>); settings: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.5.0/docs/config.json"><code>config.json</code></a> and
+(<code>/api/v1/openapi.json</code>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.6.0/docs/openapi.json"><code>openapi.json</code></a>); settings: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.6.0/docs/config.json"><code>config.json</code></a> and
 <a href="OPERATIONS.html#settings-worth-knowing"><code>OPERATIONS.md</code></a>.</p>
 <h2 id="core"><a class="header" href="#core">Core</a></h2>
 <p>The kernel, always present. No business concepts: catalog, orders, posts, payments, e-invoices… belong to modules of
@@ -197,7 +197,7 @@ contracts themselves. The core keeps the general ones (mail, SMS, push, file sto
 <tr><td>Agents</td><td>MCP endpoint at <code>/mcp</code> (tools, resources, prompts, OAuth sign-in), <code>/llms.txt</code>; GraphQL at <code>/api/v1/graphql</code> projected from the REST API; real-time events (SSE)</td><td><a href="guides/mcp.html">MCP</a>, <a href="guides/graphql.html">GraphQL</a>, <a href="guides/realtime-events.html">events</a></td></tr>
 <tr><td>Background</td><td>Job queue and schedules in the database (no Redis), retries with backoff, failed jobs kept (<code>autoxide jobs</code>); events through an outbox; API and worker processes (<code>AUTOXIDE_PROCESS_ROLE</code>)</td><td><a href="RUNBOOK.html"><code>RUNBOOK.md</code></a></td></tr>
 <tr><td>Operations</td><td>Health checks, logs, metrics, OTLP traces, <code>autoxide doctor</code>, backup and restore (scheduled, encrypted, point-in-time), <code>autoxide upgrade</code></td><td><a href="DEPLOY.html"><code>DEPLOY.md</code></a>, <a href="OPERATIONS.html"><code>OPERATIONS.md</code></a>, <a href="RUNBOOK.html"><code>RUNBOOK.md</code></a></td></tr>
-<tr><td>Tools</td><td>Sandbox tenants, bulk import (CSV, Excel), trash (soft delete)</td><td><a href="guides/sandbox.html">sandbox</a>, <a href="guides/bulk-import.html">import</a>, <a href="guides/trash.html">trash</a></td></tr>
+<tr><td>Tools</td><td>Sandbox tenants, bulk import (CSV, Excel), bulk export (CSV), trash (soft delete)</td><td><a href="guides/sandbox.html">sandbox</a>, <a href="guides/bulk-import.html">import</a>, <a href="guides/bulk-export.html">export</a>, <a href="guides/trash.html">trash</a></td></tr>
 </tbody>
 </table>
 </div>
@@ -359,7 +359,8 @@ fails, erasure stops before deleting anything and the tenant stays suspended, so
 addresses, inbox rows), <code>mail</code> (bounce records), <code>webhooks</code> (delivery history).</li>
 </ul>
 <p>While off it does not: run other retention clean-up; give tenants created meanwhile its starting data; receive events
-published meanwhile later.</p>
+published meanwhile later. A module may instead run a job for each tenant that had events meanwhile, once it is on again
+(<a href="MODULE_GUIDE.html#events-missed-while-the-module-was-off">module guide</a>).</p>
 <p>Safeguards:</p>
 <ul>
 <li>When the database (main or any placement) holds rows of a module that is not selected, <code>autoxide serve</code> <strong>refuses to

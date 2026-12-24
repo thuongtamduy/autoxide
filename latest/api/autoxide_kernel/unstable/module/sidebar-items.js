@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"fn":["installed"],"mod":["navigation"],"struct":["ClientSection","Modules"],"trait":["TenantClientSection"]};
+window.SIDEBAR_ITEMS = {"fn":["installed"],"mod":["navigation"],"struct":["ClientSection","LaterContributions","Modules"],"trait":["TenantClientSection"]};

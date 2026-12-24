@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["ColumnKind"],"struct":["ImportBatch","ImportColumn","ImportContext","ImportRow","Importer","UploadedFile"],"trait":["ImportHandler","UploadedFiles"]};
+window.SIDEBAR_ITEMS = {"struct":["UploadedFile"],"trait":["UploadedFiles"]};

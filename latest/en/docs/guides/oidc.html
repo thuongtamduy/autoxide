@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Signing in with Google, Microsoft, GitHub or OpenID Connect - Autoxide documentation v0.5.0</title>
+        <title>Signing in with Google, Microsoft, GitHub or OpenID Connect - Autoxide documentation v0.6.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-6e455604.js";
+            window.path_to_searchindex_js = "../../searchindex-22a5d30b.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-45bb1520.js"></script>
+        <script src="../../toc-22e60d72.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.5.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.6.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -227,6 +227,13 @@ rechecks that the last saver is active, holds <code>auth.oidc.manage</code> and 
 <code>auth.oidc_default_role_unavailable</code> until someone saves the provider again.</li>
 <li>Provider addresses on private networks are refused (<code>AUTOXIDE_AUTH_OIDC_ALLOW_PRIVATE_NETWORKS=true</code> for tests only).</li>
 <li><code>PATCH</code> / <code>DELETE /api/v1/auth/oidc-providers/{id}</code>; deleting removes every account link to it.</li>
+<li>An account link is valid only with the <code>issuer</code> and <code>client_id</code> that created it. Changing either removes every link
+to the provider (<code>removed_links</code> in the answer and in <code>auth.oidc_provider_updated</code>) and ends sign-ins in progress
+(<code>400 auth.oidc_state_invalid</code>, <code>reason</code> <code>provider_changed</code>). People are linked again as at a first sign-in (below).
+People who signed in only with it reset their password by email, which staff cannot while <code>auth.sso_only</code> is on: to
+move to another issuer without a gap, add it as a second provider, let people link it, then delete the old one.</li>
+<li>Changing <code>issuer</code> while a secret is stored needs the new <code>client_secret</code> in the same request (<code>""</code> for a public
+client): a stored secret is never sent to another issuer.</li>
 </ul>
 <h2 id="3-sign-in"><a class="header" href="#3-sign-in">3. Sign in</a></h2>
 <!-- example: list-providers -->

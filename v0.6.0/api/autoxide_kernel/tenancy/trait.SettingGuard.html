@@ -1,0 +1,82 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="A check a module runs before one of its settings is saved, with the tenant’s data at hand. Contribute it in `start`: `context.contribute::&#60;dyn SettingGuard&#62;(Arc::new(…))?` (`StartContext::contribute`)."><title>SettingGuard in autoxide_kernel::tenancy - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="autoxide_kernel" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../static.files/storage-41dd4d93.js"></script><script defer src="sidebar-items.js"></script><script defer src="../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"></head><body class="rustdoc trait"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">SettingGuard</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../../autoxide_kernel/index.html">autoxide_<wbr>kernel</a><span class="version">0.6.0</span></h2></div><div class="sidebar-elems"><section id="rustdoc-toc"><h2 class="location"><a href="#">Setting<wbr>Guard</a></h2><h3><a href="#required-methods">Required Methods</a></h3><ul class="block"><li><a href="#tymethod.check" title="check">check</a></li><li><a href="#tymethod.settings" title="settings">settings</a></li></ul><h3><a href="#implementors">Implementors</a></h3></section><div id="rustdoc-modnav"><h2><a href="index.html">In autoxide_<wbr>kernel::<wbr>tenancy</a></h2></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><div class="rustdoc-breadcrumbs"><a href="../index.html">autoxide_kernel</a>::<wbr><a href="index.html">tenancy</a></div><h1>Trait <span class="trait">Setting<wbr>Guard</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../../src/autoxide_kernel/data/tenancy/settings/guard.rs.html#81-93">Source</a> </span></div><pre class="rust item-decl"><code>pub trait SettingGuard: <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/marker/trait.Send.html" title="trait core::marker::Send">Send</a> + <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/marker/trait.Sync.html" title="trait core::marker::Sync">Sync</a> {
+    // Required methods
+    fn <a href="#tymethod.settings" class="fn">settings</a>(&amp;self) -&gt; <a class="struct" href="https://doc.rust-lang.org/1.100.1/alloc/vec/struct.Vec.html" title="struct alloc::vec::Vec">Vec</a>&lt;&amp;'static <a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.str.html">str</a>&gt;;
+<span class="item-spacer"></span>    fn <a href="#tymethod.check" class="fn">check</a>&lt;'life0, 'life1, 'life2, 'life3, 'life4, 'async_trait&gt;(
+        &amp;'life0 self,
+        transaction: &amp;'life1 <a class="type" href="../db/type.TenantTx.html" title="type autoxide_kernel::db::TenantTx">TenantTx</a>,
+        tenant: &amp;'life2 <a class="struct" href="struct.TenantContext.html" title="struct autoxide_kernel::tenancy::TenantContext">TenantContext</a>,
+        proposed: &amp;'life3 <a class="struct" href="struct.ProposedSetting.html" title="struct autoxide_kernel::tenancy::ProposedSetting">ProposedSetting</a>&lt;'life4&gt;,
+    ) -&gt; <a class="struct" href="https://doc.rust-lang.org/1.100.1/core/pin/struct.Pin.html" title="struct core::pin::Pin">Pin</a>&lt;<a class="struct" href="https://doc.rust-lang.org/1.100.1/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;dyn <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/future/future/trait.Future.html" title="trait core::future::future::Future">Future</a>&lt;Output = <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.unit.html">()</a>, <a class="struct" href="../error/struct.Error.html" title="struct autoxide_kernel::error::Error">Error</a>&gt;&gt; + <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/marker/trait.Send.html" title="trait core::marker::Send">Send</a> + 'async_trait&gt;&gt;
+       <span class="where">where Self: 'async_trait,
+             'life0: 'async_trait,
+             'life1: 'async_trait,
+             'life2: 'async_trait,
+             'life3: 'async_trait,
+             'life4: 'async_trait</span>;
+}</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>A check a module runs before one of its settings is saved, with the tenant’s data at hand. Contribute it in <code>start</code>:
+<code>context.contribute::&lt;dyn SettingGuard&gt;(Arc::new(…))?</code>
+(<a href="../module/struct.StartContext.html#method.contribute" title="method autoxide_kernel::module::StartContext::contribute"><code>StartContext::contribute</code></a>).</p>
+<p>Contract:</p>
+<ul>
+<li>It runs on every save and removal of the settings it names: per tenant (REST, GraphQL, the platform staff routes,
+the MCP tools) and, for a setting inherited down the organization tree, on every unit. It runs after the value
+passed the setting’s own checker and the caller’s permission checks, inside the write transaction that saves it,
+after the tenant’s settings lock: two saves of one tenant run one after the other.</li>
+<li>Return <code>Err</code> to refuse; nothing is stored, and the error reaches the caller unchanged, so use a code of the module
+(<code>&lt;module&gt;.…</code>, with its translation): usually 422 <a href="../error/struct.Error.html#method.validation" title="associated function autoxide_kernel::error::Error::validation"><code>Error::validation</code></a> on field <code>value</code>, or 409 when the tenant’s
+data must change first.</li>
+<li>It only reads: through <code>transaction</code> (the module’s own tables, latest committed data), other modules through their
+traits with <code>tenant</code>. Reading through <code>tenant.db()</code>, use <code>read_latest()</code>: <code>read()</code> may lag behind.</li>
+<li>Keep it short: no network call, no password hashing, no write, no lock (a lock on units after the settings lock can
+deadlock on Postgres). The guards of one save get 2 seconds together, then the save is refused with
+<code>kernel.setting_check_timeout</code> (503) and nothing is stored.</li>
+<li><strong>What it cannot see:</strong> a change of the data it read, made at the same moment or later (the section deleted right
+after it was made the default). Check there too: refuse to delete what a setting names, or ignore a value that no
+longer fits when you read it.</li>
+<li>Not run when a value is not typed by someone: a tenant’s settings copied into a sandbox, moved, split or merged with
+their tenant, or restored from a backup, and a unit moved under another parent (it inherits other values).</li>
+</ul>
+
+<div class="example-wrap"><pre class="rust rust-example-rendered"><code><span class="kw">use </span>autoxide_kernel::db::TenantTx;
+<span class="kw">use </span>autoxide_kernel::error::{Error, FieldError};
+<span class="kw">use </span>autoxide_kernel::tenancy::{ProposedSetting, SettingGuard, TenantContext, TenantSetting};
+
+<span class="kw">const </span>DEFAULT_SECTION: TenantSetting =
+    TenantSetting::new(<span class="string">"news.default_section"</span>, <span class="string">"Section of articles that name none."</span>);
+
+<span class="kw">struct </span>SectionExists;
+
+<span class="attr">#[autoxide_kernel::async_trait]
+</span><span class="kw">impl </span>SettingGuard <span class="kw">for </span>SectionExists {
+    <span class="kw">fn </span>settings(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt; {
+        <span class="macro">vec!</span>[DEFAULT_SECTION.name()]
+    }
+
+    <span class="kw">async fn </span>check(
+        <span class="kw-2">&amp;</span><span class="self">self</span>,
+        transaction: <span class="kw-2">&amp;</span>TenantTx,
+        _tenant: <span class="kw-2">&amp;</span>TenantContext,
+        proposed: <span class="kw-2">&amp;</span>ProposedSetting&lt;<span class="lifetime">'_</span>&gt;,
+    ) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+        <span class="kw">match </span>proposed.text() {
+            <span class="prelude-val">Some</span>(slug) <span class="kw">if </span>!section_exists(transaction, slug).<span class="kw">await</span><span class="question-mark">? </span>=&gt; <span class="prelude-val">Err</span>(Error::validation(<span class="macro">vec!</span>[
+                FieldError::new(<span class="string">"value"</span>, <span class="string">"news.section_unknown"</span>, <span class="string">"must be the slug of a section"</span>),
+            ])),
+            <span class="kw">_ </span>=&gt; <span class="prelude-val">Ok</span>(()),
+        }
+    }
+}</code></pre></div></div></details><h2 id="required-methods" class="section-header">Required Methods<a href="#required-methods" class="anchor">§</a></h2><div class="methods"><details class="toggle method-toggle" open><summary><section id="tymethod.settings" class="method"><a class="src rightside" href="../../src/autoxide_kernel/data/tenancy/settings/guard.rs.html#84">Source</a><h4 class="code-header">fn <a href="#tymethod.settings" class="fn">settings</a>(&amp;self) -&gt; <a class="struct" href="https://doc.rust-lang.org/1.100.1/alloc/vec/struct.Vec.html" title="struct alloc::vec::Vec">Vec</a>&lt;&amp;'static <a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.str.html">str</a>&gt;</h4></section></summary><div class="docblock"><p>The settings it checks: names of <a href="struct.TenantSetting.html" title="struct autoxide_kernel::tenancy::TenantSetting"><code>TenantSetting</code></a>s or keys of settings per unit, declared by the same module
+(anything else is an error at start).</p>
+</div></details><details class="toggle method-toggle" open><summary><section id="tymethod.check" class="method"><a class="src rightside" href="../../src/autoxide_kernel/data/tenancy/settings/guard.rs.html#87-92">Source</a><h4 class="code-header">fn <a href="#tymethod.check" class="fn">check</a>&lt;'life0, 'life1, 'life2, 'life3, 'life4, 'async_trait&gt;(
+    &amp;'life0 self,
+    transaction: &amp;'life1 <a class="type" href="../db/type.TenantTx.html" title="type autoxide_kernel::db::TenantTx">TenantTx</a>,
+    tenant: &amp;'life2 <a class="struct" href="struct.TenantContext.html" title="struct autoxide_kernel::tenancy::TenantContext">TenantContext</a>,
+    proposed: &amp;'life3 <a class="struct" href="struct.ProposedSetting.html" title="struct autoxide_kernel::tenancy::ProposedSetting">ProposedSetting</a>&lt;'life4&gt;,
+) -&gt; <a class="struct" href="https://doc.rust-lang.org/1.100.1/core/pin/struct.Pin.html" title="struct core::pin::Pin">Pin</a>&lt;<a class="struct" href="https://doc.rust-lang.org/1.100.1/alloc/boxed/struct.Box.html" title="struct alloc::boxed::Box">Box</a>&lt;dyn <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/future/future/trait.Future.html" title="trait core::future::future::Future">Future</a>&lt;Output = <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.unit.html">()</a>, <a class="struct" href="../error/struct.Error.html" title="struct autoxide_kernel::error::Error">Error</a>&gt;&gt; + <a class="trait" href="https://doc.rust-lang.org/1.100.1/core/marker/trait.Send.html" title="trait core::marker::Send">Send</a> + 'async_trait&gt;&gt;<div class="where">where
+    Self: 'async_trait,
+    'life0: 'async_trait,
+    'life1: 'async_trait,
+    'life2: 'async_trait,
+    'life3: 'async_trait,
+    'life4: 'async_trait,</div></h4></section></summary><div class="docblock"><p><code>Ok</code> when <code>tenant</code> may store what is <code>proposed</code> now.</p>
+</div></details></div><h2 id="dyn-compatibility" class="section-header">Dyn Compatibility<a href="#dyn-compatibility" class="anchor">§</a></h2><div class="dyn-compatibility-info"><p>This trait <b>is</b> <a href="https://doc.rust-lang.org/1.100.1/reference/items/traits.html#dyn-compatibility">dyn compatible</a>.</p><p><i>In older versions of Rust, dyn compatibility was called "object safety".</i></p></div><h2 id="implementors" class="section-header">Implementors<a href="#implementors" class="anchor">§</a></h2><div id="implementors-list"></div><script src="../../trait.impl/autoxide_kernel/data/tenancy/settings/guard/trait.SettingGuard.js" async></script></section></div></main></body></html>

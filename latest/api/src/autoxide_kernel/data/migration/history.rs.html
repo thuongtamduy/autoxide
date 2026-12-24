@@ -21,105 +21,108 @@
 <a href=#21 id=21 data-nosnippet>21</a>}
 <a href=#22 id=22 data-nosnippet>22</a>
 <a href=#23 id=23 data-nosnippet>23</a><span class="doccomment">/// Whether table `table` exists, reading only the catalog (works for users without DDL permission).
-<a href=#24 id=24 data-nosnippet>24</a></span><span class="kw">async fn </span>has_table&lt;C: ConnectionTrait&gt;(connection: <span class="kw-2">&amp;</span>C, table: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Result</span>&lt;bool, DbErr&gt; {
-<a href=#25 id=25 data-nosnippet>25</a>    <span class="kw">let </span>backend = connection.get_database_backend();
-<a href=#26 id=26 data-nosnippet>26</a>    <span class="kw">let </span><span class="kw-2">mut </span>query = Query::select();
-<a href=#27 id=27 data-nosnippet>27</a>    query.expr_as(Expr::cust(<span class="string">"COUNT(*) &gt; 0"</span>), Alias::new(<span class="string">"has_table"</span>));
-<a href=#28 id=28 data-nosnippet>28</a>    <span class="kw">match </span>backend {
-<a href=#29 id=29 data-nosnippet>29</a>        DbBackend::Postgres =&gt; {
-<a href=#30 id=30 data-nosnippet>30</a>            query
-<a href=#31 id=31 data-nosnippet>31</a>                .from((Alias::new(<span class="string">"information_schema"</span>), Alias::new(<span class="string">"tables"</span>)))
-<a href=#32 id=32 data-nosnippet>32</a>                .and_where(Expr::col(Alias::new(<span class="string">"table_schema"</span>)).eq(Expr::cust(<span class="string">"CURRENT_SCHEMA()"</span>)))
-<a href=#33 id=33 data-nosnippet>33</a>                .and_where(Expr::col(Alias::new(<span class="string">"table_type"</span>)).eq(<span class="string">"BASE TABLE"</span>))
-<a href=#34 id=34 data-nosnippet>34</a>                .and_where(Expr::col(Alias::new(<span class="string">"table_name"</span>)).eq(table));
-<a href=#35 id=35 data-nosnippet>35</a>        }
-<a href=#36 id=36 data-nosnippet>36</a>        DbBackend::Sqlite =&gt; {
-<a href=#37 id=37 data-nosnippet>37</a>            query
-<a href=#38 id=38 data-nosnippet>38</a>                .from(Alias::new(<span class="string">"sqlite_master"</span>))
-<a href=#39 id=39 data-nosnippet>39</a>                .and_where(Expr::col(Alias::new(<span class="string">"type"</span>)).eq(<span class="string">"table"</span>))
-<a href=#40 id=40 data-nosnippet>40</a>                .and_where(Expr::col(Alias::new(<span class="string">"name"</span>)).ne(<span class="string">"sqlite_sequence"</span>))
-<a href=#41 id=41 data-nosnippet>41</a>                .and_where(Expr::col(Alias::new(<span class="string">"name"</span>)).eq(table));
-<a href=#42 id=42 data-nosnippet>42</a>        }
-<a href=#43 id=43 data-nosnippet>43</a>        other =&gt; {
-<a href=#44 id=44 data-nosnippet>44</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(DbErr::BackendNotSupported { db: other.as_str(), ctx: <span class="string">"has_table" </span>});
+<a href=#24 id=24 data-nosnippet>24</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>has_table&lt;C: ConnectionTrait&gt;(
+<a href=#25 id=25 data-nosnippet>25</a>    connection: <span class="kw-2">&amp;</span>C,
+<a href=#26 id=26 data-nosnippet>26</a>    table: <span class="kw-2">&amp;</span>str,
+<a href=#27 id=27 data-nosnippet>27</a>) -&gt; <span class="prelude-ty">Result</span>&lt;bool, DbErr&gt; {
+<a href=#28 id=28 data-nosnippet>28</a>    <span class="kw">let </span>backend = connection.get_database_backend();
+<a href=#29 id=29 data-nosnippet>29</a>    <span class="kw">let </span><span class="kw-2">mut </span>query = Query::select();
+<a href=#30 id=30 data-nosnippet>30</a>    query.expr_as(Expr::cust(<span class="string">"COUNT(*) &gt; 0"</span>), Alias::new(<span class="string">"has_table"</span>));
+<a href=#31 id=31 data-nosnippet>31</a>    <span class="kw">match </span>backend {
+<a href=#32 id=32 data-nosnippet>32</a>        DbBackend::Postgres =&gt; {
+<a href=#33 id=33 data-nosnippet>33</a>            query
+<a href=#34 id=34 data-nosnippet>34</a>                .from((Alias::new(<span class="string">"information_schema"</span>), Alias::new(<span class="string">"tables"</span>)))
+<a href=#35 id=35 data-nosnippet>35</a>                .and_where(Expr::col(Alias::new(<span class="string">"table_schema"</span>)).eq(Expr::cust(<span class="string">"CURRENT_SCHEMA()"</span>)))
+<a href=#36 id=36 data-nosnippet>36</a>                .and_where(Expr::col(Alias::new(<span class="string">"table_type"</span>)).eq(<span class="string">"BASE TABLE"</span>))
+<a href=#37 id=37 data-nosnippet>37</a>                .and_where(Expr::col(Alias::new(<span class="string">"table_name"</span>)).eq(table));
+<a href=#38 id=38 data-nosnippet>38</a>        }
+<a href=#39 id=39 data-nosnippet>39</a>        DbBackend::Sqlite =&gt; {
+<a href=#40 id=40 data-nosnippet>40</a>            query
+<a href=#41 id=41 data-nosnippet>41</a>                .from(Alias::new(<span class="string">"sqlite_master"</span>))
+<a href=#42 id=42 data-nosnippet>42</a>                .and_where(Expr::col(Alias::new(<span class="string">"type"</span>)).eq(<span class="string">"table"</span>))
+<a href=#43 id=43 data-nosnippet>43</a>                .and_where(Expr::col(Alias::new(<span class="string">"name"</span>)).ne(<span class="string">"sqlite_sequence"</span>))
+<a href=#44 id=44 data-nosnippet>44</a>                .and_where(Expr::col(Alias::new(<span class="string">"name"</span>)).eq(table));
 <a href=#45 id=45 data-nosnippet>45</a>        }
-<a href=#46 id=46 data-nosnippet>46</a>    }
-<a href=#47 id=47 data-nosnippet>47</a>    <span class="kw">let </span>row = connection
-<a href=#48 id=48 data-nosnippet>48</a>        .query_one(<span class="kw-2">&amp;</span>query)
-<a href=#49 id=49 data-nosnippet>49</a>        .<span class="kw">await</span><span class="question-mark">?
-<a href=#50 id=50 data-nosnippet>50</a>        </span>.ok_or_else(|| DbErr::Custom(<span class="string">"cannot check whether a table exists"</span>.to_owned()))<span class="question-mark">?</span>;
-<a href=#51 id=51 data-nosnippet>51</a>    row.try_get(<span class="string">""</span>, <span class="string">"has_table"</span>)
-<a href=#52 id=52 data-nosnippet>52</a>}
-<a href=#53 id=53 data-nosnippet>53</a>
-<a href=#54 id=54 data-nosnippet>54</a><span class="doccomment">/// Columns of the history table `&lt;m&gt;_migrations` (like `seaql_migrations` of `sea-orm-migration`): `version` is
-<a href=#55 id=55 data-nosnippet>55</a>/// the migration name, primary key; `applied_at` is the Unix seconds when it was applied.
-<a href=#56 id=56 data-nosnippet>56</a></span><span class="kw">const </span>VERSION: <span class="kw-2">&amp;</span>str = <span class="string">"version"</span>;
-<a href=#57 id=57 data-nosnippet>57</a><span class="kw">const </span>APPLIED_AT: <span class="kw-2">&amp;</span>str = <span class="string">"applied_at"</span>;
-<a href=#58 id=58 data-nosnippet>58</a>
-<a href=#59 id=59 data-nosnippet>59</a><span class="kw">fn </span>table_iden(table: <span class="kw-2">&amp;</span>str) -&gt; DynIden {
-<a href=#60 id=60 data-nosnippet>60</a>    Alias::new(table).into_iden()
-<a href=#61 id=61 data-nosnippet>61</a>}
-<a href=#62 id=62 data-nosnippet>62</a>
-<a href=#63 id=63 data-nosnippet>63</a><span class="doccomment">/// Creates the history table if missing, with the same columns and types as `sea-orm-migration` builds from its
-<a href=#64 id=64 data-nosnippet>64</a>/// entity (`version` non-null string as primary key, `applied_at` non-null 64-bit integer).
-<a href=#65 id=65 data-nosnippet>65</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>install&lt;C: ConnectionTrait&gt;(connection: <span class="kw-2">&amp;</span>C, table: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Result</span>&lt;(), DbErr&gt; {
-<a href=#66 id=66 data-nosnippet>66</a>    <span class="kw">let </span>statement = Table::create()
-<a href=#67 id=67 data-nosnippet>67</a>        .table(table_iden(table))
-<a href=#68 id=68 data-nosnippet>68</a>        .if_not_exists()
-<a href=#69 id=69 data-nosnippet>69</a>        .col(ColumnDef::new(Alias::new(VERSION)).string().not_null().primary_key())
-<a href=#70 id=70 data-nosnippet>70</a>        .col(ColumnDef::new(Alias::new(APPLIED_AT)).big_integer().not_null())
-<a href=#71 id=71 data-nosnippet>71</a>        .take();
-<a href=#72 id=72 data-nosnippet>72</a>    connection.execute(<span class="kw-2">&amp;</span>statement).<span class="kw">await</span>.map(drop)
-<a href=#73 id=73 data-nosnippet>73</a>}
-<a href=#74 id=74 data-nosnippet>74</a>
-<a href=#75 id=75 data-nosnippet>75</a><span class="doccomment">/// Names of the migrations recorded in the history table, by name. Empty when the table does not exist
-<a href=#76 id=76 data-nosnippet>76</a>/// (creates nothing: read only).
-<a href=#77 id=77 data-nosnippet>77</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>applied&lt;C: ConnectionTrait&gt;(
-<a href=#78 id=78 data-nosnippet>78</a>    connection: <span class="kw-2">&amp;</span>C,
-<a href=#79 id=79 data-nosnippet>79</a>    table: <span class="kw-2">&amp;</span>str,
-<a href=#80 id=80 data-nosnippet>80</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;String&gt;, DbErr&gt; {
-<a href=#81 id=81 data-nosnippet>81</a>    <span class="kw">if </span>!has_table(connection, table).<span class="kw">await</span><span class="question-mark">? </span>{
-<a href=#82 id=82 data-nosnippet>82</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(Vec::new());
-<a href=#83 id=83 data-nosnippet>83</a>    }
-<a href=#84 id=84 data-nosnippet>84</a>    <span class="kw">let </span>query = Query::select()
-<a href=#85 id=85 data-nosnippet>85</a>        .column(Alias::new(VERSION))
-<a href=#86 id=86 data-nosnippet>86</a>        .from(table_iden(table))
-<a href=#87 id=87 data-nosnippet>87</a>        .order_by(Alias::new(VERSION), Order::Asc)
-<a href=#88 id=88 data-nosnippet>88</a>        .take();
-<a href=#89 id=89 data-nosnippet>89</a>    connection
-<a href=#90 id=90 data-nosnippet>90</a>        .query_all(<span class="kw-2">&amp;</span>query)
-<a href=#91 id=91 data-nosnippet>91</a>        .<span class="kw">await</span><span class="question-mark">?
-<a href=#92 id=92 data-nosnippet>92</a>        </span>.into_iter()
-<a href=#93 id=93 data-nosnippet>93</a>        .map(|row| row.try_get::&lt;String&gt;(<span class="string">""</span>, VERSION))
-<a href=#94 id=94 data-nosnippet>94</a>        .collect()
-<a href=#95 id=95 data-nosnippet>95</a>}
-<a href=#96 id=96 data-nosnippet>96</a>
-<a href=#97 id=97 data-nosnippet>97</a><span class="doccomment">/// Records `name` as applied (current Unix seconds).
-<a href=#98 id=98 data-nosnippet>98</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>record&lt;C: ConnectionTrait&gt;(
-<a href=#99 id=99 data-nosnippet>99</a>    connection: <span class="kw-2">&amp;</span>C,
-<a href=#100 id=100 data-nosnippet>100</a>    table: <span class="kw-2">&amp;</span>str,
-<a href=#101 id=101 data-nosnippet>101</a>    name: <span class="kw-2">&amp;</span>str,
-<a href=#102 id=102 data-nosnippet>102</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), DbErr&gt; {
-<a href=#103 id=103 data-nosnippet>103</a>    <span class="kw">let </span>applied_at = <span class="kw">crate</span>::time::Timestamp::now().as_unix_seconds();
-<a href=#104 id=104 data-nosnippet>104</a>    <span class="kw">let </span>statement = Query::insert()
-<a href=#105 id=105 data-nosnippet>105</a>        .into_table(table_iden(table))
-<a href=#106 id=106 data-nosnippet>106</a>        .columns([Alias::new(VERSION), Alias::new(APPLIED_AT)])
-<a href=#107 id=107 data-nosnippet>107</a>        .values([name.into(), applied_at.into()])
-<a href=#108 id=108 data-nosnippet>108</a>        .map_err(|error| DbErr::Custom(error.to_string()))<span class="question-mark">?
-<a href=#109 id=109 data-nosnippet>109</a>        </span>.take();
-<a href=#110 id=110 data-nosnippet>110</a>    connection.execute(<span class="kw-2">&amp;</span>statement).<span class="kw">await</span>.map(drop)
-<a href=#111 id=111 data-nosnippet>111</a>}
-<a href=#112 id=112 data-nosnippet>112</a>
-<a href=#113 id=113 data-nosnippet>113</a><span class="doccomment">/// Deletes the row of `name` (the migration just reverted).
-<a href=#114 id=114 data-nosnippet>114</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>forget&lt;C: ConnectionTrait&gt;(
-<a href=#115 id=115 data-nosnippet>115</a>    connection: <span class="kw-2">&amp;</span>C,
-<a href=#116 id=116 data-nosnippet>116</a>    table: <span class="kw-2">&amp;</span>str,
-<a href=#117 id=117 data-nosnippet>117</a>    name: <span class="kw-2">&amp;</span>str,
-<a href=#118 id=118 data-nosnippet>118</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), DbErr&gt; {
-<a href=#119 id=119 data-nosnippet>119</a>    <span class="kw">let </span>statement = Query::delete()
-<a href=#120 id=120 data-nosnippet>120</a>        .from_table(table_iden(table))
-<a href=#121 id=121 data-nosnippet>121</a>        .and_where(Expr::col(Alias::new(VERSION)).eq(name))
-<a href=#122 id=122 data-nosnippet>122</a>        .take();
-<a href=#123 id=123 data-nosnippet>123</a>    connection.execute(<span class="kw-2">&amp;</span>statement).<span class="kw">await</span>.map(drop)
-<a href=#124 id=124 data-nosnippet>124</a>}
+<a href=#46 id=46 data-nosnippet>46</a>        other =&gt; {
+<a href=#47 id=47 data-nosnippet>47</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(DbErr::BackendNotSupported { db: other.as_str(), ctx: <span class="string">"has_table" </span>});
+<a href=#48 id=48 data-nosnippet>48</a>        }
+<a href=#49 id=49 data-nosnippet>49</a>    }
+<a href=#50 id=50 data-nosnippet>50</a>    <span class="kw">let </span>row = connection
+<a href=#51 id=51 data-nosnippet>51</a>        .query_one(<span class="kw-2">&amp;</span>query)
+<a href=#52 id=52 data-nosnippet>52</a>        .<span class="kw">await</span><span class="question-mark">?
+<a href=#53 id=53 data-nosnippet>53</a>        </span>.ok_or_else(|| DbErr::Custom(<span class="string">"cannot check whether a table exists"</span>.to_owned()))<span class="question-mark">?</span>;
+<a href=#54 id=54 data-nosnippet>54</a>    row.try_get(<span class="string">""</span>, <span class="string">"has_table"</span>)
+<a href=#55 id=55 data-nosnippet>55</a>}
+<a href=#56 id=56 data-nosnippet>56</a>
+<a href=#57 id=57 data-nosnippet>57</a><span class="doccomment">/// Columns of the history table `&lt;m&gt;_migrations` (like `seaql_migrations` of `sea-orm-migration`): `version` is
+<a href=#58 id=58 data-nosnippet>58</a>/// the migration name, primary key; `applied_at` is the Unix seconds when it was applied.
+<a href=#59 id=59 data-nosnippet>59</a></span><span class="kw">const </span>VERSION: <span class="kw-2">&amp;</span>str = <span class="string">"version"</span>;
+<a href=#60 id=60 data-nosnippet>60</a><span class="kw">const </span>APPLIED_AT: <span class="kw-2">&amp;</span>str = <span class="string">"applied_at"</span>;
+<a href=#61 id=61 data-nosnippet>61</a>
+<a href=#62 id=62 data-nosnippet>62</a><span class="kw">fn </span>table_iden(table: <span class="kw-2">&amp;</span>str) -&gt; DynIden {
+<a href=#63 id=63 data-nosnippet>63</a>    Alias::new(table).into_iden()
+<a href=#64 id=64 data-nosnippet>64</a>}
+<a href=#65 id=65 data-nosnippet>65</a>
+<a href=#66 id=66 data-nosnippet>66</a><span class="doccomment">/// Creates the history table if missing, with the same columns and types as `sea-orm-migration` builds from its
+<a href=#67 id=67 data-nosnippet>67</a>/// entity (`version` non-null string as primary key, `applied_at` non-null 64-bit integer).
+<a href=#68 id=68 data-nosnippet>68</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>install&lt;C: ConnectionTrait&gt;(connection: <span class="kw-2">&amp;</span>C, table: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Result</span>&lt;(), DbErr&gt; {
+<a href=#69 id=69 data-nosnippet>69</a>    <span class="kw">let </span>statement = Table::create()
+<a href=#70 id=70 data-nosnippet>70</a>        .table(table_iden(table))
+<a href=#71 id=71 data-nosnippet>71</a>        .if_not_exists()
+<a href=#72 id=72 data-nosnippet>72</a>        .col(ColumnDef::new(Alias::new(VERSION)).string().not_null().primary_key())
+<a href=#73 id=73 data-nosnippet>73</a>        .col(ColumnDef::new(Alias::new(APPLIED_AT)).big_integer().not_null())
+<a href=#74 id=74 data-nosnippet>74</a>        .take();
+<a href=#75 id=75 data-nosnippet>75</a>    connection.execute(<span class="kw-2">&amp;</span>statement).<span class="kw">await</span>.map(drop)
+<a href=#76 id=76 data-nosnippet>76</a>}
+<a href=#77 id=77 data-nosnippet>77</a>
+<a href=#78 id=78 data-nosnippet>78</a><span class="doccomment">/// Names of the migrations recorded in the history table, by name. Empty when the table does not exist
+<a href=#79 id=79 data-nosnippet>79</a>/// (creates nothing: read only).
+<a href=#80 id=80 data-nosnippet>80</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>applied&lt;C: ConnectionTrait&gt;(
+<a href=#81 id=81 data-nosnippet>81</a>    connection: <span class="kw-2">&amp;</span>C,
+<a href=#82 id=82 data-nosnippet>82</a>    table: <span class="kw-2">&amp;</span>str,
+<a href=#83 id=83 data-nosnippet>83</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;String&gt;, DbErr&gt; {
+<a href=#84 id=84 data-nosnippet>84</a>    <span class="kw">if </span>!has_table(connection, table).<span class="kw">await</span><span class="question-mark">? </span>{
+<a href=#85 id=85 data-nosnippet>85</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(Vec::new());
+<a href=#86 id=86 data-nosnippet>86</a>    }
+<a href=#87 id=87 data-nosnippet>87</a>    <span class="kw">let </span>query = Query::select()
+<a href=#88 id=88 data-nosnippet>88</a>        .column(Alias::new(VERSION))
+<a href=#89 id=89 data-nosnippet>89</a>        .from(table_iden(table))
+<a href=#90 id=90 data-nosnippet>90</a>        .order_by(Alias::new(VERSION), Order::Asc)
+<a href=#91 id=91 data-nosnippet>91</a>        .take();
+<a href=#92 id=92 data-nosnippet>92</a>    connection
+<a href=#93 id=93 data-nosnippet>93</a>        .query_all(<span class="kw-2">&amp;</span>query)
+<a href=#94 id=94 data-nosnippet>94</a>        .<span class="kw">await</span><span class="question-mark">?
+<a href=#95 id=95 data-nosnippet>95</a>        </span>.into_iter()
+<a href=#96 id=96 data-nosnippet>96</a>        .map(|row| row.try_get::&lt;String&gt;(<span class="string">""</span>, VERSION))
+<a href=#97 id=97 data-nosnippet>97</a>        .collect()
+<a href=#98 id=98 data-nosnippet>98</a>}
+<a href=#99 id=99 data-nosnippet>99</a>
+<a href=#100 id=100 data-nosnippet>100</a><span class="doccomment">/// Records `name` as applied (current Unix seconds).
+<a href=#101 id=101 data-nosnippet>101</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>record&lt;C: ConnectionTrait&gt;(
+<a href=#102 id=102 data-nosnippet>102</a>    connection: <span class="kw-2">&amp;</span>C,
+<a href=#103 id=103 data-nosnippet>103</a>    table: <span class="kw-2">&amp;</span>str,
+<a href=#104 id=104 data-nosnippet>104</a>    name: <span class="kw-2">&amp;</span>str,
+<a href=#105 id=105 data-nosnippet>105</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), DbErr&gt; {
+<a href=#106 id=106 data-nosnippet>106</a>    <span class="kw">let </span>applied_at = <span class="kw">crate</span>::time::Timestamp::now().as_unix_seconds();
+<a href=#107 id=107 data-nosnippet>107</a>    <span class="kw">let </span>statement = Query::insert()
+<a href=#108 id=108 data-nosnippet>108</a>        .into_table(table_iden(table))
+<a href=#109 id=109 data-nosnippet>109</a>        .columns([Alias::new(VERSION), Alias::new(APPLIED_AT)])
+<a href=#110 id=110 data-nosnippet>110</a>        .values([name.into(), applied_at.into()])
+<a href=#111 id=111 data-nosnippet>111</a>        .map_err(|error| DbErr::Custom(error.to_string()))<span class="question-mark">?
+<a href=#112 id=112 data-nosnippet>112</a>        </span>.take();
+<a href=#113 id=113 data-nosnippet>113</a>    connection.execute(<span class="kw-2">&amp;</span>statement).<span class="kw">await</span>.map(drop)
+<a href=#114 id=114 data-nosnippet>114</a>}
+<a href=#115 id=115 data-nosnippet>115</a>
+<a href=#116 id=116 data-nosnippet>116</a><span class="doccomment">/// Deletes the row of `name` (the migration just reverted).
+<a href=#117 id=117 data-nosnippet>117</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>forget&lt;C: ConnectionTrait&gt;(
+<a href=#118 id=118 data-nosnippet>118</a>    connection: <span class="kw-2">&amp;</span>C,
+<a href=#119 id=119 data-nosnippet>119</a>    table: <span class="kw-2">&amp;</span>str,
+<a href=#120 id=120 data-nosnippet>120</a>    name: <span class="kw-2">&amp;</span>str,
+<a href=#121 id=121 data-nosnippet>121</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), DbErr&gt; {
+<a href=#122 id=122 data-nosnippet>122</a>    <span class="kw">let </span>statement = Query::delete()
+<a href=#123 id=123 data-nosnippet>123</a>        .from_table(table_iden(table))
+<a href=#124 id=124 data-nosnippet>124</a>        .and_where(Expr::col(Alias::new(VERSION)).eq(name))
+<a href=#125 id=125 data-nosnippet>125</a>        .take();
+<a href=#126 id=126 data-nosnippet>126</a>    connection.execute(<span class="kw-2">&amp;</span>statement).<span class="kw">await</span>.map(drop)
+<a href=#127 id=127 data-nosnippet>127</a>}
 </code></pre></div></section></main></body></html>

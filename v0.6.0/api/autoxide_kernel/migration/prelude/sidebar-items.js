@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["ForeignKeyAction"],"mod":["schema"],"struct":["Alter","ForeignKey","Index","Plan","Table"],"trait":["DataStep","Migration"]};

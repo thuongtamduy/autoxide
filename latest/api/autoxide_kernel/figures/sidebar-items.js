@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["FigureValue"],"struct":["Figure"],"trait":["FigureSource"]};

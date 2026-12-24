@@ -23,13 +23,13 @@
 <a href=#23 id=23 data-nosnippet>23</a>        .saturating_add(ENDED_UPLOAD_KEEP_DAYS)
 <a href=#24 id=24 data-nosnippet>24</a>}
 <a href=#25 id=25 data-nosnippet>25</a>
-<a href=#26 id=26 data-nosnippet>26</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>policies(config: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>FilesConfig&gt;) -&gt; [RetentionPolicy; <span class="number">3</span>] {
+<a href=#26 id=26 data-nosnippet>26</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>policies(config: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>FilesConfig&gt;) -&gt; [RetentionPolicy; <span class="number">4</span>] {
 <a href=#27 id=27 data-nosnippet>27</a>    [
 <a href=#28 id=28 data-nosnippet>28</a>        RetentionPolicy::new(
 <a href=#29 id=29 data-nosnippet>29</a>            <span class="string">"files.files"</span>,
 <a href=#30 id=30 data-nosnippet>30</a>            <span class="string">"Uploaded files: name, type, size, owner id and the content itself. Kept until the owner or an \
 <a href=#31 id=31 data-nosnippet>31</a>             administrator deletes them, or the account is deleted (then its files are deleted too, unless \
-<a href=#32 id=32 data-nosnippet>32</a>             another record still holds them). A deleted file stays in the trash, restorable, for \
+<a href=#32 id=32 data-nosnippet>32</a>             another record still holds them). A file a record must keep cannot be deleted meanwhile. A deleted file stays in the trash, restorable, for \
 <a href=#33 id=33 data-nosnippet>33</a>             `AUTOXIDE_TRASH_RETENTION_DAYS` days (30 by default) before a daily job deletes it and its content \
 <a href=#34 id=34 data-nosnippet>34</a>             for good; a daily job also deletes stored content that no row points to."</span>,
 <a href=#35 id=35 data-nosnippet>35</a>            DataCategory::Basic,
@@ -53,6 +53,15 @@
 <a href=#53 id=53 data-nosnippet>53</a>            DataCategory::Basic,
 <a href=#54 id=54 data-nosnippet>54</a>            Keep::UntilDeleted,
 <a href=#55 id=55 data-nosnippet>55</a>        ),
-<a href=#56 id=56 data-nosnippet>56</a>    ]
-<a href=#57 id=57 data-nosnippet>57</a>}
+<a href=#56 id=56 data-nosnippet>56</a>        RetentionPolicy::new(
+<a href=#57 id=57 data-nosnippet>57</a>            <span class="string">"files.evidence"</span>,
+<a href=#58 id=58 data-nosnippet>58</a>            <span class="string">"Copies of files a module holds as evidence for one of its records (a complaint, a published version): name, \
+<a href=#59 id=59 data-nosnippet>59</a>             type, size and the content, without who uploaded it. Kept after the file or its uploader's account is \
+<a href=#60 id=60 data-nosnippet>60</a>             deleted, readable by that module only, until the date the module set (an hourly job then deletes it) or until \
+<a href=#61 id=61 data-nosnippet>61</a>             the module releases it."</span>,
+<a href=#62 id=62 data-nosnippet>62</a>            DataCategory::Accounting,
+<a href=#63 id=63 data-nosnippet>63</a>            Keep::UntilDeleted,
+<a href=#64 id=64 data-nosnippet>64</a>        ),
+<a href=#65 id=65 data-nosnippet>65</a>    ]
+<a href=#66 id=66 data-nosnippet>66</a>}
 </code></pre></div></section></main></body></html>

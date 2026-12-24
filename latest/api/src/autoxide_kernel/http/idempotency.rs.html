@@ -403,342 +403,343 @@
 <a href=#403 id=403 data-nosnippet>403</a>        </span><span class="kw">let </span>outcome = keep(settings, tenant, id, save_by, unknown_result()).<span class="kw">await</span>;
 <a href=#404 id=404 data-nosnippet>404</a>        <span class="kw">return </span>(response, outcome);
 <a href=#405 id=405 data-nosnippet>405</a>    }
-<a href=#406 id=406 data-nosnippet>406</a>    <span class="comment">// Lệnh chờ người duyệt: không giữ 202, để agent gửi lại cùng key khi được duyệt.
-<a href=#407 id=407 data-nosnippet>407</a>    </span><span class="kw">let </span>pending = response.extensions().get::&lt;<span class="kw">crate</span>::ops::approvals::Pending&gt;().is_some();
-<a href=#408 id=408 data-nosnippet>408</a>    <span class="comment">// Mọi lỗi mang chính `Error` trong extensions: lời từ chối vì trạng thái sẽ qua (`tenant_read_only`…) không giữ, dù
-<a href=#409 id=409 data-nosnippet>409</a>    // lớp gói trả hay handler tự kiểm (`TenantDirectory::ensure_writable`) trả.
-<a href=#410 id=410 data-nosnippet>410</a>    </span><span class="kw">let </span>retry_later = response.extensions().get::&lt;RetryLater&gt;().is_some()
-<a href=#411 id=411 data-nosnippet>411</a>        || response.extensions().get::&lt;Arc&lt;Error&gt;&gt;().is_some_and(|error| is_retryable(error))
-<a href=#412 id=412 data-nosnippet>412</a>        || response
-<a href=#413 id=413 data-nosnippet>413</a>            .headers()
-<a href=#414 id=414 data-nosnippet>414</a>            .get_all(header::WWW_AUTHENTICATE)
-<a href=#415 id=415 data-nosnippet>415</a>            .iter()
-<a href=#416 id=416 data-nosnippet>416</a>            .any(|value| value.to_str().is_ok_and(answerable));
-<a href=#417 id=417 data-nosnippet>417</a>    <span class="kw">if </span>status.is_server_error() || is_temporary(status) || pending || retry_later {
-<a href=#418 id=418 data-nosnippet>418</a>        <span class="comment">// Lỗi phía máy chủ, hay lỗi tạm (429 vượt giới hạn, 408): không lưu, để client gửi lại
-<a href=#419 id=419 data-nosnippet>419</a>        // được với cùng key khi hết giới hạn.
-<a href=#420 id=420 data-nosnippet>420</a>        </span><span class="kw">return </span>(response, abandon(settings, tenant, id, save_by).<span class="kw">await</span>);
-<a href=#421 id=421 data-nosnippet>421</a>    }
-<a href=#422 id=422 data-nosnippet>422</a>    <span class="comment">// Chuyển hướng cũng vậy: `Location` có thể mang giá trị dùng một lần. Lỗi thì không có gì để giấu, lưu như thường.
-<a href=#423 id=423 data-nosnippet>423</a>    </span><span class="kw">if </span>(status.is_success() || status.is_redirection()) &amp;&amp; no_store(response.headers()) {
-<a href=#424 id=424 data-nosnippet>424</a>        <span class="comment">// Response chứa secret chỉ trả một lần (API key mới, token, mã khôi phục): không lưu
-<a href=#425 id=425 data-nosnippet>425</a>        // nó vào database. Lần gửi lại nhận lời giải thích thay vì chạy lại việc.
-<a href=#426 id=426 data-nosnippet>426</a>        </span><span class="kw">let </span>refusal = not_kept(Error::conflict(
-<a href=#427 id=427 data-nosnippet>427</a>            <span class="string">"idempotency_result_not_kept"</span>,
-<a href=#428 id=428 data-nosnippet>428</a>            <span class="string">"The first request with this `Idempotency-Key` succeeded, but its response held \
-<a href=#429 id=429 data-nosnippet>429</a>             a secret that the server does not keep. Do not repeat it: look the result up \
-<a href=#430 id=430 data-nosnippet>430</a>             instead (for example list your API keys), or use a new key to do it again."</span>,
-<a href=#431 id=431 data-nosnippet>431</a>        ));
-<a href=#432 id=432 data-nosnippet>432</a>        <span class="kw">let </span>outcome = keep(settings, tenant, id, save_by, refusal).<span class="kw">await</span>;
-<a href=#433 id=433 data-nosnippet>433</a>        <span class="kw">return </span>(response, outcome);
-<a href=#434 id=434 data-nosnippet>434</a>    }
-<a href=#435 id=435 data-nosnippet>435</a>    <span class="kw">let </span>(response_parts, body) = response.into_parts();
-<a href=#436 id=436 data-nosnippet>436</a>    <span class="kw">let </span>body = <span class="kw">match </span>axum::body::to_bytes(body, usize::MAX).<span class="kw">await </span>{
-<a href=#437 id=437 data-nosnippet>437</a>        <span class="prelude-val">Ok</span>(body) =&gt; body,
-<a href=#438 id=438 data-nosnippet>438</a>        <span class="prelude-val">Err</span>(error) =&gt; {
-<a href=#439 id=439 data-nosnippet>439</a>            <span class="kw">let </span>error = Error::internal(error);
-<a href=#440 id=440 data-nosnippet>440</a>            <span class="kw">let </span>abandoned = abandon(settings, tenant, id, save_by).<span class="kw">await</span>;
-<a href=#441 id=441 data-nosnippet>441</a>            <span class="kw">return </span>(error.into_response(), abandoned);
-<a href=#442 id=442 data-nosnippet>442</a>        }
-<a href=#443 id=443 data-nosnippet>443</a>    };
-<a href=#444 id=444 data-nosnippet>444</a>    <span class="comment">// Response gốc có thể là lỗi 4xx (không tạm) cũng quá cỡ: câu không được nói "đã thành công".
-<a href=#445 id=445 data-nosnippet>445</a>    </span><span class="kw">let </span>outcome = <span class="kw">if </span>body.len() &gt; MAX_STORED_BODY {
-<a href=#446 id=446 data-nosnippet>446</a>        <span class="kw">let </span>refusal = not_kept(Error::conflict(
-<a href=#447 id=447 data-nosnippet>447</a>            <span class="string">"idempotency_result_too_large"</span>,
-<a href=#448 id=448 data-nosnippet>448</a>            <span class="string">"The first request with this `Idempotency-Key` was already handled (it may have \
-<a href=#449 id=449 data-nosnippet>449</a>             succeeded or failed), but its response was too large to keep. Do not repeat it: \
-<a href=#450 id=450 data-nosnippet>450</a>             look the result up instead, or use a new key to send it again."</span>,
-<a href=#451 id=451 data-nosnippet>451</a>        ));
-<a href=#452 id=452 data-nosnippet>452</a>        keep(settings, tenant, id, save_by, refusal).<span class="kw">await
-<a href=#453 id=453 data-nosnippet>453</a>    </span>} <span class="kw">else </span>{
-<a href=#454 id=454 data-nosnippet>454</a>        <span class="kw">let </span>stored = stored(<span class="kw-2">&amp;</span>response_parts, <span class="kw-2">&amp;</span>body);
-<a href=#455 id=455 data-nosnippet>455</a>        <span class="kw">match </span>complete(settings, tenant, id, save_by - FALLBACK_BUDGET, stored).<span class="kw">await </span>{
-<a href=#456 id=456 data-nosnippet>456</a>            <span class="prelude-val">Ok</span>(()) =&gt; <span class="prelude-val">Ok</span>(()),
-<a href=#457 id=457 data-nosnippet>457</a>            <span class="comment">// Lưu kết quả hỏng tới sát hạn khoá (database bận lâu, mất kết nối): việc đã xong, client vẫn nhận đúng
-<a href=#458 id=458 data-nosnippet>458</a>            // response. Ghi ít nhất "không rõ kết quả" trong phần hạn chừa riêng cho nó, để lần gửi lại không làm
-<a href=#459 id=459 data-nosnippet>459</a>            // lại; cả việc đó cũng hỏng thì dòng còn khoá tới `locked_until` rồi lần gửi lại chạy lại (đã ghi log).
-<a href=#460 id=460 data-nosnippet>460</a>            </span><span class="prelude-val">Err</span>(error) =&gt; {
-<a href=#461 id=461 data-nosnippet>461</a>                <span class="macro">tracing::error!</span>(
-<a href=#462 id=462 data-nosnippet>462</a>                    error = %error,
-<a href=#463 id=463 data-nosnippet>463</a>                    <span class="string">"cannot save the idempotent result; keeping it as unknown"
-<a href=#464 id=464 data-nosnippet>464</a>                </span>);
-<a href=#465 id=465 data-nosnippet>465</a>                keep(settings, tenant, id, save_by, unknown_result()).<span class="kw">await
-<a href=#466 id=466 data-nosnippet>466</a>            </span>}
-<a href=#467 id=467 data-nosnippet>467</a>        }
-<a href=#468 id=468 data-nosnippet>468</a>    };
-<a href=#469 id=469 data-nosnippet>469</a>    (Response::from_parts(response_parts, Body::from(body)), outcome)
-<a href=#470 id=470 data-nosnippet>470</a>}
-<a href=#471 id=471 data-nosnippet>471</a>
-<a href=#472 id=472 data-nosnippet>472</a><span class="doccomment">/// A temporary error: retrying later will behave differently.
-<a href=#473 id=473 data-nosnippet>473</a></span><span class="kw">fn </span>is_temporary(status: StatusCode) -&gt; bool {
-<a href=#474 id=474 data-nosnippet>474</a>    <span class="macro">matches!</span>(
-<a href=#475 id=475 data-nosnippet>475</a>        status,
-<a href=#476 id=476 data-nosnippet>476</a>        StatusCode::TOO_MANY_REQUESTS | StatusCode::REQUEST_TIMEOUT | StatusCode::TOO_EARLY
-<a href=#477 id=477 data-nosnippet>477</a>    )
-<a href=#478 id=478 data-nosnippet>478</a>}
-<a href=#479 id=479 data-nosnippet>479</a>
-<a href=#480 id=480 data-nosnippet>480</a><span class="doccomment">/// The (409) response used in place of a result that could not be stored.
-<a href=#481 id=481 data-nosnippet>481</a></span><span class="kw">fn </span>not_kept(error: Error) -&gt; Response {
-<a href=#482 id=482 data-nosnippet>482</a>    error.into_response()
-<a href=#483 id=483 data-nosnippet>483</a>}
-<a href=#484 id=484 data-nosnippet>484</a>
-<a href=#485 id=485 data-nosnippet>485</a><span class="doccomment">/// Stores `refusal` as the result of the run `id`.
-<a href=#486 id=486 data-nosnippet>486</a></span><span class="kw">async fn </span>keep(
-<a href=#487 id=487 data-nosnippet>487</a>    settings: <span class="kw-2">&amp;</span>Settings,
-<a href=#488 id=488 data-nosnippet>488</a>    tenant: <span class="kw-2">&amp;</span><span class="kw">crate</span>::tenancy::TenantContext,
-<a href=#489 id=489 data-nosnippet>489</a>    id: uuid::Uuid,
-<a href=#490 id=490 data-nosnippet>490</a>    save_by: tokio::time::Instant,
-<a href=#491 id=491 data-nosnippet>491</a>    refusal: Response,
-<a href=#492 id=492 data-nosnippet>492</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
-<a href=#493 id=493 data-nosnippet>493</a>    <span class="kw">let </span>(parts, body) = refusal.into_parts();
-<a href=#494 id=494 data-nosnippet>494</a>    <span class="kw">let </span>body = axum::body::to_bytes(body, usize::MAX).<span class="kw">await</span>.map_err(Error::internal)<span class="question-mark">?</span>;
-<a href=#495 id=495 data-nosnippet>495</a>    complete(settings, tenant, id, save_by, stored(<span class="kw-2">&amp;</span>parts, <span class="kw-2">&amp;</span>body)).<span class="kw">await
-<a href=#496 id=496 data-nosnippet>496</a></span>}
-<a href=#497 id=497 data-nosnippet>497</a>
-<a href=#498 id=498 data-nosnippet>498</a><span class="doccomment">/// The answer kept when the server cannot tell whether the first run took effect.
-<a href=#499 id=499 data-nosnippet>499</a></span><span class="kw">fn </span>unknown_result() -&gt; Response {
-<a href=#500 id=500 data-nosnippet>500</a>    not_kept(Error::conflict(
-<a href=#501 id=501 data-nosnippet>501</a>        <span class="string">"idempotency_result_unknown"</span>,
-<a href=#502 id=502 data-nosnippet>502</a>        <span class="string">"The first request with this `Idempotency-Key` did not finish in time (or its result \
-<a href=#503 id=503 data-nosnippet>503</a>         could not be saved), so the server cannot tell whether it took effect. Look the result up before repeating \
-<a href=#504 id=504 data-nosnippet>504</a>         it, then use a new key."</span>,
-<a href=#505 id=505 data-nosnippet>505</a>    ))
-<a href=#506 id=506 data-nosnippet>506</a>}
-<a href=#507 id=507 data-nosnippet>507</a>
-<a href=#508 id=508 data-nosnippet>508</a><span class="doccomment">/// How long the row of a run stays locked after the request timeout: a run that died is taken over after that.
-<a href=#509 id=509 data-nosnippet>509</a></span><span class="kw">const </span>LOCK_MARGIN: Duration = Duration::from_secs(<span class="number">30</span>);
-<a href=#510 id=510 data-nosnippet>510</a><span class="doccomment">/// Writes to the row of a run stop this long before its lock expires.
-<a href=#511 id=511 data-nosnippet>511</a></span><span class="kw">const </span>SAVE_MARGIN: Duration = Duration::from_secs(<span class="number">5</span>);
-<a href=#512 id=512 data-nosnippet>512</a>
-<a href=#513 id=513 data-nosnippet>513</a><span class="doccomment">/// The part of the time before `save_by` kept for storing "outcome unknown" when saving the result keeps failing.
-<a href=#514 id=514 data-nosnippet>514</a></span><span class="kw">const </span>FALLBACK_BUDGET: Duration = Duration::from_secs(<span class="number">3</span>);
-<a href=#515 id=515 data-nosnippet>515</a><span class="comment">// Lưu chính phải còn hạn sau khi chừa phần cho "không rõ kết quả": trình biên dịch chặn nếu ai đổi hằng số sai.
-<a href=#516 id=516 data-nosnippet>516</a></span><span class="kw">const _</span>: () = <span class="macro">assert!</span>(FALLBACK_BUDGET.as_secs() &lt; LOCK_MARGIN.as_secs() - SAVE_MARGIN.as_secs());
-<a href=#517 id=517 data-nosnippet>517</a>
-<a href=#518 id=518 data-nosnippet>518</a><span class="doccomment">/// Stores the result of run `id`, retrying until `until` (see [`retry_until`]): a lost save lets a resend run the
-<a href=#519 id=519 data-nosnippet>519</a>/// write again once the lock expires. A save after another run took the row over changes nothing (the store fences
-<a href=#520 id=520 data-nosnippet>520</a>/// by run `id`).
-<a href=#521 id=521 data-nosnippet>521</a></span><span class="kw">async fn </span>complete(
-<a href=#522 id=522 data-nosnippet>522</a>    settings: <span class="kw-2">&amp;</span>Settings,
-<a href=#523 id=523 data-nosnippet>523</a>    tenant: <span class="kw-2">&amp;</span><span class="kw">crate</span>::tenancy::TenantContext,
-<a href=#524 id=524 data-nosnippet>524</a>    id: uuid::Uuid,
-<a href=#525 id=525 data-nosnippet>525</a>    until: tokio::time::Instant,
-<a href=#526 id=526 data-nosnippet>526</a>    response: StoredResponse,
-<a href=#527 id=527 data-nosnippet>527</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
-<a href=#528 id=528 data-nosnippet>528</a>    retry_until(until, || {
-<a href=#529 id=529 data-nosnippet>529</a>        <span class="kw">let </span>saving = settings.store.complete(tenant, id, response.clone());
-<a href=#530 id=530 data-nosnippet>530</a>        <span class="kw">async move </span>{ saving.<span class="kw">await</span>.map(|saved| fenced(saved, id, <span class="string">"saving the result"</span>)) }
-<a href=#531 id=531 data-nosnippet>531</a>    })
-<a href=#532 id=532 data-nosnippet>532</a>    .<span class="kw">await
-<a href=#533 id=533 data-nosnippet>533</a></span>}
-<a href=#534 id=534 data-nosnippet>534</a>
-<a href=#535 id=535 data-nosnippet>535</a><span class="doccomment">/// Logs a write the store refused: run `id` no longer holds its key (another request took the expired lock over, or
-<a href=#536 id=536 data-nosnippet>536</a>/// the key was removed) or its result is already saved (an earlier attempt committed but reported an error). Nothing
-<a href=#537 id=537 data-nosnippet>537</a>/// to retry.
-<a href=#538 id=538 data-nosnippet>538</a></span><span class="kw">fn </span>fenced(done: bool, id: uuid::Uuid, what: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str) {
-<a href=#539 id=539 data-nosnippet>539</a>    <span class="kw">if </span>!done {
-<a href=#540 id=540 data-nosnippet>540</a>        <span class="macro">tracing::warn!</span>(
-<a href=#541 id=541 data-nosnippet>541</a>            run = %id,
-<a href=#542 id=542 data-nosnippet>542</a>            action = what,
-<a href=#543 id=543 data-nosnippet>543</a>            <span class="string">"the idempotent run no longer holds its key or its result is already saved; its write was dropped"
-<a href=#544 id=544 data-nosnippet>544</a>        </span>);
-<a href=#545 id=545 data-nosnippet>545</a>    }
-<a href=#546 id=546 data-nosnippet>546</a>}
-<a href=#547 id=547 data-nosnippet>547</a>
-<a href=#548 id=548 data-nosnippet>548</a><span class="doccomment">/// Runs `attempt` until it succeeds, with growing pauses (0.1 s doubling up to 2 s); no attempt starts at or after
-<a href=#549 id=549 data-nosnippet>549</a>/// `until`, and one still running at `until` is cut there.
-<a href=#550 id=550 data-nosnippet>550</a></span><span class="kw">async fn </span>retry_until&lt;F, Fut&gt;(until: tokio::time::Instant, <span class="kw-2">mut </span>attempt: F) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt;
-<a href=#551 id=551 data-nosnippet>551</a><span class="kw">where
-<a href=#552 id=552 data-nosnippet>552</a>    </span>F: FnMut() -&gt; Fut,
-<a href=#553 id=553 data-nosnippet>553</a>    Fut: std::future::Future&lt;Output = <span class="prelude-ty">Result</span>&lt;(), Error&gt;&gt;,
-<a href=#554 id=554 data-nosnippet>554</a>{
-<a href=#555 id=555 data-nosnippet>555</a>    <span class="kw">let </span><span class="kw-2">mut </span>pause = Duration::from_millis(<span class="number">100</span>);
-<a href=#556 id=556 data-nosnippet>556</a>    <span class="kw">for </span>number <span class="kw">in </span><span class="number">1_u32</span>.. {
-<a href=#557 id=557 data-nosnippet>557</a>        <span class="kw">if </span>tokio::time::Instant::now() &gt;= until {
-<a href=#558 id=558 data-nosnippet>558</a>            <span class="kw">break</span>;
-<a href=#559 id=559 data-nosnippet>559</a>        }
-<a href=#560 id=560 data-nosnippet>560</a>        <span class="kw">let </span>error = <span class="kw">match </span>tokio::time::timeout_at(until, attempt()).<span class="kw">await </span>{
-<a href=#561 id=561 data-nosnippet>561</a>            <span class="prelude-val">Ok</span>(<span class="prelude-val">Ok</span>(())) =&gt; <span class="kw">return </span><span class="prelude-val">Ok</span>(()),
-<a href=#562 id=562 data-nosnippet>562</a>            <span class="prelude-val">Ok</span>(<span class="prelude-val">Err</span>(error)) =&gt; error,
-<a href=#563 id=563 data-nosnippet>563</a>            <span class="prelude-val">Err</span>(<span class="kw">_</span>) =&gt; <span class="kw">break</span>,
-<a href=#564 id=564 data-nosnippet>564</a>        };
-<a href=#565 id=565 data-nosnippet>565</a>        <span class="kw">if </span>tokio::time::Instant::now() + pause &gt;= until {
-<a href=#566 id=566 data-nosnippet>566</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(error);
-<a href=#567 id=567 data-nosnippet>567</a>        }
-<a href=#568 id=568 data-nosnippet>568</a>        <span class="macro">tracing::warn!</span>(error = %error, attempt = number, <span class="string">"saving the idempotent result failed; retrying"</span>);
-<a href=#569 id=569 data-nosnippet>569</a>        tokio::time::sleep(pause).<span class="kw">await</span>;
-<a href=#570 id=570 data-nosnippet>570</a>        pause = (pause * <span class="number">2</span>).min(Duration::from_secs(<span class="number">2</span>));
-<a href=#571 id=571 data-nosnippet>571</a>    }
-<a href=#572 id=572 data-nosnippet>572</a>    <span class="prelude-val">Err</span>(Error::internal(<span class="string">"saving the idempotent result ran out of time"</span>))
-<a href=#573 id=573 data-nosnippet>573</a>}
-<a href=#574 id=574 data-nosnippet>574</a>
-<a href=#575 id=575 data-nosnippet>575</a><span class="doccomment">/// Gives up run `id` (the request may be sent again with the same key), if it can before `save_by`.
-<a href=#576 id=576 data-nosnippet>576</a></span><span class="kw">async fn </span>abandon(
-<a href=#577 id=577 data-nosnippet>577</a>    settings: <span class="kw-2">&amp;</span>Settings,
-<a href=#578 id=578 data-nosnippet>578</a>    tenant: <span class="kw-2">&amp;</span><span class="kw">crate</span>::tenancy::TenantContext,
-<a href=#579 id=579 data-nosnippet>579</a>    id: uuid::Uuid,
-<a href=#580 id=580 data-nosnippet>580</a>    save_by: tokio::time::Instant,
-<a href=#581 id=581 data-nosnippet>581</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
-<a href=#582 id=582 data-nosnippet>582</a>    tokio::time::timeout_at(save_by, settings.store.abandon(tenant, id))
-<a href=#583 id=583 data-nosnippet>583</a>        .<span class="kw">await
-<a href=#584 id=584 data-nosnippet>584</a>        </span>.unwrap_or_else(|<span class="kw">_</span>| <span class="prelude-val">Err</span>(Error::internal(<span class="string">"giving up the idempotent run ran out of time"</span>)))
-<a href=#585 id=585 data-nosnippet>585</a>        .map(|done| fenced(done, id, <span class="string">"giving up the run"</span>))
-<a href=#586 id=586 data-nosnippet>586</a>}
-<a href=#587 id=587 data-nosnippet>587</a>
-<a href=#588 id=588 data-nosnippet>588</a><span class="doccomment">/// The stored copy of a response: status, the headers to keep, body.
-<a href=#589 id=589 data-nosnippet>589</a></span><span class="kw">fn </span>stored(parts: <span class="kw-2">&amp;</span>axum::http::response::Parts, body: <span class="kw-2">&amp;</span>[u8]) -&gt; StoredResponse {
-<a href=#590 id=590 data-nosnippet>590</a>    <span class="kw">let </span>headers = KEPT_HEADERS
-<a href=#591 id=591 data-nosnippet>591</a>        .iter()
-<a href=#592 id=592 data-nosnippet>592</a>        .filter_map(|name| {
-<a href=#593 id=593 data-nosnippet>593</a>            <span class="kw">let </span>value = parts.headers.get(name)<span class="question-mark">?</span>.to_str().ok()<span class="question-mark">?</span>;
-<a href=#594 id=594 data-nosnippet>594</a>            <span class="prelude-val">Some</span>((name.as_str().to_owned(), value.to_owned()))
-<a href=#595 id=595 data-nosnippet>595</a>        })
-<a href=#596 id=596 data-nosnippet>596</a>        .collect();
-<a href=#597 id=597 data-nosnippet>597</a>    StoredResponse { status: parts.status.as_u16(), headers, body: body.to_vec() }
-<a href=#598 id=598 data-nosnippet>598</a>}
-<a href=#599 id=599 data-nosnippet>599</a>
-<a href=#600 id=600 data-nosnippet>600</a><span class="doccomment">/// Whether the response has `Cache-Control: no-store`.
-<a href=#601 id=601 data-nosnippet>601</a></span><span class="kw">fn </span>no_store(headers: <span class="kw-2">&amp;</span>axum::http::HeaderMap) -&gt; bool {
-<a href=#602 id=602 data-nosnippet>602</a>    headers.get_all(header::CACHE_CONTROL).iter().any(|value| {
-<a href=#603 id=603 data-nosnippet>603</a>        value.to_str().is_ok_and(|value| {
-<a href=#604 id=604 data-nosnippet>604</a>            value.split(<span class="string">','</span>).any(|directive| directive.trim().eq_ignore_ascii_case(<span class="string">"no-store"</span>))
-<a href=#605 id=605 data-nosnippet>605</a>        })
-<a href=#606 id=606 data-nosnippet>606</a>    })
-<a href=#607 id=607 data-nosnippet>607</a>}
-<a href=#608 id=608 data-nosnippet>608</a>
-<a href=#609 id=609 data-nosnippet>609</a><span class="doccomment">/// Whether the request body streams straight into the handler (not read up front to hash it): only when the
-<a href=#610 id=610 data-nosnippet>610</a>/// route accepts a body larger than what is kept in memory and the body does not declare itself small.
-<a href=#611 id=611 data-nosnippet>611</a></span><span class="kw">fn </span>streams(limit: usize, buffer_limit: usize, declared: <span class="prelude-ty">Option</span>&lt;usize&gt;) -&gt; bool {
-<a href=#612 id=612 data-nosnippet>612</a>    limit &gt; buffer_limit &amp;&amp; declared.is_none_or(|length| length &gt; buffer_limit)
-<a href=#613 id=613 data-nosnippet>613</a>}
-<a href=#614 id=614 data-nosnippet>614</a>
-<a href=#615 id=615 data-nosnippet>615</a><span class="doccomment">/// The stored response, rebuilt.
-<a href=#616 id=616 data-nosnippet>616</a></span><span class="kw">fn </span>replay(stored: StoredResponse) -&gt; Response {
-<a href=#617 id=617 data-nosnippet>617</a>    <span class="kw">let </span><span class="kw-2">mut </span>response = Response::new(Body::from(stored.body));
-<a href=#618 id=618 data-nosnippet>618</a>    <span class="kw-2">*</span>response.status_mut() = StatusCode::from_u16(stored.status).unwrap_or(StatusCode::OK);
-<a href=#619 id=619 data-nosnippet>619</a>    <span class="kw">for </span>(name, value) <span class="kw">in </span>stored.headers {
-<a href=#620 id=620 data-nosnippet>620</a>        <span class="kw">if let </span>(<span class="prelude-val">Ok</span>(name), <span class="prelude-val">Ok</span>(value)) = (HeaderName::try_from(name), HeaderValue::from_str(<span class="kw-2">&amp;</span>value)) {
-<a href=#621 id=621 data-nosnippet>621</a>            response.headers_mut().insert(name, value);
-<a href=#622 id=622 data-nosnippet>622</a>        }
-<a href=#623 id=623 data-nosnippet>623</a>    }
-<a href=#624 id=624 data-nosnippet>624</a>    response.headers_mut().insert(IDEMPOTENT_REPLAYED, HeaderValue::from_static(<span class="string">"true"</span>));
-<a href=#625 id=625 data-nosnippet>625</a>    response
-<a href=#626 id=626 data-nosnippet>626</a>}
-<a href=#627 id=627 data-nosnippet>627</a>
-<a href=#628 id=628 data-nosnippet>628</a><span class="doccomment">/// The HMAC of the parts joined together as in [`hash`], under a key derived from the server's root key.
-<a href=#629 id=629 data-nosnippet>629</a></span><span class="comment">// Như băm lệnh chờ duyệt (`ops::approvals`): dấu nằm lại trong database, còn thân request là dữ liệu của người gọi.
-<a href=#630 id=630 data-nosnippet>630</a>// Khoá gốc đọc một lần rồi giữ trong tiến trình nên không thêm truy vấn. Đổi khoá gốc: lần gửi lại key cũ thành "khác
-<a href=#631 id=631 data-nosnippet>631</a>// request" (từ chối), không bao giờ chạy lại lệnh. Khách do sổ database của một máy chủ đã khởi động trao luôn có khoá;
-<a href=#632 id=632 data-nosnippet>632</a>// chỉ sổ dựng tay (test) thì không, khi đó dùng `hash`.
-<a href=#633 id=633 data-nosnippet>633</a></span><span class="kw">async fn </span>keyed_hash(
-<a href=#634 id=634 data-nosnippet>634</a>    tenant: <span class="kw-2">&amp;</span><span class="kw">crate</span>::tenancy::TenantContext,
-<a href=#635 id=635 data-nosnippet>635</a>    parts: <span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span>[u8]],
-<a href=#636 id=636 data-nosnippet>636</a>) -&gt; <span class="prelude-ty">Result</span>&lt;String, Error&gt; {
-<a href=#637 id=637 data-nosnippet>637</a>    <span class="kw">use </span>hmac::{Hmac, KeyInit, Mac};
-<a href=#638 id=638 data-nosnippet>638</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(secret) = tenant.secret() <span class="kw">else </span>{ <span class="kw">return </span><span class="prelude-val">Ok</span>(hash(parts)) };
-<a href=#639 id=639 data-nosnippet>639</a>    <span class="kw">let </span>key = secret.derive(<span class="string">"autoxide/idempotency/fingerprint/v1"</span>).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#640 id=640 data-nosnippet>640</a>    <span class="kw">let </span><span class="kw-2">mut </span>mac = &lt;Hmac&lt;Sha256&gt; <span class="kw">as </span>KeyInit&gt;::new_from_slice(<span class="kw-2">&amp;</span>key)
-<a href=#641 id=641 data-nosnippet>641</a>        .map_err(|error| Error::internal(<span class="macro">format!</span>(<span class="string">"hmac key: {error}"</span>)))<span class="question-mark">?</span>;
-<a href=#642 id=642 data-nosnippet>642</a>    <span class="kw">for </span>part <span class="kw">in </span>parts {
-<a href=#643 id=643 data-nosnippet>643</a>        mac.update(<span class="kw-2">&amp;</span>(part.len() <span class="kw">as </span>u64).to_be_bytes());
-<a href=#644 id=644 data-nosnippet>644</a>        mac.update(part);
-<a href=#645 id=645 data-nosnippet>645</a>    }
-<a href=#646 id=646 data-nosnippet>646</a>    <span class="prelude-val">Ok</span>(URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes()))
-<a href=#647 id=647 data-nosnippet>647</a>}
-<a href=#648 id=648 data-nosnippet>648</a>
-<a href=#649 id=649 data-nosnippet>649</a><span class="doccomment">/// The SHA-256 of the parts joined together (each part with its length, so that `ab|c` differs from
-<a href=#650 id=650 data-nosnippet>650</a>/// `a|bc`).
-<a href=#651 id=651 data-nosnippet>651</a></span><span class="kw">fn </span>hash(parts: <span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span>[u8]]) -&gt; String {
-<a href=#652 id=652 data-nosnippet>652</a>    <span class="kw">let </span><span class="kw-2">mut </span>digest = Sha256::new();
-<a href=#653 id=653 data-nosnippet>653</a>    <span class="kw">for </span>part <span class="kw">in </span>parts {
-<a href=#654 id=654 data-nosnippet>654</a>        digest.update((part.len() <span class="kw">as </span>u64).to_be_bytes());
-<a href=#655 id=655 data-nosnippet>655</a>        digest.update(part);
-<a href=#656 id=656 data-nosnippet>656</a>    }
-<a href=#657 id=657 data-nosnippet>657</a>    URL_SAFE_NO_PAD.encode(digest.finalize())
-<a href=#658 id=658 data-nosnippet>658</a>}
-<a href=#659 id=659 data-nosnippet>659</a>
-<a href=#660 id=660 data-nosnippet>660</a><span class="attr">#[cfg(test)]
-<a href=#661 id=661 data-nosnippet>661</a></span><span class="kw">mod </span>tests {
-<a href=#662 id=662 data-nosnippet>662</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
-<a href=#663 id=663 data-nosnippet>663</a>
-<a href=#664 id=664 data-nosnippet>664</a>    <span class="comment">// Dạng sf-string của bản thảo IETF (`"abc"`) và dạng trần (`abc`) là cùng một key; chuỗi trích dẫn hỏng bị từ chối.
-<a href=#665 id=665 data-nosnippet>665</a>    </span><span class="attr">#[test]
-<a href=#666 id=666 data-nosnippet>666</a>    </span><span class="kw">fn </span>key_trong_ngoac_kep_la_cung_key() {
-<a href=#667 id=667 data-nosnippet>667</a>        <span class="macro">assert_eq!</span>(key_text(<span class="string">"abc"</span>).as_deref(), <span class="prelude-val">Some</span>(<span class="string">"abc"</span>));
-<a href=#668 id=668 data-nosnippet>668</a>        <span class="macro">assert_eq!</span>(key_text(<span class="string">"\"abc\""</span>).as_deref(), <span class="prelude-val">Some</span>(<span class="string">"abc"</span>));
-<a href=#669 id=669 data-nosnippet>669</a>        <span class="macro">assert_eq!</span>(key_text(<span class="string">r#""a\"b\\c""#</span>).as_deref(), <span class="prelude-val">Some</span>(<span class="string">r#"a"b\c"#</span>));
-<a href=#670 id=670 data-nosnippet>670</a>        <span class="macro">assert_eq!</span>(key_text(<span class="string">"\"\""</span>).as_deref(), <span class="prelude-val">Some</span>(<span class="string">""</span>));
-<a href=#671 id=671 data-nosnippet>671</a>        <span class="kw">for </span>broken <span class="kw">in </span>[<span class="string">"\""</span>, <span class="string">"\"abc"</span>, <span class="string">r#""a"b""#</span>, <span class="string">r#""a\b""#</span>, <span class="string">r#""abc\""#</span>] {
-<a href=#672 id=672 data-nosnippet>672</a>            <span class="macro">assert_eq!</span>(key_text(broken), <span class="prelude-val">None</span>, <span class="string">"{broken}"</span>);
-<a href=#673 id=673 data-nosnippet>673</a>        }
-<a href=#674 id=674 data-nosnippet>674</a>    }
-<a href=#675 id=675 data-nosnippet>675</a>
-<a href=#676 id=676 data-nosnippet>676</a>    <span class="comment">// Lỗi tạm và lời từ chối người gọi trả lời được (xác nhận lại, xin thêm scope) không được giữ; lỗi cuối thì giữ.
-<a href=#677 id=677 data-nosnippet>677</a>    </span><span class="attr">#[test]
-<a href=#678 id=678 data-nosnippet>678</a>    </span><span class="kw">fn </span>loi_tam_va_thach_thuc_khong_giu() {
-<a href=#679 id=679 data-nosnippet>679</a>        <span class="macro">assert!</span>(is_retryable(<span class="kw-2">&amp;</span>Error::unavailable(<span class="string">"x"</span>, <span class="string">"Busy."</span>)));
-<a href=#680 id=680 data-nosnippet>680</a>        <span class="macro">assert!</span>(is_retryable(<span class="kw-2">&amp;</span>Error::forbidden(<span class="string">"tenant_read_only"</span>, <span class="string">"Locked."</span>)));
-<a href=#681 id=681 data-nosnippet>681</a>        <span class="kw">let </span>step_up = Error::unauthenticated(<span class="string">"step_up_required"</span>, <span class="string">"Again."</span>)
-<a href=#682 id=682 data-nosnippet>682</a>            .with_challenge(<span class="string">"Bearer error=\"insufficient_user_authentication\", max_age=900"</span>);
-<a href=#683 id=683 data-nosnippet>683</a>        <span class="macro">assert!</span>(is_retryable(<span class="kw-2">&amp;</span>step_up));
-<a href=#684 id=684 data-nosnippet>684</a>        <span class="kw">let </span>scope = Error::forbidden(<span class="string">"permission_denied"</span>, <span class="string">"No."</span>)
-<a href=#685 id=685 data-nosnippet>685</a>            .with_challenge(<span class="string">"Bearer error=\"insufficient_scope\", scope=\"notes.write\""</span>);
-<a href=#686 id=686 data-nosnippet>686</a>        <span class="macro">assert!</span>(is_retryable(<span class="kw-2">&amp;</span>scope));
-<a href=#687 id=687 data-nosnippet>687</a>        <span class="macro">assert!</span>(!is_retryable(<span class="kw-2">&amp;</span>Error::forbidden(<span class="string">"permission_denied"</span>, <span class="string">"No."</span>)));
-<a href=#688 id=688 data-nosnippet>688</a>        <span class="macro">assert!</span>(!is_retryable(
-<a href=#689 id=689 data-nosnippet>689</a>            <span class="kw-2">&amp;</span>Error::unauthenticated(<span class="string">"invalid_token"</span>, <span class="string">"Bad."</span>).with_challenge(<span class="string">"Bearer"</span>)
-<a href=#690 id=690 data-nosnippet>690</a>        ));
-<a href=#691 id=691 data-nosnippet>691</a>        <span class="macro">assert!</span>(!is_retryable(<span class="kw-2">&amp;</span>Error::conflict(<span class="string">"x.taken"</span>, <span class="string">"Taken."</span>)));
-<a href=#692 id=692 data-nosnippet>692</a>    }
-<a href=#693 id=693 data-nosnippet>693</a>
-<a href=#694 id=694 data-nosnippet>694</a>    <span class="attr">#[tokio::test]
-<a href=#695 id=695 data-nosnippet>695</a>    </span><span class="kw">async fn </span>thu_lai_khong_bat_dau_lan_nao_sau_han() {
-<a href=#696 id=696 data-nosnippet>696</a>        <span class="kw">let </span>until = tokio::time::Instant::now() + Duration::from_secs(<span class="number">1</span>);
-<a href=#697 id=697 data-nosnippet>697</a>        <span class="kw">let </span><span class="kw-2">mut </span>starts = Vec::new();
-<a href=#698 id=698 data-nosnippet>698</a>        <span class="kw">let </span>result = retry_until(until, || {
-<a href=#699 id=699 data-nosnippet>699</a>            starts.push(tokio::time::Instant::now());
-<a href=#700 id=700 data-nosnippet>700</a>            <span class="kw">async </span>{ <span class="prelude-val">Err</span>(Error::internal(<span class="string">"busy"</span>)) }
-<a href=#701 id=701 data-nosnippet>701</a>        })
-<a href=#702 id=702 data-nosnippet>702</a>        .<span class="kw">await</span>;
-<a href=#703 id=703 data-nosnippet>703</a>        <span class="macro">assert!</span>(result.is_err());
-<a href=#704 id=704 data-nosnippet>704</a>        <span class="comment">// Nghỉ 0,1 rồi 0,2 giây…: nhiều lần trong 1 giây (chừa chỗ cho máy CI chậm).
-<a href=#705 id=705 data-nosnippet>705</a>        </span><span class="macro">assert!</span>(starts.len() &gt;= <span class="number">2</span>, <span class="string">"{}"</span>, starts.len());
-<a href=#706 id=706 data-nosnippet>706</a>        <span class="macro">assert!</span>(starts.iter().all(|start| <span class="kw-2">*</span>start &lt; until));
-<a href=#707 id=707 data-nosnippet>707</a>    }
-<a href=#708 id=708 data-nosnippet>708</a>
-<a href=#709 id=709 data-nosnippet>709</a>    <span class="attr">#[tokio::test]
-<a href=#710 id=710 data-nosnippet>710</a>    </span><span class="kw">async fn </span>lan_thu_treo_bi_cat_dung_han() {
-<a href=#711 id=711 data-nosnippet>711</a>        <span class="kw">let </span>until = tokio::time::Instant::now() + Duration::from_millis(<span class="number">300</span>);
-<a href=#712 id=712 data-nosnippet>712</a>        <span class="kw">let </span>result = retry_until(until, std::future::pending::&lt;<span class="prelude-ty">Result</span>&lt;(), Error&gt;&gt;).<span class="kw">await</span>;
-<a href=#713 id=713 data-nosnippet>713</a>        <span class="macro">assert!</span>(result.is_err());
-<a href=#714 id=714 data-nosnippet>714</a>        <span class="kw">let </span>now = tokio::time::Instant::now();
-<a href=#715 id=715 data-nosnippet>715</a>        <span class="macro">assert!</span>(now &gt;= until &amp;&amp; now &lt; until + Duration::from_secs(<span class="number">5</span>));
-<a href=#716 id=716 data-nosnippet>716</a>    }
-<a href=#717 id=717 data-nosnippet>717</a>
-<a href=#718 id=718 data-nosnippet>718</a>    <span class="attr">#[tokio::test]
-<a href=#719 id=719 data-nosnippet>719</a>    </span><span class="kw">async fn </span>lan_thu_thanh_cong_thi_dung() {
-<a href=#720 id=720 data-nosnippet>720</a>        <span class="kw">let </span>until = tokio::time::Instant::now() + Duration::from_secs(<span class="number">10</span>);
-<a href=#721 id=721 data-nosnippet>721</a>        <span class="kw">let </span><span class="kw-2">mut </span>count = <span class="number">0</span>;
-<a href=#722 id=722 data-nosnippet>722</a>        <span class="kw">let </span>result = retry_until(until, || {
-<a href=#723 id=723 data-nosnippet>723</a>            count += <span class="number">1</span>;
-<a href=#724 id=724 data-nosnippet>724</a>            <span class="kw">let </span>ok = count == <span class="number">3</span>;
-<a href=#725 id=725 data-nosnippet>725</a>            <span class="kw">async move </span>{ <span class="kw">if </span>ok { <span class="prelude-val">Ok</span>(()) } <span class="kw">else </span>{ <span class="prelude-val">Err</span>(Error::internal(<span class="string">"busy"</span>)) } }
-<a href=#726 id=726 data-nosnippet>726</a>        })
-<a href=#727 id=727 data-nosnippet>727</a>        .<span class="kw">await</span>;
-<a href=#728 id=728 data-nosnippet>728</a>        <span class="macro">assert!</span>(result.is_ok());
-<a href=#729 id=729 data-nosnippet>729</a>        <span class="macro">assert_eq!</span>(count, <span class="number">3</span>);
-<a href=#730 id=730 data-nosnippet>730</a>    }
-<a href=#731 id=731 data-nosnippet>731</a>
-<a href=#732 id=732 data-nosnippet>732</a>    <span class="attr">#[test]
-<a href=#733 id=733 data-nosnippet>733</a>    </span><span class="kw">fn </span>chi_than_lon_cua_route_than_lon_moi_khong_doc_truoc() {
-<a href=#734 id=734 data-nosnippet>734</a>        <span class="kw">const </span>MIB: usize = <span class="number">1024 </span>* <span class="number">1024</span>;
-<a href=#735 id=735 data-nosnippet>735</a>        <span class="comment">// Route thường: luôn đọc trước (giới hạn = mức giữ trong bộ nhớ).
-<a href=#736 id=736 data-nosnippet>736</a>        </span><span class="macro">assert!</span>(!streams(MIB, MIB, <span class="prelude-val">None</span>));
-<a href=#737 id=737 data-nosnippet>737</a>        <span class="macro">assert!</span>(!streams(MIB, MIB, <span class="prelude-val">Some</span>(<span class="number">10 </span>* MIB)));
-<a href=#738 id=738 data-nosnippet>738</a>        <span class="comment">// Route tải lên: thân nhỏ thì đọc trước, lớn hoặc không khai độ dài thì không.
-<a href=#739 id=739 data-nosnippet>739</a>        </span><span class="macro">assert!</span>(!streams(<span class="number">100 </span>* MIB, MIB, <span class="prelude-val">Some</span>(<span class="number">1000</span>)));
-<a href=#740 id=740 data-nosnippet>740</a>        <span class="macro">assert!</span>(streams(<span class="number">100 </span>* MIB, MIB, <span class="prelude-val">Some</span>(<span class="number">2 </span>* MIB)));
-<a href=#741 id=741 data-nosnippet>741</a>        <span class="macro">assert!</span>(streams(<span class="number">100 </span>* MIB, MIB, <span class="prelude-val">None</span>));
-<a href=#742 id=742 data-nosnippet>742</a>    }
-<a href=#743 id=743 data-nosnippet>743</a>}
+<a href=#406 id=406 data-nosnippet>406</a>    <span class="comment">// Lệnh chờ người duyệt: không giữ 202, để agent gửi lại cùng key khi được duyệt. Lớp duyệt từ chối (chưa ai duyệt, đã
+<a href=#407 id=407 data-nosnippet>407</a>    // dùng rồi…) cũng vậy: lệnh chưa chạy, giữ lại thì lần gửi sau khi được duyệt vẫn nhận lời từ chối cũ.
+<a href=#408 id=408 data-nosnippet>408</a>    </span><span class="kw">let </span>pending = <span class="kw">crate</span>::ops::approvals::did_not_run(<span class="kw-2">&amp;</span>response);
+<a href=#409 id=409 data-nosnippet>409</a>    <span class="comment">// Mọi lỗi mang chính `Error` trong extensions: lời từ chối vì trạng thái sẽ qua (`tenant_read_only`…) không giữ, dù
+<a href=#410 id=410 data-nosnippet>410</a>    // lớp gói trả hay handler tự kiểm (`TenantDirectory::ensure_writable`) trả.
+<a href=#411 id=411 data-nosnippet>411</a>    </span><span class="kw">let </span>retry_later = response.extensions().get::&lt;RetryLater&gt;().is_some()
+<a href=#412 id=412 data-nosnippet>412</a>        || response.extensions().get::&lt;Arc&lt;Error&gt;&gt;().is_some_and(|error| is_retryable(error))
+<a href=#413 id=413 data-nosnippet>413</a>        || response
+<a href=#414 id=414 data-nosnippet>414</a>            .headers()
+<a href=#415 id=415 data-nosnippet>415</a>            .get_all(header::WWW_AUTHENTICATE)
+<a href=#416 id=416 data-nosnippet>416</a>            .iter()
+<a href=#417 id=417 data-nosnippet>417</a>            .any(|value| value.to_str().is_ok_and(answerable));
+<a href=#418 id=418 data-nosnippet>418</a>    <span class="kw">if </span>status.is_server_error() || is_temporary(status) || pending || retry_later {
+<a href=#419 id=419 data-nosnippet>419</a>        <span class="comment">// Lỗi phía máy chủ, hay lỗi tạm (429 vượt giới hạn, 408): không lưu, để client gửi lại
+<a href=#420 id=420 data-nosnippet>420</a>        // được với cùng key khi hết giới hạn.
+<a href=#421 id=421 data-nosnippet>421</a>        </span><span class="kw">return </span>(response, abandon(settings, tenant, id, save_by).<span class="kw">await</span>);
+<a href=#422 id=422 data-nosnippet>422</a>    }
+<a href=#423 id=423 data-nosnippet>423</a>    <span class="comment">// Chuyển hướng cũng vậy: `Location` có thể mang giá trị dùng một lần. Lỗi thì không có gì để giấu, lưu như thường.
+<a href=#424 id=424 data-nosnippet>424</a>    </span><span class="kw">if </span>(status.is_success() || status.is_redirection()) &amp;&amp; no_store(response.headers()) {
+<a href=#425 id=425 data-nosnippet>425</a>        <span class="comment">// Response chứa secret chỉ trả một lần (API key mới, token, mã khôi phục): không lưu
+<a href=#426 id=426 data-nosnippet>426</a>        // nó vào database. Lần gửi lại nhận lời giải thích thay vì chạy lại việc.
+<a href=#427 id=427 data-nosnippet>427</a>        </span><span class="kw">let </span>refusal = not_kept(Error::conflict(
+<a href=#428 id=428 data-nosnippet>428</a>            <span class="string">"idempotency_result_not_kept"</span>,
+<a href=#429 id=429 data-nosnippet>429</a>            <span class="string">"The first request with this `Idempotency-Key` succeeded, but its response held \
+<a href=#430 id=430 data-nosnippet>430</a>             a secret that the server does not keep. Do not repeat it: look the result up \
+<a href=#431 id=431 data-nosnippet>431</a>             instead (for example list your API keys), or use a new key to do it again."</span>,
+<a href=#432 id=432 data-nosnippet>432</a>        ));
+<a href=#433 id=433 data-nosnippet>433</a>        <span class="kw">let </span>outcome = keep(settings, tenant, id, save_by, refusal).<span class="kw">await</span>;
+<a href=#434 id=434 data-nosnippet>434</a>        <span class="kw">return </span>(response, outcome);
+<a href=#435 id=435 data-nosnippet>435</a>    }
+<a href=#436 id=436 data-nosnippet>436</a>    <span class="kw">let </span>(response_parts, body) = response.into_parts();
+<a href=#437 id=437 data-nosnippet>437</a>    <span class="kw">let </span>body = <span class="kw">match </span>axum::body::to_bytes(body, usize::MAX).<span class="kw">await </span>{
+<a href=#438 id=438 data-nosnippet>438</a>        <span class="prelude-val">Ok</span>(body) =&gt; body,
+<a href=#439 id=439 data-nosnippet>439</a>        <span class="prelude-val">Err</span>(error) =&gt; {
+<a href=#440 id=440 data-nosnippet>440</a>            <span class="kw">let </span>error = Error::internal(error);
+<a href=#441 id=441 data-nosnippet>441</a>            <span class="kw">let </span>abandoned = abandon(settings, tenant, id, save_by).<span class="kw">await</span>;
+<a href=#442 id=442 data-nosnippet>442</a>            <span class="kw">return </span>(error.into_response(), abandoned);
+<a href=#443 id=443 data-nosnippet>443</a>        }
+<a href=#444 id=444 data-nosnippet>444</a>    };
+<a href=#445 id=445 data-nosnippet>445</a>    <span class="comment">// Response gốc có thể là lỗi 4xx (không tạm) cũng quá cỡ: câu không được nói "đã thành công".
+<a href=#446 id=446 data-nosnippet>446</a>    </span><span class="kw">let </span>outcome = <span class="kw">if </span>body.len() &gt; MAX_STORED_BODY {
+<a href=#447 id=447 data-nosnippet>447</a>        <span class="kw">let </span>refusal = not_kept(Error::conflict(
+<a href=#448 id=448 data-nosnippet>448</a>            <span class="string">"idempotency_result_too_large"</span>,
+<a href=#449 id=449 data-nosnippet>449</a>            <span class="string">"The first request with this `Idempotency-Key` was already handled (it may have \
+<a href=#450 id=450 data-nosnippet>450</a>             succeeded or failed), but its response was too large to keep. Do not repeat it: \
+<a href=#451 id=451 data-nosnippet>451</a>             look the result up instead, or use a new key to send it again."</span>,
+<a href=#452 id=452 data-nosnippet>452</a>        ));
+<a href=#453 id=453 data-nosnippet>453</a>        keep(settings, tenant, id, save_by, refusal).<span class="kw">await
+<a href=#454 id=454 data-nosnippet>454</a>    </span>} <span class="kw">else </span>{
+<a href=#455 id=455 data-nosnippet>455</a>        <span class="kw">let </span>stored = stored(<span class="kw-2">&amp;</span>response_parts, <span class="kw-2">&amp;</span>body);
+<a href=#456 id=456 data-nosnippet>456</a>        <span class="kw">match </span>complete(settings, tenant, id, save_by - FALLBACK_BUDGET, stored).<span class="kw">await </span>{
+<a href=#457 id=457 data-nosnippet>457</a>            <span class="prelude-val">Ok</span>(()) =&gt; <span class="prelude-val">Ok</span>(()),
+<a href=#458 id=458 data-nosnippet>458</a>            <span class="comment">// Lưu kết quả hỏng tới sát hạn khoá (database bận lâu, mất kết nối): việc đã xong, client vẫn nhận đúng
+<a href=#459 id=459 data-nosnippet>459</a>            // response. Ghi ít nhất "không rõ kết quả" trong phần hạn chừa riêng cho nó, để lần gửi lại không làm
+<a href=#460 id=460 data-nosnippet>460</a>            // lại; cả việc đó cũng hỏng thì dòng còn khoá tới `locked_until` rồi lần gửi lại chạy lại (đã ghi log).
+<a href=#461 id=461 data-nosnippet>461</a>            </span><span class="prelude-val">Err</span>(error) =&gt; {
+<a href=#462 id=462 data-nosnippet>462</a>                <span class="macro">tracing::error!</span>(
+<a href=#463 id=463 data-nosnippet>463</a>                    error = %error,
+<a href=#464 id=464 data-nosnippet>464</a>                    <span class="string">"cannot save the idempotent result; keeping it as unknown"
+<a href=#465 id=465 data-nosnippet>465</a>                </span>);
+<a href=#466 id=466 data-nosnippet>466</a>                keep(settings, tenant, id, save_by, unknown_result()).<span class="kw">await
+<a href=#467 id=467 data-nosnippet>467</a>            </span>}
+<a href=#468 id=468 data-nosnippet>468</a>        }
+<a href=#469 id=469 data-nosnippet>469</a>    };
+<a href=#470 id=470 data-nosnippet>470</a>    (Response::from_parts(response_parts, Body::from(body)), outcome)
+<a href=#471 id=471 data-nosnippet>471</a>}
+<a href=#472 id=472 data-nosnippet>472</a>
+<a href=#473 id=473 data-nosnippet>473</a><span class="doccomment">/// A temporary error: retrying later will behave differently.
+<a href=#474 id=474 data-nosnippet>474</a></span><span class="kw">fn </span>is_temporary(status: StatusCode) -&gt; bool {
+<a href=#475 id=475 data-nosnippet>475</a>    <span class="macro">matches!</span>(
+<a href=#476 id=476 data-nosnippet>476</a>        status,
+<a href=#477 id=477 data-nosnippet>477</a>        StatusCode::TOO_MANY_REQUESTS | StatusCode::REQUEST_TIMEOUT | StatusCode::TOO_EARLY
+<a href=#478 id=478 data-nosnippet>478</a>    )
+<a href=#479 id=479 data-nosnippet>479</a>}
+<a href=#480 id=480 data-nosnippet>480</a>
+<a href=#481 id=481 data-nosnippet>481</a><span class="doccomment">/// The (409) response used in place of a result that could not be stored.
+<a href=#482 id=482 data-nosnippet>482</a></span><span class="kw">fn </span>not_kept(error: Error) -&gt; Response {
+<a href=#483 id=483 data-nosnippet>483</a>    error.into_response()
+<a href=#484 id=484 data-nosnippet>484</a>}
+<a href=#485 id=485 data-nosnippet>485</a>
+<a href=#486 id=486 data-nosnippet>486</a><span class="doccomment">/// Stores `refusal` as the result of the run `id`.
+<a href=#487 id=487 data-nosnippet>487</a></span><span class="kw">async fn </span>keep(
+<a href=#488 id=488 data-nosnippet>488</a>    settings: <span class="kw-2">&amp;</span>Settings,
+<a href=#489 id=489 data-nosnippet>489</a>    tenant: <span class="kw-2">&amp;</span><span class="kw">crate</span>::tenancy::TenantContext,
+<a href=#490 id=490 data-nosnippet>490</a>    id: uuid::Uuid,
+<a href=#491 id=491 data-nosnippet>491</a>    save_by: tokio::time::Instant,
+<a href=#492 id=492 data-nosnippet>492</a>    refusal: Response,
+<a href=#493 id=493 data-nosnippet>493</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#494 id=494 data-nosnippet>494</a>    <span class="kw">let </span>(parts, body) = refusal.into_parts();
+<a href=#495 id=495 data-nosnippet>495</a>    <span class="kw">let </span>body = axum::body::to_bytes(body, usize::MAX).<span class="kw">await</span>.map_err(Error::internal)<span class="question-mark">?</span>;
+<a href=#496 id=496 data-nosnippet>496</a>    complete(settings, tenant, id, save_by, stored(<span class="kw-2">&amp;</span>parts, <span class="kw-2">&amp;</span>body)).<span class="kw">await
+<a href=#497 id=497 data-nosnippet>497</a></span>}
+<a href=#498 id=498 data-nosnippet>498</a>
+<a href=#499 id=499 data-nosnippet>499</a><span class="doccomment">/// The answer kept when the server cannot tell whether the first run took effect.
+<a href=#500 id=500 data-nosnippet>500</a></span><span class="kw">fn </span>unknown_result() -&gt; Response {
+<a href=#501 id=501 data-nosnippet>501</a>    not_kept(Error::conflict(
+<a href=#502 id=502 data-nosnippet>502</a>        <span class="string">"idempotency_result_unknown"</span>,
+<a href=#503 id=503 data-nosnippet>503</a>        <span class="string">"The first request with this `Idempotency-Key` did not finish in time (or its result \
+<a href=#504 id=504 data-nosnippet>504</a>         could not be saved), so the server cannot tell whether it took effect. Look the result up before repeating \
+<a href=#505 id=505 data-nosnippet>505</a>         it, then use a new key."</span>,
+<a href=#506 id=506 data-nosnippet>506</a>    ))
+<a href=#507 id=507 data-nosnippet>507</a>}
+<a href=#508 id=508 data-nosnippet>508</a>
+<a href=#509 id=509 data-nosnippet>509</a><span class="doccomment">/// How long the row of a run stays locked after the request timeout: a run that died is taken over after that.
+<a href=#510 id=510 data-nosnippet>510</a></span><span class="kw">const </span>LOCK_MARGIN: Duration = Duration::from_secs(<span class="number">30</span>);
+<a href=#511 id=511 data-nosnippet>511</a><span class="doccomment">/// Writes to the row of a run stop this long before its lock expires.
+<a href=#512 id=512 data-nosnippet>512</a></span><span class="kw">const </span>SAVE_MARGIN: Duration = Duration::from_secs(<span class="number">5</span>);
+<a href=#513 id=513 data-nosnippet>513</a>
+<a href=#514 id=514 data-nosnippet>514</a><span class="doccomment">/// The part of the time before `save_by` kept for storing "outcome unknown" when saving the result keeps failing.
+<a href=#515 id=515 data-nosnippet>515</a></span><span class="kw">const </span>FALLBACK_BUDGET: Duration = Duration::from_secs(<span class="number">3</span>);
+<a href=#516 id=516 data-nosnippet>516</a><span class="comment">// Lưu chính phải còn hạn sau khi chừa phần cho "không rõ kết quả": trình biên dịch chặn nếu ai đổi hằng số sai.
+<a href=#517 id=517 data-nosnippet>517</a></span><span class="kw">const _</span>: () = <span class="macro">assert!</span>(FALLBACK_BUDGET.as_secs() &lt; LOCK_MARGIN.as_secs() - SAVE_MARGIN.as_secs());
+<a href=#518 id=518 data-nosnippet>518</a>
+<a href=#519 id=519 data-nosnippet>519</a><span class="doccomment">/// Stores the result of run `id`, retrying until `until` (see [`retry_until`]): a lost save lets a resend run the
+<a href=#520 id=520 data-nosnippet>520</a>/// write again once the lock expires. A save after another run took the row over changes nothing (the store fences
+<a href=#521 id=521 data-nosnippet>521</a>/// by run `id`).
+<a href=#522 id=522 data-nosnippet>522</a></span><span class="kw">async fn </span>complete(
+<a href=#523 id=523 data-nosnippet>523</a>    settings: <span class="kw-2">&amp;</span>Settings,
+<a href=#524 id=524 data-nosnippet>524</a>    tenant: <span class="kw-2">&amp;</span><span class="kw">crate</span>::tenancy::TenantContext,
+<a href=#525 id=525 data-nosnippet>525</a>    id: uuid::Uuid,
+<a href=#526 id=526 data-nosnippet>526</a>    until: tokio::time::Instant,
+<a href=#527 id=527 data-nosnippet>527</a>    response: StoredResponse,
+<a href=#528 id=528 data-nosnippet>528</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#529 id=529 data-nosnippet>529</a>    retry_until(until, || {
+<a href=#530 id=530 data-nosnippet>530</a>        <span class="kw">let </span>saving = settings.store.complete(tenant, id, response.clone());
+<a href=#531 id=531 data-nosnippet>531</a>        <span class="kw">async move </span>{ saving.<span class="kw">await</span>.map(|saved| fenced(saved, id, <span class="string">"saving the result"</span>)) }
+<a href=#532 id=532 data-nosnippet>532</a>    })
+<a href=#533 id=533 data-nosnippet>533</a>    .<span class="kw">await
+<a href=#534 id=534 data-nosnippet>534</a></span>}
+<a href=#535 id=535 data-nosnippet>535</a>
+<a href=#536 id=536 data-nosnippet>536</a><span class="doccomment">/// Logs a write the store refused: run `id` no longer holds its key (another request took the expired lock over, or
+<a href=#537 id=537 data-nosnippet>537</a>/// the key was removed) or its result is already saved (an earlier attempt committed but reported an error). Nothing
+<a href=#538 id=538 data-nosnippet>538</a>/// to retry.
+<a href=#539 id=539 data-nosnippet>539</a></span><span class="kw">fn </span>fenced(done: bool, id: uuid::Uuid, what: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str) {
+<a href=#540 id=540 data-nosnippet>540</a>    <span class="kw">if </span>!done {
+<a href=#541 id=541 data-nosnippet>541</a>        <span class="macro">tracing::warn!</span>(
+<a href=#542 id=542 data-nosnippet>542</a>            run = %id,
+<a href=#543 id=543 data-nosnippet>543</a>            action = what,
+<a href=#544 id=544 data-nosnippet>544</a>            <span class="string">"the idempotent run no longer holds its key or its result is already saved; its write was dropped"
+<a href=#545 id=545 data-nosnippet>545</a>        </span>);
+<a href=#546 id=546 data-nosnippet>546</a>    }
+<a href=#547 id=547 data-nosnippet>547</a>}
+<a href=#548 id=548 data-nosnippet>548</a>
+<a href=#549 id=549 data-nosnippet>549</a><span class="doccomment">/// Runs `attempt` until it succeeds, with growing pauses (0.1 s doubling up to 2 s); no attempt starts at or after
+<a href=#550 id=550 data-nosnippet>550</a>/// `until`, and one still running at `until` is cut there.
+<a href=#551 id=551 data-nosnippet>551</a></span><span class="kw">async fn </span>retry_until&lt;F, Fut&gt;(until: tokio::time::Instant, <span class="kw-2">mut </span>attempt: F) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt;
+<a href=#552 id=552 data-nosnippet>552</a><span class="kw">where
+<a href=#553 id=553 data-nosnippet>553</a>    </span>F: FnMut() -&gt; Fut,
+<a href=#554 id=554 data-nosnippet>554</a>    Fut: std::future::Future&lt;Output = <span class="prelude-ty">Result</span>&lt;(), Error&gt;&gt;,
+<a href=#555 id=555 data-nosnippet>555</a>{
+<a href=#556 id=556 data-nosnippet>556</a>    <span class="kw">let </span><span class="kw-2">mut </span>pause = Duration::from_millis(<span class="number">100</span>);
+<a href=#557 id=557 data-nosnippet>557</a>    <span class="kw">for </span>number <span class="kw">in </span><span class="number">1_u32</span>.. {
+<a href=#558 id=558 data-nosnippet>558</a>        <span class="kw">if </span>tokio::time::Instant::now() &gt;= until {
+<a href=#559 id=559 data-nosnippet>559</a>            <span class="kw">break</span>;
+<a href=#560 id=560 data-nosnippet>560</a>        }
+<a href=#561 id=561 data-nosnippet>561</a>        <span class="kw">let </span>error = <span class="kw">match </span>tokio::time::timeout_at(until, attempt()).<span class="kw">await </span>{
+<a href=#562 id=562 data-nosnippet>562</a>            <span class="prelude-val">Ok</span>(<span class="prelude-val">Ok</span>(())) =&gt; <span class="kw">return </span><span class="prelude-val">Ok</span>(()),
+<a href=#563 id=563 data-nosnippet>563</a>            <span class="prelude-val">Ok</span>(<span class="prelude-val">Err</span>(error)) =&gt; error,
+<a href=#564 id=564 data-nosnippet>564</a>            <span class="prelude-val">Err</span>(<span class="kw">_</span>) =&gt; <span class="kw">break</span>,
+<a href=#565 id=565 data-nosnippet>565</a>        };
+<a href=#566 id=566 data-nosnippet>566</a>        <span class="kw">if </span>tokio::time::Instant::now() + pause &gt;= until {
+<a href=#567 id=567 data-nosnippet>567</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(error);
+<a href=#568 id=568 data-nosnippet>568</a>        }
+<a href=#569 id=569 data-nosnippet>569</a>        <span class="macro">tracing::warn!</span>(error = %error, attempt = number, <span class="string">"saving the idempotent result failed; retrying"</span>);
+<a href=#570 id=570 data-nosnippet>570</a>        tokio::time::sleep(pause).<span class="kw">await</span>;
+<a href=#571 id=571 data-nosnippet>571</a>        pause = (pause * <span class="number">2</span>).min(Duration::from_secs(<span class="number">2</span>));
+<a href=#572 id=572 data-nosnippet>572</a>    }
+<a href=#573 id=573 data-nosnippet>573</a>    <span class="prelude-val">Err</span>(Error::internal(<span class="string">"saving the idempotent result ran out of time"</span>))
+<a href=#574 id=574 data-nosnippet>574</a>}
+<a href=#575 id=575 data-nosnippet>575</a>
+<a href=#576 id=576 data-nosnippet>576</a><span class="doccomment">/// Gives up run `id` (the request may be sent again with the same key), if it can before `save_by`.
+<a href=#577 id=577 data-nosnippet>577</a></span><span class="kw">async fn </span>abandon(
+<a href=#578 id=578 data-nosnippet>578</a>    settings: <span class="kw-2">&amp;</span>Settings,
+<a href=#579 id=579 data-nosnippet>579</a>    tenant: <span class="kw-2">&amp;</span><span class="kw">crate</span>::tenancy::TenantContext,
+<a href=#580 id=580 data-nosnippet>580</a>    id: uuid::Uuid,
+<a href=#581 id=581 data-nosnippet>581</a>    save_by: tokio::time::Instant,
+<a href=#582 id=582 data-nosnippet>582</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#583 id=583 data-nosnippet>583</a>    tokio::time::timeout_at(save_by, settings.store.abandon(tenant, id))
+<a href=#584 id=584 data-nosnippet>584</a>        .<span class="kw">await
+<a href=#585 id=585 data-nosnippet>585</a>        </span>.unwrap_or_else(|<span class="kw">_</span>| <span class="prelude-val">Err</span>(Error::internal(<span class="string">"giving up the idempotent run ran out of time"</span>)))
+<a href=#586 id=586 data-nosnippet>586</a>        .map(|done| fenced(done, id, <span class="string">"giving up the run"</span>))
+<a href=#587 id=587 data-nosnippet>587</a>}
+<a href=#588 id=588 data-nosnippet>588</a>
+<a href=#589 id=589 data-nosnippet>589</a><span class="doccomment">/// The stored copy of a response: status, the headers to keep, body.
+<a href=#590 id=590 data-nosnippet>590</a></span><span class="kw">fn </span>stored(parts: <span class="kw-2">&amp;</span>axum::http::response::Parts, body: <span class="kw-2">&amp;</span>[u8]) -&gt; StoredResponse {
+<a href=#591 id=591 data-nosnippet>591</a>    <span class="kw">let </span>headers = KEPT_HEADERS
+<a href=#592 id=592 data-nosnippet>592</a>        .iter()
+<a href=#593 id=593 data-nosnippet>593</a>        .filter_map(|name| {
+<a href=#594 id=594 data-nosnippet>594</a>            <span class="kw">let </span>value = parts.headers.get(name)<span class="question-mark">?</span>.to_str().ok()<span class="question-mark">?</span>;
+<a href=#595 id=595 data-nosnippet>595</a>            <span class="prelude-val">Some</span>((name.as_str().to_owned(), value.to_owned()))
+<a href=#596 id=596 data-nosnippet>596</a>        })
+<a href=#597 id=597 data-nosnippet>597</a>        .collect();
+<a href=#598 id=598 data-nosnippet>598</a>    StoredResponse { status: parts.status.as_u16(), headers, body: body.to_vec() }
+<a href=#599 id=599 data-nosnippet>599</a>}
+<a href=#600 id=600 data-nosnippet>600</a>
+<a href=#601 id=601 data-nosnippet>601</a><span class="doccomment">/// Whether the response has `Cache-Control: no-store`.
+<a href=#602 id=602 data-nosnippet>602</a></span><span class="kw">fn </span>no_store(headers: <span class="kw-2">&amp;</span>axum::http::HeaderMap) -&gt; bool {
+<a href=#603 id=603 data-nosnippet>603</a>    headers.get_all(header::CACHE_CONTROL).iter().any(|value| {
+<a href=#604 id=604 data-nosnippet>604</a>        value.to_str().is_ok_and(|value| {
+<a href=#605 id=605 data-nosnippet>605</a>            value.split(<span class="string">','</span>).any(|directive| directive.trim().eq_ignore_ascii_case(<span class="string">"no-store"</span>))
+<a href=#606 id=606 data-nosnippet>606</a>        })
+<a href=#607 id=607 data-nosnippet>607</a>    })
+<a href=#608 id=608 data-nosnippet>608</a>}
+<a href=#609 id=609 data-nosnippet>609</a>
+<a href=#610 id=610 data-nosnippet>610</a><span class="doccomment">/// Whether the request body streams straight into the handler (not read up front to hash it): only when the
+<a href=#611 id=611 data-nosnippet>611</a>/// route accepts a body larger than what is kept in memory and the body does not declare itself small.
+<a href=#612 id=612 data-nosnippet>612</a></span><span class="kw">fn </span>streams(limit: usize, buffer_limit: usize, declared: <span class="prelude-ty">Option</span>&lt;usize&gt;) -&gt; bool {
+<a href=#613 id=613 data-nosnippet>613</a>    limit &gt; buffer_limit &amp;&amp; declared.is_none_or(|length| length &gt; buffer_limit)
+<a href=#614 id=614 data-nosnippet>614</a>}
+<a href=#615 id=615 data-nosnippet>615</a>
+<a href=#616 id=616 data-nosnippet>616</a><span class="doccomment">/// The stored response, rebuilt.
+<a href=#617 id=617 data-nosnippet>617</a></span><span class="kw">fn </span>replay(stored: StoredResponse) -&gt; Response {
+<a href=#618 id=618 data-nosnippet>618</a>    <span class="kw">let </span><span class="kw-2">mut </span>response = Response::new(Body::from(stored.body));
+<a href=#619 id=619 data-nosnippet>619</a>    <span class="kw-2">*</span>response.status_mut() = StatusCode::from_u16(stored.status).unwrap_or(StatusCode::OK);
+<a href=#620 id=620 data-nosnippet>620</a>    <span class="kw">for </span>(name, value) <span class="kw">in </span>stored.headers {
+<a href=#621 id=621 data-nosnippet>621</a>        <span class="kw">if let </span>(<span class="prelude-val">Ok</span>(name), <span class="prelude-val">Ok</span>(value)) = (HeaderName::try_from(name), HeaderValue::from_str(<span class="kw-2">&amp;</span>value)) {
+<a href=#622 id=622 data-nosnippet>622</a>            response.headers_mut().insert(name, value);
+<a href=#623 id=623 data-nosnippet>623</a>        }
+<a href=#624 id=624 data-nosnippet>624</a>    }
+<a href=#625 id=625 data-nosnippet>625</a>    response.headers_mut().insert(IDEMPOTENT_REPLAYED, HeaderValue::from_static(<span class="string">"true"</span>));
+<a href=#626 id=626 data-nosnippet>626</a>    response
+<a href=#627 id=627 data-nosnippet>627</a>}
+<a href=#628 id=628 data-nosnippet>628</a>
+<a href=#629 id=629 data-nosnippet>629</a><span class="doccomment">/// The HMAC of the parts joined together as in [`hash`], under a key derived from the server's root key.
+<a href=#630 id=630 data-nosnippet>630</a></span><span class="comment">// Như băm lệnh chờ duyệt (`ops::approvals`): dấu nằm lại trong database, còn thân request là dữ liệu của người gọi.
+<a href=#631 id=631 data-nosnippet>631</a>// Khoá gốc đọc một lần rồi giữ trong tiến trình nên không thêm truy vấn. Đổi khoá gốc: lần gửi lại key cũ thành "khác
+<a href=#632 id=632 data-nosnippet>632</a>// request" (từ chối), không bao giờ chạy lại lệnh. Khách do sổ database của một máy chủ đã khởi động trao luôn có khoá;
+<a href=#633 id=633 data-nosnippet>633</a>// chỉ sổ dựng tay (test) thì không, khi đó dùng `hash`.
+<a href=#634 id=634 data-nosnippet>634</a></span><span class="kw">async fn </span>keyed_hash(
+<a href=#635 id=635 data-nosnippet>635</a>    tenant: <span class="kw-2">&amp;</span><span class="kw">crate</span>::tenancy::TenantContext,
+<a href=#636 id=636 data-nosnippet>636</a>    parts: <span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span>[u8]],
+<a href=#637 id=637 data-nosnippet>637</a>) -&gt; <span class="prelude-ty">Result</span>&lt;String, Error&gt; {
+<a href=#638 id=638 data-nosnippet>638</a>    <span class="kw">use </span>hmac::{Hmac, KeyInit, Mac};
+<a href=#639 id=639 data-nosnippet>639</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(secret) = tenant.secret() <span class="kw">else </span>{ <span class="kw">return </span><span class="prelude-val">Ok</span>(hash(parts)) };
+<a href=#640 id=640 data-nosnippet>640</a>    <span class="kw">let </span>key = secret.derive(<span class="string">"autoxide/idempotency/fingerprint/v1"</span>).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#641 id=641 data-nosnippet>641</a>    <span class="kw">let </span><span class="kw-2">mut </span>mac = &lt;Hmac&lt;Sha256&gt; <span class="kw">as </span>KeyInit&gt;::new_from_slice(<span class="kw-2">&amp;</span>key)
+<a href=#642 id=642 data-nosnippet>642</a>        .map_err(|error| Error::internal(<span class="macro">format!</span>(<span class="string">"hmac key: {error}"</span>)))<span class="question-mark">?</span>;
+<a href=#643 id=643 data-nosnippet>643</a>    <span class="kw">for </span>part <span class="kw">in </span>parts {
+<a href=#644 id=644 data-nosnippet>644</a>        mac.update(<span class="kw-2">&amp;</span>(part.len() <span class="kw">as </span>u64).to_be_bytes());
+<a href=#645 id=645 data-nosnippet>645</a>        mac.update(part);
+<a href=#646 id=646 data-nosnippet>646</a>    }
+<a href=#647 id=647 data-nosnippet>647</a>    <span class="prelude-val">Ok</span>(URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes()))
+<a href=#648 id=648 data-nosnippet>648</a>}
+<a href=#649 id=649 data-nosnippet>649</a>
+<a href=#650 id=650 data-nosnippet>650</a><span class="doccomment">/// The SHA-256 of the parts joined together (each part with its length, so that `ab|c` differs from
+<a href=#651 id=651 data-nosnippet>651</a>/// `a|bc`).
+<a href=#652 id=652 data-nosnippet>652</a></span><span class="kw">fn </span>hash(parts: <span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span>[u8]]) -&gt; String {
+<a href=#653 id=653 data-nosnippet>653</a>    <span class="kw">let </span><span class="kw-2">mut </span>digest = Sha256::new();
+<a href=#654 id=654 data-nosnippet>654</a>    <span class="kw">for </span>part <span class="kw">in </span>parts {
+<a href=#655 id=655 data-nosnippet>655</a>        digest.update((part.len() <span class="kw">as </span>u64).to_be_bytes());
+<a href=#656 id=656 data-nosnippet>656</a>        digest.update(part);
+<a href=#657 id=657 data-nosnippet>657</a>    }
+<a href=#658 id=658 data-nosnippet>658</a>    URL_SAFE_NO_PAD.encode(digest.finalize())
+<a href=#659 id=659 data-nosnippet>659</a>}
+<a href=#660 id=660 data-nosnippet>660</a>
+<a href=#661 id=661 data-nosnippet>661</a><span class="attr">#[cfg(test)]
+<a href=#662 id=662 data-nosnippet>662</a></span><span class="kw">mod </span>tests {
+<a href=#663 id=663 data-nosnippet>663</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
+<a href=#664 id=664 data-nosnippet>664</a>
+<a href=#665 id=665 data-nosnippet>665</a>    <span class="comment">// Dạng sf-string của bản thảo IETF (`"abc"`) và dạng trần (`abc`) là cùng một key; chuỗi trích dẫn hỏng bị từ chối.
+<a href=#666 id=666 data-nosnippet>666</a>    </span><span class="attr">#[test]
+<a href=#667 id=667 data-nosnippet>667</a>    </span><span class="kw">fn </span>key_trong_ngoac_kep_la_cung_key() {
+<a href=#668 id=668 data-nosnippet>668</a>        <span class="macro">assert_eq!</span>(key_text(<span class="string">"abc"</span>).as_deref(), <span class="prelude-val">Some</span>(<span class="string">"abc"</span>));
+<a href=#669 id=669 data-nosnippet>669</a>        <span class="macro">assert_eq!</span>(key_text(<span class="string">"\"abc\""</span>).as_deref(), <span class="prelude-val">Some</span>(<span class="string">"abc"</span>));
+<a href=#670 id=670 data-nosnippet>670</a>        <span class="macro">assert_eq!</span>(key_text(<span class="string">r#""a\"b\\c""#</span>).as_deref(), <span class="prelude-val">Some</span>(<span class="string">r#"a"b\c"#</span>));
+<a href=#671 id=671 data-nosnippet>671</a>        <span class="macro">assert_eq!</span>(key_text(<span class="string">"\"\""</span>).as_deref(), <span class="prelude-val">Some</span>(<span class="string">""</span>));
+<a href=#672 id=672 data-nosnippet>672</a>        <span class="kw">for </span>broken <span class="kw">in </span>[<span class="string">"\""</span>, <span class="string">"\"abc"</span>, <span class="string">r#""a"b""#</span>, <span class="string">r#""a\b""#</span>, <span class="string">r#""abc\""#</span>] {
+<a href=#673 id=673 data-nosnippet>673</a>            <span class="macro">assert_eq!</span>(key_text(broken), <span class="prelude-val">None</span>, <span class="string">"{broken}"</span>);
+<a href=#674 id=674 data-nosnippet>674</a>        }
+<a href=#675 id=675 data-nosnippet>675</a>    }
+<a href=#676 id=676 data-nosnippet>676</a>
+<a href=#677 id=677 data-nosnippet>677</a>    <span class="comment">// Lỗi tạm và lời từ chối người gọi trả lời được (xác nhận lại, xin thêm scope) không được giữ; lỗi cuối thì giữ.
+<a href=#678 id=678 data-nosnippet>678</a>    </span><span class="attr">#[test]
+<a href=#679 id=679 data-nosnippet>679</a>    </span><span class="kw">fn </span>loi_tam_va_thach_thuc_khong_giu() {
+<a href=#680 id=680 data-nosnippet>680</a>        <span class="macro">assert!</span>(is_retryable(<span class="kw-2">&amp;</span>Error::unavailable(<span class="string">"x"</span>, <span class="string">"Busy."</span>)));
+<a href=#681 id=681 data-nosnippet>681</a>        <span class="macro">assert!</span>(is_retryable(<span class="kw-2">&amp;</span>Error::forbidden(<span class="string">"tenant_read_only"</span>, <span class="string">"Locked."</span>)));
+<a href=#682 id=682 data-nosnippet>682</a>        <span class="kw">let </span>step_up = Error::unauthenticated(<span class="string">"step_up_required"</span>, <span class="string">"Again."</span>)
+<a href=#683 id=683 data-nosnippet>683</a>            .with_challenge(<span class="string">"Bearer error=\"insufficient_user_authentication\", max_age=900"</span>);
+<a href=#684 id=684 data-nosnippet>684</a>        <span class="macro">assert!</span>(is_retryable(<span class="kw-2">&amp;</span>step_up));
+<a href=#685 id=685 data-nosnippet>685</a>        <span class="kw">let </span>scope = Error::forbidden(<span class="string">"permission_denied"</span>, <span class="string">"No."</span>)
+<a href=#686 id=686 data-nosnippet>686</a>            .with_challenge(<span class="string">"Bearer error=\"insufficient_scope\", scope=\"notes.write\""</span>);
+<a href=#687 id=687 data-nosnippet>687</a>        <span class="macro">assert!</span>(is_retryable(<span class="kw-2">&amp;</span>scope));
+<a href=#688 id=688 data-nosnippet>688</a>        <span class="macro">assert!</span>(!is_retryable(<span class="kw-2">&amp;</span>Error::forbidden(<span class="string">"permission_denied"</span>, <span class="string">"No."</span>)));
+<a href=#689 id=689 data-nosnippet>689</a>        <span class="macro">assert!</span>(!is_retryable(
+<a href=#690 id=690 data-nosnippet>690</a>            <span class="kw-2">&amp;</span>Error::unauthenticated(<span class="string">"invalid_token"</span>, <span class="string">"Bad."</span>).with_challenge(<span class="string">"Bearer"</span>)
+<a href=#691 id=691 data-nosnippet>691</a>        ));
+<a href=#692 id=692 data-nosnippet>692</a>        <span class="macro">assert!</span>(!is_retryable(<span class="kw-2">&amp;</span>Error::conflict(<span class="string">"x.taken"</span>, <span class="string">"Taken."</span>)));
+<a href=#693 id=693 data-nosnippet>693</a>    }
+<a href=#694 id=694 data-nosnippet>694</a>
+<a href=#695 id=695 data-nosnippet>695</a>    <span class="attr">#[tokio::test]
+<a href=#696 id=696 data-nosnippet>696</a>    </span><span class="kw">async fn </span>thu_lai_khong_bat_dau_lan_nao_sau_han() {
+<a href=#697 id=697 data-nosnippet>697</a>        <span class="kw">let </span>until = tokio::time::Instant::now() + Duration::from_secs(<span class="number">1</span>);
+<a href=#698 id=698 data-nosnippet>698</a>        <span class="kw">let </span><span class="kw-2">mut </span>starts = Vec::new();
+<a href=#699 id=699 data-nosnippet>699</a>        <span class="kw">let </span>result = retry_until(until, || {
+<a href=#700 id=700 data-nosnippet>700</a>            starts.push(tokio::time::Instant::now());
+<a href=#701 id=701 data-nosnippet>701</a>            <span class="kw">async </span>{ <span class="prelude-val">Err</span>(Error::internal(<span class="string">"busy"</span>)) }
+<a href=#702 id=702 data-nosnippet>702</a>        })
+<a href=#703 id=703 data-nosnippet>703</a>        .<span class="kw">await</span>;
+<a href=#704 id=704 data-nosnippet>704</a>        <span class="macro">assert!</span>(result.is_err());
+<a href=#705 id=705 data-nosnippet>705</a>        <span class="comment">// Nghỉ 0,1 rồi 0,2 giây…: nhiều lần trong 1 giây (chừa chỗ cho máy CI chậm).
+<a href=#706 id=706 data-nosnippet>706</a>        </span><span class="macro">assert!</span>(starts.len() &gt;= <span class="number">2</span>, <span class="string">"{}"</span>, starts.len());
+<a href=#707 id=707 data-nosnippet>707</a>        <span class="macro">assert!</span>(starts.iter().all(|start| <span class="kw-2">*</span>start &lt; until));
+<a href=#708 id=708 data-nosnippet>708</a>    }
+<a href=#709 id=709 data-nosnippet>709</a>
+<a href=#710 id=710 data-nosnippet>710</a>    <span class="attr">#[tokio::test]
+<a href=#711 id=711 data-nosnippet>711</a>    </span><span class="kw">async fn </span>lan_thu_treo_bi_cat_dung_han() {
+<a href=#712 id=712 data-nosnippet>712</a>        <span class="kw">let </span>until = tokio::time::Instant::now() + Duration::from_millis(<span class="number">300</span>);
+<a href=#713 id=713 data-nosnippet>713</a>        <span class="kw">let </span>result = retry_until(until, std::future::pending::&lt;<span class="prelude-ty">Result</span>&lt;(), Error&gt;&gt;).<span class="kw">await</span>;
+<a href=#714 id=714 data-nosnippet>714</a>        <span class="macro">assert!</span>(result.is_err());
+<a href=#715 id=715 data-nosnippet>715</a>        <span class="kw">let </span>now = tokio::time::Instant::now();
+<a href=#716 id=716 data-nosnippet>716</a>        <span class="macro">assert!</span>(now &gt;= until &amp;&amp; now &lt; until + Duration::from_secs(<span class="number">5</span>));
+<a href=#717 id=717 data-nosnippet>717</a>    }
+<a href=#718 id=718 data-nosnippet>718</a>
+<a href=#719 id=719 data-nosnippet>719</a>    <span class="attr">#[tokio::test]
+<a href=#720 id=720 data-nosnippet>720</a>    </span><span class="kw">async fn </span>lan_thu_thanh_cong_thi_dung() {
+<a href=#721 id=721 data-nosnippet>721</a>        <span class="kw">let </span>until = tokio::time::Instant::now() + Duration::from_secs(<span class="number">10</span>);
+<a href=#722 id=722 data-nosnippet>722</a>        <span class="kw">let </span><span class="kw-2">mut </span>count = <span class="number">0</span>;
+<a href=#723 id=723 data-nosnippet>723</a>        <span class="kw">let </span>result = retry_until(until, || {
+<a href=#724 id=724 data-nosnippet>724</a>            count += <span class="number">1</span>;
+<a href=#725 id=725 data-nosnippet>725</a>            <span class="kw">let </span>ok = count == <span class="number">3</span>;
+<a href=#726 id=726 data-nosnippet>726</a>            <span class="kw">async move </span>{ <span class="kw">if </span>ok { <span class="prelude-val">Ok</span>(()) } <span class="kw">else </span>{ <span class="prelude-val">Err</span>(Error::internal(<span class="string">"busy"</span>)) } }
+<a href=#727 id=727 data-nosnippet>727</a>        })
+<a href=#728 id=728 data-nosnippet>728</a>        .<span class="kw">await</span>;
+<a href=#729 id=729 data-nosnippet>729</a>        <span class="macro">assert!</span>(result.is_ok());
+<a href=#730 id=730 data-nosnippet>730</a>        <span class="macro">assert_eq!</span>(count, <span class="number">3</span>);
+<a href=#731 id=731 data-nosnippet>731</a>    }
+<a href=#732 id=732 data-nosnippet>732</a>
+<a href=#733 id=733 data-nosnippet>733</a>    <span class="attr">#[test]
+<a href=#734 id=734 data-nosnippet>734</a>    </span><span class="kw">fn </span>chi_than_lon_cua_route_than_lon_moi_khong_doc_truoc() {
+<a href=#735 id=735 data-nosnippet>735</a>        <span class="kw">const </span>MIB: usize = <span class="number">1024 </span>* <span class="number">1024</span>;
+<a href=#736 id=736 data-nosnippet>736</a>        <span class="comment">// Route thường: luôn đọc trước (giới hạn = mức giữ trong bộ nhớ).
+<a href=#737 id=737 data-nosnippet>737</a>        </span><span class="macro">assert!</span>(!streams(MIB, MIB, <span class="prelude-val">None</span>));
+<a href=#738 id=738 data-nosnippet>738</a>        <span class="macro">assert!</span>(!streams(MIB, MIB, <span class="prelude-val">Some</span>(<span class="number">10 </span>* MIB)));
+<a href=#739 id=739 data-nosnippet>739</a>        <span class="comment">// Route tải lên: thân nhỏ thì đọc trước, lớn hoặc không khai độ dài thì không.
+<a href=#740 id=740 data-nosnippet>740</a>        </span><span class="macro">assert!</span>(!streams(<span class="number">100 </span>* MIB, MIB, <span class="prelude-val">Some</span>(<span class="number">1000</span>)));
+<a href=#741 id=741 data-nosnippet>741</a>        <span class="macro">assert!</span>(streams(<span class="number">100 </span>* MIB, MIB, <span class="prelude-val">Some</span>(<span class="number">2 </span>* MIB)));
+<a href=#742 id=742 data-nosnippet>742</a>        <span class="macro">assert!</span>(streams(<span class="number">100 </span>* MIB, MIB, <span class="prelude-val">None</span>));
+<a href=#743 id=743 data-nosnippet>743</a>    }
+<a href=#744 id=744 data-nosnippet>744</a>}
 </code></pre></div></section></main></body></html>

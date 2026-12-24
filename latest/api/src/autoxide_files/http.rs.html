@@ -10,12 +10,12 @@
 <a href=#10 id=10 data-nosnippet>10</a><span class="kw">use </span>autoxide_kernel::http::{
 <a href=#11 id=11 data-nosnippet>11</a>    Headers, NoContent, Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
 <a href=#12 id=12 data-nosnippet>12</a>};
-<a href=#13 id=13 data-nosnippet>13</a><span class="kw">use </span>autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
-<a href=#14 id=14 data-nosnippet>14</a><span class="kw">use </span>autoxide_kernel::response::{Data, Problem};
-<a href=#15 id=15 data-nosnippet>15</a><span class="kw">use </span>autoxide_kernel::routes;
-<a href=#16 id=16 data-nosnippet>16</a><span class="kw">use </span>autoxide_kernel::tenancy::TenantContext;
-<a href=#17 id=17 data-nosnippet>17</a><span class="kw">use </span>autoxide_kernel::tenancy::{OptionalTenant, TenantDirectory};
-<a href=#18 id=18 data-nosnippet>18</a><span class="kw">use </span>autoxide_kernel::unstable::http::{IsHead, StreamedDownload};
+<a href=#13 id=13 data-nosnippet>13</a><span class="kw">use </span>autoxide_kernel::http::{IsHead, StreamedDownload};
+<a href=#14 id=14 data-nosnippet>14</a><span class="kw">use </span>autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
+<a href=#15 id=15 data-nosnippet>15</a><span class="kw">use </span>autoxide_kernel::response::{Data, Problem};
+<a href=#16 id=16 data-nosnippet>16</a><span class="kw">use </span>autoxide_kernel::routes;
+<a href=#17 id=17 data-nosnippet>17</a><span class="kw">use </span>autoxide_kernel::tenancy::TenantContext;
+<a href=#18 id=18 data-nosnippet>18</a><span class="kw">use </span>autoxide_kernel::tenancy::{OptionalTenant, TenantDirectory};
 <a href=#19 id=19 data-nosnippet>19</a><span class="kw">use </span>autoxide_kernel::version::{IfMatch, Tagged};
 <a href=#20 id=20 data-nosnippet>20</a><span class="kw">use </span>serde::{Deserialize, Serialize};
 <a href=#21 id=21 data-nosnippet>21</a><span class="kw">use </span>uuid::Uuid;
@@ -482,7 +482,7 @@
 <a href=#482 id=482 data-nosnippet>482</a>        (status = <span class="number">401</span>, description = <span class="string">"Not signed in; see `GET /api/v1/auth/me` for the codes."</span>, body = Problem),
 <a href=#483 id=483 data-nosnippet>483</a>        (status = <span class="number">403</span>, description = <span class="string">"Missing permission `files.upload`; code `permission_denied`."</span>, body = Problem),
 <a href=#484 id=484 data-nosnippet>484</a>        (status = <span class="number">404</span>, description = <span class="string">"No file with this id that you may see (or it is already in the trash); code `files.file_not_found`."</span>, body = Problem),
-<a href=#485 id=485 data-nosnippet>485</a>        (status = <span class="number">409</span>, description = <span class="string">"The file is quarantined (a virus was found) and only `files.manage` can delete it; code `files.quarantined`."</span>, body = Problem),
+<a href=#485 id=485 data-nosnippet>485</a>        (status = <span class="number">409</span>, description = <span class="string">"A record of a module must keep the file, whoever asks; code `files.file_kept`, and the message names the kind of the record. Or the file is quarantined (a virus was found) and only `files.manage` can delete it; code `files.quarantined`."</span>, body = Problem),
 <a href=#486 id=486 data-nosnippet>486</a>    )
 <a href=#487 id=487 data-nosnippet>487</a>)]
 <a href=#488 id=488 data-nosnippet>488</a><span class="kw">async fn </span>delete_file(

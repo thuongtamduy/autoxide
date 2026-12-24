@@ -3,31 +3,36 @@
 <a href=#3 id=3 data-nosnippet>3</a>//! `m0004_tenant_trash_index` adds the index of the tenant-wide trash list; `m0005_attachments` links files to
 <a href=#4 id=4 data-nosnippet>4</a>//! records of other modules; `m0006_public_files` marks files as public; `m0007_withheld_files` hides the files of a
 <a href=#5 id=5 data-nosnippet>5</a>//! record; `m0008_copied_files` marks the copies a split makes; `m0009_image_dimensions` keeps the width and height of
-<a href=#6 id=6 data-nosnippet>6</a>//! images.
-<a href=#7 id=7 data-nosnippet>7</a>
-<a href=#8 id=8 data-nosnippet>8</a></span><span class="kw">mod </span>m0001_create_files;
-<a href=#9 id=9 data-nosnippet>9</a><span class="kw">mod </span>m0002_tenant_list_index;
-<a href=#10 id=10 data-nosnippet>10</a><span class="kw">mod </span>m0003_file_rename_and_filters;
-<a href=#11 id=11 data-nosnippet>11</a><span class="kw">mod </span>m0004_tenant_trash_index;
-<a href=#12 id=12 data-nosnippet>12</a><span class="kw">mod </span>m0005_attachments;
-<a href=#13 id=13 data-nosnippet>13</a><span class="kw">mod </span>m0006_public_files;
-<a href=#14 id=14 data-nosnippet>14</a><span class="kw">mod </span>m0007_withheld_files;
-<a href=#15 id=15 data-nosnippet>15</a><span class="kw">mod </span>m0008_copied_files;
-<a href=#16 id=16 data-nosnippet>16</a><span class="kw">mod </span>m0009_image_dimensions;
-<a href=#17 id=17 data-nosnippet>17</a>
-<a href=#18 id=18 data-nosnippet>18</a><span class="kw">use </span>autoxide_kernel::migration::Migration;
-<a href=#19 id=19 data-nosnippet>19</a>
-<a href=#20 id=20 data-nosnippet>20</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>all() -&gt; Vec&lt;Box&lt;<span class="kw">dyn </span>Migration&gt;&gt; {
-<a href=#21 id=21 data-nosnippet>21</a>    <span class="macro">vec!</span>[
-<a href=#22 id=22 data-nosnippet>22</a>        Box::new(m0001_create_files::Migration),
-<a href=#23 id=23 data-nosnippet>23</a>        Box::new(m0002_tenant_list_index::Migration),
-<a href=#24 id=24 data-nosnippet>24</a>        Box::new(m0003_file_rename_and_filters::Migration),
-<a href=#25 id=25 data-nosnippet>25</a>        Box::new(m0004_tenant_trash_index::Migration),
-<a href=#26 id=26 data-nosnippet>26</a>        Box::new(m0005_attachments::Migration),
-<a href=#27 id=27 data-nosnippet>27</a>        Box::new(m0006_public_files::Migration),
-<a href=#28 id=28 data-nosnippet>28</a>        Box::new(m0007_withheld_files::Migration),
-<a href=#29 id=29 data-nosnippet>29</a>        Box::new(m0008_copied_files::Migration),
-<a href=#30 id=30 data-nosnippet>30</a>        Box::new(m0009_image_dimensions::Migration),
-<a href=#31 id=31 data-nosnippet>31</a>    ]
-<a href=#32 id=32 data-nosnippet>32</a>}
+<a href=#6 id=6 data-nosnippet>6</a>//! images; `m0010_kept_and_borrowed_files` marks the links whose file must stay or was only borrowed; `m0011_evidence`
+<a href=#7 id=7 data-nosnippet>7</a>//! keeps copies of files as evidence.
+<a href=#8 id=8 data-nosnippet>8</a>
+<a href=#9 id=9 data-nosnippet>9</a></span><span class="kw">mod </span>m0001_create_files;
+<a href=#10 id=10 data-nosnippet>10</a><span class="kw">mod </span>m0002_tenant_list_index;
+<a href=#11 id=11 data-nosnippet>11</a><span class="kw">mod </span>m0003_file_rename_and_filters;
+<a href=#12 id=12 data-nosnippet>12</a><span class="kw">mod </span>m0004_tenant_trash_index;
+<a href=#13 id=13 data-nosnippet>13</a><span class="kw">mod </span>m0005_attachments;
+<a href=#14 id=14 data-nosnippet>14</a><span class="kw">mod </span>m0006_public_files;
+<a href=#15 id=15 data-nosnippet>15</a><span class="kw">mod </span>m0007_withheld_files;
+<a href=#16 id=16 data-nosnippet>16</a><span class="kw">mod </span>m0008_copied_files;
+<a href=#17 id=17 data-nosnippet>17</a><span class="kw">mod </span>m0009_image_dimensions;
+<a href=#18 id=18 data-nosnippet>18</a><span class="kw">mod </span>m0010_kept_and_borrowed_files;
+<a href=#19 id=19 data-nosnippet>19</a><span class="kw">mod </span>m0011_evidence;
+<a href=#20 id=20 data-nosnippet>20</a>
+<a href=#21 id=21 data-nosnippet>21</a><span class="kw">use </span>autoxide_kernel::migration::Migration;
+<a href=#22 id=22 data-nosnippet>22</a>
+<a href=#23 id=23 data-nosnippet>23</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>all() -&gt; Vec&lt;Box&lt;<span class="kw">dyn </span>Migration&gt;&gt; {
+<a href=#24 id=24 data-nosnippet>24</a>    <span class="macro">vec!</span>[
+<a href=#25 id=25 data-nosnippet>25</a>        Box::new(m0001_create_files::Migration),
+<a href=#26 id=26 data-nosnippet>26</a>        Box::new(m0002_tenant_list_index::Migration),
+<a href=#27 id=27 data-nosnippet>27</a>        Box::new(m0003_file_rename_and_filters::Migration),
+<a href=#28 id=28 data-nosnippet>28</a>        Box::new(m0004_tenant_trash_index::Migration),
+<a href=#29 id=29 data-nosnippet>29</a>        Box::new(m0005_attachments::Migration),
+<a href=#30 id=30 data-nosnippet>30</a>        Box::new(m0006_public_files::Migration),
+<a href=#31 id=31 data-nosnippet>31</a>        Box::new(m0007_withheld_files::Migration),
+<a href=#32 id=32 data-nosnippet>32</a>        Box::new(m0008_copied_files::Migration),
+<a href=#33 id=33 data-nosnippet>33</a>        Box::new(m0009_image_dimensions::Migration),
+<a href=#34 id=34 data-nosnippet>34</a>        Box::new(m0010_kept_and_borrowed_files::Migration),
+<a href=#35 id=35 data-nosnippet>35</a>        Box::new(m0011_evidence::Migration),
+<a href=#36 id=36 data-nosnippet>36</a>    ]
+<a href=#37 id=37 data-nosnippet>37</a>}
 </code></pre></div></section></main></body></html>

@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Writing a module - Autoxide documentation v0.5.0</title>
+        <title>Writing a module - Autoxide documentation v0.6.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-6e455604.js";
+            window.path_to_searchindex_js = "../searchindex-22a5d30b.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-45bb1520.js"></script>
+        <script src="../toc-22e60d72.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.5.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.6.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -191,9 +191,9 @@ Working examples, built and tested by CI on both databases:</p>
 <tr><th>Example</th><th>Shows</th></tr>
 </thead>
 <tbody>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.5.0/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.5.0/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.5.0/modules/notes"><code>modules/notes</code></a></td><td>a tenant-scoped, shareable record end to end (tenants, units, sync, trash, plans, import, a setting); the <a href="#what-notes-leaves-out">parts it leaves out</a> point to other examples</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.6.0/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.6.0/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.6.0/modules/notes"><code>modules/notes</code></a></td><td>a tenant-scoped, shareable record end to end (tenants, units, sync, trash, plans, import, a setting); the <a href="#what-notes-leaves-out">parts it leaves out</a> point to other examples</td></tr>
 </tbody>
 </table>
 </div>
@@ -259,9 +259,9 @@ made, and a Vietnamese text in <code>locales/vi.json</code>.</li>
 <tr><th>Function</th><th>Holds</th></tr>
 </thead>
 <tbody>
-<tr><td><code>manifest</code></td><td>Plain data known before start, read without starting anything (migrations, <code>.env.example</code>, module selection, docs). One <code>Manifest</code> builder function per concept: <code>stability</code>, <code>essential</code>, <code>always_enabled</code>, <code>depends_on</code>, <code>migrations</code>, <code>upgrades</code>, <code>records</code>, <code>tenant_settings</code>, <code>org_settings</code>, <code>retained_tables</code>, <code>secret_columns</code>, <code>unexported_tables</code>, <code>retention</code>, <code>control_plane_tables</code>, <code>cross_tenant</code>, <code>features</code>, <code>limits</code>, <code>flags</code>, <code>importers</code>, <code>permissions</code>, <code>events</code>, <code>resource_events</code>, <code>schedules</code>, <code>deprecations</code>, <code>graphql</code>, <code>translation</code>, <code>error_docs</code>, <code>navigation</code>, <code>relocation</code>; experimental ones under <code>unstable(…)</code> (<code>sync_resources</code>)</td></tr>
+<tr><td><code>manifest</code></td><td>Plain data known before start, read without starting anything (migrations, <code>.env.example</code>, module selection, docs). One <code>Manifest</code> builder function per concept: <code>stability</code>, <code>essential</code>, <code>always_enabled</code>, <code>depends_on</code>, <code>migrations</code>, <code>upgrades</code>, <code>records</code>, <code>tenant_settings</code>, <code>org_settings</code>, <code>retained_tables</code>, <code>secret_columns</code>, <code>unexported_tables</code>, <code>retention</code>, <code>control_plane_tables</code>, <code>cross_tenant</code>, <code>features</code>, <code>limits</code>, <code>flags</code>, <code>importers</code>, <code>exporters</code>, <code>permissions</code>, <code>events</code>, <code>resource_events</code>, <code>schedules</code>, <code>deprecations</code>, <code>graphql</code>, <code>translation</code>, <code>error_docs</code>, <code>navigation</code>, <code>relocation</code>; experimental ones under <code>unstable(…)</code> (<code>sync_resources</code>)</td></tr>
 <tr><td><code>configure</code></td><td>Reads the module’s settings (<code>ConfigReader</code>)</td></tr>
-<tr><td><code>start</code></td><td>Builds the services and registers on <code>StartContext</code> what needs them: <code>subscribe</code>, <code>routes</code>, <code>tools</code>, <code>job</code>, <code>task</code>, <code>check</code>, <code>prompt</code>, <code>mcp_resource</code>, <code>client_config</code>, <code>usage_counter</code>, <code>resource_type</code>, <code>badge_source</code>, <code>shareable</code>, <code>import_handler</code>; <code>provide</code> / <code>require</code> traits between modules</td></tr>
+<tr><td><code>start</code></td><td>Builds the services and registers on <code>StartContext</code> what needs them: <code>subscribe</code>, <code>routes</code>, <code>tools</code>, <code>job</code>, <code>task</code>, <code>check</code>, <code>prompt</code>, <code>mcp_resource</code>, <code>client_config</code>, <code>usage_counter</code>, <code>resource_type</code>, <code>badge_source</code>, <code>shareable</code>, <code>import_handler</code>, <code>export_handler</code>; <code>provide</code> / <code>require</code> traits between modules</td></tr>
 <tr><td><code>dormant</code></td><td>Personal-data duties of a module that is compiled in but turned off (<a href="#personal-data">below</a>)</td></tr>
 </tbody>
 </table>
@@ -270,8 +270,8 @@ made, and a Vietnamese text in <code>locales/vi.json</code>.</li>
 <li><strong>Kernel handles</strong>: <code>context.kernel::&lt;H&gt;()</code> — <code>Outbox</code>, <code>JobQueue</code>, <code>SyncLog</code>, <code>EntitlementsHandle</code>, <code>Trash</code>,
 <code>ControlPlane</code>, <code>DatabaseRegistry</code>, <code>unstable::privacy::PersonalDataExport</code>… (types that implement <code>KernelHandle</code>).</li>
 <li><strong>Kernel extension points</strong>: <code>context.contribute::&lt;dyn Trait&gt;(Arc::new(…))?</code> for <code>TenantSeed</code>, <code>SandboxCopy</code>,
-<code>SwitchHook</code>, <code>RelocationCheck</code>, <code>PersonalData</code>, <code>SubjectData</code>, <code>DataProcessors</code>, <code>WorkSource</code>, <code>FinderSource</code>, <code>ConnectionProbe</code>. Always name the
-trait: without <code>::&lt;dyn Trait&gt;</code> the concrete type is contributed, nobody reads it, and start fails.</li>
+<code>SwitchHook</code>, <code>RelocationCheck</code>, <code>PersonalData</code>, <code>SubjectData</code>, <code>DataProcessors</code>, <code>SettingGuard</code>, <code>WorkSource</code>,
+<code>FinderSource</code>, <code>FigureSource</code>, <code>ConnectionProbe</code>, <code>MailRecheck</code>. Always name the trait: without <code>::&lt;dyn Trait&gt;</code> the concrete type is contributed, nobody reads it, and start fails.</li>
 <li>The contract grows only by new <code>Manifest</code> and <code>StartContext</code> functions; a module written for an older release keeps
 compiling.</li>
 </ul>
@@ -342,7 +342,8 @@ customer’s <code>TenantContext</code> (handlers get it as an extractor next to
 <code>tenant_id</code> in a filter, and an insert for another tenant is refused. <code>api</code> trait methods take <code>&amp;TenantContext</code>.</p>
 </li>
 <li>
-<p>Enqueue jobs with <code>JobQueue::enqueue(…, tenant, …)</code> in the change’s transaction; a sweep of every tenant uses
+<p>Enqueue jobs with <code>JobQueue::enqueue(…, tenant, …)</code> in the change’s transaction; recurring work of each tenant is a
+schedule <a href="#schedules"><code>for_each_tenant</code></a>; a sweep of every tenant in one job uses
 <code>enqueue_database</code> and <code>job.sweep_all_tenants(&amp;REASON)?</code>, <code>REASON</code> a <code>CrossTenant</code> declared in
 <code>Manifest::cross_tenant</code>.</p>
 </li>
@@ -369,6 +370,39 @@ run again (<code>autoxide tenant provision</code> repeats a stopped creation).</
 <p><strong>Settings per tenant</strong>: <code>Manifest::tenant_settings</code> (<code>&lt;module&gt;.&lt;key&gt;</code>), read with
 <code>context.require::&lt;dyn TenantSettings&gt;()</code>; partner accounts go in <code>CONNECTION_GROUP</code>, stored encrypted
 (<a href="guides/provider-adapters.html">provider adapters</a>).</p>
+</li>
+<li>
+<p><strong>Check a new setting value against the tenant’s data</strong> (“the default section must exist”): contribute a
+<code>tenancy::SettingGuard</code> for settings your module declares, per tenant or per unit. It runs on every save and removal
+(REST, GraphQL, MCP, platform staff), sees the value about to be stored and the tenant’s other settings, and its
+error (422 / 409, your code) reaches the caller; nothing is stored.</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>#[autoxide_kernel::async_trait]
+impl SettingGuard for SectionExists {
+    fn settings(&amp;self) -&gt; Vec&lt;&amp;'static str&gt; {
+        vec![DEFAULT_SECTION.name()]
+    }
+
+    async fn check(&amp;self, transaction: &amp;TenantTx, _: &amp;TenantContext, proposed: &amp;ProposedSetting&lt;'_&gt;) -&gt; Result&lt;(), Error&gt; {
+        match proposed.text() {
+            Some(slug) if !section_exists(transaction, slug).await? =&gt; Err(unknown_section()),
+            _ =&gt; Ok(()), // `None`: the setting is being removed
+        }
+    }
+}
+// in `start`
+context.contribute::&lt;dyn SettingGuard&gt;(Arc::new(SectionExists))?;
+<span class="boring">}</span></code></pre>
+<p>It runs inside the write transaction: read only, no network call; the guards of one save get 2 seconds together
+(then 503 <code>kernel.setting_check_timeout</code>). It cannot see a change made at the same moment or later: also refuse to
+delete the section a setting names, or ignore a value that no longer fits when you read it. Values copied into a
+sandbox, or changed because a unit moved, are not checked.</p>
+</li>
+<li>
+<p><strong>React to a changed setting</strong>: subscribe to <code>kernel.setting_changed</code> and read the payload as
+<code>tenancy::SettingChanged</code> (<code>name</code>, <code>before</code>, <code>after</code>). A secret setting has <code>secret: true</code> and never a value. A
+webhook receives the event only when its creator holds <code>kernel.settings.manage</code>.</p>
 </li>
 <li>
 <p><strong>Files and keys</strong>: <code>TenantStorage</code> (its own prefix), <code>SecretKey::derive_for(tenant, purpose)</code>.</p>
@@ -448,8 +482,9 @@ of a record someone writes from it only where the public could name any unit any
 <li>The unit may be the root (the whole tenant; e.g. after a split), suspended or archived: filter by
 <code>OrgTree::subtree</code>, not by equality, and check the unit as for any other <code>org_id</code>.</li>
 <li>Changes to a domain reach the other servers within <code>AUTOXIDE_TENANCY_CACHE_SECONDS</code>.</li>
-<li>In tests: <code>TestAppBuilder::domain(tenant, "store.test")</code>, attach it with the <code>PATCH</code> above (needs a module that keeps
-the tree, <code>organizations</code>), then <code>app.get(…).host("store.test")</code>.</li>
+<li>In tests: <code>TestAppBuilder::domain_on(tenant, "north.store.test", org)</code> gives a verified domain attached to unit <code>org</code>
+(no module that keeps the tree is needed, and the unit is not checked), <code>domain(tenant, "store.test")</code> one of the whole
+tenant; then <code>app.get(…).host("north.store.test")</code>.</li>
 </ul>
 <h3 id="splitting-and-merging-tenants"><a class="header" href="#splitting-and-merging-tenants">Splitting and merging tenants</a></h3>
 <p>Staff can split a branch into its own tenant or merge tenants
@@ -528,7 +563,8 @@ withdraw a consent, a shared download) look in every tenant of <code>TenantDirec
 <li>a signed token: verify it once with the keys of <code>link.issued_by()</code>, then look for the record it names. Sign the time of
 issue too and pass it to <code>issued_at</code>, so a token issued after a split never reaches the new tenant.</li>
 </ul>
-<p>After a merge the answer is exact. After a split a row that was <em>copied</em> is found at the source tenant first; a refusal
+<p>The tenants follow the order of the splits and merges: a branch that left a tenant before the data came to it is not one of
+them. After a merge the answer is exact. After a split a row that was <em>copied</em> is found at the source tenant first; a refusal
 that must bind both sides goes through all the tenants instead of stopping, then
 calls <code>ensure_complete</code>, which fails while one of them does not serve (the sender tries again). Keep <code>resolve_link_token</code> for links that sign
 someone in, reset a password or accept an invitation: they end with the tenant that issued them.</p>
@@ -629,6 +665,8 @@ loop {
     db.update_by_key(filled, [Row::NAME_FOLDED.updated()]).await?;
 }
 <span class="boring">}</span></code></pre>
+<p>A step that adds rows (one price span per product) calls <code>db.insert_many(rows)</code>; each row carries the <code>tenant_id</code> of
+the row it comes from.</p>
 </li>
 <li>
 <p>Compute the values from the row only, so a step that runs again gives the same result.</p>
@@ -652,18 +690,30 @@ permissions, never role names; administrators build roles from them. Risk (<code
 <p>Handlers live in <code>src/http.rs</code> (<code>modules/notes/src/http.rs</code>), carry <code>#[endpoint(…)]</code>, are listed in <code>routes![…]</code>
 and registered with <code>context.routes(…)</code>. A module declares only the tail; it is mounted under <code>/api/v1/&lt;name&gt;</code>.</p>
 <ul>
-<li><strong>Who may call</strong> is part of <code>#[endpoint]</code>: <code>permission = "notes.read"</code> (or a list), <code>signed_in</code> or <code>public</code>.
+<li>
+<p><strong>Who may call</strong> is part of <code>#[endpoint]</code>: <code>permission = "notes.read"</code> (or a list), <code>signed_in</code> or <code>public</code>.
 The handler checks first, before reading input: <code>principal.require(&amp;NOTES_READ)?</code>. A public endpoint where
 signed-in callers see more takes <code>Option&lt;Principal&gt;</code>. <code>approval = "agent"</code> makes an AI agent’s call wait for a
 person, who sees every field of the command (<a href="guides/mcp.html#commands-that-wait-for-a-person"><code>guides/mcp.md</code></a>):
-mark a secret request field <code>#[schema(write_only)]</code> (or <code>format = Password</code>) so it is masked.</li>
-<li><strong>Docs</strong>: a <code>///</code> summary, the permission, and a <code>description</code> for every response naming its error <code>code</code>s —
-English, for callers.</li>
-<li><strong>Input</strong>: JSON bodies with <code>ValidJson&lt;T&gt;</code>. A field the service checks is checked only there; the service collects
-every problem into one <code>Error::validation(…)</code>.</li>
-<li><strong>Output</strong>: <code>Data&lt;T&gt;</code>, <code>Created::new("/&lt;name&gt;/&lt;id&gt;", …)</code> (201 + <code>Location</code>), <code>Page&lt;T&gt;</code> for every list, or an
-<code>Error</code> (RFC 9457).</li>
-<li><strong>Public reads and secrets</strong>: a <code>public</code> endpoint whose answer any caller may cache returns
+mark a secret request field <code>#[schema(write_only)]</code> (or <code>format = Password</code>) so it is masked. For a command on a
+record people edit, take <code>if_match: IfMatch</code> and document the <code>If-Match</code> header: the kernel then makes the agent name
+the version it read (428), shows it to the person and, when the record changed before the approved command ran, turns
+your 412 into <code>kernel.approval_outdated</code> (nothing done, ask again).</p>
+</li>
+<li>
+<p><strong>Docs</strong>: a <code>///</code> summary, the permission, and a <code>description</code> for every response naming its error <code>code</code>s —
+English, for callers.</p>
+</li>
+<li>
+<p><strong>Input</strong>: JSON bodies with <code>ValidJson&lt;T&gt;</code>. A field the service checks is checked only there; the service collects
+every problem into one <code>Error::validation(…)</code>.</p>
+</li>
+<li>
+<p><strong>Output</strong>: <code>Data&lt;T&gt;</code>, <code>Created::new("/&lt;name&gt;/&lt;id&gt;", …)</code> (201 + <code>Location</code>), <code>Page&lt;T&gt;</code> for every list, or an
+<code>Error</code> (RFC 9457).</p>
+</li>
+<li>
+<p><strong>Public reads and secrets</strong>: a <code>public</code> endpoint whose answer any caller may cache returns
 <code>PublicCache::revalidate(body).with_etag(Some(format!("\"{version}\"")))</code> (<code>autoxide_kernel::http</code>): the kernel turns
 it into the operator’s CDN policy with <code>Vary</code>, answers <code>304</code> when <code>If-None-Match</code> matches, and never serves <code>public</code>
 to a signed-in request. <code>PublicCache::new(body, seconds)</code> picks the age itself (only for bodies independent of the
@@ -671,18 +721,44 @@ language). <code>PublicCache::revalidate_for(body, seconds)</code> is <code>reva
 (a banner or promotion with a start / end time): the CDN never keeps it past that. Do not use it for data that depends on who asks. An answer holding a secret shown once is
 <code>NoStore(Created::new(…))</code>: <code>Cache-Control: no-store</code>, and the idempotency layer does not keep it. <code>Routes::no_index()</code> (like <code>Routes::no_store()</code> for
 <code>Cache-Control: no-store</code>) puts <code>X-Robots-Tag: noindex</code> on every response of the routes added so far, errors raised
-before the handler included: for public pages not meant to be found (draft previews, signed links).</li>
-<li><strong>Lists</strong>: keyset pagination — <code>Find::page</code> + <code>PageQuery</code>, <code>Find::page_by</code> (other sort column, index on
+before the handler included: for public pages not meant to be found (draft previews, signed links).</p>
+</li>
+<li>
+<p><strong>Lists</strong>: keyset pagination — <code>Find::page</code> + <code>PageQuery</code>, <code>Find::page_by</code> (other sort column, index on
 <code>(column, id)</code>), <code>SortChoicePageQuery</code> for <code>sort</code> (<code>modules/notes/src/listing.rs</code>: sort choice + title search, each
-sort with its index in <code>migration/m0001_create_note.rs</code>). No <code>OFFSET</code>. The <code>q</code> box filters titles with <code>LIKE</code>: <a href="#search">Search</a>.</li>
-<li><strong>Versions</strong>: a changeable record has <code>updated_at</code>; return <code>Tagged { version: row.updated_at, data }</code> (adds
+sort with its index in <code>migration/m0001_create_note.rs</code>). No <code>OFFSET</code>. The <code>q</code> box filters titles with <code>LIKE</code>: <a href="#search">Search</a>.</p>
+</li>
+<li>
+<p><strong>Versions</strong>: a changeable record has <code>updated_at</code>; return <code>Tagged { version: row.updated_at, data }</code> (adds
 <code>ETag</code>); the update takes <code>if_match: IfMatch</code>, passes <code>if_match.expected()?</code> (or <code>.required()?</code>: 428 when missing)
 to the service, which answers <code>version::changed()</code> (412) when no row matched. <code>If-None-Match</code> → 304 needs no code.
 The tool of the same update takes <code>version</code> (<code>IfMatch::from_value</code>), and the response carries it
-(<code>modules/notes</code>: <code>NoteResponse::version</code>, <code>update_note</code>).</li>
-<li><strong>Files</strong>: <code>Storage::get_range</code> for byte ranges; <code>Storage::keys_with_prefix("&lt;name&gt;/")</code> (<code>modules/files</code>).</li>
-<li><strong>Breaking change</strong>: a new endpoint, the old one in <code>Manifest::deprecations</code>. <code>cargo xtask api-diff</code> reports
-breaks (refuses them from <code>1.x</code>).</li>
+(<code>modules/notes</code>: <code>NoteResponse::version</code>, <code>update_note</code>).</p>
+</li>
+<li>
+<p><strong>Sending a file</strong>: <code>Download</code> for content already in memory (an export of a few rows). A larger file, or one whose
+size a user decides, is a <code>StreamedDownload</code>, never held in memory: take <code>range: RangeRequest</code> as an input of the
+handler and answer the <code>Range</code> of a client that resumes an interrupted download:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let opened = attachments.open(&amp;tenant, &amp;record, file_id).await?; // autoxide_files::api::Attachments
+let info = opened.info;
+Ok(StreamedDownload::new(opened.content, info.content_type, info.name)
+    .etag(format!("\"{}\"", info.sha256))
+    .cache_control("private, no-store")
+    .resumable(range, info.size)) // 200, 206 or 416, with Content-Length and Accept-Ranges
+<span class="boring">}</span></code></pre>
+<p>Declare 200, 206 and 416 (code <code>range_not_satisfiable</code>) in <code>responses</code>. <code>IsHead</code> tells a <code>HEAD</code> from a <code>GET</code> when the
+handler counts downloads; a resumed download is several requests, so count on something else than requests when each
+one is paid for. A list turned into a CSV: build the <code>ByteStream</code> page by page.</p>
+</li>
+<li>
+<p><strong>Files the module stores itself</strong>: <code>Storage::get_range</code> for byte ranges; <code>Storage::keys_with_prefix("&lt;name&gt;/")</code> (<code>modules/files</code>).</p>
+</li>
+<li>
+<p><strong>Breaking change</strong>: a new endpoint, the old one in <code>Manifest::deprecations</code>. <code>cargo xtask api-diff</code> reports
+breaks (refuses them from <code>1.x</code>).</p>
+</li>
 </ul>
 <h3 id="public-forms"><a class="header" href="#public-forms">Public forms</a></h3>
 <p>An endpoint strangers write to (contact, sign-up, comment) uses three parts of the stable contract: a body limit of its
@@ -769,6 +845,10 @@ fetch the token through <code>TestApp</code>.</p>
 <code>mcp::Deleted</code>), never <code>json!</code> — the <code>outputSchema</code> comes from the type (rule <code>mcp-tool-contract</code>).</li>
 <li>Background work: <code>.runs_in_background(Background::new(…))</code> (unstable tier). Missing plain fields:
 <code>.asks_for(&amp;["title"], "…")</code> — never for a password, key or payment detail.</li>
+<li>A person or an agent? <code>principal.via_mcp()</code> is true for every call through <code>/mcp</code>, the kernel’s tools included, and
+in work that runs later from its snapshot (the rows of a bulk import started with <code>kernel.create_import</code>); a client
+cannot set or drop it. <code>principal.actor_kind()</code> tells the credential (<code>Agent</code>: an agent’s API key or OAuth client),
+over REST and GraphQL too. “A person did this directly” = <code>actor_kind() == ActorKind::Human &amp;&amp; !via_mcp()</code>.</li>
 <li><strong>Resources</strong> (<code>context.mcp_resource</code>): <code>McpResource::text(…, include_str!("guide.md"))</code> or
 <code>McpResource::schema::&lt;T&gt;</code>, named <code>autoxide://&lt;module&gt;/&lt;path&gt;</code>. <strong>Prompts</strong> (<code>context.prompt</code>): <code>Prompt::new(…)</code>
 with <code>.uses("tool")</code> for each tool it leads to, user input inside <code>arguments.fenced(…)</code>. A wrong declaration stops
@@ -776,7 +856,7 @@ the server at start.</li>
 <li>Breaking change: a new tool, the old one as <code>Deprecation::tool(…).successor(…)</code> in <code>Manifest::deprecations</code>.</li>
 </ul>
 <p>Everything a module declares is listed at <code>GET /api/v1/kernel/modules</code>; GraphQL fields come from the REST handlers
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.5.0/docs/openapi.json">graphql</a>). After changing the API or settings run <code>cargo xtask regen</code> (this repository) —
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.6.0/docs/openapi.json">graphql</a>). After changing the API or settings run <code>cargo xtask regen</code> (this repository) —
 <code>docs/openapi.json</code>, <code>docs/mcp-tools.json</code>, <code>docs/events.json</code>, <code>.env.example</code>.</p>
 <h2 id="input-size-and-cost"><a class="header" href="#input-size-and-cost">Input size and cost</a></h2>
 <p>A request must not cost far more than its size. The kernel caps what it can; per-item work is the module’s budget.</p>
@@ -861,7 +941,9 @@ must come down, detaching is not enough: a public file stays open at its address
 <tr><td>The record is deleted for good; a person asks for their data to be erased</td><td><code>withdraw(&amp;tenant, actor, &amp;record, Which::All)</code>, or <code>Which::Only(&amp;[portrait])</code></td></tr>
 <tr><td>A complaint or an authority’s order, the record stays</td><td><code>hide(…)</code>, then <code>show(…)</code> to undo it</td></tr>
 <tr><td>The record goes to the trash; it is restored</td><td><code>hide(…)</code>; <code>show(…)</code>, unless something else still hides the record. Its files come back as they were</td></tr>
-<tr><td>The order covers a file another record also shows</td><td><code>hide(…, Which::Only(&amp;result.still_public))</code></td></tr>
+<tr><td>The order covers a file another record also shows, or one the record only borrowed</td><td><code>hide(…, Which::Only(&amp;result.still_public))</code></td></tr>
+<tr><td>The record cannot do without the file (a sold download, an accounting document)</td><td><code>keep(…)</code>; <code>unkeep(…)</code> when it no longer needs it</td></tr>
+<tr><td>Proof of what was there must outlive the file (a reported picture, a published version)</td><td><code>hold_evidence(&amp;tenant, actor, &amp;record, which, &amp;case, until)</code>, before <code>withdraw</code>; <code>release_evidence(…)</code></td></tr>
 </tbody>
 </table>
 </div>
@@ -878,14 +960,44 @@ when the event arrives. Emit it when the record is deleted for good, not when it
 <li>After <code>attach</code>, read the record again: if it was deleted or hidden meanwhile, <code>withdraw</code> or <code>hide</code>.</li>
 <li>A file its uploader made public on their own, even before attaching it, comes down with the record. The audit log says
 why, and someone who still may can make a withdrawn file public again.</li>
-<li>A record whose id is a user’s own id is withdrawn by <code>files</code> when the account is deleted: leave it out of your
-account-deletion handler.</li>
-<li>Attach every file a record shows: a record that only stores a file’s id does not keep it public.</li>
+<li>A record whose id is a user’s own id is withdrawn by <code>files</code> when the account is deleted, kept files and evidence
+included: leave it out of your account-deletion handler, and put what you must keep about a person on a record with its
+own id.</li>
+<li><strong>Someone else’s public file</strong>: <code>attach</code> takes a file that is public now from a caller who may not view it (a translator,
+an editor with no permission of <code>files</code>). The record <em>borrows</em> it: the uploader may still stop publishing it or delete it, and
+the record then no longer reads it; hiding or deleting the record leaves it public. While your record shows it, it stays public even if
+another record that holds it is hidden or deleted, and it survives the deletion of its uploader’s account (it is
+then the record’s own).</li>
+<li><strong>Name a borrowed file in <code>hide</code> only for an order that covers the picture itself</strong>, by someone your module lets give such
+orders: it closes the file for its uploader too. For an author who hides or deletes their own article use <code>Which::All</code>.</li>
+<li><strong><code>keep</code></strong> makes <code>DELETE /files/{id}</code> and the purge answer <code>409 files.file_kept</code>, for the uploader and <code>files.manage</code> too.
+Read <code>Kept</code>: a borrowed file, or one already in the trash, is not kept. It ends with the link (<code>detach</code>, <code>withdraw</code>, a
+<code>Removed</code> event).</li>
+<li><strong>Evidence</strong> is a copy only your module reads (<code>evidence</code>, <code>open_evidence</code>: check first that the caller may). The file
+itself lives on as if nothing happened: its uploader deletes it and it is gone from every list and address. Hold it from a
+job (it copies the content), with a date whenever the law or your terms give one; <code>None</code> means until you release it, and
+neither <code>withdraw</code> nor <code>Removed</code> does. <code>Held::not_held</code> names what could not be held. It counts against the storage quota but is held even over it. When a person asks for
+erasure, tell them what you keep and why.</li>
+<li>Attach every file a record shows, at every write: a record that only stores a file’s id does not keep it public.</li>
 <li>Mark the route or job that takes content down <code>allowed_while_read_only()</code> (<a href="#work-that-must-run-while-a-tenant-is-read-only">below</a>),
 not the one that shows it again.</li>
 <li>This server refuses the file at once; a CDN and signed download addresses take a little longer. Limits and the rest of
-the rules: the documentation of <code>RecordFiles</code> (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.5.0/modules/files/src/api.rs">modules/files/src/api.rs</a>).</li>
+the rules: the documentation of <code>RecordFiles</code> (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.6.0/modules/files/src/api.rs">modules/files/src/api.rs</a>).</li>
 </ul>
+<p><strong>Telling people</strong> (<code>autoxide_notifications::api</code>, stable). Declare each kind in <code>start</code> with <code>Notifier::declare</code>, then call
+<code>notify</code> from a job or an event receiver, never inside your write transaction. <code>Recipient::Holders</code> reaches everyone who
+holds a permission at a unit; <code>Recipient::HoldersAcross</code> sends one message per person about several units
+(<a href="NOTIFICATIONS.html#one-message-about-several-units">NOTIFICATIONS</a>). Take <code>dyn Notifier</code> as used-if-present (above). Tests
+use <code>api::testing::FakeNotifier</code>: <code>autoxide-notifications</code> with <code>features = ["testing"]</code> in <code>[dev-dependencies]</code>.</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>const WAITING: NotificationKind = NotificationKind::new(
+    Category::Transactional,
+    &amp;[Channel::InApp, Channel::Email],
+    NotificationTemplate::new("shop.orders_waiting", "Orders wait", "{waiting} orders wait for you.", "{waiting} orders wait"),
+)
+.server_only();
+<span class="boring">}</span></code></pre>
 <p><strong>Only verified accounts may do it</strong> (publish a post, a comment). Ask the account module through the kernel, right
 before the write; the phone number itself is never given:</p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
@@ -916,6 +1028,13 @@ is for mail that follows from no write; never call it while holding a transactio
 <li><strong>Text:</strong> a <code>MailTemplate</code> (English in code, translations in <code>locales/</code>). <code>Mail::dedupe_key("&lt;module&gt;.&lt;kind&gt;:&lt;id&gt;")</code>
 drops a repeat and comes back in the event <code>mail::DELIVERY_FAILED</code>, which never carries the address: use the id of
 your own row to find the recipient, and stop mailing it only when <code>hard</code> is <code>true</code>.</li>
+<li><strong>Mail that may no longer be wanted when it leaves the queue</strong> (newsletter, reminder; it can wait for hours):
+<code>Mail::recheck()</code>, a dedupe key starting with your module’s name, and in <code>start</code>
+<code>context.contribute::&lt;dyn MailRecheck&gt;(…)</code>. The mail module asks <code>still_wanted(&amp;tenant, dedupe_key)</code> right before
+sending: read your own row with <code>read_latest()</code>, answer <code>false</code> when it is gone. Committing the refusal is all it takes;
+there is no mail to withdraw. A mail being handed to the mail server at that moment still goes.</li>
+<li><strong>Sending to many people:</strong> <code>mailer.rate(&amp;tenant)</code> gives the limits in force per minute and per hour (<code>None</code>: no limit).
+Hand over about that much at a time and read it again for each batch.</li>
 <li><strong>Link to a page of the tenant’s site:</strong> <code>SiteLinks::link</code> with a <code>TenantSetting::link</code>, asked for each mail: it checks
 the tenant’s domain again and falls back to the server’s page.</li>
 <li><strong>Link to the API itself</strong> (one-click unsubscribe, RFC 8058): <code>PublicUrl::link</code>; the mailbox POSTs to it with no
@@ -943,6 +1062,12 @@ twice.</p>
 <p><code>Manifest::retention</code>: one <code>privacy::RetentionPolicy</code> per kind (<code>&lt;module&gt;.&lt;kind&gt;</code>, <code>DataCategory</code>,
 <code>Keep::Days(n)</code> / <code>UntilDeleted</code> / <code>Forever</code>, the setting that sets it; example: <code>modules/notes/src/lib.rs</code>). Check
 each period against the law.</p>
+</li>
+<li>
+<p><strong>Commands of AI agents that wait for a person</strong> need nothing from the module: the kernel keeps what they contain 30
+days after the request expired, and exports and erases it by the email address, phone number or record id it names,
+and by the id of a deleted user. In a request your module raises (<code>unstable::approvals::raise</code>), <code>reference</code> is an id
+or a code, never a person; an email address or phone number in <code>summary</code> is masked when that person is erased.</p>
 </li>
 <li>
 <p><strong>People without an account</strong> (a form sender, a newsletter reader, a guest buyer) have the same rights. A module that
@@ -1060,7 +1185,7 @@ anyway because a person is entitled to it at any time. One mark, <code>allowed_w
 <tbody>
 <tr><td><code>Routes::allowed_while_read_only</code></td><td>writes answer <code>403 tenant_read_only</code> (an operator’s read-only blocks them in every module)</td></tr>
 <tr><td><code>JobRegistration::allowed_while_read_only</code></td><td>the tenant’s jobs wait until the plan is active again</td></tr>
-<tr><td><code>Subscription::allowed_while_read_only</code></td><td>the event is skipped for good, not delivered later</td></tr>
+<tr><td><code>Subscription::allowed_while_read_only</code></td><td>the event is skipped for good, not delivered later (<a href="#events-missed-while-the-module-was-off">catching up</a>)</td></tr>
 <tr><td><code>Tool::allowed_while_read_only</code></td><td>an MCP tool that writes answers <code>tenant_read_only</code>, like the route</td></tr>
 </tbody>
 </table>
@@ -1091,14 +1216,16 @@ Device batches go through <code>POST /api/v1/kernel/sync/batch</code> with no ex
 <ul>
 <li><strong>Settings</strong>: <code>Setting</code> read in <code>configure</code>; prefix <code>AUTOXIDE_&lt;NAME&gt;_</code> in this repository, your own prefix
 (<code>ACME_…</code>) elsewhere.</li>
-<li><strong>Jobs</strong>: handlers with <code>context.job</code>, recurring ones in <code>Manifest::schedules</code>, enqueue with <code>JobQueue</code>. Handlers
-are retried, so they must be safe to run twice.</li>
+<li><strong>Jobs</strong>: handlers with <code>context.job</code>, recurring ones in <code>Manifest::schedules</code> (<a href="#schedules">schedules</a>), enqueue with
+<code>JobQueue</code>. Handlers are retried, so they must be safe to run twice.</li>
 <li><strong>Client configuration</strong> (<code>context.client_config</code>, <code>ClientSection</code>): shown without sign-in at
 <code>GET /api/v1/kernel/client-config</code> — never a secret.</li>
 <li><strong>Doctor checks</strong> (<code>context.check</code>): read-only probes for what an installer can get wrong (<code>modules/files/src/doctor.rs</code>).</li>
 <li><strong>Tasks</strong> (<code>context.task</code>): operator jobs run with <code>autoxide task &lt;module&gt;.&lt;task&gt; name=value</code>
 (<code>modules/address/src/import.rs</code>).</li>
 <li><strong>Bulk import</strong>: <code>Manifest::importers</code> + <code>context.import_handler</code> (<a href="guides/bulk-import.html">guide</a>).</li>
+<li><strong>Bulk export</strong> to a CSV file built in the background: <code>Manifest::exporters</code> + <code>context.export_handler</code>
+(<a href="guides/bulk-export.html">guide</a>). The core runs the job, checks the person again, keeps, serves and deletes the file.</li>
 <li><strong>Work that runs later as a person</strong> (a post scheduled for 8:00 tomorrow): store <code>principal.snapshot()</code>
 (<code>PrincipalSnapshot</code>, JSON) with the job; call <code>context.recheck()</code> in <code>start</code> and keep the <code>Recheck</code> in the job
 handler. When the job runs, <code>snapshot.recheck(&amp;tenant, &amp;recheck, Rights::Acting, &amp;[&amp;POSTS_PUBLISH])</code> returns the
@@ -1107,26 +1234,167 @@ revoked) or <code>actor_revoked</code> (account deleted or locked, sign-in sessi
 retry). <code>Rights::Standing</code> is for a standing reach (a webhook) that must not stop out of a membership’s hours.</li>
 <li><strong>Current time</strong>: always <code>Timestamp::now()</code> — it is what tests move (see <a href="#tests">Tests</a>).</li>
 </ul>
+<h3 id="schedules"><a class="header" href="#schedules">Schedules</a></h3>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>.schedules([
+    // Every hour, one job per database: `JobContext::tenant` is `None`.
+    Schedule::new("shop.clean", CLEAN, Duration::from_secs(3600)),
+    // Each day at midnight in Vietnam, one job for EACH tenant: `JobContext::tenant` is that tenant.
+    Schedule::daily("shop.close_day", CLOSE_DAY, "00:00", "Asia/Ho_Chi_Minh")
+        .for_each_tenant()
+        .spread_over(Duration::from_secs(1800)), // optional: the runs start over half an hour, not all at once
+])
+<span class="boring">}</span></code></pre>
+<ul>
+<li>One job per turn (and tenant), however many servers run. <code>daily</code> has exactly one turn per local date, daylight saving
+time included.</li>
+<li>A turn missed while no server ran is made up for once, the latest only; a tenant’s job of an earlier turn that never
+ran does not run any more. Write the job to do everything due by now
+(“close every day still open”), not one day’s share. The first start with a new schedule also runs its current turn.</li>
+<li><code>for_each_tenant</code> queues every active tenant created before the turn started; one created during a turn starts with the
+next. A tenant that is moving, in maintenance or being provisioned gets its job when it is active again, if the turn has
+not ended. A suspended tenant, or one whose plan lacks the module or is read-only, is skipped for the turn.</li>
+<li>Use <code>for_each_tenant</code> instead of a whole-database job that opens tenants one by one: no <code>CrossTenant</code> reason is needed,
+and one failing tenant is retried alone. Each turn leaves one finished job row per tenant for 7 days: prefer daily turns
+to frequent ones when tenants are many.</li>
+<li>Turning an existing whole-database schedule into one <code>for_each_tenant</code>: give it a new job kind (servers of the previous
+version still run beside the new ones during a rolling upgrade).</li>
+<li>On a split a waiting job stays with the source tenant, on a merge it goes to the receiving one; declare the kind in
+<code>Manifest::relocation</code> only to change that.</li>
+</ul>
+<h3 id="events-missed-while-the-module-was-off"><a class="header" href="#events-missed-while-the-module-was-off">Events missed while the module was off</a></h3>
+<p>A module that is off for a tenant (turned off on the server, not in the plan, held read-only by the plan) gets no events,
+and they are not delivered later. A module that keeps a copy of other modules’ state through events names a job that
+compares its copy with the current state:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>Manifest::new("engage", "…").after_missed_events(RECONCILE) // a kind registered with `context.job`
+<span class="boring">}</span></code></pre>
+<ul>
+<li>Promised: if at least one event was not handed to the module, the job runs for that tenant once the module is on
+again, however long it was off. The changes behind the missed events are visible to it.</li>
+<li>Not promised: which events were missed or how many; the job works from the current state, read through the other modules’
+traits. New events arrive meanwhile as usual, so compare <code>occurred_at</code> as always.</li>
+<li>The kind is neither <code>allowed_while_read_only</code> nor a retention job of <code>dormant</code>: it would run while the module is off.</li>
+<li>The job has a <code>null</code> payload and <code>JobContext::tenant</code>. It may run when nothing relevant happened. After a plan includes
+the module again it starts within <code>AUTOXIDE_JOBS_BLOCKED_DELAY_SECONDS</code> (an hour by default).</li>
+<li>The first installation of a module is not a return: fill initial state with a <code>TenantSeed</code> or a task.</li>
+<li>The same kind can also be on a <code>for_each_tenant</code> schedule (a nightly check of the copy).</li>
+</ul>
 <h2 id="what-interfaces-show"><a class="header" href="#what-interfaces-show">What interfaces show</a></h2>
 <p>All optional: <code>Manifest::navigation</code> (menu, English labels translated through <code>text:</code> keys); <code>WorkSource</code> (work
-inbox, keys <code>&lt;source&gt;:&lt;record id&gt;</code>); <code>FinderSource</code> (global search); <code>ConnectionProbe</code> + <code>ConnectionStatus::record</code>
+inbox, keys <code>&lt;source&gt;:&lt;record id&gt;</code>; <a href="#work-inbox">below</a>); <code>FinderSource</code> (<a href="#global-search">global search</a>); <code>FigureSource</code>
+(<a href="#overview-figures">overview figures</a>); <code>ConnectionProbe</code> + <code>ConnectionStatus::record</code>
 for partner connections (<code>&lt;module&gt;.connection.&lt;kind&gt;.&lt;field&gt;</code> settings); <code>description</code> in <code>Manifest::new</code> (one English
 sentence, shown in <code>/llms.txt</code> and the catalog).</p>
+<h3 id="global-search"><a class="header" href="#global-search">Global search</a></h3>
+<p>A <code>FinderSource</code> per record kind people look for, contributed in <code>start</code>; <code>GET /api/v1/kernel/find</code> and the MCP tool
+<code>kernel.find_records</code> ask it. Example: <code>modules/auth/src/find.rs</code>.</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>#[autoxide_kernel::async_trait]
+impl FinderSource for Orders {
+    fn kind(&amp;self) -&gt; &amp;'static str { "shop.order" }
+    fn permission(&amp;self) -&gt; Permission { ORDERS_READ.permission() }
+    async fn find(&amp;self, scope: &amp;CallerScope&lt;'_&gt;, query: &amp;SearchQuery) -&gt; Result&lt;Vec&lt;Found&gt;, Error&gt; {
+        let allowed = scope.filter(Order::ORG_ID, Some(Order::OWNER_ID))?;
+        let read = scope.tenant().db().read();
+        let found = read.find::&lt;Order&gt;().filter(allowed).filter(Order::CODE.starts_with_verbatim(&amp;query.text));
+        let rows = found.order_desc(Order::ID).limit(u64::from(query.limit)).all().await?;
+        Ok(rows.into_iter().map(|row| Found::new(row.id, row.code)).collect())
+    }
+}
+<span class="boring">}</span></code></pre>
+<ul>
+<li><code>scope.filter(org, owner)</code> is the caller’s permission <strong>and</strong> the units the request names. The kernel checked only that
+the caller holds the permission somewhere: a query without it shows one branch the records of the others. No owner
+column: <code>None::&lt;Col&lt;Order, Uuid&gt;&gt;</code>. Records that can be shared: <code>principal.scope_on(…)</code> and
+<code>scope.within(org)</code> (<code>modules/notes/src/figures.rs</code>).</li>
+<li>A permission that is not a <code>ScopedPermission</code> belongs to records of the whole tenant: check in the source what the
+module’s own list checks (<code>require_at_root</code>, masking).</li>
+<li><code>fields()</code> names the filters the source reads from <code>query.filters</code> (<code>status:open</code>). While the box filters by a field
+some kind has, a source without it is not asked. A value the source cannot read matches nothing.</li>
+<li><code>SearchQuery::parse</code> and <code>CallerScope::new</code> build the arguments in a test.</li>
+</ul>
+<h3 id="overview-figures"><a class="header" href="#overview-figures">Overview figures</a></h3>
+<p>A few numbers a person wants first (work waiting, money due). One <code>FigureSource</code> each, contributed in <code>start</code>;
+<code>GET /api/v1/kernel/figures</code> and the MCP tool <code>kernel.list_figures</code> list the ones the caller may see.</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>#[autoxide_kernel::async_trait]
+impl FigureSource for OrdersToPack {
+    fn figure(&amp;self) -&gt; Figure {
+        Figure::count("shop.orders_to_pack", "Orders to pack", ORDERS_READ.permission())
+    }
+    async fn read(&amp;self, scope: &amp;CallerScope&lt;'_&gt;) -&gt; Result&lt;FigureValue, Error&gt; {
+        let allowed = scope.filter(Order::ORG_ID, Some(Order::OWNER_ID))?;
+        let read = scope.tenant().db().read();
+        let waiting = read.find::&lt;Order&gt;().filter(allowed).filter(Order::STATUS.eq("paid".to_owned()));
+        Ok(FigureValue::Count(waiting.count().await?))
+    }
+}
+// In `start`: context.contribute::&lt;dyn FigureSource&gt;(Arc::new(OrdersToPack))?;
+<span class="boring">}</span></code></pre>
+<ul>
+<li>The id never changes. The label is translated by the key <code>text:&lt;label&gt;</code> (gate <code>i18n</code>).</li>
+<li><code>Figure::money</code> returns <code>FigureValue::Money</code>: one total in minor units per currency.</li>
+<li><code>scope.filter</code> as in global search. With a permission that is not a <code>ScopedPermission</code> the figure is a total of the
+whole tenant: only callers who hold the permission at the root unit get it, and not while a unit below is chosen.</li>
+<li>One query per figure, on an index: nothing is cached, and all figures of a request share
+<code>AUTOXIDE_SOURCE_TIMEOUT_MS</code> (at most half of it each). A failed or slow one is listed with <code>available: false</code>. Count
+what is naturally few (work waiting), not a whole table.</li>
+<li>No charts, time series or custom reports: those are the module’s own routes. Work to pick up item by item is a
+<code>WorkSource</code>.</li>
+<li>Examples: <code>modules/notes/src/figures.rs</code> (units and shares), <code>modules/organizations/src/figures.rs</code> (units),
+<code>modules/privacy/src/figures.rs</code> (whole tenant). Test that a caller at one branch gets that branch’s number and
+nothing about the others.</li>
+</ul>
+<h3 id="work-inbox"><a class="header" href="#work-inbox">Work inbox</a></h3>
+<p><code>GET /api/v1/kernel/work</code> without <code>org_id</code> asks every source whose permission the caller holds in <em>some</em> unit, so
+<strong>the source filters rows itself</strong>, in <code>count</code> and <code>items</code> alike: what the caller may see and what they asked about.</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let mut rows = Cond::all().with(principal.scope(&amp;REVIEW, Ticket::ORG_ID, None::&lt;Col&lt;Ticket, Uuid&gt;&gt;)?);
+if target.org != root_of(tenant.id()) {
+    rows = rows.with(OrgTree::subtree(tenant, &amp;[target.org], Ticket::ORG_ID));
+}
+<span class="boring">}</span></code></pre>
+<p>Example with a branch leak test: <code>crates/kernel/tests/integration/work_inbox_units.rs</code>.</p>
 <h3 id="search"><a class="header" href="#search">Search</a></h3>
-<p>The sample (<code>modules/notes</code>) stores <code>title_folded = fold(&amp;title)</code> (<code>autoxide_kernel::unstable::search::fold</code>:
+<p>The sample (<code>modules/notes</code>) stores <code>title_folded = fold(&amp;title)</code> (<code>autoxide_kernel::search::fold</code>:
 lowercase, no diacritics) with every title and filters its <code>q</code> box with
 <code>Note::TITLE_FOLDED.contains_verbatim(&amp;fold(q))</code>: a <code>LIKE '%…%'</code> where <code>%</code>, <code>_</code> and <code>\</code> in <code>q</code> match literally, case and
 diacritics are ignored, and both databases give the same rows (the kernel never lowercases in SQL: SQLite folds only
 ASCII, Postgres follows its locale). Adding such a column to a table with rows needs a migration
-<a href="#data-steps">data step</a> that fills it (example: <code>modules/auth/src/migration/m0012_user_name_search.rs</code>). The scan cannot use an index. That is fine for a small table, so keep it. For a table that can grow large, use full-text search instead (<code>autoxide_kernel::unstable::search</code>):
+<a href="#data-steps">data step</a> that fills it (example: <code>modules/auth/src/migration/m0012_user_name_search.rs</code>). The scan cannot use an index. That is fine for a small table, so keep it. For a table that can grow large, use full-text search instead (<code>autoxide_kernel::search</code>):
 word search on an indexed key column, ranked, keyset pages, same rows on both databases. Measurements:
 <a href="BENCHMARKS.html#list-full-text-search-searchtextsearch">BENCHMARKS.md</a>.</p>
 <p>Full-text steps:</p>
 <ol>
-<li>A <code>search_text</code> column, written in every insert and update with <code>word_key(&amp;format!("{name} {code}"))</code>.</li>
-<li>Migration: <code>create_text_index(plan, "&lt;table&gt;", "search_text")</code> after the table; <code>drop_text_index</code> in <code>down</code>.</li>
-<li><code>const SEARCH: TextSearch&lt;Row&gt; = TextSearch::new(Row::SEARCH_TEXT, Row::ID);</code> then
-<code>SEARCH.page(select, q.as_deref(), &amp;page).await</code>.</li>
+<li>
+<p>A <code>search_text</code> column, written in every insert and update with <code>word_key(&amp;format!("{name} {code}"))</code>.</p>
+</li>
+<li>
+<p>Migration: <code>create_text_index(plan, "&lt;table&gt;", "search_text")</code> after the table; <code>drop_text_index</code> in <code>down</code>.</p>
+</li>
+<li>
+<p><code>const SEARCH: TextSearch&lt;Row&gt; = TextSearch::new(Row::SEARCH_TEXT, Row::ID);</code> then
+<code>SEARCH.page(select, q.as_deref(), &amp;page).await</code>.</p>
+</li>
+<li>
+<p>A list the caller sorts by something else (price, date), a count or an export takes the same search as a condition:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let read = tenant.db().read();
+let matching = SEARCH.matches(&amp;read, q.as_deref()).await?;
+let select = read.find::&lt;Row&gt;().filter(Row::ACTIVE.eq(true)).filter(matching);
+select.page_by(Row::PRICE, |row| row.price, Row::ID, &amp;page).await
+<span class="boring">}</span></code></pre>
+<p>The rows are those of <code>page</code>, without its ranking. Pass the condition to <code>Find::filter</code>, alone or in <code>Cond::all()</code>,
+so that a rare word goes through the index; in <code>Cond::any()</code> or negated it still matches the right rows but SQLite
+checks each row. Keep the index of the sort column (<code>tenant_id</code>, column, <code>id</code>): a common word walks that one.</p>
+</li>
 </ol>
 <p>Every typed word must start a word of the row (<code>da lat</code> finds <code>Đà Lạt</code>); results are ranked in tiers then by id, so
 pages stay keyset and <code>count=true</code> works. Searches never cross tenants. Describe these rules on <code>q</code> in OpenAPI.</p>
@@ -1152,12 +1420,21 @@ assert_eq!(answer.status_code(), StatusCode::CREATED);   // `autoxide_testkit::h
 let client = app.mcp("ada").await.unwrap();              // a real MCP client
 <span class="boring">}</span></code></pre>
 <ul>
-<li>Also: <code>app.database()</code>, <code>app.api::&lt;dyn Trait&gt;()</code>, <code>app.run_jobs()</code>, <code>app.module_names()</code>,
-<code>app.control_plane_tables()</code>.</li>
+<li>Also: <code>app.database()</code>, <code>app.api::&lt;dyn Trait&gt;()</code>, <code>app.module_names()</code>, <code>app.control_plane_tables()</code>.</li>
+<li>Domains: <code>.domain(tenant, host)</code> / <code>.domain_on(tenant, host, org)</code> (<a href="#one-site-per-unit">One site per unit</a>).</li>
+<li>Read-only plan: keep a <code>FakePlans</code>, pass it with <code>.plans(&amp;plans)</code>, then <code>plans.set_read_only(tenant_id, true)</code>. Use a
+tenant declared with <code>.tenant(…)</code>: the platform tenant and <code>always_enabled</code> modules are never restricted by a plan.</li>
+<li>Events and jobs run only when the test asks: <code>app.deliver_events()</code> is one delivery round, <code>app.run_jobs()</code> one round
+of due jobs (schedules queued first), <strong>at most one job per module</strong> (and per database). To finish everything, call
+both until they return 0.</li>
+<li>Personal data: <code>app.personal_data_modules()</code> / <code>app.subject_data_modules()</code> name the modules that registered
+<code>PersonalData</code> / <code>SubjectData</code>. Assert yours is there, also with <code>.module_turned_off(…)</code>.</li>
 <li>Time: each test has its own clock, <code>test.clock()</code> / <code>app.clock()</code> (<code>TestClock</code>). <code>set(at)</code> stops it, <code>advance(d)</code>
 moves it; <code>Timestamp::now()</code> in services, handlers and jobs reads it, and <code>app.run_jobs()</code> runs a job once its
-<code>run_at</code> has passed by it. Set a fixed instant first, so the test never compares against the real time. Other tests
-in the process are not affected. Example: <code>crates/kernel/tests/integration/scheduled_work.rs</code>.</li>
+<code>run_at</code> has passed by it. A schedule of the manifest is queued when the clock enters a new period of its <code>every</code>.
+Set a fixed instant first, so the test never compares against the real time. Other tests in the process are not
+affected. Examples: <code>crates/testkit/tests/integration/module_probes.rs</code>,
+<code>crates/kernel/tests/integration/scheduled_work.rs</code>.</li>
 <li><strong>Statement count</strong> (catch N+1): <code>let (answer, statements) = test.statements(work).await;</code> returns every SQL
 statement <code>work</code> itself ran through a <code>Database</code> opened from <code>test</code> (<code>test.connect()</code> or a <code>TestApp</code> built on it),
 reads and writes; <code>app.statements(work)</code> is the same log. Pin that a list page costs the same with few and with
@@ -1188,10 +1465,10 @@ concurrently (unique values, single-use tokens, counters), a tenant leak test, t
 </ol>
 <p>Dependencies are <code>&lt;library&gt;.workspace = true</code>, with <code>license.workspace = true</code> and <code>[lints] workspace = true</code>. Done
 means <code>./gate.sh --quick</code> green before each commit and the full <code>./gate.sh</code> (both databases) before a release
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.5.0/AGENTS.md"><code>AGENTS.md</code></a>).</p>
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.6.0/AGENTS.md"><code>AGENTS.md</code></a>).</p>
 <h2 id="a-module-in-its-own-repository"><a class="header" href="#a-module-in-its-own-repository">A module in its own repository</a></h2>
 <p><code>cargo autoxide new &lt;module&gt;</code> writes a workspace with the module, a server, <code>check.sh</code>, CI, a README and <code>AGENTS.md</code>
-for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.5.0/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
+for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.6.0/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
 (when the singular is not the name without its final <code>s</code>), <code>--dir</code>, <code>--db postgres</code> (for <code>.env.example</code>),
 <code>--core-path &lt;checkout&gt;</code> (a local Autoxide instead of the tag; the way to build on a version that has no release yet:
 <a href="GETTING-STARTED.html#3-your-own-module-cargo-autoxide-new">Getting started</a>).</p>
@@ -1340,9 +1617,10 @@ where those pages say <code>autoxide</code>, and <code>/var/lib/acme</code> for 
 </ol>
 <h2 id="stability-of-the-module-contract"><a class="header" href="#stability-of-the-module-contract">Stability of the module contract</a></h2>
 <p>A module builds on the <strong>module contract</strong>: the part of <code>autoxide-kernel</code> and <code>autoxide-testkit</code> listed in
-<a href="COMPATIBILITY.html#rust-api-for-modules">COMPATIBILITY.md</a>, <code>autoxide::Autoxide</code>, and <code>autoxide_files::api</code> for a
-module that reads uploaded files, attaches files to its records or shows public files (depend on <code>autoxide-files</code> from
-git at the same tag). Other public kernel items and the Rust <code>api</code> of other modules are not part of it. The policy (breaks while <code>0.x</code>, SemVer from <code>1.x</code>, <code>#[non_exhaustive]</code>
+<a href="COMPATIBILITY.html#rust-api-for-modules">COMPATIBILITY.md</a>, <code>autoxide::Autoxide</code>, <code>autoxide_files::api</code> for a
+module that reads uploaded files, attaches files to its records or shows public files, and <code>autoxide_notifications::api</code>
+for one that notifies people (depend on <code>autoxide-files</code>, <code>autoxide-notifications</code> from git at the same tag; their own code
+turns on the kernel feature <code>unstable</code> for the whole build, yours still does not need it and must not use it). Other public kernel items and the Rust <code>api</code> of other modules are not part of it. The policy (breaks while <code>0.x</code>, SemVer from <code>1.x</code>, <code>#[non_exhaustive]</code>
 types, deprecation) is in <a href="COMPATIBILITY.html">COMPATIBILITY.md</a>.</p>
 <div class="table-wrapper">
 <table>
@@ -1371,8 +1649,6 @@ release. A module without them needs no <code>unstable</code> feature in <code>[
 <tr><td>Sharing a record with people and groups</td><td><code>unstable::access</code> (<code>Shares</code>, <code>ShareTarget</code>, <code>ShareKind</code>, <code>ShareRelation</code>)</td><td><code>permissions.rs</code>, <code>service.rs</code></td></tr>
 <tr><td><a href="#plans-features-and-limits">Plans: limits</a></td><td><code>unstable::entitlement</code> (<code>Limit</code>, <code>EntitlementsHandle</code>, <code>UsageCounter</code>)</td><td><code>service.rs</code></td></tr>
 <tr><td>Feature flags</td><td><code>unstable::flags</code> (<code>Flag</code>, <code>FeatureFlags</code>)</td><td><code>service.rs</code></td></tr>
-<tr><td><a href="#search">Search</a> without accents</td><td><code>unstable::search::fold</code></td><td><code>listing.rs</code>, <code>service.rs</code>, <code>migration/m0001_create_note.rs</code> (<code>title_folded</code>)</td></tr>
-<tr><td>Bulk import</td><td><code>unstable::imports</code></td><td><code>import.rs</code></td></tr>
 </tbody>
 </table>
 </div>
@@ -1380,8 +1656,30 @@ release. A module without them needs no <code>unstable</code> feature in <code>[
 <code>unstable::db::SqlQueries</code> (reading tables directly), <code>unstable::migration::Migrator</code>, <code>unstable::http::lint</code>,
 <code>unstable::access::{StepUp, PermissionCatalog}</code>, and the test kit’s <code>unstable</code> feature (<code>MemoryIdempotencyStore</code>). The
 module in <code>examples/external-module/bookmarks</code> tests with the stable contract only.</p>
+<h2 id="what-every-module-covers"><a class="header" href="#what-every-module-covers">What every module covers</a></h2>
+<p>A module is finished when it covers each row, or its docs say why it does not need one.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Area</th><th>Covered when</th><th>Extension point</th></tr>
+</thead>
+<tbody>
+<tr><td>MCP</td><td>What REST can do has a tool with the same permission and service</td><td><a href="#mcp-tools">MCP tools</a></td></tr>
+<tr><td>AI</td><td>Each field a user fills in is marked: scanned by AI, by keywords only, or not scanned and why (personal data, secrets)</td><td>none yet: keep the list in the module docs</td></tr>
+<tr><td>Notifications</td><td>Important automatic changes, and work waiting for someone, reach the people allowed to act</td><td>the <code>notifications</code> module</td></tr>
+<tr><td>Files</td><td>Main records can be imported from a file and exported again, within the caller’s permissions</td><td><a href="guides/bulk-import.html">bulk import</a>, <a href="guides/bulk-export.html">bulk export</a></td></tr>
+<tr><td>Global search</td><td>Records people look for are found, within the caller’s permissions</td><td><a href="#global-search"><code>FinderSource</code></a></td></tr>
+<tr><td>Overview</td><td>A few key figures, limited to the caller’s permissions and units</td><td><a href="#overview-figures"><code>FigureSource</code></a></td></tr>
+</tbody>
+</table>
+</div>
+<p>The core calls no AI provider: a module outside this repository does the scanning. Covering AI is part of building a
+module; turning it on is each tenant’s choice. While it is off, everything else in the module works. Once a tenant turns
+it on with its own provider account, it works at once, existing records included, with no further development. Test both
+states, and a provider failure, which must not break the main operation.</p>
 <h2 id="checklist"><a class="header" href="#checklist">Checklist</a></h2>
 <ul>
+<li><input disabled="" type="checkbox"> <a href="#what-every-module-covers">Six areas</a> covered, or the reason written down</li>
 <li><input disabled="" type="checkbox"> Only <code>pub mod api</code> and <code>pub fn module</code>; registered once</li>
 <li><input disabled="" type="checkbox"> Tables <code>&lt;module&gt;_…</code>, UUIDv7 ids, <code>tenant_id</code> first in every key and index, indexes for lists and lookups,
 migrations with <code>down</code>; event and job tables from <code>helper_tables</code></li>

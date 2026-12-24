@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Bulk import: CSV and Excel files - Autoxide documentation v0.5.0</title>
+        <title>Bulk import: CSV and Excel files - Autoxide documentation v0.6.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-6e455604.js";
+            window.path_to_searchindex_js = "../../searchindex-22a5d30b.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-45bb1520.js"></script>
+        <script src="../../toc-22e60d72.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.5.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.6.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -203,6 +203,8 @@ one row is retried row by row, so only that row fails.</li>
 <li><strong>Files:</strong> CSV in UTF-8 (BOM optional), <code>,</code> or <code>;</code>, names in the first row; <code>.xlsx</code> first sheet, names in the first
 non-empty row. Empty rows skipped. Headers match columns case-insensitively; otherwise pass <code>mapping</code>
 (URL-encoded JSON <code>{"Your header":"column"}</code>; an unknown column answers <code>422</code>).</li>
+<li><strong>Formulas:</strong> one leading <code>'</code> before a formula character (<code>'=…</code>, <code>'+84…</code>, <code>'-5</code>) is taken off, in any file: it is the mark
+<a href="bulk-export.html">bulk export</a> puts there, so an exported file imports with its old values, also saved again as <code>.xlsx</code>.</li>
 <li><strong>Column types:</strong> <code>text</code>, <code>integer</code> (money in the smallest unit), <code>boolean</code> (<code>true</code>/<code>false</code>, <code>1</code>/<code>0</code>, <code>yes</code>/<code>no</code>),
 <code>date</code> (<code>YYYY-MM-DD</code>, or an Excel date cell), <code>timestamp</code> (RFC 3339), <code>uuid</code>.</li>
 <li><strong>Limits:</strong> <code>AUTOXIDE_IMPORT_MAX_BYTES</code>, <code>AUTOXIDE_IMPORT_MAX_ROWS</code>, <code>AUTOXIDE_IMPORT_MAX_ERRORS</code>; imports are
@@ -211,7 +213,8 @@ deleted after <code>AUTOXIDE_IMPORT_RETENTION_DAYS</code>.</li>
 <code>413 import_too_large</code>, <code>422</code> (empty file, bad parameter). Resend with the same <code>Idempotency-Key</code> after a network
 failure to get the same import.</li>
 <li><strong>Errors:</strong> <code>GET …/imports/{id}/errors</code> (row 1 is the header; <code>column</code> is <code>null</code> when the whole row was refused) or
-<code>…/errors/download</code> as CSV; cells a spreadsheet would run as a formula get a leading <code>'</code>.</li>
+<code>…/errors/download</code> as CSV; cells a spreadsheet would run as a formula get a leading <code>'</code>. Every <code>message</code> (and
+the <code>error</code> of a failed import) is in the language of the reader’s <code>Accept-Language</code>.</li>
 <li><strong>Visibility:</strong> your own imports; all of the tenant’s with <code>kernel.imports.manage</code>.</li>
 <li><strong>The starter is checked again</strong> before each batch: a revoked API key or OAuth grant (<code>credential_revoked</code>), an
 account deleted or locked (<code>actor_revoked</code>), or a lost importer permission (<code>permission_revoked</code>) stops the run
@@ -254,16 +257,20 @@ curl -sS "$API/api/v1/kernel/imports/$IMPORT/errors" -H "Authorization: Bearer $
 <h2 id="offer-an-importer-in-a-module"><a class="header" href="#offer-an-importer-in-a-module">Offer an importer in a module</a></h2>
 <p>Reference: <code>modules/notes/src/import.rs</code> (<code>Importer::new</code>, <code>ImportHandler</code>), declared with <code>.importers([…])</code> in
 <code>manifest</code> and registered with <code>context.import_handler(…)</code> in <code>start</code> (<code>modules/notes/src/lib.rs</code>). Types are in
-<code>autoxide_kernel::unstable::imports</code>.</p>
+<code>autoxide_kernel::imports</code> (stable tier: no <code>unstable</code> feature needed).</p>
 <ul>
 <li>A wrong declaration (key not <code>&lt;module&gt;.&lt;kind&gt;</code>, a permission of another module, non-lowercase column) stops the
 server at startup.</li>
 <li><code>check</code> runs outside any transaction: return <code>Error::validation</code> with one <code>FieldError</code> per column (field = column
-name), or another error for the whole row. A 5xx makes the job retry later.</li>
+name), or another error for the whole row. A 5xx makes the job retry later. The core keeps the English
+template with its <code>with_param</code> values and translates it when someone reads it (<code>field:&lt;template&gt;</code>, or the error code, in
+<code>locales/vi.json</code>): never build the sentence with <code>format!</code>.</li>
 <li><code>write</code> runs in the kernel’s transaction: don’t commit it, don’t call the network; write through the same service
 functions as the endpoints, and re-check the permission at the row’s unit.</li>
 <li><code>context.principal()</code> is the starter, with the permissions they had then and still have (checked again before
 each batch).</li>
+<li>A person or an agent started it? <code>context.principal().via_mcp()</code> and <code>actor_kind()</code>
+(<a href="../MODULE_GUIDE.html#mcp-tools">MCP tools</a>).</li>
 <li><code>before_write</code> / <code>after_write</code> wrap the transaction (reserve quota, then confirm or release); use
 <code>ImportBatch::reference()</code> as the reservation reference — it is stable across retries of the batch.</li>
 </ul>
@@ -272,7 +279,7 @@ each batch).</li>
 
                     <nav class="nav-wrapper" aria-label="Page navigation">
                         <!-- Mobile navigation buttons -->
-                            <a rel="prev" href="../../docs/guides/authentication.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                            <a rel="prev" href="../../docs/guides/bulk-export.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
@@ -286,7 +293,7 @@ each batch).</li>
             </div>
 
             <nav class="nav-wide-wrapper" aria-label="Page navigation">
-                    <a rel="prev" href="../../docs/guides/authentication.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                    <a rel="prev" href="../../docs/guides/bulk-export.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
