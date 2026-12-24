@@ -210,7 +210,8 @@ where
     let each = if asks.len() > PARALLEL_SOURCES { timeout / 2 } else { timeout };
     let asks: Vec<_> = asks
         .into_iter()
-        .map(|(id, ask)| async move {
+        .enumerate()
+        .map(|(place, (id, ask))| async move {
             // Tính lúc future bắt đầu chạy (tới lượt), không phải lúc dựng.
             let until = deadline.min(tokio::time::Instant::now() + each);
             let answer = match tokio::time::timeout_at(until, ask).await {
@@ -224,10 +225,15 @@ where
                     None
                 }
             };
-            (id, answer)
+            (place, id, answer)
         })
         .collect();
-    futures_util::stream::iter(asks).buffered(PARALLEL_SOURCES).collect().await
+    // Không dùng `buffered`: nó giữ chỗ cho cả câu trả lời đã xong nhưng còn chờ nguồn đứng trước, nên một nguồn treo ở đầu
+    // làm chỗ thứ hai nằm không. Lấy theo thứ tự xong rồi sắp lại.
+    let mut answers: Vec<_> =
+        futures_util::stream::iter(asks).buffer_unordered(PARALLEL_SOURCES).collect().await;
+    answers.sort_unstable_by_key(|(place, _, _)| *place);
+    answers.into_iter().map(|(_, id, answer)| (id, answer)).collect()
 }
 
 #[cfg(test)]
@@ -249,6 +255,34 @@ mod tests {
         assert_eq!(read(Some(id), Some("unit")), (UnitScope::Unit(unit), vec![]));
         assert_eq!(read(None, Some("unit")).1, ["org_id"]);
         assert_eq!(read(Some(id), Some("all")).1, ["scope"]);
+    }
+
+    // Hạn rộng so với nguồn nhanh (trả lời ngay), nên máy bận không làm đỏ; các trường hợp chạy cùng lúc.
+    #[tokio::test]
+    async fn nguon_treo_xen_ke_khong_chan_nguon_sau() {
+        let ask_all = async |hung: &[&str]| {
+            let asks = ["a", "b", "c", "d", "e"]
+                .into_iter()
+                .map(|id| {
+                    let hangs = hung.contains(&id);
+                    (id, async move {
+                        if hangs {
+                            std::future::pending::<()>().await;
+                        }
+                        Ok::<_, Error>(id)
+                    })
+                })
+                .collect();
+            ask("test", Duration::from_secs(4), asks).await
+        };
+        let cases = [["a", "b"], ["a", "c"], ["b", "d"], ["d", "e"]];
+        let answers = futures_util::future::join_all(cases.iter().map(|hung| ask_all(hung))).await;
+        for (hung, answer) in cases.iter().zip(answers) {
+            // Đúng thứ tự hỏi, và chỉ nguồn treo là không có câu trả lời.
+            let expected =
+                ["a", "b", "c", "d", "e"].map(|id| (id, (!hung.contains(&id)).then_some(id)));
+            assert_eq!(answer, expected, "treo: {hung:?}");
+        }
     }
 
     #[test]
