@@ -8,6 +8,3 @@
   `null`).
 - Module `audit`: an entry whose event no running module declares (a module turned off) no longer shows its before, after and
   details.
-- AI agents must now send `If-Match` (MCP: `version`) on the `privacy` commands that wait for a person's approval and
-  change an existing record (complete, file or discard a dossier; close or lift a request; confirm its contact address; publish a
-  notice): the approval is for one version of the record.

@@ -1,6 +1,6 @@
 //! Tin tới người phụ trách từ event do module THẬT phát (không dựng event bằng tay): máy quét không kiểm được file, chuỗi
-//! nhật ký kiểm toán bị sửa, lượt nhập / xuất file xong, yêu cầu dữ liệu cá nhân được giao rồi chuyển. Đúng người, đúng một
-//! tin. Chạy trên cả SQLite và Postgres.
+//! nhật ký kiểm toán bị sửa, lượt nhập / xuất file xong, key và token sắp hết hạn, yêu cầu dữ liệu cá nhân được giao rồi
+//! chuyển. Đúng người, đúng một tin. Chạy trên cả SQLite và Postgres.
 
 use std::sync::Arc;
 
@@ -8,9 +8,11 @@ use autoxide_auth::api::{Accounts, NewAccount};
 use autoxide_files::api::{ScanError, ScanVerdict, Scanner};
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::job::{EnqueueOptions, Job, JobQueue};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::stream::ByteStream;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase};
@@ -18,6 +20,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::notifications::{account, call, inbox, settle};
+use super::usable::kit;
 
 /// Máy quét từ chối mọi file (quá cỡ nó nhận).
 struct Refusing;
@@ -138,8 +141,7 @@ async fn nhap_xuat_file_xong_bao_nguoi_bam() {
         let root = app.api::<dyn Accounts>().unwrap().create(&tenant, root).await.unwrap().id;
         // Quản trị viên khác không bấm: không nhận gì.
         account(&app, &tenant, "other@example.com", true).await;
-        let session =
-            super::usable::kit::admin_login_in(&app, tenant.slug(), email, password).await;
+        let session = kit::admin_login_in(&app, tenant.slug(), email, password).await;
         let runs = async || {
             let mut rows = inbox(&tenant).await;
             rows.retain(|(_, kind)| kind.contains(".import_") || kind.contains(".export_"));
@@ -163,6 +165,76 @@ async fn nhap_xuat_file_xong_bao_nguoi_bam() {
         assert!(status.is_success(), "{status} {answer}");
         settle(&app).await;
         assert_eq!(runs().await, [told(root, "import_finished"), told(root, "export_finished")]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Job báo hạn của `auth`, xếp tay thay vì chờ lịch hằng giờ.
+#[derive(serde::Serialize)]
+struct ExpiryNotices {}
+
+impl Job for ExpiryNotices {
+    const KIND: &'static str = "auth.expiry_notices";
+}
+
+#[tokio::test]
+async fn key_dich_vu_va_token_scim_sap_het_han_bao_mot_lan() {
+    TestDatabase::run(async |test| {
+        let kit::RealApp { app, admin, .. } = kit::real_app(test, &[]).await;
+        let app = &app;
+        let role = json!({"name": "directory-reader", "permissions": ["auth.users.read"]});
+        let role = kit::expect(app, "POST", "/api/v1/auth/roles", &admin, Some(role), 201).await;
+        let robot = json!({"name": "Night sync"});
+        let robot =
+            kit::expect(app, "POST", "/api/v1/auth/service-accounts", &admin, Some(robot), 201)
+                .await;
+        let (robot, root) = (kit::id(&robot), app.default_tenant().id().as_uuid());
+        let roles = json!({"memberships": [{"org_id": root, "role_ids": [kit::id(&role)]}]});
+        let uri = format!("/api/v1/auth/users/{robot}/memberships");
+        kit::expect(app, "PUT", &uri, &admin, Some(roles), 200).await;
+        let expires_at = Timestamp::now() + Duration::from_days(5);
+        let key = json!({"name": "nightly", "permissions": ["auth.users.read"], "expires_at": expires_at,
+                         "current_password": kit::ADMIN_PASSWORD});
+        let uri = format!("/api/v1/auth/service-accounts/{robot}/api-keys");
+        kit::expect(app, "POST", &uri, &admin, Some(key), 201).await;
+        let token = json!({"name": "Entra", "expires_in_days": 5});
+        kit::expect(app, "POST", "/api/v1/auth/scim/tokens", &admin, Some(token), 201).await;
+
+        // Vừa tạo cho năm ngày: chưa báo. Tạo từ lâu: báo mỗi cái một lần, dù job chạy lại.
+        let told = async || {
+            let transaction =
+                autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+            JobQueue::new("auth")
+                .enqueue_database(&transaction, &ExpiryNotices {}, EnqueueOptions::default())
+                .await
+                .unwrap();
+            transaction.commit().await.unwrap();
+            settle(app).await;
+            let rows = inbox(&app.default_tenant()).await;
+            let mut kinds: Vec<String> = rows.into_iter().map(|(_, kind)| kind).collect();
+            kinds.retain(|kind| kind.ends_with("_expiring"));
+            kinds.sort();
+            kinds
+        };
+        assert!(told().await.is_empty());
+        let all = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        for table in ["auth_api_key", "auth_scim_tokens"] {
+            let changed = all
+                .sql(&format!("UPDATE {table} SET created_at = :at"))
+                .bind("at", Timestamp::now() - Duration::from_days(300))
+                .execute()
+                .await
+                .unwrap();
+            assert_eq!(changed, 1, "{table}");
+        }
+        all.commit().await.unwrap();
+        for _ in 0..2 {
+            assert_eq!(
+                told().await,
+                ["notifications.api_key_expiring", "notifications.scim_token_expiring"]
+            );
+        }
     })
     .await
     .unwrap();

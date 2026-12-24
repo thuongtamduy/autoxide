@@ -67,7 +67,11 @@ async fn fixture(test: &TestDatabase) -> Fx {
     }
     let about = |name| EventInfo::new(name, "A request deadline.").about_tenant();
     let modules = [
-        ("auth", vec![about(Raw::<0>::NAME), about(Raw::<1>::NAME)], vec![ROLES, KEYS, SERVICES, SCIM]),
+        (
+            "auth",
+            vec![about(Raw::<0>::NAME), about(Raw::<1>::NAME)],
+            vec![ROLES, KEYS, SERVICES, SCIM],
+        ),
         ("organizations", vec![about(Raw::<2>::NAME)], vec![UNITS]),
         ("webhooks", vec![], vec![HOOKS]),
         ("files", vec![], vec![FILES]),
