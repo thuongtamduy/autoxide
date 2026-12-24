@@ -223,108 +223,6 @@ async fn khong_ro_ri_giua_hai_nhanh_anh_em() {
     .unwrap();
 }
 
-/// Con số `organizations.pending_units` của `who`; `None` khi nó không hiện.
-async fn pending_units(app: &TestApp, who: &str, query: &str) -> Option<i64> {
-    let path = format!("/api/v1/kernel/figures{query}");
-    let body = app.get(&path).token(who).send().await.unwrap().json();
-    let figures = body["data"].as_array().unwrap_or_else(|| panic!("{body}"));
-    let figure = figures.iter().find(|figure| figure["id"] == "organizations.pending_units")?;
-    Some(figure["count"].as_i64().unwrap_or_else(|| panic!("{body}")))
-}
-
-#[tokio::test]
-async fn nut_moi_cho_duyet_khi_khong_co_quyen_quan_ly() {
-    TestDatabase::run(async |test| {
-        let app = build(test, |builder| builder).await;
-        let tree = tree(&app).await;
-        let (r1, r2) = (tree.r1.clone(), tree.r2.clone());
-        let app = build(test, move |builder| {
-            let approve = [
-                ("organizations.units.read", Scope::Subtree),
-                ("organizations.units.manage", Scope::Subtree),
-            ];
-            let builder = builder.member("north", 6, org(&r1), &approve);
-            let builder = builder.member("south", 7, org(&r2), &approve);
-            // Duyệt được cả nhánh nhưng chỉ xem được đúng nút R1; và người không xem được đơn vị nào.
-            let narrow = [
-                ("organizations.units.read", Scope::Unit),
-                ("organizations.units.manage", Scope::Subtree),
-            ];
-            let builder = builder.member("narrow", 8, org(&r1), &narrow);
-            let builder = builder.member("blind", 9, org(&r1), &narrow[1..]);
-            builder.member(
-                "writer",
-                5,
-                org(&r1),
-                &[
-                    ("organizations.units.read", Scope::Subtree),
-                    ("organizations.units.write", Scope::Subtree),
-                ],
-            )
-        })
-        .await;
-        let body = json!({"parent_id": tree.r1, "unit_type": "store", "name": "Store new"});
-        let created =
-            expect(&app, "POST", "/units", "writer", Some(body), StatusCode::CREATED).await;
-        assert_eq!(created["data"]["status"], "pending");
-        let pending = id(&created);
-        // Số liệu tổng quan `organizations.pending_units`: người duyệt của đúng nhánh thấy; nhánh khác thấy 0 của mình và
-        // không thấy gì khi hỏi nhánh kia; người không duyệt được thì không có con số.
-        assert_eq!(pending_units(&app, "admin", "").await, Some(1));
-        assert_eq!(pending_units(&app, "north", "").await, Some(1));
-        assert_eq!(pending_units(&app, "south", "").await, Some(0));
-        assert_eq!(pending_units(&app, "south", &format!("?org_id={}", tree.r1)).await, None);
-        assert_eq!(pending_units(&app, "writer", "").await, None);
-        for who in ["narrow", "blind"] {
-            assert_eq!(
-                pending_units(&app, who, "").await,
-                Some(0),
-                "{who}: không đếm thứ không xem được"
-            );
-        }
-        // Nút chờ duyệt chưa ghi được: không thêm nút con được, kể cả admin.
-        let child = json!({"parent_id": pending, "unit_type": "store", "name": "Child"});
-        let (status, body) = call(&app, "POST", "/units", "admin", Some(child.clone())).await;
-        assert_eq!(
-            (status, body["code"].as_str()),
-            (StatusCode::FORBIDDEN, Some("org_frozen")),
-            "{body}"
-        );
-        // Người viết không tạo được ở nhánh khác (403, vì họ tự nêu nút cha).
-        let outside = json!({"parent_id": tree.r2, "unit_type": "store", "name": "Elsewhere"});
-        let (status, body) = call(&app, "POST", "/units", "writer", Some(outside)).await;
-        assert_eq!(
-            (status, body["code"].as_str()),
-            (StatusCode::FORBIDDEN, Some("org_out_of_scope")),
-            "{body}"
-        );
-        // Người viết không duyệt được.
-        let approve = json!({"status": "active"});
-        let (status, _) = call(
-            &app,
-            "POST",
-            &format!("/units/{pending}/status"),
-            "writer",
-            Some(approve.clone()),
-        )
-        .await;
-        assert_eq!(status, StatusCode::FORBIDDEN);
-        expect(
-            &app,
-            "POST",
-            &format!("/units/{pending}/status"),
-            "admin",
-            Some(approve),
-            StatusCode::OK,
-        )
-        .await;
-        assert_eq!(pending_units(&app, "admin", "").await, Some(0), "duyệt xong thì hết chờ");
-        expect(&app, "POST", "/units", "admin", Some(child), StatusCode::CREATED).await;
-    })
-    .await
-    .unwrap();
-}
-
 #[tokio::test]
 async fn khoa_nut_thi_ca_nhanh_ngung_ghi() {
     TestDatabase::run(async |test| {
@@ -752,6 +650,7 @@ mod groups;
 mod labels;
 mod moves;
 mod pages;
+mod pending;
 mod quota;
 mod renamed_settings;
 mod retype;

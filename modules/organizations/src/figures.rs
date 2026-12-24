@@ -25,8 +25,10 @@ impl FigureSource for PendingUnits {
     }
 
     async fn read(&self, scope: &CallerScope<'_>) -> Result<FigureValue, Error> {
-        if !scope.principal().has(&UNITS_READ.permission()) {
-            return Ok(FigureValue::Count(0));
+        match scope.principal().may_attempt(&UNITS_READ) {
+            Err(error) if error.code() == "permission_denied" => return Ok(FigureValue::Count(0)),
+            // Lỗi khác (phải xác nhận lại đăng nhập…): số chưa lấy được, không phải 0.
+            other => other?,
         }
         // Đơn vị của một đơn vị là chính nó.
         let no_owner = None::<Col<Unit, Uuid>>;
