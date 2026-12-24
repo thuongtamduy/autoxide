@@ -66,6 +66,24 @@ pub(crate) const FILE_SHOWN: EventInfo = EventInfo::of::<FileShown>(
 )
 .about_tenant();
 
+pub(crate) const FILE_KEPT: EventInfo = EventInfo::of::<FileKept>(
+    "A record (`record`) of a module must keep a file: nobody can delete it until the module lets it go.",
+)
+.about_tenant();
+pub(crate) const FILE_UNKEPT: EventInfo = EventInfo::of::<FileUnkept>(
+    "A record (`record`) no longer needs to keep a file: it can be deleted again unless another record must keep it.",
+)
+.about_tenant();
+pub(crate) const EVIDENCE_HELD: EventInfo = EventInfo::of::<EvidenceHeld>(
+    "A module holds a copy of a file as evidence for a record (`record`), until `until` or until it releases it; only that \
+     module reads it, even once the file is deleted.",
+)
+.about_tenant();
+pub(crate) const EVIDENCE_RELEASED: EventInfo = EventInfo::of::<EvidenceReleased>(
+    "A copy of a file held as evidence for a record (`record`) was deleted: the module released it, or its date passed.",
+)
+.about_tenant();
+
 /// A public share link, as events tell it (never its token).
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct ShareLinkSnapshot {
@@ -121,7 +139,7 @@ pub(crate) struct FileSnapshot {
     pub owner_id: Option<Uuid>,
 }
 
-/// Payload of `files.file_attached` and `files.file_detached`.
+/// Payload of `files.file_attached`, `files.file_detached`, `files.file_kept` and `files.file_unkept`.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct AttachmentSnapshot {
     pub file_id: Uuid,
@@ -144,6 +162,50 @@ pub(crate) struct FileDetached(pub AttachmentSnapshot);
 
 impl Event for FileDetached {
     const NAME: &'static str = "files.file_detached";
+}
+
+/// Payload of `files.file_kept`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct FileKept(pub AttachmentSnapshot);
+
+impl Event for FileKept {
+    const NAME: &'static str = "files.file_kept";
+}
+
+/// Payload of `files.file_unkept`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct FileUnkept(pub AttachmentSnapshot);
+
+impl Event for FileUnkept {
+    const NAME: &'static str = "files.file_unkept";
+}
+
+/// Payload of `files.evidence_held` and `files.evidence_released`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct EvidenceSnapshot {
+    /// The file the evidence is a copy of; it may be deleted since.
+    pub file_id: Uuid,
+    /// The record the evidence is held for, `<module>.<kind>:<id>`.
+    #[schema(example = "blog.case:0190a5b2-0000-7000-8000-000000000001")]
+    pub record: String,
+    /// When it is deleted; absent: when the module releases it.
+    pub until: Option<autoxide_kernel::time::Timestamp>,
+}
+
+/// Payload of `files.evidence_held`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct EvidenceHeld(pub EvidenceSnapshot);
+
+impl Event for EvidenceHeld {
+    const NAME: &'static str = "files.evidence_held";
+}
+
+/// Payload of `files.evidence_released`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct EvidenceReleased(pub EvidenceSnapshot);
+
+impl Event for EvidenceReleased {
+    const NAME: &'static str = "files.evidence_released";
 }
 
 /// Payload of `files.file_hidden` and `files.file_shown`.
@@ -287,6 +349,10 @@ pub(crate) fn all() -> Vec<EventInfo> {
         FILE_UNPUBLISHED,
         FILE_HIDDEN,
         FILE_SHOWN,
+        FILE_KEPT,
+        FILE_UNKEPT,
+        EVIDENCE_HELD,
+        EVIDENCE_RELEASED,
     ]
 }
 

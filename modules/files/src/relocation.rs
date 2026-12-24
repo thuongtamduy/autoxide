@@ -33,13 +33,23 @@ use uuid::Uuid;
 
 use crate::api::RecordKey;
 use crate::entity::{AttachmentRow, FileRow, NO_OWNER, SCAN_INFECTED, ShareLinkRow};
-use crate::takedown::{After, after_loss, by_name, hold_from, set_withheld};
+use crate::takedown::{After, acting, after_loss, by_name, hold_from, set_withheld};
 
 /// Bảng và job của `files` đi theo thế nào.
 pub(crate) fn relocation() -> Relocation {
     Relocation::new()
         .by_record("files_attachments", "record")
-        .held_by("files_file", "files_attachments", "file_id")
+        // File chỉ được bản ghi của nhánh MƯỢN thì khách nguồn giữ bản của mình: nó là của người tải lên.
+        .table(
+            "files_file",
+            TablePolicy::HeldBy {
+                by_table: "files_attachments",
+                by_column: "file_id",
+                lent: Some("borrowed"),
+            },
+        )
+        // Chứng cứ là bản riêng của bản ghi nó phục vụ: dòng và nội dung (`files-evidence/<id dòng>`) đi cùng bản ghi đó.
+        .by_record("files_evidence", "record")
         .follow("files_variants", "file_id", "files_file")
         .table(
             "files_share_links",
@@ -119,10 +129,15 @@ impl RelocationCheck for FilesFollowRecords {
                     .cloned()
                     .collect();
                 let public = file.published_at.is_some();
-                let ends = |held: &[AttachmentRow], lost: &[AttachmentRow]| {
+                let ends = |file: &FileRow, held: &[AttachmentRow], lost: &[AttachmentRow]| {
                     public && !held.is_empty() && after_loss(file, held, lost).close
                 };
-                closed += usize::from(ends(&arrived, &missing) || ends(&kept, &gone));
+                // Ở khách mới file không còn chủ khi người tải lên không sang (`complete_split`).
+                let mut there = file.clone();
+                if !context.moved(there.owner_id) {
+                    there.owner_id = NO_OWNER;
+                }
+                closed += usize::from(ends(&there, &arrived, &missing) || ends(file, &kept, &gone));
             }
         }
         let mut warnings = Vec::new();
@@ -162,7 +177,7 @@ impl RelocationCheck for FilesFollowRecords {
             if let Some(after) = after {
                 find = find.filter(FileRow::ID.gt(after));
             }
-            let files = find.order_asc(FileRow::ID).limit(BATCH).all().await?;
+            let mut files = find.order_asc(FileRow::ID).limit(BATCH).all().await?;
             let Some(last) = files.last() else { return Ok(()) };
             after = Some(last.id);
             let held = links_of(created, files.iter().map(|file| file.id)).await?;
@@ -177,9 +192,32 @@ impl RelocationCheck for FilesFollowRecords {
                     .update::<FileRow>()
                     .with_deleted()
                     .set(FileRow::OWNER_ID, NO_OWNER)
-                    .filter(FileRow::ID.is_in(unowned))
+                    .filter(FileRow::ID.is_in(unowned.iter().copied()))
                     .exec()
                     .await?;
+                // Mượn của người không sang thì ở đây là được giao. File họ đã rút lại (liên kết mượn còn sót, vì lượt tách /
+                // gộp đóng file mà không gỡ dòng nào) thì không thành của bản ghi: vào thùng rác và giữ dấu mượn, nên không
+                // khôi phục được (`FileService::restore`). Không xoá thẳng: bước kiểm của kernel đếm dòng đã chép.
+                let withdrawn: Vec<Uuid> = files
+                    .iter()
+                    .filter(|file| unowned.contains(&file.id) && file.deleted_at.is_none())
+                    .filter(|file| {
+                        let links = held.get(&file.id).map(Vec::as_slice).unwrap_or_default();
+                        !links.is_empty() && !links.iter().any(|link| link.outlives_owner(file))
+                    })
+                    .map(|file| file.id)
+                    .collect();
+                if !withdrawn.is_empty() {
+                    let ids = FileRow::ID.is_in(withdrawn.iter().copied());
+                    created.trash::<FileRow>(None).filter(ids).exec().await?;
+                }
+                let handed: Vec<Uuid> =
+                    unowned.iter().filter(|id| !withdrawn.contains(id)).copied().collect();
+                crate::attachments::hand_over(created, &handed).await?;
+                // Luật ở dưới xét file như nó đang có ở khách mới: không chủ thì liên kết mượn thành liên kết thường.
+                for file in files.iter_mut().filter(|file| unowned.contains(&file.id)) {
+                    file.owner_id = NO_OWNER;
+                }
             }
             forget_people(created, context, &files).await?;
             let copied = files.iter().filter(|file| !context.leaves(file.id)).map(|file| {
@@ -304,7 +342,7 @@ impl RelocationCheck for FilesFollowRecords {
                 });
             set_copied_from(receiving, home).await?;
             let mut links = links_of(receiving, ids.iter().copied()).await?;
-            keep_hidden(receiving, &mut links, links_of(&source, ids).await?).await?;
+            keep_marks(receiving, &mut links, links_of(&source, ids).await?).await?;
             let mut withheld = Vec::new();
             for came in &merged {
                 let Some(file) = here.get(&came.id) else { continue };
@@ -337,14 +375,17 @@ impl RelocationCheck for FilesFollowRecords {
                 }
                 // Khách nhận đã bỏ bản của mình, bản ghi vừa sang còn dùng file: không để nó bị dọn khỏi thùng rác. Mọi
                 // đường công khai đã đóng lúc nó vào thùng rác.
-                if file.deleted_at.is_some() && came.deleted_at.is_none() && !links.is_empty() {
+                // Liên kết mượn thì không: chủ file ở đây đã xoá nó.
+                let held = links.iter().any(|link| !link.borrowed_from(file));
+                if file.deleted_at.is_some() && came.deleted_at.is_none() && held {
                     let restored =
                         receiving.restore::<FileRow>().filter(FileRow::ID.eq(file.id)).exec();
                     restored.await?;
                 }
                 // Lệnh ẩn tới cùng liên kết: như chủ bản ghi vừa ẩn file (luật 1). Không mở file đang bị giữ lại (luật 2).
+                let mut says = acting(file, links).peekable();
                 let hides = links.iter().any(by_name)
-                    || (!links.is_empty() && links.iter().all(|link| link.hidden.is_some()));
+                    || (says.peek().is_some() && says.all(|link| link.hidden.is_some()));
                 if file.withheld_at.is_none() && hides {
                     withheld.push(file.id);
                 }
@@ -431,25 +472,32 @@ async fn set_copied_from(
 }
 
 /// Gộp: liên kết hai khách cùng có (bản ghi và file đều là bản chép lúc tách) giữ dòng của khách nhận, nhưng dấu ẩn của
-/// khách bị gộp vẫn có hiệu lực; đích danh thắng ẩn cả bản ghi.
-async fn keep_hidden(
+/// khách bị gộp vẫn có hiệu lực; đích danh thắng ẩn cả bản ghi. Dấu "phải giữ" của bên nào cũng còn; bên nào được giao file
+/// (không phải mượn) thì liên kết chung là được giao.
+async fn keep_marks(
     receiving: &TenantTx,
     here: &mut HashMap<Uuid, Vec<AttachmentRow>>,
     came: HashMap<Uuid, Vec<AttachmentRow>>,
 ) -> Result<(), Error> {
-    for link in came.into_values().flatten().filter(|link| link.hidden.is_some()) {
+    for link in came.into_values().flatten() {
         let own = here
             .get_mut(&link.file_id)
             .and_then(|links| links.iter_mut().find(|own| own.record == link.record));
-        let Some(own) =
-            own.filter(|own| own.hidden.is_none() || (by_name(&link) && own.hidden != link.hidden))
-        else {
+        let Some(own) = own else { continue };
+        let before = own.clone();
+        if own.hidden.is_none() || by_name(&link) {
+            own.hidden = link.hidden.clone().or_else(|| own.hidden.take());
+        }
+        own.kept = own.kept.or(link.kept);
+        own.borrowed = own.borrowed.and(link.borrowed);
+        if *own == before {
             continue;
-        };
-        own.hidden = link.hidden;
+        }
         receiving
             .update::<AttachmentRow>()
             .set(AttachmentRow::HIDDEN, own.hidden.clone())
+            .set(AttachmentRow::KEPT, own.kept)
+            .set(AttachmentRow::BORROWED, own.borrowed)
             .filter(AttachmentRow::RECORD.eq(own.record.clone()))
             .filter(AttachmentRow::FILE_ID.eq(own.file_id))
             .exec()

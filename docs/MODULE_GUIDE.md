@@ -655,7 +655,9 @@ must come down, detaching is not enough: a public file stays open at its address
 | The record is deleted for good; a person asks for their data to be erased | `withdraw(&tenant, actor, &record, Which::All)`, or `Which::Only(&[portrait])` |
 | A complaint or an authority's order, the record stays | `hide(…)`, then `show(…)` to undo it |
 | The record goes to the trash; it is restored | `hide(…)`; `show(…)`, unless something else still hides the record. Its files come back as they were |
-| The order covers a file another record also shows | `hide(…, Which::Only(&result.still_public))` |
+| The order covers a file another record also shows, or one the record only borrowed | `hide(…, Which::Only(&result.still_public))` |
+| The record cannot do without the file (a sold download, an accounting document) | `keep(…)`; `unkeep(…)` when it no longer needs it |
+| Proof of what was there must outlive the file (a reported picture, a published version) | `hold_evidence(&tenant, actor, &record, which, &case, until)`, before `withdraw`; `release_evidence(…)` |
 
 - It needs no permission on the files and works on your module's own records only: check the caller's right to the record
   first. In a job or event receiver the actor is `Actor::system()`.
@@ -669,9 +671,24 @@ must come down, detaching is not enough: a public file stays open at its address
 - After `attach`, read the record again: if it was deleted or hidden meanwhile, `withdraw` or `hide`.
 - A file its uploader made public on their own, even before attaching it, comes down with the record. The audit log says
   why, and someone who still may can make a withdrawn file public again.
-- A record whose id is a user's own id is withdrawn by `files` when the account is deleted: leave it out of your
-  account-deletion handler.
-- Attach every file a record shows: a record that only stores a file's id does not keep it public.
+- A record whose id is a user's own id is withdrawn by `files` when the account is deleted, kept files and evidence
+  included: leave it out of your account-deletion handler, and put what you must keep about a person on a record with its
+  own id.
+- **Someone else's public file**: `attach` takes a file that is public now from a caller who may not view it (a translator,
+  an editor with no permission of `files`). The record *borrows* it: the uploader may still stop publishing it or delete it,
+  which ends the link; hiding or deleting the record leaves it public. While your record shows it, it stays public even if
+  another record that holds it is hidden or deleted, and it survives the deletion of its uploader's account.
+- **Name a borrowed file in `hide` only for an order that covers the picture itself**, by someone your module lets give such
+  orders: it closes the file for its uploader too. For an author who hides or deletes their own article use `Which::All`.
+- **`keep`** makes `DELETE /files/{id}` and the purge answer `409 files.file_kept`, for the uploader and `files.manage` too.
+  Read `Kept`: a borrowed file, or one already in the trash, is not kept. It ends with the link (`detach`, `withdraw`, a
+  `Removed` event).
+- **Evidence** is a copy only your module reads (`evidence`, `open_evidence`: check first that the caller may). The file
+  itself lives on as if nothing happened: its uploader deletes it and it is gone from every list and address. Hold it from a
+  job (it copies the content), with a date whenever the law or your terms give one; `None` means until you release it, and
+  neither `withdraw` nor `Removed` does. It counts against the storage quota but is held even over it. When a person asks for
+  erasure, tell them what you keep and why.
+- Attach every file a record shows, at every write: a record that only stores a file's id does not keep it public.
 - Mark the route or job that takes content down `allowed_while_read_only()` ([below](#work-that-must-run-while-a-tenant-is-read-only)),
   not the one that shows it again.
 - This server refuses the file at once; a CDN and signed download addresses take a little longer. Limits and the rest of

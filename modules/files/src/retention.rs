@@ -23,13 +23,13 @@ fn upload_days(config: Option<&FilesConfig>) -> u32 {
         .saturating_add(ENDED_UPLOAD_KEEP_DAYS)
 }
 
-pub(crate) fn policies(config: Option<&FilesConfig>) -> [RetentionPolicy; 3] {
+pub(crate) fn policies(config: Option<&FilesConfig>) -> [RetentionPolicy; 4] {
     [
         RetentionPolicy::new(
             "files.files",
             "Uploaded files: name, type, size, owner id and the content itself. Kept until the owner or an \
              administrator deletes them, or the account is deleted (then its files are deleted too, unless \
-             another record still holds them). A deleted file stays in the trash, restorable, for \
+             another record still holds them). A file a record must keep cannot be deleted meanwhile. A deleted file stays in the trash, restorable, for \
              `AUTOXIDE_TRASH_RETENTION_DAYS` days (30 by default) before a daily job deletes it and its content \
              for good; a daily job also deletes stored content that no row points to.",
             DataCategory::Basic,
@@ -51,6 +51,15 @@ pub(crate) fn policies(config: Option<&FilesConfig>) -> [RetentionPolicy; 3] {
              (never the secret itself). An expired or revoked link stops working at once; its row stays as access history \
              until its file is deleted for good or its creator's account is deleted.",
             DataCategory::Basic,
+            Keep::UntilDeleted,
+        ),
+        RetentionPolicy::new(
+            "files.evidence",
+            "Copies of files a module holds as evidence for one of its records (a complaint, a published version): name, \
+             type, size and the content, without who uploaded it. Kept after the file or its uploader's account is \
+             deleted, readable by that module only, until the date the module set (an hourly job then deletes it) or until \
+             the module releases it.",
+            DataCategory::Accounting,
             Keep::UntilDeleted,
         ),
     ]

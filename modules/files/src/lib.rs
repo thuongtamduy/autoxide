@@ -18,9 +18,11 @@ mod doctor;
 mod downloads;
 mod entity;
 mod events;
+mod evidence;
 mod filter;
 mod http;
 mod import_source;
+mod keep;
 mod migration;
 mod permissions;
 mod processors;
@@ -69,14 +71,15 @@ const PURGE_TRASH_REASON: autoxide_kernel::tenancy::CrossTenant =
          retention period, then deletes each one for good, with its content, in the tenant it belongs to.",
     );
 
-/// Job dọn lượt tải lên (mỗi giờ, mỗi database một lần) quét lượt bỏ dở / kẹt và file chờ quét quá lâu của mọi khách
-/// trên database đó, rồi xử lý từng lượt ở đúng khách của nó (`uploads/cleanup.rs`). Khai ở đây vì `uploads::cleanup`
+/// Job dọn lượt tải lên (mỗi giờ, mỗi database một lần) quét lượt bỏ dở / kẹt, file chờ quét quá lâu và chứng cứ quá ngày
+/// giữ của mọi khách trên database đó, rồi xử lý từng lượt ở đúng khách của nó (`uploads/cleanup.rs`). Khai ở đây vì `uploads::cleanup`
 /// là module riêng tư của `uploads`.
 pub(crate) const SWEEP_UPLOADS_REASON: autoxide_kernel::tenancy::CrossTenant =
     autoxide_kernel::tenancy::CrossTenant::new(
         "files.sweep_uploads",
-        "The upload sweep (one job per database, every hour) finds the abandoned or stuck uploads and the files \
-         waiting too long for a virus scan of every tenant, then ends each one in the tenant it belongs to.",
+        "The upload sweep (one job per database, every hour) finds the abandoned or stuck uploads, the files \
+         waiting too long for a virus scan and the evidence whose date has passed of every tenant, then ends each one \
+         in the tenant it belongs to.",
     );
 
 /// Job dọn nội dung mồ côi (mỗi ngày) liệt kê khoá ở mọi nơi lưu, rồi đối chiếu từng khoá với database của đúng khách
@@ -130,6 +133,7 @@ impl Module for FilesModule {
             RecordInfo::of::<entity::ShareLinkRow>(),
             RecordInfo::of::<entity::VariantRow>(),
             RecordInfo::of::<entity::AttachmentRow>(),
+            RecordInfo::of::<entity::EvidenceRow>(),
         ])
         // Tách / gộp khách: file đi theo bản ghi giữ nó; nội dung được kernel chép theo khoá
         // `tenants/<khách>/<thư mục>/<ID file>/…` (`relocation.rs`).
@@ -303,7 +307,7 @@ impl Module for FilesModule {
             import_source::ImportSource(service.clone()),
         ))?;
         // Cho `api::RecordFiles` module khác dựng từ context của nó (kiểu riêng tư, chỉ crate này gọi tên được).
-        context.provide::<api::FilesOutbox>(Arc::new(api::FilesOutbox(service.outbox.clone())))?;
+        context.provide::<api::RunningFiles>(Arc::new(api::RunningFiles(service.clone())))?;
         context.provide::<dyn api::Attachments>(service.clone())?;
         context.provide::<dyn api::Files>(service)?;
         // Nơi lưu riêng của placement mở bằng cùng cài đặt.

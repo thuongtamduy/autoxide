@@ -17,7 +17,7 @@ use autoxide_testkit::TestDatabase;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::api::{Attachments, FilesOutbox, RecordFiles, RecordKey, Shown, Stopped, Which};
+use crate::api::{Attachments, RecordFiles, RecordKey, RunningFiles, Shown, Stopped, Which};
 use crate::attachments::RecordRemoved;
 use crate::entity::FileRow;
 use crate::range::RangeRequest;
@@ -26,23 +26,23 @@ use crate::share::NewShareLink;
 use crate::testing::{no_limits, other_tenant, service, upload};
 
 /// Người tải lên, được công khai và chia sẻ file của mình.
-pub(super) fn uploader() -> Principal {
+pub(crate) fn uploader() -> Principal {
     let permissions = ["files.upload", "files.share", "files.share_permanent"];
     Principal::new(Uuid::now_v7(), permissions.map(str::to_owned))
 }
 
 /// Tay nắm của module `module`, như dựng từ context của nó khi `files` đang chạy.
-pub(super) fn owned_by(files: &FileService, module: &'static str) -> RecordFiles {
-    let outbox = FilesOutbox(files.outbox.clone());
-    RecordFiles { module, outbox: Later::ready(Some(Arc::new(outbox))) }
+pub(crate) fn owned_by(files: &Arc<FileService>, module: &'static str) -> RecordFiles {
+    let running = RunningFiles(files.clone());
+    RecordFiles { module, files: Later::ready(Some(Arc::new(running))) }
 }
 
-pub(super) fn article(id: &str) -> RecordKey {
+pub(crate) fn article(id: &str) -> RecordKey {
     RecordKey::new("blog.article", id).unwrap()
 }
 
 /// Một khách, một người tải lên, tay nắm của module `blog`.
-pub(super) struct Fixture {
+pub(crate) struct Fixture {
     pub files: Arc<FileService>,
     pub database: Database,
     pub tenant: TenantContext,
@@ -135,7 +135,7 @@ impl Fixture {
     }
 }
 
-pub(super) async fn events(database: &Database, names: &[&str]) -> Vec<(String, Value)> {
+pub(crate) async fn events(database: &Database, names: &[&str]) -> Vec<(String, Value)> {
     let sql = "SELECT name, payload FROM files_events ORDER BY id";
     let all = autoxide_testkit::all_tenants(database);
     let rows = all.read().sql(sql).all::<(String, String)>().await.unwrap();
@@ -146,16 +146,16 @@ pub(super) async fn events(database: &Database, names: &[&str]) -> Vec<(String, 
         .collect()
 }
 
-pub(super) fn stopped(files: &[Uuid]) -> Stopped {
+pub(crate) fn stopped(files: &[Uuid]) -> Stopped {
     Stopped { stopped: sorted(files), ..Stopped::default() }
 }
 
-pub(super) fn reopened(files: &[Uuid]) -> Shown {
+pub(crate) fn reopened(files: &[Uuid]) -> Shown {
     Shown { reopened: sorted(files), ..Shown::default() }
 }
 
 /// Kết quả trả ID theo thứ tự tăng dần.
-pub(super) fn sorted(files: &[Uuid]) -> Vec<Uuid> {
+pub(crate) fn sorted(files: &[Uuid]) -> Vec<Uuid> {
     let mut files = files.to_vec();
     files.sort_unstable();
     files
@@ -410,7 +410,7 @@ async fn module_la_khong_dung_duoc_ban_ghi_cua_module_khac() {
     .unwrap();
 }
 
-pub(super) fn page() -> autoxide_kernel::pagination::PageRequest {
+pub(crate) fn page() -> autoxide_kernel::pagination::PageRequest {
     autoxide_kernel::pagination::PageRequest::first(50, autoxide_kernel::pagination::Order::Asc)
 }
 
@@ -614,7 +614,7 @@ async fn event_removed_cung_dong_file() {
     .unwrap();
 }
 
-pub(super) fn user_deleted(tenant: &TenantContext, user: Uuid) -> Delivered {
+pub(crate) fn user_deleted(tenant: &TenantContext, user: Uuid) -> Delivered {
     let name = autoxide_kernel::privacy::USER_DELETED.to_owned();
     Delivered::new(tenant.clone(), "auth", name, json!({"before": {"id": user}}))
 }

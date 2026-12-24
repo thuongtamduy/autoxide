@@ -482,7 +482,7 @@ async fn download_by_link(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `files.upload`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No file with this id that you may see (or it is already in the trash); code `files.file_not_found`.", body = Problem),
-        (status = 409, description = "The file is quarantined (a virus was found) and only `files.manage` can delete it; code `files.quarantined`.", body = Problem),
+        (status = 409, description = "A record of a module must keep the file, whoever asks; code `files.file_kept`, and the message names the kind of the record. Or the file is quarantined (a virus was found) and only `files.manage` can delete it; code `files.quarantined`.", body = Problem),
     )
 )]
 async fn delete_file(

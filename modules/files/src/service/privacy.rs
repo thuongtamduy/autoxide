@@ -128,6 +128,7 @@ async fn erase_deleted_user(
     };
     let store = TenantStorage::new(storage.clone(), tenant);
     forget_user_marks(tenant, outbox, user_id).await?;
+    crate::evidence::erase_about(tenant, &store, entitlements, user_id).await?;
     let mut kept: u64 = 0;
     // Lượt tải lên TRƯỚC file: một lệnh hoàn tất chạy song song thì hoặc thấy lượt đã mất (bỏ file chép dở), hoặc đã
     // tạo file trước đó — file ấy bị xoá ở vòng dưới.
@@ -297,9 +298,9 @@ async fn forget_user_marks(
         linked.iter().chain(marked.iter()).chain(revoked.iter()).copied().collect();
     touched.sort_unstable();
     touched.dedup();
-    let mut own: Vec<Uuid> = Vec::new();
+    let mut files: Vec<FileRecord> = Vec::new();
     if !touched.is_empty() {
-        let files = transaction
+        files = transaction
             .find::<FileRow>()
             .with_deleted()
             .filter(FileRow::ID.is_in(touched))
@@ -307,8 +308,9 @@ async fn forget_user_marks(
             .for_update()
             .all()
             .await?;
-        own.extend(files.iter().filter(|file| file.owner_id == user_id).map(|file| file.id));
     }
+    let mut own: Vec<Uuid> =
+        files.iter().filter(|file| file.owner_id == user_id).map(|file| file.id).collect();
     let mut lost: Vec<AttachmentRow> = Vec::new();
     if !linked.is_empty() {
         // Đọc lại sau khi khoá file: dấu ẩn của liên kết là bản mới nhất.
@@ -324,6 +326,7 @@ async fn forget_user_marks(
             .filter(AttachmentRow::FILE_ID.is_in(linked.clone()))
             .exec()
             .await?;
+        drop_loans(&transaction, &files, &mut lost).await?;
     }
     if !marked.is_empty() {
         transaction
@@ -346,7 +349,8 @@ async fn forget_user_marks(
     }
     // File của chính người này mà bản ghi khác còn giữ thì được giữ: bỏ dấu người tải ngay (như `claim_erasable`), nên event
     // ở dưới không mang ID của họ. File còn lại của họ sẽ bị xoá ở bước sau: không event (payload mang ID và tên file).
-    let held = holding(&transaction, &own).await?;
+    let mine: Vec<&FileRecord> = files.iter().filter(|file| own.contains(&file.id)).collect();
+    let held = holding(&transaction, &mine).await?;
     disown(&transaction, &held).await?;
     own.retain(|id| !held.contains(id));
     // File vừa mất bản ghi về người này (ảnh chân dung do nhân sự tải lên) mà không bản ghi nào khác giữ: thôi công khai,
@@ -400,9 +404,10 @@ async fn claim_erasable(
             .filter(AttachmentRow::FILE_ID.is_in(locked_ids))
             .exec()
             .await?;
+        drop_loans(&transaction, &locked, &mut lost).await?;
     }
     // Câu đọc mới sau khi khoá: thấy cả liên kết một lệnh gắn vừa commit trong lúc ta chờ khoá.
-    let attached = holding(&transaction, &ids).await?;
+    let attached = holding(&transaction, &locked.iter().collect::<Vec<_>>()).await?;
     let (kept, erasable): (Vec<Uuid>, Vec<Uuid>) =
         locked.iter().map(|file| file.id).partition(|id| attached.contains(id));
     let held = kept.len() as u64;
@@ -430,23 +435,44 @@ async fn claim_erasable(
     Ok((erasable, held))
 }
 
-/// Các file trong `ids` còn gắn vào ít nhất một bản ghi.
+/// File vừa mất liên kết `lost` tới bản ghi mang chính ID người bị xoá là dữ liệu về họ (ảnh chân dung). Bản ghi chỉ MƯỢN
+/// nó lúc nó công khai (`AttachmentRow::borrowed_from`) không giữ nó lại và không để nó công khai tiếp: không còn bản ghi nào
+/// được giao file thì gỡ luôn các liên kết mượn, thêm vào `lost`. `files`: các dòng file đã khoá trong `transaction`.
+async fn drop_loans(
+    transaction: &autoxide_kernel::db::TenantTx,
+    files: &[FileRecord],
+    lost: &mut Vec<AttachmentRow>,
+) -> Result<(), Error> {
+    let about: Vec<&FileRecord> =
+        files.iter().filter(|file| lost.iter().any(|link| link.file_id == file.id)).collect();
+    let ids: Vec<Uuid> = about.iter().map(|file| file.id).collect();
+    let links = crate::takedown::links_of(transaction, &ids).await?;
+    for file in about {
+        let links = links.get(&file.id).map(Vec::as_slice).unwrap_or_default();
+        if links.is_empty() || !links.iter().all(|link| link.borrowed_from(file)) {
+            continue;
+        }
+        transaction
+            .delete::<AttachmentRow>()
+            .filter(AttachmentRow::FILE_ID.eq(file.id))
+            .exec()
+            .await?;
+        lost.extend(links.iter().cloned());
+    }
+    Ok(())
+}
+
+/// Các file trong `files` (đã khoá, còn mang ID người tải) mà ít nhất một bản ghi giữ lại khi tài khoản người đó bị xoá.
 async fn holding(
     transaction: &autoxide_kernel::db::TenantTx,
-    ids: &[Uuid],
+    files: &[&FileRecord],
 ) -> Result<Vec<Uuid>, Error> {
-    if ids.is_empty() {
-        return Ok(Vec::new());
-    }
-    let links = transaction
-        .find::<AttachmentRow>()
-        .filter(AttachmentRow::FILE_ID.is_in(ids.iter().copied()))
-        .all()
-        .await?;
-    let mut held: Vec<Uuid> = links.into_iter().map(|link| link.file_id).collect();
-    held.sort_unstable();
-    held.dedup();
-    Ok(held)
+    let ids: Vec<Uuid> = files.iter().map(|file| file.id).collect();
+    let links = crate::takedown::links_of(transaction, &ids).await?;
+    let held = files.iter().filter(|file| {
+        links.get(&file.id).is_some_and(|links| links.iter().any(|link| link.outlives_owner(file)))
+    });
+    Ok(held.map(|file| file.id).collect())
 }
 
 /// Bỏ dấu người tải của các file `ids` (cả trong thùng rác): từ đây file thuộc bản ghi giữ nó ([`NO_OWNER`]).
@@ -462,5 +488,5 @@ async fn disown(transaction: &autoxide_kernel::db::TenantTx, ids: &[Uuid]) -> Re
         .filter(FileRow::ID.is_in(ids.iter().copied()))
         .exec()
         .await?;
-    Ok(())
+    crate::attachments::hand_over(transaction, ids).await
 }

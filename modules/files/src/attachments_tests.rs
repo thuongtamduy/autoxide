@@ -15,28 +15,28 @@ use serde_json::json;
 use crate::filter::FileFilter;
 use crate::testing::{no_limits, other_tenant, service, upload};
 
-pub(super) fn att(files: &FileService) -> &dyn crate::api::Attachments {
+pub(crate) fn att(files: &FileService) -> &dyn crate::api::Attachments {
     files
 }
 
-pub(super) fn uploader(id: Uuid) -> Principal {
+pub(crate) fn uploader(id: Uuid) -> Principal {
     Principal::new(id, ["files.upload".to_owned()])
 }
 
-pub(super) fn manager(id: Uuid) -> Principal {
+pub(crate) fn manager(id: Uuid) -> Principal {
     Principal::new(id, ["files.manage".to_owned()])
 }
 
-pub(super) fn first_page() -> PageRequest {
+pub(crate) fn first_page() -> PageRequest {
     PageRequest::first(50, Order::Asc)
 }
 
-pub(super) fn order(id: &str) -> RecordKey {
+pub(crate) fn order(id: &str) -> RecordKey {
     RecordKey::new("shop.order", id).unwrap()
 }
 
 /// Bản ghi bị xoá: bỏ hẳn mọi file của nó, như `RecordFiles::withdraw` của module chủ.
-pub(super) async fn withdraw(
+pub(crate) async fn withdraw(
     files: &FileService,
     tenant: &TenantContext,
     record: &RecordKey,
@@ -45,12 +45,12 @@ pub(super) async fn withdraw(
     crate::takedown::withdraw(tenant, outbox, Actor::system(), record, Which::All).await
 }
 
-pub(super) async fn read(opened: OpenedFile) -> Vec<u8> {
+pub(crate) async fn read(opened: OpenedFile) -> Vec<u8> {
     let chunks: Vec<Bytes> = opened.content.try_collect().await.unwrap();
     chunks.concat()
 }
 
-pub(super) async fn ids(
+pub(crate) async fn ids(
     files: &FileService,
     tenant: &TenantContext,
     record: &RecordKey,
@@ -59,13 +59,13 @@ pub(super) async fn ids(
     page.data.into_iter().map(|file| file.id).collect()
 }
 
-pub(super) async fn events(database: &Database) -> Vec<String> {
+pub(crate) async fn events(database: &Database) -> Vec<String> {
     let sql = "SELECT name FROM files_events ORDER BY id";
     let rows = autoxide_testkit::all_tenants(database).read().sql(sql).all::<(String,)>().await;
     rows.unwrap().into_iter().map(|(name,)| name).collect()
 }
 
-pub(super) fn user_deleted(tenant: &TenantContext, user: Uuid) -> Delivered {
+pub(crate) fn user_deleted(tenant: &TenantContext, user: Uuid) -> Delivered {
     Delivered::new(
         tenant.clone(),
         "auth",
@@ -317,7 +317,7 @@ async fn go_ban_ghi_giu_file_cua_nguoi_tai_con_tai_khoan() {
     .unwrap();
 }
 
-pub(super) async fn count(database: &Database, sql: &str) -> i64 {
+pub(crate) async fn count(database: &Database, sql: &str) -> i64 {
     let all = autoxide_testkit::all_tenants(database);
     all.read().sql(sql).all::<(i64,)>().await.unwrap()[0].0
 }
