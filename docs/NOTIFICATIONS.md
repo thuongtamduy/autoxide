@@ -43,8 +43,8 @@ kinds cannot require consent; plain transactional kinds never ask.
 ## How a notification is sent
 
 1. A module calls `Notifier::notify` (from an event handler or job, never inside its own write transaction) with kind,
-   recipient (user, email, phone number, every tenant admin, or [everyone holding a permission at a
-   unit](#sending-to-a-group)), text values, optional link and a **required**
+   recipient (user, email, phone number, every tenant admin, or everyone holding a permission at [a
+   unit](#sending-to-a-group) or at [any of several](#one-message-about-several-units)), text values, optional link and a **required**
    `dedupe_key`.
 2. Channels = the kind's, minus those the person turned off (security ignores preferences), minus those without an
    address (account email, phone, push subscriptions), minus those with no provider on the server. Each recipient gets
@@ -57,6 +57,11 @@ kinds cannot require consent; plain transactional kinds never ask.
    with backoff, up to 10 runs; permanent errors (and a temporary one on the last run)
    mark it `failed` with an `error_code`; `POST /messages/{id}/retry` sends it again.
 5. [Quiet hours and digest](#quiet-hours-and-email-digest) may hold a transactional message; security never.
+
+A tenant whose plan is read-only still gets its notifications on every channel, digests and retries included: this module
+and `mail` are foundation modules, whose jobs no plan holds back. The jobs and event handlers of **your** module do wait
+or are skipped then, unless marked
+[`allowed_while_read_only()`](MODULE_GUIDE.md#work-that-must-run-while-a-tenant-is-read-only).
 
 Skipped channels appear in the result (`skipped`) and the send log with a reason: `preference_off`, `no_address`,
 `channel_disabled`, `throttled`, `no_consent`.
@@ -187,6 +192,46 @@ quiet hours and consent, never twice. A `dedupe_key` may not start with `~` (res
 messages). Sending the same kind and `dedupe_key` to the same group again queues nothing new (`queued: false`); the same key
 with another group (another permission, unit, option or `members`) is a send of its own.
 
+### One message about several units
+
+For modules only (`Recipient::HoldersAcross(HolderUnits)`; no REST or MCP form). When one thing concerns many units at
+once ("orders wait at 12 branches"), do not send once per unit: whoever holds the permission above them gets one message
+per unit, and the hourly limit drops the rest. Send once, with each unit's numbers and link:
+
+```rust
+let mut units = HolderUnits::holders("orders.approve"); // or HolderUnits::members()
+for branch in waiting {
+    units = units.unit(
+        UnitShare::new(branch.id)
+            .number("waiting", branch.waiting)
+            .number("units", 1) // adds up to how many branches the person reaches
+            .link(format!("/orders?unit={}", branch.id)),
+    );
+}
+// Kind text: "{waiting} orders wait in {units} branches".
+let notification = Notification::new(WAITING.key(), Recipient::HoldersAcross(units), json!({}), "2026-12-24")
+    .link("/orders");
+notifier.notify(tenant_id, notification).await?;
+```
+
+- Each person gets **one** message: every number is the sum over exactly the units that person reaches. "Reaches" means
+  that a send to that unit alone, with the same options (`not_inherited`, `including_below`), would reach them.
+- Link: the unit's own when the person reaches one unit, else the notification's (also when that unit has none). So a
+  person who reaches one unit gets the message a send to that unit alone would give.
+- A message, its link and its send-log row say nothing about units the person does not reach. The notification's own
+  `params` and link go to everyone: never put a total over all units or a unit's name or id there.
+- Give each unit only its own number. A person who reaches a unit and one below it gets both added.
+- Checked at once, every problem in one 422: 1 to 500 units (`length` on `recipient.units`), each once (`duplicate`), the
+  same number names in each (`numbers`), no name repeated in `params` (`conflict`), sums that fit 64 bits (`too_large`),
+  total size (`size`), valid links. A unit that is not in the tenant is 404 `org_not_found` (one that leaves
+  the tenant after that is left out, the others are still sent). The people of the whole send
+  count towards `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS`, each once.
+- `dedupe_key`: one key is one send to the holders of that permission (or the members) with those options, **whatever the
+  units**. A job that runs again and counts differently sends nothing new. Splitting more than 500 units takes a key per part.
+- Sent in the background 50 people at a time. Who reaches what is read again for each page: a person who lost the
+  permission before their page gets nothing, one who lost a unit no longer gets its number.
+- Tests: `FakeNotifier::content_for(&notification, &[unit])` gives the values and link of a person who reaches those units.
+
 Every endpoint has an MCP tool with the same permission, input and paging (full list with permissions:
 [`mcp-tools.json`](mcp-tools.json)), except publishing, unpublishing and rolling back a template, which stay REST only
 so a person publishes what customers receive. `delete_notification_template_draft` and `send_notification_email`
@@ -246,7 +291,8 @@ test-send; `/branding`), in the shared template engine's syntax (`{{ code }}`, `
 
 ## Declaring a kind in a module
 
-Your module starts after `notifications`, so it can take `dyn Notifier`:
+Declare `Manifest::optional::<dyn Notifier>()`: the kernel starts `notifications` first, and your module still runs
+without it.
 
 ```rust
 use autoxide_notifications::api::{Category, Channel, Notification, NotificationKind, NotificationTemplate, Notifier, Recipient};
@@ -259,7 +305,7 @@ const SHARED: NotificationKind = NotificationKind::new(
 );
 
 // Module::start:
-let notifier = context.require::<dyn Notifier>().ok();
+let notifier = context.optional::<dyn Notifier>()?;
 if let Some(notifier) = &notifier { notifier.declare(SHARED)?; }
 
 // Event handler or job (optional `.reason(Reason::Assigned)`):

@@ -1,6 +1,6 @@
 //! Contract of the `notifications` module for other modules. Other modules obtain
-//! `context.require::<dyn Notifier>()` at startup (registered AFTER `notifications`), declare their
-//! notification kinds with [`Notifier::declare`] right in `Module::start`, then send with
+//! `context.optional::<dyn Notifier>()` at startup (declared with `Manifest::optional::<dyn Notifier>()`, so the kernel
+//! starts `notifications` first), declare their notification kinds with [`Notifier::declare`] right in `Module::start`, then send with
 //! [`Notifier::notify`] from an event handler or job — NOT inside their own write transaction.
 //!
 //! Each kind belongs to exactly one [`Category`] group: security messages always go out, transactional ones
@@ -19,8 +19,10 @@ use serde_json::Value;
 use uuid::Uuid;
 
 /// Fake notification sender for other modules' tests (feature `testing`).
-#[cfg(feature = "testing")]
+#[cfg(any(test, feature = "testing"))]
 pub mod testing;
+mod units;
+pub use units::{HolderUnits, MAX_UNITS, UnitShare};
 
 /// Group of a notification kind: decides whether preferences apply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Schema)]
@@ -54,7 +56,7 @@ impl Category {
 ///
 /// The sender may set it with [`Notification::reason`]; when it does not, it follows from the kind and the
 /// recipient: `security` for security kinds, `role` for
-/// [`Recipient::TenantAdmins`] and [`Recipient::Holders`], `activity` otherwise. Messages sent by hand (`POST /messages`) are `manual`.
+/// [`Recipient::TenantAdmins`], [`Recipient::Holders`] and [`Recipient::HoldersAcross`], `activity` otherwise. Messages sent by hand (`POST /messages`) are `manual`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = NotificationReason)]
@@ -281,6 +283,10 @@ pub enum Recipient {
     /// `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` → `notifications.group_too_large`; a server without a module
     /// that lists permission holders (`auth`) → `notifications.group_unavailable`.
     Holders(HolderGroup),
+    /// The same people for something that concerns several units at once ("orders wait at 12 branches"): one message per
+    /// person, whose numbers add up exactly the units that person reaches ([`HolderUnits`]). Sent in the background with
+    /// the same errors and limits as [`Holders`](Self::Holders); a person's message counts once towards the hourly limit.
+    HoldersAcross(HolderUnits),
 }
 
 /// The people a [`Recipient::Holders`] notification goes to: the holders of a permission at a unit
@@ -377,8 +383,10 @@ pub struct Notification {
     pub locale: Option<String>,
     /// Required, unique within the kind and the recipient: calling again with the same kind, recipient and key does
     /// not create a second message (e.g. the ID of the event that caused it); the same key with another kind or
-    /// another recipient (for [`Recipient::Holders`]: another group) is a new notification. Keys starting with `~`
-    /// are reserved.
+    /// another recipient (for [`Recipient::Holders`]: another group) is a new notification. For
+    /// [`Recipient::HoldersAcross`] the recipient is the permission or `members` with its options, **not** the units: a
+    /// repeated call whose units or numbers changed meanwhile sends nothing, so use one key per send. Keys starting
+    /// with `~` are reserved.
     pub dedupe_key: String,
     /// Why the recipient gets it; `None`: derived from the kind and the recipient (see [`Reason`]).
     pub reason: Option<Reason>,
@@ -484,6 +492,6 @@ pub trait Notifier: Send + Sync {
     /// Records the messages (one row per channel) + the send job in `notifications`' own transaction. Do NOT
     /// call inside another module's write transaction. The same kind, recipient and `dedupe_key` → returns
     /// the existing messages and creates no more (the key is unique within a kind and a recipient only). A
-    /// [`Recipient::Holders`] group is expanded in the background: the outcome is always empty. A kind not declared → `notifications.kind_unknown`.
+    /// [`Recipient::Holders`] or [`Recipient::HoldersAcross`] group is expanded in the background: the outcome is always empty. A kind not declared → `notifications.kind_unknown`.
     async fn notify(&self, tenant: TenantId, notification: Notification) -> Result<Outcome, Error>;
 }

@@ -7,7 +7,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::pagination::{Order, Page, PageRequest, Pagination};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
 use autoxide_kernel::unstable::access::{
-    Holder, HolderKind, HolderQuery, MemberQuery, PermissionHolders,
+    Holder, HolderKind, HolderQuery, MemberQuery, PermissionHolders, Reach, ReachQuery,
 };
 use autoxide_kernel::unstable::pagination::id_cursor;
 use uuid::Uuid;
@@ -19,6 +19,7 @@ use uuid::Uuid;
 ///
 /// [`FakeHolders::join`] says "this account is a member of this unit"; a members query matches the members at
 /// exactly its unit, whatever `below` says, like holders — [`FakeHolders::last_member_query`] shows what was asked.
+/// A reach query matches the same entries, at each of its units.
 ///
 /// ```
 /// use autoxide_kernel::access::Permission;
@@ -178,6 +179,50 @@ impl PermissionHolders for FakeHolders {
             .collect();
         Ok(page_of(found, page))
     }
+
+    async fn reach(
+        &self,
+        tenant: &TenantContext,
+        query: &ReachQuery,
+        page: &PageRequest,
+    ) -> Result<Page<Reach>, Error> {
+        // (nút, người) khớp, theo người giữ quyền hay theo thành viên.
+        let matching: Vec<(OrgId, Holder)> = match &query.permission {
+            Some(permission) => self
+                .entries
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .iter()
+                .filter(|entry| {
+                    entry.tenant == tenant.id() && entry.permission == permission.name()
+                })
+                .map(|entry| (entry.unit, entry.holder))
+                .collect(),
+            None => self
+                .members
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .iter()
+                .filter(|member| member.tenant == tenant.id())
+                .map(|member| (member.unit, member.holder))
+                .collect(),
+        };
+        let mut people: Vec<Holder> = Vec::new();
+        for (unit, holder) in &matching {
+            if holder.kind == HolderKind::Person
+                && query.units.contains(unit)
+                && !people.contains(holder)
+            {
+                people.push(*holder);
+            }
+        }
+        Ok(page_of(people, page).map(|person| {
+            let reached = query.units.iter().copied().filter(|unit| {
+                matching.iter().any(|(at, holder)| at == unit && holder.user_id == person.user_id)
+            });
+            Reach::new(person.user_id, reached.collect())
+        }))
+    }
 }
 
 #[cfg(test)]
@@ -265,6 +310,15 @@ mod tests {
                 holders.last_member_query(),
                 Some(MemberQuery::new(root).with_service_accounts())
             );
+            // Nhiều nút: mỗi người một dòng, kèm đúng các nút người đó ở.
+            holders.join(DEFAULT_TENANT, other, person, HolderKind::Person);
+            let reach =
+                holders.reach(&tenant, &ReachQuery::members([other, root]), &first).await.unwrap();
+            assert_eq!(
+                reach.data,
+                vec![Reach::new(person, vec![other, root]), Reach::new(elsewhere, vec![other])]
+            );
+            assert_eq!(reach.pagination.total, Some(2));
             holders.forget(DEFAULT_TENANT, person);
             let left = holders.members(&tenant, &MemberQuery::new(root), &first).await.unwrap();
             assert!(left.data.is_empty());

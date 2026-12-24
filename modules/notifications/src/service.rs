@@ -216,13 +216,20 @@ impl NotificationsService {
         if notification.reason.is_none() {
             notification.reason = Some(match (kind.category, &notification.recipient) {
                 (Category::Security, _) => Reason::Security,
-                (_, Recipient::TenantAdmins | Recipient::Holders(_)) => Reason::Role,
+                (
+                    _,
+                    Recipient::TenantAdmins | Recipient::Holders(_) | Recipient::HoldersAcross(_),
+                ) => Reason::Role,
                 _ => Reason::Activity,
             });
         }
         // Nhóm người giữ quyền: mở trong job nền (`crate::group`), kết quả rỗng.
         if matches!(notification.recipient, Recipient::Holders(_)) {
             self.queue_group(tenant, &kind, notification).await?;
+            return Ok(Outcome::default());
+        }
+        if matches!(notification.recipient, Recipient::HoldersAcross(_)) {
+            self.queue_units(tenant, &kind, notification).await?;
             return Ok(Outcome::default());
         }
         if notification.recipient != Recipient::TenantAdmins {
@@ -332,7 +339,7 @@ impl NotificationsService {
                     time_zone: None,
                 }
             }
-            Recipient::TenantAdmins | Recipient::Holders(_) => {
+            Recipient::TenantAdmins | Recipient::Holders(_) | Recipient::HoldersAcross(_) => {
                 return Err(Error::internal("groups of recipients are expanded before"));
             }
         })

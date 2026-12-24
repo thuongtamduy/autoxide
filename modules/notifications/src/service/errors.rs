@@ -2,7 +2,7 @@
 
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 
-use crate::api::{Notification, SkipReason};
+use crate::api::{Notification, Recipient, SkipReason};
 
 pub(crate) fn kind_unknown(kind: &str) -> Error {
     Error::new(
@@ -54,11 +54,15 @@ pub(crate) fn notification_problems(
     if let Some(link) = &notification.link
         && !links.valid(link)
     {
-        problems.push(FieldError::new(
-            "link",
-            "invalid",
-            "must be a path starting with `/`, or an https URL on this site's host or a host in AUTOXIDE_NOTIFICATIONS_LINK_HOSTS, at most 2000 characters",
-        ));
+        problems.push(link_invalid("link".to_owned()));
+    }
+    if let Recipient::HoldersAcross(to) = &notification.recipient {
+        problems.extend(to.problems(&notification.params));
+        for (index, share) in to.units.iter().enumerate().take(crate::api::MAX_UNITS) {
+            if share.link.as_deref().is_some_and(|link| !links.valid(link)) {
+                problems.push(link_invalid(format!("recipient.units[{index}].link")));
+            }
+        }
     }
     if !(notification.params.is_object() || notification.params.is_null())
         || notification.params.to_string().len() > 10_000
@@ -70,6 +74,14 @@ pub(crate) fn notification_problems(
         ));
     }
     problems
+}
+
+fn link_invalid(field: String) -> FieldError {
+    FieldError::new(
+        field,
+        "invalid",
+        "must be a path starting with `/`, or an https URL on this site's host or a host in AUTOXIDE_NOTIFICATIONS_LINK_HOSTS, at most 2000 characters",
+    )
 }
 
 /// Lý do bỏ qua từ cột `skip_reason`.

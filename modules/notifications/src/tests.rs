@@ -47,6 +47,7 @@ mod links;
 mod list_plan;
 mod listeners;
 mod mobile;
+mod plan_read_only;
 mod privacy_outcome;
 mod private_mail;
 mod purge;
@@ -241,6 +242,8 @@ pub(crate) struct Extra {
     pub entitlements: Option<Arc<dyn autoxide_kernel::unstable::entitlement::Entitlements>>,
     /// `AUTOXIDE_NOTIFICATIONS_PUSH_HOSTS`; `None`: mặc định.
     pub push_hosts: Option<&'static str>,
+    /// Bên tra người giữ quyền (gửi theo nhóm); `None`: máy chủ không có.
+    pub holders: Option<Arc<dyn autoxide_kernel::unstable::access::PermissionHolders>>,
 }
 
 impl Default for Extra {
@@ -250,6 +253,7 @@ impl Default for Extra {
             previous_key: None,
             entitlements: None,
             push_hosts: None,
+            holders: None,
         }
     }
 }
@@ -300,6 +304,10 @@ async fn fixture_extra(
     }
     if let Some(hosts) = extra.push_hosts {
         builder = builder.setting("AUTOXIDE_NOTIFICATIONS_PUSH_HOSTS", hosts);
+    }
+    if let Some(holders) = extra.holders {
+        builder =
+            builder.provide::<dyn autoxide_kernel::unstable::access::PermissionHolders>(holders);
     }
     if let Some(entitlements) = extra.entitlements {
         builder = builder

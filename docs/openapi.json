@@ -75874,7 +75874,7 @@
             "name": "reason",
             "required": false,
             "schema": {
-              "description": "Why the person received a notification (shown in the inbox, used to filter it).\n\nThe sender may set it with [`Notification::reason`]; when it does not, it follows from the kind and the\nrecipient: `security` for security kinds, `role` for\n[`Recipient::TenantAdmins`] and [`Recipient::Holders`], `activity` otherwise. Messages sent by hand (`POST /messages`) are `manual`.",
+              "description": "Why the person received a notification (shown in the inbox, used to filter it).\n\nThe sender may set it with [`Notification::reason`]; when it does not, it follows from the kind and the\nrecipient: `security` for security kinds, `role` for\n[`Recipient::TenantAdmins`], [`Recipient::Holders`] and [`Recipient::HoldersAcross`], `activity` otherwise. Messages sent by hand (`POST /messages`) are `manual`.",
               "enum": [
                 "security",
                 "activity",

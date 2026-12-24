@@ -1613,6 +1613,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   kích hoạt đang chạy của role cấp X (có thì thêm membership đủ điều kiện của những người đó), rào quyền qua cache —
   3–5 câu cố định, không tăng theo số người hay số trang. Gộp lần kích hoạt vào câu trang bằng chuỗi OR thì SQLite từ
   chối biểu thức sâu quá 1000 tầng (vài trăm lần kích hoạt), lý do đã ghi ở `activated_memberships`.
+- **Ai với tới nút nào trong nhiều nút** (`PermissionHolders::reach` + `ReachQuery`): một trang người, mỗi người một dòng
+  kèm các nút trong danh sách mà `holders` / `members` hỏi riêng nút đó cũng trả họ; chỉ người, không tài khoản dịch vụ;
+  một nút lạ → 404. Vì: hỏi từng nút thì số câu nhân nút với trang người, hay phải gom cả khách vào bộ nhớ. `auth` dùng
+  cùng câu trang với `holders` (danh sách nút thay một nút), rồi đọc membership của đúng người trong trang và tính từng nút
+  trong bộ nhớ (`role/service/reach.rs`): số câu mỗi trang cố định. Luật viết ở hai chỗ (SQL và bộ nhớ) nên test
+  `reach_tests.rs` đối chiếu với `holders` / `members` từng nút trên dữ liệu ngẫu nhiên. Không có cài mặc định trên trait,
+  cùng lý do với `members`.
 - **Thành viên của nút Y** (`PermissionHolders::members` + `MemberQuery`, cùng trait, cùng bên cung cấp): tài khoản có
   ít nhất một membership (`auth_user_role`) ở chính Y — `including_below`: ở nút trong nhánh Y; gốc tính cả `org_id`
   NULL. Role nào cũng tính, kể cả role chỉ có dòng cấm, role chờ MFA, role đủ điều kiện chưa kích hoạt; quyền kế thừa từ
@@ -3161,6 +3168,23 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   nhóm báo cùng lỗi giá trị trong một lần 422, sau bước kiểm quyền. Giới hạn: job `members` do bản cũ nhận (triển khai
   cuốn chiếu) đọc thành permission rỗng và bị bỏ (log cảnh báo); nhóm thành viên ở gốc khách là quét cả khách (kế hoạch
   truy vấn chỉ kiểm cho nút không phải gốc).
+- **Một lần gửi về nhiều đơn vị** (`Recipient::HoldersAcross(HolderUnits)`, chủ dự án duyệt): mỗi người MỘT tin, số liệu
+  cộng trên đúng các đơn vị người đó với tới ("với tới" = gửi riêng đơn vị đó cũng tới họ), link của đơn vị khi chỉ một,
+  link chung khi nhiều. Vì: gửi từng đơn vị thì người có quyền từ nút trên nhận một tin mỗi đơn vị, và quá giới hạn mỗi
+  giờ thì tin bị bỏ. Chỉ code của module gọi được, không có REST / MCP. Nội dung từng người ghép ở đúng một hàm
+  (`HolderUnits::content_for`, bản giả dùng chung); dòng tin chỉ lưu tổng của người đó. Mỗi đơn vị chỉ mang SỐ (cộng
+  được), không mang chữ: chữ của nhiều đơn vị không gộp được, và số `1` ở mỗi đơn vị cho luôn "bao nhiêu đơn vị".
+  Mã lần gửi gồm loại, khoá và cách chọn người, KHÔNG gồm danh sách đơn vị (khác gửi một đơn vị): bên gọi chạy lại
+  thường đếm lại ra danh sách hơi khác, tính cả danh sách thì mỗi người nhận tin thứ hai. Danh sách đơn vị nằm trong
+  payload của job (không bảng mới, không API nào trả payload), chép sang job trang kế: vì vậy trần 500 đơn vị và khoảng
+  250 KB. Loại job riêng `notifications.units_send`: thêm trường vào `GroupSend` thì worker bản cũ bỏ qua trường lạ và gửi
+  sai người. Giới hạn như gửi một đơn vị: quyền đọc lại ở mỗi trang 50 người, không đọc lại lúc giao từng tin (tin chờ
+  giờ yên lặng / mail tổng hợp vẫn đi khi người đó vừa mất quyền). Đơn vị không thuộc khách: 404 lúc xếp hàng; rời khách sau
+  đó (tách khách) thì bị bỏ, người của các đơn vị còn lại vẫn nhận — một đơn vị không được làm hỏng cả lần gửi.
+- **Gói chỉ đọc không giữ thông báo lại** (`Manifest::always_enabled`): job của `notifications` và `mail` chạy như thường,
+  mọi đường (hộp thư, email, mail tổng hợp, thử lại); test `plan_read_only.rs` giữ điều này. Vì vậy không có cờ "vẫn gửi
+  khi chỉ đọc" theo loại tin. Thứ đứng lại khi gói chỉ đọc là job và event của module GỬI: module đó đánh dấu
+  `allowed_while_read_only()`.
 - **Gửi tay tới địa chỉ thô cần thêm `notifications.send_external`:** gửi tay tới email / số điện thoại thô, `cc` / `bcc`, và
   gửi lại tin gửi tay như vậy. Gửi tới người dùng của khách (theo id) hay mọi quản trị viên chỉ cần `notifications.send`.
   Vì: địa chỉ thô là đường đưa dữ liệu ra ngoài khách mà không qua danh bạ của khách.

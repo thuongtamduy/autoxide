@@ -143,8 +143,83 @@ impl Holder {
     }
 }
 
-/// Lists the accounts that hold a permission at a unit ([`holders`](Self::holders)) or are members of a unit
-/// ([`members`](Self::members)). The module that owns roles and memberships (`auth`)
+/// Which of several units each person reaches: what a [`PermissionHolders::reach`] call asks. Built with
+/// [`ReachQuery::holders`] or [`ReachQuery::members`].
+///
+/// A person reaches a unit when [`PermissionHolders::holders`] (or [`PermissionHolders::members`]) for that unit alone,
+/// with the same options, lists them. People only, never service accounts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ReachQuery {
+    /// The permission asked about; `None`: membership of the units ([`MemberQuery`]).
+    pub permission: Option<Permission>,
+    /// The units asked about, without duplicates.
+    pub units: Vec<OrgId>,
+    /// As [`HolderQuery::inherited`] (unused for members). Default `true`.
+    pub inherited: bool,
+    /// As [`HolderQuery::below`] / [`MemberQuery::below`], for each unit. Default `false`.
+    pub below: bool,
+}
+
+impl ReachQuery {
+    /// The holders of `permission` at any of `units`.
+    pub fn holders(
+        permission: impl Into<Permission>,
+        units: impl IntoIterator<Item = OrgId>,
+    ) -> Self {
+        ReachQuery {
+            permission: Some(permission.into()),
+            units: units.into_iter().collect(),
+            inherited: true,
+            below: false,
+        }
+    }
+
+    /// The members of any of `units`.
+    pub fn members(units: impl IntoIterator<Item = OrgId>) -> Self {
+        ReachQuery {
+            permission: None,
+            units: units.into_iter().collect(),
+            inherited: false,
+            below: false,
+        }
+    }
+
+    /// Only grants that come from a membership at the unit itself, as [`HolderQuery::not_inherited`].
+    #[must_use]
+    pub fn not_inherited(mut self) -> Self {
+        self.inherited = false;
+        self
+    }
+
+    /// Also grants (memberships) at any unit below each unit, as [`HolderQuery::including_below`].
+    #[must_use]
+    pub fn including_below(mut self) -> Self {
+        self.below = true;
+        self
+    }
+}
+
+/// One person and the units of a [`ReachQuery`] they reach.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Reach {
+    /// The account's user id in the tenant asked about.
+    pub user_id: Uuid,
+    /// The units of the query this person reaches, in the order of the query. Empty when they lost their last one
+    /// while the page was read.
+    pub units: Vec<OrgId>,
+}
+
+impl Reach {
+    /// `user_id` reaches `units` (for providers and test fakes).
+    pub const fn new(user_id: Uuid, units: Vec<OrgId>) -> Self {
+        Reach { user_id, units }
+    }
+}
+
+/// Lists the accounts that hold a permission at a unit ([`holders`](Self::holders)), are members of a unit
+/// ([`members`](Self::members)), or reach any of several units ([`reach`](Self::reach)). The module that owns roles and memberships (`auth`)
 /// publishes it (`context.provide::<dyn PermissionHolders>(…)`, declared with `Manifest::provides`); a module that
 /// uses it declares `Manifest::optional::<dyn PermissionHolders>()` and reads it in `start` with
 /// `StartContext::optional` — without a provider nobody can be listed, so the module skips what needs it.
@@ -166,6 +241,9 @@ impl Holder {
 ///   held by nobody (no route or tool of the program checks it).
 /// - [`members`](Self::members) follows [`MemberQuery`], with the same account rules (only accounts of `tenant`,
 ///   never end users, locked or deleted accounts; a tenant that is not serving is an error).
+/// - [`reach`](Self::reach) answers for many units at once exactly what `holders` / `members` answer for each: same
+///   account rules, same errors (one unit that is not a unit of `tenant` fails the call). The number of statements per
+///   page is fixed: it grows neither with the units nor with the people.
 /// - Pages are keyset pages ordered by user id (`limit`, `cursor`, `order`, optional `total`), read from the
 ///   latest committed state (someone who just lost the permission is not listed).
 //
@@ -187,4 +265,13 @@ pub trait PermissionHolders: Send + Sync {
         query: &MemberQuery,
         page: &PageRequest,
     ) -> Result<Page<Holder>, Error>;
+
+    /// One page of the people of `tenant` that reach at least one of `query.units`, each once, with the units they
+    /// reach (see [`ReachQuery`]). No units: nobody.
+    async fn reach(
+        &self,
+        tenant: &TenantContext,
+        query: &ReachQuery,
+        page: &PageRequest,
+    ) -> Result<Page<Reach>, Error>;
 }
