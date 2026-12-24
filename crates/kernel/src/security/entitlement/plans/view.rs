@@ -139,6 +139,13 @@ pub(crate) struct TenantPlanStatus {
     pub source: String,
     /// The plan that applies; `null` with `none` and `platform`.
     pub plan: Option<PlanSummary>,
+    /// Version of this tenant's assignment (it changes each time the tenant is put on a plan): send it as it is in
+    /// `If-Match` (MCP: `version`) when taking the tenant off its plan. `null`: no plan is assigned to the tenant itself.
+    //
+    // Trong thân, không phải header `ETag`: câu trả lời còn có lượng đang dùng, đổi mà lần gán không đổi — `ETag` theo lần
+    // gán sẽ làm `If-None-Match` trả 304 với số cũ.
+    #[schema(example = "\"1766570000000000\"")]
+    pub version: Option<String>,
     /// This tenant's own levels replacing the plan's (only with `assigned`).
     #[schema(value_type = BTreeMap<String, Option<i64>>)]
     pub overrides: Levels,
@@ -203,15 +210,17 @@ pub(super) fn status(
     used: Option<&BTreeMap<String, i64>>,
     catalog: &EntitlementCatalog,
 ) -> TenantPlanStatus {
-    let (name, plan, overrides) = match source {
-        Source::Platform => ("platform", None, Levels::new()),
-        Source::None => ("none", None, Levels::new()),
-        Source::Default(plan) => ("default", Some(summary(plan)), Levels::new()),
-        Source::Assigned(plan, overrides) => ("assigned", Some(summary(plan)), overrides.clone()),
+    let (name, plan, overrides, version) = match source {
+        Source::Platform => ("platform", None, Levels::new(), None),
+        Source::None => ("none", None, Levels::new(), None),
+        Source::Default(plan) => ("default", Some(summary(plan)), Levels::new(), None),
+        Source::Assigned { plan, overrides, version } => {
+            ("assigned", Some(summary(plan)), overrides.clone(), version.map(crate::version::etag))
+        }
     };
     let every = || vec![EVERY.to_owned()];
     let (modules, features) = match source {
-        Source::Default(plan) | Source::Assigned(plan, _) => {
+        Source::Default(plan) | Source::Assigned { plan, .. } => {
             (plan.modules.clone(), plan.features.clone())
         }
         Source::Platform | Source::None => (every(), every()),
@@ -247,6 +256,7 @@ pub(super) fn status(
         tenant_id: tenant.as_uuid(),
         source: name.to_owned(),
         plan,
+        version,
         overrides,
         modules,
         features,

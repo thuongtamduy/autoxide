@@ -9,8 +9,11 @@ use utoipa::ToSchema;
 
 use super::{SETTINGS_MANAGE, SettingsService};
 use crate::access::Principal;
+use crate::error::Error;
 use crate::mcp::Tool;
 use crate::tenancy::TenantContext;
+use crate::time::Timestamp;
+use crate::version::IfMatch;
 
 // Đầu vào của tool `list_settings`: cùng bộ lọc với REST.
 /// Which settings to list.
@@ -51,6 +54,9 @@ pub(crate) struct DeleteSetting {
     /// Name of the setting.
     #[schema(example = "kernel.public_url")]
     name: String,
+    /// The `version` of the setting in `kernel.list_settings`. When given, the setting is removed only if nobody set or
+    /// removed it since; otherwise `precondition_failed`. Omit to remove it without checking.
+    version: Option<String>,
 }
 
 /// The answer of `kernel.delete_setting`.
@@ -58,6 +64,11 @@ pub(crate) struct DeleteSetting {
 pub(crate) struct SettingDeleted {
     name: String,
     deleted: bool,
+}
+
+/// The version a tool was given, checked like the `If-Match` of REST (left out: no check), with the same 412.
+fn expected(version: Option<&str>) -> Result<Option<Timestamp>, Error> {
+    version.map_or(Ok(None), |version| IfMatch::from_value(version).expected())
 }
 
 pub(crate) fn tools(service: Arc<SettingsService>) -> Vec<Tool> {
@@ -89,7 +100,8 @@ pub(crate) fn tools(service: Arc<SettingsService>) -> Vec<Tool> {
                 let service = remover.clone();
                 async move {
                     principal.require_at_root(&SETTINGS_MANAGE)?;
-                    service.delete(&tenant, &principal, &input.name).await?;
+                    let expected = expected(input.version.as_deref())?;
+                    service.delete(&tenant, &principal, &input.name, expected).await?;
                     Ok(SettingDeleted { name: input.name, deleted: true })
                 }
             },
@@ -165,6 +177,9 @@ pub(crate) struct DeleteTenantSetting {
     tenant: String,
     /// Name of the setting.
     name: String,
+    /// The `version` of the setting in `kernel.list_settings_of_tenant`. When given, the setting is removed only if nobody set or
+    /// removed it since; otherwise `precondition_failed`. Omit to remove it without checking.
+    version: Option<String>,
 }
 
 /// MCP tools of platform staff over the settings of any tenant: the same checks and service calls as REST
@@ -217,8 +232,9 @@ pub(crate) fn platform_tools(platform: super::rest::PlatformSettings) -> Vec<Too
                 let platform = remove.clone();
                 async move {
                     require_platform(&principal)?;
+                    let expected = expected(input.version.as_deref())?;
                     let tenant = platform.tenant(&input.tenant, true).await?;
-                    platform.service.delete(&tenant, &principal, &input.name).await?;
+                    platform.service.delete(&tenant, &principal, &input.name, expected).await?;
                     Ok(SettingDeleted { name: input.name, deleted: true })
                 }
             },

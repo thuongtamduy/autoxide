@@ -41,7 +41,7 @@ standard server; the examples use `notes.notes` of the sample module `notes` (ho
   `files`); without one, `503 kernel.export_storage_unavailable`.
 - **Read-only tenants** by plan can still export; the plan must include the exporter's module.
 - **Events:** `kernel.export_created`, `kernel.export_finished`, `kernel.export_downloaded`, `kernel.export_deleted` (kept
-  by the audit log).
+  by the audit log). `kernel.export_finished` names the person who started it (`requested_by`).
 - **MCP:** `kernel.list_exporters`, `kernel.create_export`, `kernel.get_export`, `kernel.list_exports`,
   `kernel.download_export` (up to 1 MiB), `kernel.delete_export` — same service.
 

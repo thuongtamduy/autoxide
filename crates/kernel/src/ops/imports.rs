@@ -15,6 +15,7 @@
 //! - **Errors** of each row (`kernel_import_errors`, at most `AUTOXIDE_IMPORT_MAX_ERRORS`) are listed as JSON or
 //!   downloaded as CSV; a cell that a spreadsheet would read as a formula is defused.
 //! - **Who sees a run**: the person who created it, and the tenant's import administrators (`kernel.imports.manage`).
+//!   The runs of a person whose account is deleted go with it ([`personal`]).
 //!   Creating, finishing and cancelling a run record events (`kernel.import_*`) the audit log keeps.
 
 use crate::access::Permission;
@@ -24,6 +25,7 @@ mod clean;
 pub(crate) mod csv;
 mod handler;
 pub(crate) mod message;
+mod personal;
 mod rest;
 pub(crate) mod rows;
 mod run;
@@ -40,6 +42,7 @@ mod tests;
 pub(crate) use clean::CLEAN_IMPORTS;
 pub(crate) use handler::{Erased, erase};
 pub use handler::{ImportBatch, ImportContext, ImportHandler, ImportRow};
+pub(crate) use personal::WithImports;
 pub(crate) use service::{
     IMPORT_CANCELLED, IMPORT_CREATED, IMPORT_FINISHED, IMPORTS_MANAGE, RUN_IMPORT,
 };

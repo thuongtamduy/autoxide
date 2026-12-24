@@ -248,6 +248,7 @@ fn finished(row: &ImportRunRow) -> ImportFinished {
         rows_failed: row.rows_failed,
         rows_written: row.rows_written,
         error_code: row.error_code.clone(),
+        requested_by: Some(row.created_by),
     }
 }
 

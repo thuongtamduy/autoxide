@@ -127,6 +127,14 @@ async fn kho_file_loi_thi_chay_lai_roi_bao_hong() {
         assert_eq!(bench.row(id).await.unwrap()["status"], "succeeded");
         assert_eq!(bench.files().await.len(), 1);
 
+        // Event kết thúc nêu người đã bắt đầu (module thông báo báo cho họ).
+        let all = autoxide_testkit::all_tenants(bench.app.database());
+        let sql = "SELECT payload FROM kernel_events WHERE name = 'kernel.export_finished'";
+        let finished: Vec<(String,)> = all.read_latest().sql(sql).all().await.unwrap();
+        assert_eq!(finished.len(), 1);
+        let payload: Value = serde_json::from_str(&finished[0].0).unwrap();
+        assert_eq!(payload["requested_by"], json!(Uuid::from_u128(ADA)));
+
         bench.store.fail_writes(true);
         let row = bench.export("ada").await;
         for _ in 0..6 {

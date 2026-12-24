@@ -457,6 +457,15 @@ impl TenantRelocations {
             .await?)
     }
 
+    /// How many requests of tenants wait for the platform staff.
+    pub(crate) async fn count_requested(&self) -> Result<u64, Error> {
+        use sea_orm::PaginatorTrait;
+        Ok(Entity::find()
+            .filter(Column::State.eq(store::REQUESTED))
+            .count(self.control().read())
+            .await?)
+    }
+
     /// Records a new state, only while this party still holds the lease and the state has not changed.
     pub(super) async fn set_state<C: ConnectionTrait>(
         &self,

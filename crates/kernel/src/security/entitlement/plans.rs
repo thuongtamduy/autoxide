@@ -177,7 +177,24 @@ enum Source {
     /// No plan assigned: the default plan.
     Default(Plan),
     /// The plan assigned to the tenant, with its overrides.
-    Assigned(Plan, BTreeMap<String, Option<i64>>),
+    Assigned {
+        plan: Plan,
+        overrides: BTreeMap<String, Option<i64>>,
+        /// Version of the tenant's own assignment; `None` for a sandbox on the plan of the tenant it copies.
+        version: Option<Timestamp>,
+    },
+}
+
+impl Source {
+    /// What a sandbox with no plan of its own gets from the tenant it copies.
+    fn inherited(&self) -> Source {
+        match self.clone() {
+            Source::Assigned { plan, overrides, .. } => {
+                Source::Assigned { plan, overrides, version: None }
+            }
+            other => other,
+        }
+    }
 }
 
 impl PlanService {
@@ -376,7 +393,11 @@ impl PlanService {
             let source = if let Some(row) = rows.get(&tenant) {
                 let overrides = view::decode_limits(&row.limits)?;
                 match set.plans.get(&row.plan_id) {
-                    Some(plan) => Source::Assigned(plan.clone(), overrides),
+                    Some(plan) => Source::Assigned {
+                        plan: plan.clone(),
+                        overrides,
+                        version: Some(row.updated_at),
+                    },
                     None => {
                         // Không xảy ra (gán và xoá gói giữ cùng khoá); có xảy ra thì không khoá khách: coi như chưa
                         // gán gói.
@@ -389,7 +410,7 @@ impl PlanService {
                 .filter(|origin| **origin != tenant)
                 .and_then(|origin| inherited.get(origin))
             {
-                source.clone()
+                source.inherited()
             } else {
                 default_source(&set)
             };
@@ -429,12 +450,14 @@ impl PlanService {
         match source {
             Source::Platform | Source::None => TenantEntitlements::unrestricted(),
             Source::Default(plan) => compose(plan, &BTreeMap::new(), &self.catalog),
-            Source::Assigned(plan, overrides) => compose(plan, overrides, &self.catalog),
+            Source::Assigned { plan, overrides, .. } => compose(plan, overrides, &self.catalog),
         }
     }
 
     /// Plan, overrides, effective levels and usage of `tenant` (read without the cache).
     pub(crate) async fn status(&self, tenant: TenantId) -> Result<TenantPlanStatus, Error> {
+        // Đọc lại các gói: máy chủ còn nhớ "chưa có gói nào" sẽ trả lời khách chưa được gán, không kèm phiên bản.
+        self.plan_set(true).await?;
         let (_, source) = self.source(tenant).await?;
         let entitlements = self.merge(&source);
         let used = if entitlements.unrestricted {

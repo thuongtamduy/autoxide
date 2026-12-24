@@ -291,7 +291,8 @@ The unstable tier holds:
   `ip_hash`, `idempotency`, `upload`, `task`, `doctor`, `tls`, and value helpers `template`, `email`, `phone`;
 - registries and helpers only the binary or a few foundation modules use: `unstable::privacy` (`PersonalDataExport`,
   `RetentionCatalog`), `unstable::search` (recognising a text index in a schema), `unstable::telemetry::propagate`, `unstable::graphql::GraphqlSetup`, `unstable::response`
-  (`WithStatus`, `problem_type`), `unstable::db::is_transient`, `unstable::pagination::text_key_cursor` (with
+  (`WithStatus`, `problem_type`), `unstable::version` (`Precondition`: `If-Match` or `If-None-Match: *` of a command that
+  creates or replaces), `unstable::db::is_transient`, `unstable::pagination::text_key_cursor` (with
   `PageRequest::text_key_after`: lists ordered by an aggregate);
 - the non-stable parts of `antispam` and `throttle`: `unstable::antispam` (building a `SpamGuard` by hand, issuing a
   token, replacing the challenge, a content classifier), `Throttle::{check, record, take, purge}` with

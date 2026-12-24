@@ -36,7 +36,7 @@ pub(crate) const IMPORT_CREATED: EventInfo = EventInfo::of::<ImportCreated>(
 );
 pub(crate) const IMPORT_FINISHED: EventInfo = EventInfo::of::<ImportFinished>(
     "A bulk import ended (`status` `succeeded` or `failed`, with the counts of rows read, valid, failed and \
-     written).",
+     written; `requested_by`: the person who started it).",
 );
 pub(crate) const IMPORT_CANCELLED: EventInfo =
     EventInfo::of::<ImportCancelled>("A bulk import was cancelled before it ended (`import_id`).");
@@ -76,6 +76,8 @@ pub(crate) struct ImportFinished {
     pub rows_written: i64,
     /// Why the whole run failed, if it did.
     pub error_code: Option<String>,
+    /// The person who started it.
+    pub requested_by: Option<Uuid>,
 }
 
 impl Event for ImportFinished {
@@ -135,6 +137,14 @@ pub(crate) fn importer_not_found(key: &str) -> Error {
         "No installed module offers importer `{key}`; list them with `GET /api/v1/kernel/imports/importers`.",
     )
     .with_param("key", key)
+}
+
+fn cancelled_while_uploading(id: Uuid) -> Error {
+    Error::conflict(
+        "import_cancelled",
+        "Import `{id}` was cancelled while its file was uploading; nothing will be imported.",
+    )
+    .with_param("id", id)
 }
 
 fn too_large(max: usize) -> Error {
@@ -416,9 +426,17 @@ impl ImportService {
         let clean = super::clean::CleanTenantImports::default();
         self.jobs.enqueue(&transaction, tenant, &clean, super::clean::options()).await?;
         transaction.commit().await?;
+        // Kiểm lại người nhập khi dòng của lượt đã commit: chờ phần đầu của file có thể lâu, tài khoản bị xoá trong lúc đó
+        // thì event xoá đã chạy qua mà chưa thấy lượt này. Qua được lần kiểm này thì việc xoá tới sau, và sẽ thấy lượt.
+        let kept = async {
+            self.recheck(tenant, &principal.snapshot(), &found).await?;
+            self.upload(tenant, row.id, first, &mut incoming).await
+        };
         // Từ đây lượt đã có: lỗi giữa chừng thì xoá lượt và khối đã ghi (xoá lỗi thì job dọn hằng ngày xoá sau).
-        match self.upload(tenant, row.id, first, &mut incoming).await {
-            Ok(size) => row.file_size = size,
+        match kept.await {
+            Ok(Some(size)) => row.file_size = size,
+            // Bị huỷ, hay bị xoá cùng tài khoản, trong lúc tải lên: bên kia đã xoá các khối, không khối nào ghi sau đó.
+            Ok(None) => return Err(cancelled_while_uploading(row.id)),
             Err(error) => {
                 if let Err(cleanup) = self.discard(tenant, row.id).await {
                     tracing::warn!(import_id = %row.id, error = %cleanup, "cannot discard an import whose upload failed");
@@ -428,7 +446,7 @@ impl ImportService {
         }
         let transaction = tenant.db().begin_write().await?;
         let now = Timestamp::now();
-        // Chỉ khi lượt còn `uploading`: bị huỷ trong lúc tải lên thì không xếp job, xoá các khối đã ghi sau lệnh huỷ.
+        // Chỉ khi lượt còn `uploading`: bị huỷ hay xoá sau khối cuối thì không xếp job.
         let queued = transaction
             .update::<ImportRunRow>()
             .set(ImportRunRow::STATUS, "queued".to_owned())
@@ -440,14 +458,7 @@ impl ImportService {
             .await?;
         if queued != 1 {
             transaction.rollback().await?;
-            if let Err(cleanup) = self.drop_chunks(tenant, row.id).await {
-                tracing::warn!(import_id = %row.id, error = %cleanup, "cannot delete the file of an import cancelled during its upload");
-            }
-            return Err(Error::conflict(
-                "import_cancelled",
-                "Import `{id}` was cancelled while its file was uploading; nothing will be imported.",
-            )
-            .with_param("id", row.id));
+            return Err(cancelled_while_uploading(row.id));
         }
         let job = RunImport { import_id: row.id, principal: principal.snapshot() };
         let options = EnqueueOptions {
@@ -472,18 +483,32 @@ impl ImportService {
         Ok(self.view(row, language))
     }
 
-    /// Saves the file of run `id`, piece by piece, each in its own short transaction; returns its size.
+    /// Saves the file of run `id`, piece by piece, each in its own short transaction; returns its size, `None` when the
+    /// run is no longer uploading (cancelled, or deleted with the account of its person).
     async fn upload(
         &self,
         tenant: &TenantContext,
         id: Uuid,
         first: Vec<u8>,
         incoming: &mut Incoming,
-    ) -> Result<i64, Error> {
+    ) -> Result<Option<i64>, Error> {
         let mut piece = first;
         let mut seq = 0;
         while !piece.is_empty() {
             let transaction = tenant.db().begin_write().await?;
+            // Giữ dòng của lượt trước khi ghi khối: lệnh huỷ hay xoá tài khoản xong trước thì không ghi thêm khối nào (khối
+            // không còn lượt thì không job nào dọn); xong sau thì xoá luôn khối này.
+            let uploading = transaction
+                .update::<ImportRunRow>()
+                .set(ImportRunRow::UPDATED_AT, Timestamp::now())
+                .filter(ImportRunRow::ID.eq(id))
+                .filter(ImportRunRow::STATUS.eq("uploading".to_owned()))
+                .exec()
+                .await?;
+            if uploading != 1 {
+                transaction.rollback().await?;
+                return Ok(None);
+            }
             let chunk = ChunkRow {
                 tenant_id: TenantKey::new(tenant.id()),
                 import_id: id,
@@ -495,21 +520,13 @@ impl ImportService {
             seq += 1;
             piece = incoming.piece().await?;
         }
-        i64::try_from(incoming.received).map_err(Error::internal)
-    }
-
-    /// Deletes the file of run `id`.
-    async fn drop_chunks(&self, tenant: &TenantContext, id: Uuid) -> Result<(), Error> {
-        let transaction = tenant.db().begin_write().await?;
-        transaction.delete::<ChunkRow>().filter(ChunkRow::IMPORT_ID.eq(id)).exec().await?;
-        transaction.commit().await
+        i64::try_from(incoming.received).map(Some).map_err(Error::internal)
     }
 
     /// Deletes run `id` and its file (an upload that failed).
     async fn discard(&self, tenant: &TenantContext, id: Uuid) -> Result<(), Error> {
         let transaction = tenant.db().begin_write().await?;
-        transaction.delete::<ChunkRow>().filter(ChunkRow::IMPORT_ID.eq(id)).exec().await?;
-        transaction.delete::<ImportRunRow>().filter(ImportRunRow::ID.eq(id)).exec().await?;
+        super::personal::delete_runs(&transaction, vec![id]).await?;
         transaction.commit().await
     }
 

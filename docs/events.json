@@ -9009,7 +9009,7 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A bulk export ended (`status` `succeeded` or `failed`, with the rows and bytes of its file).",
+      "description": "A bulk export ended (`status` `succeeded` or `failed`, with the rows and bytes of its file; `requested_by`: the person who started it).",
       "hashed": [],
       "module": "kernel",
       "name": "kernel.export_finished",
@@ -9037,6 +9037,14 @@
             "format": "int64",
             "type": [
               "integer",
+              "null"
+            ]
+          },
+          "requested_by": {
+            "description": "The person who started it.",
+            "format": "uuid",
+            "type": [
+              "string",
               "null"
             ]
           },
@@ -9207,7 +9215,7 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A bulk import ended (`status` `succeeded` or `failed`, with the counts of rows read, valid, failed and written).",
+      "description": "A bulk import ended (`status` `succeeded` or `failed`, with the counts of rows read, valid, failed and written; `requested_by`: the person who started it).",
       "hashed": [],
       "module": "kernel",
       "name": "kernel.import_finished",
@@ -9233,6 +9241,14 @@
           "importer": {
             "type": "string",
             "x-autoxide-untrusted": true
+          },
+          "requested_by": {
+            "description": "The person who started it.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "rows_failed": {
             "format": "int64",

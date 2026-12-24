@@ -182,6 +182,9 @@ async fn relocation_api_chi_nhan_su_nen_tang_mac_dinh_dry_run_khach_chi_gui_yeu_
         let work = app.get("/api/v1/kernel/work").token("platform").send().await.unwrap();
         assert_eq!(work.status_code(), 200, "{}", work.text());
         assert!(work.text().contains(&request_id), "{}", work.text());
+        let counts = app.get("/api/v1/kernel/work/counts").token("platform").send().await.unwrap();
+        let counts = counts.json()["data"]["counts"].clone();
+        assert_eq!(counts["kernel.relocation_requests"], json!(1), "{counts}");
 
         // Nhân sự nền tảng: dry-run mặc định, không đổi gì.
         let planned =

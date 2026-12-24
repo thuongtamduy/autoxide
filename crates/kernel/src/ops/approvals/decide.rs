@@ -58,13 +58,7 @@ async fn decide(
         )
         .with_param("permissions", approval.permissions.join(", ")));
     }
-    // Yêu cầu do module tạo (lệnh hai người, kích hoạt role, nhân sự nền tảng xin vào) do người của chính khách quyết,
-    // vào trực tiếp: nhân sự nền tảng vào bằng lần cấp hỗ trợ hay người khách cha vào bằng uỷ quyền không làm "người
-    // thứ hai" cho nhân viên của khách.
-    if approval.kind.is_some()
-        && (principal.access() != crate::access::AccessPath::Direct
-            || principal.operator_from().is_some())
-    {
+    if !decides_from_here(principal, &approval) {
         return Err(Error::forbidden(
             "kernel.approval_members_only",
             "Only a person of this workspace, signed in to it directly, decides this request.",
