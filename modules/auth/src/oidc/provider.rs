@@ -14,6 +14,8 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::client::{OidcClient, UrlProblem};
+use super::configurer::lock_configurer;
+use super::source::Source;
 use crate::events;
 
 /// Một nhà cung cấp đăng nhập (`auth_oidc_provider`). Khoá chính (`tenant_id`, `id`).
@@ -145,6 +147,13 @@ pub(crate) struct ProviderChanges {
     pub enabled: Option<bool>,
 }
 
+/// Nhà cung cấp sau khi sửa.
+pub(crate) struct UpdatedProvider {
+    pub provider: Provider,
+    /// Số liên kết tài khoản đã gỡ vì nơi phát danh tính đổi; `None`: nơi phát không đổi.
+    pub removed_links: Option<u64>,
+}
+
 pub(crate) struct ProviderService {
     pub secrets: SecretKey,
     pub outbox: Outbox,
@@ -185,7 +194,7 @@ impl ProviderService {
     }
 
     /// Nhà cung cấp đang bật mang `slug` của khách; không có (kể cả của khách khác) thì
-    /// `auth.oidc_provider_not_found`.
+    /// `auth.oidc_provider_not_found`. Bản vừa commit: lượt đăng nhập ghi theo nó.
     pub(crate) async fn enabled_by_slug(
         &self,
         tenant: &TenantContext,
@@ -193,7 +202,7 @@ impl ProviderService {
     ) -> Result<Provider, Error> {
         tenant
             .db()
-            .read()
+            .read_latest()
             .find::<ProviderRow>()
             .filter(ProviderRow::SLUG.eq(slug.to_owned()))
             .filter(ProviderRow::ENABLED.eq(true))
@@ -302,10 +311,15 @@ impl ProviderService {
                 "is required for Google, Microsoft and GitHub",
             ));
         }
-        problems.extend(self.check_defaults(tenant, principal, &row).await?);
+        let latest = tenant.db().read_latest();
+        problems.extend(self.check_defaults(&latest, tenant, principal, &row).await?);
         crate::role::refuse_grants(problems)?;
         row.client_secret = self.seal(tenant, id, secret.trim()).await?;
         let transaction = tenant.db().begin_write().await?;
+        if let Err(error) = lock_configurer(&transaction, principal).await {
+            transaction.rollback().await?;
+            return Err(error);
+        }
         match transaction.insert(row.clone()).exec().await {
             Ok(_) => {}
             Err(error) if is_unique_violation(&error) => return Err(slug_taken(&slug)),
@@ -327,10 +341,24 @@ impl ProviderService {
         client: &OidcClient,
         id: Uuid,
         changes: ProviderChanges,
-    ) -> Result<Provider, Error> {
+    ) -> Result<UpdatedProvider, Error> {
         crate::access::require_session(principal)?;
         crate::access::require_home_account(principal)?;
-        let before = self.get(tenant, id).await?;
+        let sealed = match &changes.client_secret {
+            Some(secret) => Some(self.seal(tenant, id, secret.trim()).await?),
+            None => None,
+        };
+        let transaction = tenant.db().begin_write().await?;
+        if let Err(error) = lock_configurer(&transaction, principal).await {
+            transaction.rollback().await?;
+            return Err(error);
+        }
+        // Sửa trên bản vừa khoá, không trên bản đọc từ trước: hai người cùng sửa thì người sau không trả lại giá trị người
+        // trước vừa đổi (bật lại nhà cung cấp vừa tắt, secret cũ).
+        let Some(before) = locked(&transaction, id).await? else {
+            transaction.rollback().await?;
+            return Err(not_found_id(id));
+        };
         let mut row = before.clone();
         if let Some(name) = changes.name {
             row.name = name.trim().to_owned();
@@ -370,26 +398,38 @@ impl ProviderService {
         if let Some(enabled) = changes.enabled {
             row.enabled = enabled;
         }
+        let secret_changed = sealed.is_some();
+        if let Some(sealed) = sealed {
+            row.client_secret = sealed;
+        }
         let mut problems = check(&row, client, &redirect_uris, allowed.as_deref());
         // Mọi lần sửa, không chỉ khi đổi trường mặc định: người sửa nhà cung cấp còn role mặc định
         // (issuer, client, tự đăng ký, tên miền…) quyết định ai nhận role đó, nên phải tự trao được nó.
-        problems.extend(self.check_defaults(tenant, principal, &row).await?);
-        let secret_changed = changes.client_secret.is_some();
-        if let Some(secret) = changes.client_secret {
-            if row.kind() != Kind::Oidc && secret.trim().is_empty() {
-                problems.push(FieldError::new(
-                    "client_secret",
-                    "required",
-                    "is required for Google, Microsoft and GitHub",
-                ));
-            }
-            row.client_secret = self.seal(tenant, id, secret.trim()).await?;
+        problems.extend(self.check_defaults(&transaction, tenant, principal, &row).await?);
+        if secret_changed && row.kind() != Kind::Oidc && !row.has_secret() {
+            problems.push(FieldError::new(
+                "client_secret",
+                "required",
+                "is required for Google, Microsoft and GitHub",
+            ));
         }
-        crate::role::refuse_grants(problems)?;
+        // Secret đang lưu là của client ở issuer cũ: không bao giờ gửi nó tới một máy chủ khác.
+        if row.issuer != before.issuer && before.has_secret() && !secret_changed {
+            problems.push(FieldError::new(
+                "client_secret",
+                "required",
+                "is required when `issuer` changes, because the stored secret belongs to the old \
+                 issuer (an empty string for a public client)",
+            ));
+        }
+        if let Err(error) = crate::role::refuse_grants(problems) {
+            transaction.rollback().await?;
+            return Err(error);
+        }
         row.updated_at = Timestamp::now();
-        let transaction = tenant.db().begin_write().await?;
+        row.configured_by = Some(principal.user_id());
         // Chỉ các cột đổi được; khoá chính, `slug`, `kind`, `realm`, `created_at` giữ nguyên.
-        let updated = transaction
+        transaction
             .update::<ProviderRow>()
             .set(ProviderRow::NAME, row.name.clone())
             .set(ProviderRow::ISSUER, row.issuer.clone())
@@ -403,26 +443,29 @@ impl ProviderService {
             .set(ProviderRow::DEFAULT_ROLE_ID, row.default_role_id)
             .set(ProviderRow::ENABLED, row.enabled)
             .set(ProviderRow::UPDATED_AT, row.updated_at)
-            .set(ProviderRow::CONFIGURED_BY, Some(principal.user_id()))
+            .set(ProviderRow::CONFIGURED_BY, row.configured_by)
             .filter(ProviderRow::ID.eq(id))
-            .returning()
+            .exec()
             .await?;
-        let Some(row) = updated.into_iter().next() else {
-            transaction.rollback().await?;
-            return Err(not_found_id(id));
+        // Liên kết chỉ có giá trị với nơi phát đã tạo ra nó (`source.rs`).
+        let removed_links = if Source::of(&row) == Source::of(&before) {
+            None
+        } else {
+            Some(super::identity::delete_for_provider(&transaction, id).await?)
         };
         let after = events::UpdatedOidcProvider {
             provider: describe(&row),
             secret_changed,
             configured_by: None,
+            removed_links,
         };
         let event = events::OidcProviderUpdated { before: describe(&before), after };
         self.outbox
             .record(&transaction, tenant, Actor::from(principal), subject(id), &event)
             .await?;
         transaction.commit().await?;
-        tracing::info!(provider_id = %id, "sign-in provider changed");
-        Ok(row)
+        tracing::info!(provider_id = %id, removed_links, "sign-in provider changed");
+        Ok(UpdatedProvider { provider: row, removed_links })
     }
 
     /// Xoá nhà cung cấp `id` cùng mọi liên kết tài khoản tới nó (người chỉ đăng nhập bằng nó phải
@@ -433,15 +476,15 @@ impl ProviderService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<(), Error> {
-        let before = self.get(tenant, id).await?;
         let transaction = tenant.db().begin_write().await?;
-        super::identity::delete_for_provider(&transaction, id).await?;
-        let deleted =
-            transaction.delete::<ProviderRow>().filter(ProviderRow::ID.eq(id)).exec().await?;
-        if deleted == 0 {
+        // Khoá dòng trước khi xoá liên kết: lượt đăng nhập đang thêm liên kết hoặc xong trước (bị xoá ở đây), hoặc thấy nhà
+        // cung cấp không còn.
+        let Some(before) = locked(&transaction, id).await? else {
             transaction.rollback().await?;
             return Err(not_found_id(id));
-        }
+        };
+        super::identity::delete_for_provider(&transaction, id).await?;
+        transaction.delete::<ProviderRow>().filter(ProviderRow::ID.eq(id)).exec().await?;
         let event = events::OidcProviderDeleted(Change::deleted(describe(&before)));
         self.outbox
             .record(&transaction, tenant, Actor::from(principal), subject(id), &event)
@@ -450,6 +493,11 @@ impl ProviderService {
         tracing::info!(provider_id = %id, "sign-in provider removed");
         Ok(())
     }
+}
+
+/// Dòng nhà cung cấp `id`, khoá tới hết `transaction`.
+async fn locked(transaction: &TenantTx, id: Uuid) -> Result<Option<Provider>, Error> {
+    transaction.find::<ProviderRow>().filter(ProviderRow::ID.eq(id)).for_update().one().await
 }
 
 /// Issuer của Entra cho mọi tổ chức (`…/organizations/v2.0`, `…/common/v2.0`), không gắn một
@@ -632,6 +680,8 @@ pub(crate) async fn forget_configurer_in(
     let rows = transaction
         .find::<ProviderRow>()
         .filter(ProviderRow::CONFIGURED_BY.eq(Some(user_id)))
+        .order_asc(ProviderRow::ID)
+        .for_update()
         .all()
         .await?;
     for row in rows {
@@ -647,6 +697,7 @@ pub(crate) async fn forget_configurer_in(
             provider: describe(&row),
             secret_changed: false,
             configured_by: Some(None),
+            removed_links: None,
         };
         let event = events::OidcProviderUpdated { before, after };
         outbox.record(transaction, tenant, actor, subject(row.id), &event).await?;
@@ -700,55 +751,5 @@ fn slug_taken(slug: &str) -> Error {
 }
 
 #[cfg(test)]
-mod check_tests {
-    use super::*;
-
-    fn entra(issuer: &str, allow_signup: bool) -> Provider {
-        let now = Timestamp::now();
-        Provider {
-            tenant_id: TenantKey::new(
-                autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::now_v7()),
-            ),
-            id: Uuid::now_v7(),
-            slug: "entra".to_owned(),
-            kind: Kind::Microsoft.as_str().to_owned(),
-            name: "Entra".to_owned(),
-            issuer: Some(issuer.to_owned()),
-            client_id: "client".to_owned(),
-            client_secret: String::new(),
-            scopes: DEFAULT_SCOPES.to_owned(),
-            redirect_uris: "[]".to_owned(),
-            allowed_email_domains: None,
-            allow_signup,
-            realm: "staff".to_owned(),
-            default_org_id: None,
-            default_role_id: None,
-            enabled: true,
-            created_at: now,
-            updated_at: now,
-            configured_by: None,
-        }
-    }
-
-    /// Entra nhiều tổ chức cho tự tạo tài khoản thì phải nêu tên miền email.
-    #[test]
-    fn entra_nhieu_to_chuc_cho_dang_ky_phai_neu_ten_mien() {
-        let client = OidcClient::new(false).unwrap();
-        let uris = vec!["https://app.example.com/callback".to_owned()];
-        let codes = |row: &Provider, domains: Option<&[String]>| {
-            check(row, &client, &uris, domains)
-                .into_iter()
-                .filter(|problem| problem.field == "allowed_email_domains")
-                .map(|problem| problem.code)
-                .collect::<Vec<_>>()
-        };
-        let common = "https://login.microsoftonline.com/common/v2.0";
-        assert_eq!(codes(&entra(MICROSOFT_ISSUER, true), None), ["required"]);
-        assert_eq!(codes(&entra(common, true), Some(&[])), ["required"]);
-        let listed = ["example.com".to_owned()];
-        assert!(codes(&entra(MICROSOFT_ISSUER, true), Some(&listed)).is_empty());
-        assert!(codes(&entra(MICROSOFT_ISSUER, false), None).is_empty(), "không cho đăng ký");
-        let own = "https://login.microsoftonline.com/0d4c7a9e-0000-4000-8000-000000000000/v2.0";
-        assert!(codes(&entra(own, true), None).is_empty(), "directory riêng");
-    }
-}
+#[path = "provider_check_tests.rs"]
+mod check_tests;

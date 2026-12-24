@@ -237,6 +237,7 @@ fn nha_cung_cap_dang_nhap_giu_nguyen_json() {
             provider: provider(),
             secret_changed: false,
             configured_by: Some(None),
+            removed_links: None,
         },
     };
     let mut after = base.clone();
@@ -249,10 +250,12 @@ fn nha_cung_cap_dang_nhap_giu_nguyen_json() {
             provider: provider(),
             secret_changed: true,
             configured_by: None,
+            removed_links: Some(2),
         },
     };
     let mut after = base.clone();
     after["secret_changed"] = json!(true);
+    after["removed_links"] = json!(2);
     assert_eq!(value(&edited), json!({"before": base, "after": after}));
 }
 

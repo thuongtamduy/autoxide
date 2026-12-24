@@ -156,6 +156,7 @@
   "field:is not an organization unit of this tenant": "không phải nút tổ chức của khách hàng này",
   "field:is not valid: {reason}": "không hợp lệ: {reason}",
   "field:is required for Google, Microsoft and GitHub": "bắt buộc với Google, Microsoft và GitHub",
+  "field:is required when `issuer` changes, because the stored secret belongs to the old issuer (an empty string for a public client)": "bắt buộc khi đổi `issuer`, vì secret đang lưu thuộc về issuer cũ (chuỗi rỗng nếu là client công khai)",
   "field:is required for `oidc`: the issuer address, e.g. `https://id.example.com`": "bắt buộc với `oidc`: địa chỉ issuer, vd `https://id.example.com`",
   "field:is required for a request of a competent authority (number of the document)": "là bắt buộc với yêu cầu của cơ quan có thẩm quyền (số văn bản)",
   "field:is required together with `default_org_id`": "bắt buộc khi có `default_org_id`",

@@ -6737,7 +6737,8 @@ class ProviderPatch(TypedDict):
 
     client_id: NotRequired[str | None]
 
-    #: A new client secret (write-only).
+    #: A new client secret (write-only). Required when `issuer` changes and a secret is stored; an empty string
+    #: removes it (`oidc` public clients).
     client_secret: NotRequired[str | None]
 
     default_org_id: NotRequired[str | None]
@@ -6846,6 +6847,9 @@ class ProviderResponse(TypedDict):
 
     #: Pages of the interface the provider may send the browser back to.
     redirect_uris: list[str]
+
+    #: Only in the answer to a change of `issuer` or `client_id`: how many account links were removed with it.
+    removed_links: NotRequired[int | None]
 
     #: Space-separated scopes asked for.
     scopes: str

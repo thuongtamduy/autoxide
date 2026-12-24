@@ -14,7 +14,8 @@
 //!   ghi giữ nó, và không ID người dùng lạ nào nằm lại ở khách mới.
 //! - **Gộp.** Mọi file sang. File hai bên cùng có (bản chép lúc tách) giữ dòng của khách nhận; [`complete_merge`] đưa nó về
 //!   đúng luật khi liên kết của khách bị gộp tới: lệnh ẩn đích danh, kết quả quét nhiễm của bản kia vẫn có hiệu lực; file
-//!   khách nhận đã bỏ vào thùng rác được lấy lại khi bản ghi vừa sang còn dùng nó. Không bao giờ thành công khai.
+//!   khách nhận đã bỏ vào thùng rác được lấy lại khi bản ghi vừa sang còn dùng nó. Bản ở khách nhận không còn chủ mà bản kia
+//!   còn thì về lại với người tải lên ([`take_back`]). Không bao giờ thành công khai.
 //!
 //! Không ghi event (hai khách đang đóng băng, handle của kernel không có `TenantContext`): kế hoạch nêu số file.
 //!
@@ -334,16 +335,14 @@ impl RelocationCheck for FilesFollowRecords {
                 });
             set_copied_from(receiving, home).await?;
             let mut links = links_of(receiving, ids.iter().copied()).await?;
-            keep_marks(receiving, &mut links, links_of(&source, ids).await?).await?;
+            let theirs = links_of(&source, ids).await?;
+            keep_marks(receiving, &mut links, &theirs).await?;
             let mut withheld = Vec::new();
             for came in &merged {
                 let Some(file) = here.get(&came.id) else { continue };
-                let file = &take_back(receiving, file, came).await?;
-                if file.owner_id != NO_OWNER
-                    && let Some(links) = links.get_mut(&file.id)
-                {
-                    lend_again(receiving, links).await?;
-                }
+                let own = links.entry(file.id).or_default();
+                let theirs = theirs.get(&file.id).map(Vec::as_slice).unwrap_or_default();
+                let file = &take_back(receiving, file, (came, theirs), own).await?;
                 let links = links.get(&file.id).map(Vec::as_slice).unwrap_or_default();
                 // Nội dung như nhau: máy quét của khách bị gộp đã thấy virus thì bản ở đây cũng vậy.
                 if came.scan_status == SCAN_INFECTED && file.scan_status != SCAN_INFECTED {
@@ -382,10 +381,7 @@ impl RelocationCheck for FilesFollowRecords {
                     restored.await?;
                 }
                 // Lệnh ẩn tới cùng liên kết: như chủ bản ghi vừa ẩn file (luật 1). Không mở file đang bị giữ lại (luật 2).
-                let mut says = acting(links).peekable();
-                let hides = links.iter().any(by_name)
-                    || (says.peek().is_some() && says.all(|link| link.hidden.is_some()));
-                if file.withheld_at.is_none() && hides {
+                if file.withheld_at.is_none() && hides(links) {
                     withheld.push(file.id);
                 }
             }
@@ -448,17 +444,61 @@ fn withdrawn_at() -> Option<Timestamp> {
     Timestamp::from_unix(0, 0)
 }
 
-/// Gộp về khách đang giữ bản chép mà lượt tách tự bỏ (`here`): không ai ở đó xoá file, nên bản của người tải lên (`came`) có
-/// hiệu lực — tên, chủ, thùng rác, lệnh giữ lại. Để nguyên thì lượt dọn xoá mất file gốc của họ. Không công khai lại: dấu
-/// công khai của khách bị gộp không sang file hai bên cùng có (`narrow`).
-async fn take_back(receiving: &TenantTx, here: &FileRow, came: &FileRow) -> Result<FileRow, Error> {
+/// Gộp: đưa bản ở khách nhận (`here`, mọi liên kết của nó `links`) về với người tải lên, theo bản của khách bị gộp (`came`:
+/// dòng và liên kết ở đó).
+///
+/// `here` không chủ vì lượt tách đưa nó sang mà không có người tải lên, còn `came` là file của họ: họ là chủ của file sau khi
+/// gộp. `here` nằm trong thùng rác thì không phải họ bỏ (bản ghi được giao nó bị xoá, hay lượt tách tự bỏ), nên thùng rác và
+/// lệnh giữ lại theo `came`; để nguyên thì lượt dọn xoá mất file gốc. `here` còn sống thì ở lại như ở khách nhận, và bản ghi
+/// đang đọc được nó vẫn đọc được, dù lại chỉ là mượn.
+///
+/// Không công khai lại: dấu công khai của khách bị gộp không sang file hai bên cùng có (`narrow`).
+async fn take_back(
+    receiving: &TenantTx,
+    here: &FileRow,
+    came: (&FileRow, &[AttachmentRow]),
+    links: &mut [AttachmentRow],
+) -> Result<FileRow, Error> {
+    let (came, theirs) = came;
     let mut file = here.clone();
-    if file.owner_id != NO_OWNER || file.deleted_at.is_none() || file.deleted_at != withdrawn_at() {
+    let withdrawn = here.deleted_at.is_some() && here.deleted_at == withdrawn_at();
+    if here.owner_id != NO_OWNER {
+        lend_again(receiving, links, &[], |_| false).await?;
         return Ok(file);
     }
-    (file.owner_id, file.name) = (came.owner_id, came.name.clone());
-    (file.search_text, file.withheld_at) = (came.search_text.clone(), came.withheld_at);
-    (file.deleted_at, file.deleted_by) = (came.deleted_at, came.deleted_by);
+    if came.owner_id == NO_OWNER && !withdrawn {
+        return Ok(file);
+    }
+    let mut close = false;
+    file.owner_id = came.owner_id;
+    if withdrawn {
+        // Lượt tách đã xoá trắng tên.
+        (file.name, file.search_text) = (came.name.clone(), came.search_text.clone());
+    }
+    if here.deleted_at.is_some() {
+        (file.deleted_at, file.deleted_by) = (came.deleted_at, came.deleted_by);
+        file.withheld_at = came.withheld_at;
+    }
+    if came.owner_id != NO_OWNER {
+        lend_again(receiving, links, theirs, |links| {
+            let hidden = acting(links).any(|link| link.hidden.is_some());
+            if here.deleted_at.is_none() && here.withheld_at.is_some() && !hidden {
+                // Chỉ bản ghi mượn đang ẩn cùng bản ghi giữ nó lại: không ai giữ ảnh của người khác bằng bài của mình (luật 5
+                // của `takedown.rs`). Gộp không mở gì, nên bản kia không đang mở thì file thôi công khai.
+                file.withheld_at = None;
+                close = came.published_at.is_none()
+                    || came.withheld_at.is_some()
+                    || came.deleted_at.is_some();
+                file.published_at = file.published_at.filter(|_| !close);
+            }
+            let open = file.published_at.is_some() && file.withheld_at.is_none() && !hides(links);
+            here.deleted_at.is_none() && !open
+        })
+        .await?;
+    }
+    if close {
+        crate::share::close_public_access(receiving, file.id).await?;
+    }
     receiving
         .update::<FileRow>()
         .with_deleted()
@@ -570,15 +610,15 @@ async fn set_copied_from(
 async fn keep_marks(
     receiving: &TenantTx,
     here: &mut HashMap<Uuid, Vec<AttachmentRow>>,
-    came: HashMap<Uuid, Vec<AttachmentRow>>,
+    came: &HashMap<Uuid, Vec<AttachmentRow>>,
 ) -> Result<(), Error> {
-    for link in came.into_values().flatten() {
+    for link in came.values().flatten() {
         let own = here
             .get_mut(&link.file_id)
             .and_then(|links| links.iter_mut().find(|own| own.record == link.record));
         let Some(own) = own else { continue };
         let before = own.clone();
-        if own.hidden.is_none() || by_name(&link) {
+        if own.hidden.is_none() || by_name(link) {
             own.hidden = link.hidden.clone().or_else(|| own.hidden.take());
         }
         // Dấu mượn của khách nhận đứng: ở đó người tải lên còn, bản của khách bị gộp có thể đã không còn chủ. File chỉ mượn thì
@@ -603,9 +643,39 @@ async fn keep_marks(
 
 /// Gộp về nơi file còn người tải lên: bản ghi từng mượn nó trước lượt tách (`lent_elsewhere`) lại chỉ là mượn, nên dấu "phải
 /// giữ" đặt trong lúc nó được giao bản chép thì hết. `links`: mọi liên kết của file đó.
-async fn lend_again(receiving: &TenantTx, links: &mut [AttachmentRow]) -> Result<(), Error> {
-    for link in links.iter_mut().filter(|link| link.lent_elsewhere == Some(true)) {
-        (link.borrowed, link.kept, link.lent_elsewhere) = (Some(true), None, None);
+///
+/// `theirs`: liên kết ở khách của người tải lên; bản ghi hai khách cùng có, ở đó đã gắn thật, thì không phải là mượn.
+/// `reads_on`, hỏi khi các liên kết đã là mượn: bản ghi đọc tiếp được dù file không mở công khai
+/// (`AttachmentRow::lent_elsewhere`).
+async fn lend_again(
+    receiving: &TenantTx,
+    links: &mut [AttachmentRow],
+    theirs: &[AttachmentRow],
+    reads_on: impl FnOnce(&[AttachmentRow]) -> bool,
+) -> Result<(), Error> {
+    let before = links.to_vec();
+    let mut lent = Vec::new();
+    for (index, link) in links.iter_mut().enumerate() {
+        let attached = theirs.iter().find(|their| {
+            their.record == link.record && !their.is_borrowed() && their.lent_elsewhere.is_none()
+        });
+        if let Some(their) = attached {
+            (link.borrowed, link.lent_elsewhere) = (None, None);
+            link.kept = link.kept.or(their.kept);
+        } else if link.lent_elsewhere == Some(true) && !link.is_borrowed() {
+            // Đã là mượn mà còn dấu: một lượt gộp trước cho đọc tiếp, để nguyên.
+            (link.borrowed, link.kept, link.lent_elsewhere) = (Some(true), None, None);
+            lent.push(index);
+        }
+    }
+    if reads_on(links) {
+        for index in lent {
+            if let Some(link) = links.get_mut(index) {
+                link.lent_elsewhere = Some(true);
+            }
+        }
+    }
+    for (link, _) in links.iter().zip(&before).filter(|(link, before)| link != before) {
         receiving
             .update::<AttachmentRow>()
             .set(AttachmentRow::BORROWED, link.borrowed)
@@ -617,6 +687,12 @@ async fn lend_again(receiving: &TenantTx, links: &mut [AttachmentRow]) -> Result
             .await?;
     }
     Ok(())
+}
+
+/// Các liên kết `links` giữ file lại: có lệnh ẩn đích danh, hay mọi bản ghi có tiếng nói đều đang ẩn.
+fn hides(links: &[AttachmentRow]) -> bool {
+    let mut says = acting(links).peekable();
+    links.iter().any(by_name) || (says.peek().is_some() && says.all(|link| link.hidden.is_some()))
 }
 
 /// Đưa `files` của một bên về đúng luật khi bên đó chỉ còn liên kết `held`, còn trước lượt tách có `before`.

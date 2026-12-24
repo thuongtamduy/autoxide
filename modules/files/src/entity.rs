@@ -247,7 +247,8 @@ pub(crate) struct AttachmentRow {
     /// "không".
     pub borrowed: Option<bool>,
     /// Lượt tách đưa bản ghi sang khách này mà không có người tải lên, nên nó được giao bản chép của file; ở khách cũ nó chỉ
-    /// mượn. Gộp về nơi file còn người tải lên thì lại là mượn (`relocation.rs`). `None` là "không".
+    /// mượn. Gộp về nơi file còn người tải lên thì lại là mượn (`relocation.rs`). Còn dấu này trên một liên kết mượn: lúc gộp
+    /// bản ghi đang đọc được file mà file không mở công khai, nên nó đọc tiếp được ([`Self::reads`]) tới khi chủ thôi công khai file. `None` là "không".
     pub lent_elsewhere: Option<bool>,
 }
 
@@ -259,16 +260,23 @@ impl AttachmentRow {
         self.borrowed == Some(true)
     }
 
-    /// Bản ghi đọc được nội dung `file` qua liên kết này, và giữ được nó khi tài khoản người tải lên bị xoá. File mượn: chỉ khi ai cũng tải được nó (chủ file thôi công khai,
-    /// hay một bản ghi khác đang giữ nó lại, thì thôi).
+    /// Bản ghi đọc được nội dung `file` qua liên kết này. File mượn: chỉ khi ai cũng tải được nó (chủ file thôi công khai, hay
+    /// một bản ghi khác đang giữ nó lại, thì thôi), trừ bản ghi từng được giao bản chép ([`Self::lent_elsewhere`]).
     pub(crate) fn reads(&self, file: &FileRow) -> bool {
+        self.lent_elsewhere == Some(true) || self.outlives_owner(file)
+    }
+
+    /// Liên kết giữ được `file` khi tài khoản người tải lên bị xoá: được giao, hay mượn một file ai cũng tải được.
+    pub(crate) fn outlives_owner(&self, file: &FileRow) -> bool {
         !self.is_borrowed() || (file.published_at.is_some() && file.withheld_at.is_none())
     }
 
     /// Chủ `file` chưa rút nó lại: file mượn còn dấu công khai, dù một bản ghi đang giữ nó khỏi mắt người lạ. Đủ để giữ làm
     /// chứng cứ và để bản chép sang khách mới khi tách thuộc về bản ghi.
     pub(crate) fn still_lent(&self, file: &FileRow) -> bool {
-        !self.is_borrowed() || file.published_at.is_some()
+        !self.is_borrowed()
+            || file.published_at.is_some()
+            || (self.lent_elsewhere == Some(true) && file.deleted_at.is_none())
     }
 }
 

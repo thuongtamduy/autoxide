@@ -337,9 +337,6 @@ impl UserService {
                     .await?;
             }
             crate::api_key::revoke_all_in(transaction, tenant, &self.outbox, actor, id).await?;
-            // Liên kết đăng nhập bằng nhà cung cấp ngoài cũng là một cửa: gỡ hết, chủ tài khoản
-            // liên kết lại sau khi đã lấy lại tài khoản.
-            self.forget_identities(transaction, tenant, actor, id).await?;
             // Uỷ quyền bền tài khoản tạo (token SCIM, vai người cấu hình nhà cung cấp đăng nhập): kẻ
             // đã chiếm tài khoản có thể tạo chúng; chủ lấy lại tài khoản thì chúng mất theo.
             let reason = match mode {
@@ -348,6 +345,9 @@ impl UserService {
             };
             super::revoke_durable_grants_in(transaction, tenant, &self.outbox, actor, id, reason)
                 .await?;
+            // Liên kết đăng nhập bằng nhà cung cấp ngoài cũng là một cửa: gỡ hết, chủ tài khoản
+            // liên kết lại sau khi đã lấy lại tài khoản.
+            self.forget_identities(transaction, tenant, actor, id).await?;
         }
         let event = events::PasswordChanged::default();
         self.outbox.record(transaction, tenant, actor, events::user_subject(id), &event).await?;
@@ -357,7 +357,8 @@ impl UserService {
 
 impl UserService {
     /// Gỡ mọi liên kết OIDC của tài khoản `id` trong `transaction`, mỗi liên kết một event
-    /// `auth.identity_unlinked`.
+    /// `auth.identity_unlinked`. Gọi SAU `revoke_durable_grants_in`: dòng nhà cung cấp khoá trước dòng liên kết, như lệnh
+    /// sửa / xoá nhà cung cấp.
     pub(super) async fn forget_identities(
         &self,
         transaction: &TenantTx,

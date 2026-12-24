@@ -144,9 +144,13 @@ async fn lien_ket_da_go_thi_khong_mo_phien() {
         let (_app, services, _) = app(test, true).await;
         let tenant = services.tenant.clone();
         let ada = services.users.find_by_email(&tenant, "ada@example.com").await.unwrap().unwrap();
-        let provider = uuid::Uuid::now_v7();
+        let source = crate::oidc::source::Source {
+            provider_id: uuid::Uuid::now_v7(),
+            issuer: None,
+            client_id: CLIENT_ID.to_owned(),
+        };
         let refused =
-            services.sessions.login_with_identity(&tenant, ada.id, provider, "gone", None).await;
+            services.sessions.login_with_identity(&tenant, ada.id, source, "gone", None).await;
         assert_eq!(refused.err().unwrap().code(), "auth.invalid_credentials");
     })
     .await

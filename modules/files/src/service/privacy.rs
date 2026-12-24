@@ -493,7 +493,7 @@ async fn holding(
     let ids: Vec<Uuid> = files.iter().map(|file| file.id).collect();
     let links = crate::takedown::links_of(transaction, &ids).await?;
     let held = files.iter().filter(|file| {
-        links.get(&file.id).is_some_and(|links| links.iter().any(|link| link.reads(file)))
+        links.get(&file.id).is_some_and(|links| links.iter().any(|link| link.outlives_owner(file)))
     });
     Ok(held.map(|file| file.id).collect())
 }

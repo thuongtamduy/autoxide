@@ -3469,6 +3469,15 @@
                 },
                 "type": "array"
               },
+              "removed_links": {
+                "description": "Only in the answer to a change of `issuer` or `client_id`: how many account links were removed with it.",
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "scopes": {
                 "description": "Space-separated scopes asked for.",
                 "type": "string"
@@ -4946,6 +4955,15 @@
                   "type": "string"
                 },
                 "type": "array"
+              },
+              "removed_links": {
+                "description": "Only in the answer to a change of `issuer` or `client_id`: how many account links were removed with it.",
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
               },
               "scopes": {
                 "description": "Space-separated scopes asked for.",
@@ -8858,6 +8876,15 @@
                   "type": "string"
                 },
                 "type": "array"
+              },
+              "removed_links": {
+                "description": "Only in the answer to a change of `issuer` or `client_id`: how many account links were removed with it.",
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
               },
               "scopes": {
                 "description": "Space-separated scopes asked for.",
@@ -13803,6 +13830,15 @@
                   "type": "string"
                 },
                 "type": "array"
+              },
+              "removed_links": {
+                "description": "Only in the answer to a change of `issuer` or `client_id`: how many account links were removed with it.",
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
               },
               "scopes": {
                 "description": "Space-separated scopes asked for.",

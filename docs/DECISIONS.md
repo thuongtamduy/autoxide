@@ -2021,6 +2021,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Liên kết theo email** chỉ khi email đã xác minh ở CẢ nhà cung cấp lẫn Autoxide, VÀ tài khoản là người mua / không
   permission / được người cấu hình nhà cung cấp bao trùm quyền; email chưa xác minh không tạo tài khoản. Vì: chặn chiếm
   tài khoản dựng sẵn và tự nâng quyền qua nhà cung cấp.
+- **Liên kết gắn với nơi phát danh tính** (`issuer` + `client_id` lúc tạo; `modules/auth/src/oidc/source.rs`): đổi một
+  trong hai thì mọi liên kết của nhà cung cấp bị gỡ trong cùng transaction, lượt đang dở hết hiệu lực; response và event
+  nêu số liên kết đã gỡ. Tự liên kết / tự đăng ký còn đòi cả dòng nhà cung cấp chưa đổi từ lúc callback đọc nó. Đổi `issuer` phải gửi lại `client_secret`. Vì: `sub` chỉ có nghĩa ở nơi đã phát nó. Đổi lại: đổi
+  từ `organizations` sang directory riêng của cùng công ty cũng phải liên kết lại. Không thêm cột nơi phát vào
+  `auth_identity`: bất biến "liên kết thuộc nơi phát hiện tại" giữ bằng khoá dòng nhà cung cấp là đủ.
 - **Khách chỉ đăng nhập qua SSO** (`auth.sso_only`, đổi cần step-up): nhân sự (tài khoản người, realm `staff`) không mở
   phiên bằng mật khẩu, link email, passkey (403 `auth.sso_required`), không nhận thư đặt lại mật khẩu / link đăng
   nhập, không đặt mật khẩu bằng token phát trước đó; OIDC vẫn vào. Tài khoản khẩn cấp (break-glass) được miễn mọi
@@ -3031,6 +3036,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
     gộp về nơi còn người tải lên thì lại chỉ là mượn, dấu "phải giữ" đặt trong lúc đó mất. File người tải lên đã rút lại thì
     bản chép vào thùng rác như đã quá hạn, không tên, không khôi phục được, không giữ làm chứng cứ được. Gộp khách
     cũ vào khách mới trước khi nó bị dọn thì bản của người tải lên thắng (`take_back`): hệ thống bỏ nó, không phải người dùng.
+    Cũng vậy khi bản ở khách mới không chủ vì đã giao cho bản ghi: gộp xong file là của người tải lên, bản ghi đó lại chỉ là
+    mượn, nhưng đọc tiếp được khi file không mở công khai (mượn mà còn dấu `lent_elsewhere`); bản đã theo bản ghi vào thùng rác thì không kéo file
+    gốc theo.
   Giới hạn: bản ghi được giao file bị xoá trong lúc bản ghi mượn còn hiện thì file ở lại; bản ghi mượn xoá sau đó không đóng
   nó — module làm yêu cầu xoá dữ liệu cá nhân thì nêu đích danh file trong `hide`.
 - **File phải giữ và chứng cứ là hai cơ chế, cùng nằm ở `api::RecordFiles`** (24/12/2026, do AI chọn, theo yêu cầu của module

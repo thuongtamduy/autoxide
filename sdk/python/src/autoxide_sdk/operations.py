@@ -3348,6 +3348,11 @@ class Operations:
         Requires `auth.oidc.manage` and a signed-in session (not an API key). Fields left out stay as they are; `null` clears `issuer`,
         `allowed_email_domains`, `default_org_id` or `default_role_id`. `slug`, `kind` and `realm`
         cannot change.
+
+        An account link is valid only with the `issuer` and `client_id` that created it. Changing either removes every
+        account link to the provider (`removed_links` in the answer) and ends sign-ins in progress: people are linked
+        again as at a first sign-in, and those who signed in only with it may have to reset their password by email (not
+        possible for staff while `auth.sso_only` is on). To move without a gap, add a second provider first.
         """
         return cast(
             'ProviderResponse',
