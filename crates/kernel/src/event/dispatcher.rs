@@ -599,6 +599,11 @@ fn decode(
                 row.try_get::<Option<String>>("", "actor_access")?.as_deref(),
                 row.try_get("", "actor_access_id")?,
             ),
+            // Cột không có trong câu đọc (bảng chưa có cột), hay NULL: không qua MCP.
+            via_mcp: matches!(
+                row.try_get::<Option<bool>>("", super::migration::VIA_MCP),
+                Ok(Some(true))
+            ),
         },
         subject: row.try_get("", "subject")?,
         payload: serde_json::from_str(&payload).map_err(Error::internal)?,
@@ -747,8 +752,8 @@ fn delivery_span(event: &Delivered) -> tracing::Span {
     span
 }
 
-/// The columns of an event row of `module` the dispatcher reads: [`EVENT_COLUMNS`], plus `traceparent` and the
-/// request origin columns when the table has them.
+/// The columns of an event row of `module` the dispatcher reads: [`EVENT_COLUMNS`], plus `traceparent`, the
+/// request origin columns and the "through MCP" column when the table has them.
 fn event_columns(module: &str) -> Vec<&'static str> {
     let mut columns = EVENT_COLUMNS.to_vec();
     if crate::telemetry::carries_trace(&table_name(module)) {
@@ -756,6 +761,9 @@ fn event_columns(module: &str) -> Vec<&'static str> {
     }
     if super::origin::carries_origin(&table_name(module)) {
         columns.extend(super::migration::ORIGIN_COLUMN_NAMES);
+    }
+    if super::origin::carries_via_mcp(&table_name(module)) {
+        columns.push(super::migration::VIA_MCP);
     }
     columns
 }

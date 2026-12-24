@@ -561,8 +561,6 @@ fn without_payload(mut row: AuditEntry) -> AuditEntry {
     row
 }
 
-/// Phần `details` còn cho người không được đọc dữ liệu cá nhân của dòng: chỉ `access` (bộ ghi thêm: đường vào khách và
-/// ID của lượt uỷ quyền / hỗ trợ / tự động hoá / grant OAuth — không phải dữ liệu cá nhân); phần còn lại bị bỏ.
 /// Thay mọi chỗ trống `{tên}` (chữ, số, `_`) còn lại trong câu bằng "—".
 fn blank_placeholders(sentence: &str) -> String {
     let mut out = String::with_capacity(sentence.len());
@@ -587,18 +585,27 @@ fn blank_placeholders(sentence: &str) -> String {
     out
 }
 
+/// Phần `details` còn cho người không được đọc dữ liệu cá nhân của dòng: chỉ `access` (bộ ghi thêm: đường vào khách, ID của
+/// lượt uỷ quyền / hỗ trợ / tự động hoá / grant OAuth, và dấu "qua MCP" — không phải dữ liệu cá nhân); phần còn lại bị bỏ.
 pub(crate) fn access_only(details: Option<&str>) -> Option<String> {
     let access = serde_json::from_str::<serde_json::Value>(details?).ok()?.get("access")?.clone();
     // Chỉ đúng dạng bộ ghi thêm (`{"kind": <đường vào khách>, "id": …}`): trường `access` của chính payload
     // một module (có thể mang dữ liệu cá nhân) không lọt qua.
     let fields = access.as_object()?;
     let kind = fields.get("kind")?.as_str()?;
-    let known = ["delegation", "support", "automation", "oauth_grant"].contains(&kind)
-        && fields
-            .get("id")
-            .and_then(serde_json::Value::as_str)
-            .is_some_and(|id| id.parse::<Uuid>().is_ok())
-        && fields.len() == 2;
+    let via = fields.get("via").and_then(serde_json::Value::as_str);
+    let id = fields.get("id").and_then(serde_json::Value::as_str);
+    // Vào thẳng khách thì không có `id`: chỉ ghi khi lời gọi tới qua MCP.
+    let path = match id {
+        Some(id) => {
+            ["delegation", "support", "automation", "oauth_grant"].contains(&kind)
+                && id.parse::<Uuid>().is_ok()
+        }
+        None => kind == "direct" && via.is_some(),
+    };
+    let known = path
+        && via.is_none_or(|via| via == crate::payload::VIA_MCP)
+        && fields.len() == 1 + usize::from(id.is_some()) + usize::from(via.is_some());
     known.then(|| serde_json::json!({ "access": access }).to_string())
 }
 
@@ -664,6 +671,21 @@ mod masking_tests {
             kept,
             serde_json::json!({"access": {"kind": "support", "id": "0190a5f4-3b7c-7d1e-8a2b-3c4d5e6f7a8b"}})
         );
+        // Dấu "qua MCP": có hay không có đường vào riêng; giá trị khác hay trường thừa thì bỏ.
+        for (kept, access) in [
+            (true, r#"{"kind":"direct","via":"mcp"}"#),
+            (
+                true,
+                r#"{"id":"0190a5f4-3b7c-7d1e-8a2b-3c4d5e6f7a8b","kind":"oauth_grant","via":"mcp"}"#,
+            ),
+            (false, r#"{"kind":"direct"}"#),
+            (false, r#"{"kind":"direct","via":"bob@example.com"}"#),
+            (false, r#"{"kind":"direct","via":"mcp","email":"bob@example.com"}"#),
+            (false, r#"{"kind":"direct","via":"mcp","id":"bob@example.com"}"#),
+        ] {
+            let details = format!(r#"{{"access":{access}}}"#);
+            assert_eq!(access_only(Some(&details)).is_some(), kept, "{access}");
+        }
         let spoofed = r#"{"access":{"kind":"support","id":"bob@example.com"}}"#;
         assert_eq!(access_only(Some(spoofed)), None);
         assert_eq!(access_only(Some(r#"{"referrer":"bob@example.com"}"#)), None);

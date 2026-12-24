@@ -275,7 +275,8 @@ async fn helper_tables_tao_bang_event_va_job_dung_luat() {
                 "m0001_create_demo",
                 "h0001_jobs_dead_letter_idx",
                 "h0002_events_request_origin",
-                "h0003_jobs_hidden"
+                "h0003_jobs_hidden",
+                "h0004_events_via_mcp"
             ]
         );
         assert!(has_table(&db, "demo_events").await);
@@ -286,7 +287,7 @@ async fn helper_tables_tao_bang_event_va_job_dung_luat() {
             Vec::<String>::new()
         );
 
-        migrator.down(&db, "demo", 4).await.unwrap();
+        migrator.down(&db, "demo", 5).await.unwrap();
         assert!(!has_table(&db, "demo_events").await);
         assert!(!has_table(&db, "demo_jobs").await);
     })

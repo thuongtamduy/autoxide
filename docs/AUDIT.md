@@ -21,6 +21,9 @@ Endpoint details (filters, paging, errors): OpenAPI under `/api/v1/audit`; MCP t
   `app`, `scim`, `system`, `public`), `subject` (`auth.user:<id>`), `action` (event name), `module`, `from` (included)
   / `to` (excluded). A nonsensical value answers `422 validation_failed` listing every problem, never an empty list.
   `include=actor` (tool `include_actor`) adds who made each change.
+- `details.access` tells how the actor came in, when not plainly: `kind` and `id` of a delegation, support grant, automation
+  run or OAuth grant, and `via: "mcp"` when the call went through the MCP endpoint. `actor_kind` tells the credential, so an
+  agent using a person's own session is `user` with `via: "mcp"`.
 - Export: oldest first, same filters, reach and masking as the list; CSV cells that a spreadsheet would read as a
   formula (`=`, `+`, `-`, `@`) get a `'` prefix. At most 20000 entries and 32 MB of before / after / details, else
   `422 audit.export_too_large`: split the period.

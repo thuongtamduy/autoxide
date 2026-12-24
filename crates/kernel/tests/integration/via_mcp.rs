@@ -1,5 +1,5 @@
 //! `Principal::via_mcp`: lệnh tới qua `/mcp` mang dấu, kể cả tool của core và job nhập do tool `kernel.create_import`
-//! tạo; REST và GraphQL thì không. Client không tự khai, không tự bỏ được dấu; job xếp trước khi có dấu vẫn chạy.
+//! tạo; REST và GraphQL thì không. Event ghi bởi lệnh đó (và bởi job của nó) mang dấu tới người nhận (`Actor::via_mcp`). Client không tự khai, không tự bỏ được dấu; job xếp trước khi có dấu vẫn chạy.
 //! Chạy trên cả SQLite và Postgres.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use autoxide_kernel::access::{ActorKind, Permission, Principal};
 use autoxide_kernel::db::TenantTx;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::event::{Delivered, EventHandler, Subscription};
 use autoxide_kernel::http::{State, endpoint};
 use autoxide_kernel::imports::{ImportColumn, ImportContext, ImportHandler, ImportRow, Importer};
 use autoxide_kernel::mcp::{NoInput, Tool};
@@ -60,7 +61,20 @@ impl ImportHandler for LabImport {
     }
 }
 
-struct Lab(Seen);
+/// Người làm (`Actor`) mà bên nhận event nhập file thấy: dấu, loại.
+type Told = Arc<Mutex<Vec<(bool, &'static str)>>>;
+
+struct Listener(Told);
+
+#[async_trait::async_trait]
+impl EventHandler for Listener {
+    async fn handle(&self, event: &Delivered) -> Result<(), Error> {
+        self.0.lock().unwrap().push((event.actor.via_mcp, event.actor.kind()));
+        Ok(())
+    }
+}
+
+struct Lab(Seen, Told);
 
 impl Module for Lab {
     fn manifest(&self) -> Manifest {
@@ -82,20 +96,24 @@ impl Module for Lab {
             .for_any_signed_in()
             .read_only(),
         ])?;
+        context.subscribe(Subscription::new(
+            "kernel.import_finished",
+            Arc::new(Listener(self.1.clone())),
+        ))?;
         context.import_handler(&LAB_ITEMS, Arc::new(LabImport(self.0.clone())))
     }
 }
 
-async fn app(test: &TestDatabase) -> (TestApp, Seen) {
-    let seen = Seen::default();
+async fn app(test: &TestDatabase) -> (TestApp, Seen, Told) {
+    let (seen, told) = (Seen::default(), Told::default());
     let app = TestApp::builder(test)
-        .module(Lab(seen.clone()))
+        .module(Lab(seen.clone(), told.clone()))
         .user("ada", 2, &["lab.write"])
         .publish_users()
         .build()
         .await
         .unwrap();
-    (app, seen)
+    (app, seen, told)
 }
 
 async fn drain(app: &TestApp) {
@@ -112,7 +130,7 @@ const HUMAN: ActorKind = ActorKind::Human;
 #[tokio::test]
 async fn chi_loi_goi_qua_mcp_mang_dau() {
     TestDatabase::run(async |test| {
-        let (app, seen) = app(test).await;
+        let (app, seen, _) = app(test).await;
         // REST và GraphQL: không dấu; header client tự nghĩ ra không làm nó thành có.
         let answer = app
             .get("/api/v1/lab/seen")
@@ -159,7 +177,8 @@ async fn chi_loi_goi_qua_mcp_mang_dau() {
 #[tokio::test]
 async fn job_nhap_do_tool_cua_core_tao_mang_dau_con_rest_thi_khong() {
     TestDatabase::run(async |test| {
-        let (app, seen) = app(test).await;
+        let (app, seen, told) = app(test).await;
+        let dispatcher = app.modules().dispatcher().unwrap();
         let mcp = app.mcp("ada").await.unwrap();
         let start = async || {
             let input = json!({"importer": "lab.items", "content": "name\nx\n"});
@@ -169,6 +188,9 @@ async fn job_nhap_do_tool_cua_core_tao_mang_dau_con_rest_thi_khong() {
         start().await;
         drain(&app).await;
         assert_eq!(seen.lock().unwrap().drain(..).collect::<Vec<_>>(), [(true, HUMAN)]);
+        // Event do job ghi: vẫn là người đó, kèm dấu "qua MCP".
+        while dispatcher.run_once().await.unwrap() > 0 {}
+        assert_eq!(told.lock().unwrap().drain(..).collect::<Vec<_>>(), [(true, "user")]);
 
         let answer = app
             .request(Method::POST, "/api/v1/kernel/imports?importer=lab.items")
@@ -181,6 +203,8 @@ async fn job_nhap_do_tool_cua_core_tao_mang_dau_con_rest_thi_khong() {
         assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.text());
         drain(&app).await;
         assert_eq!(seen.lock().unwrap().drain(..).collect::<Vec<_>>(), [(false, HUMAN)]);
+        while dispatcher.run_once().await.unwrap() > 0 {}
+        assert_eq!(told.lock().unwrap().drain(..).collect::<Vec<_>>(), [(false, "user")]);
 
         // Job xếp bởi bản trước (bản chụp chưa có trường này) đang chờ khi nâng cấp: vẫn đọc và chạy được.
         start().await;

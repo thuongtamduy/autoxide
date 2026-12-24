@@ -24,6 +24,9 @@ pub(super) struct Requester {
     public: bool,
     access: crate::access::AccessPath,
     kind: Option<crate::access::ActorKind>,
+    // Payload xếp trước khi có trường này vẫn đọc được: không qua MCP.
+    #[serde(default)]
+    via_mcp: bool,
 }
 
 impl From<Actor> for Requester {
@@ -34,6 +37,7 @@ impl From<Actor> for Requester {
             public: actor.public,
             access: actor.access,
             kind: actor.kind,
+            via_mcp: actor.via_mcp,
         }
     }
 }
@@ -46,6 +50,7 @@ impl From<Requester> for Actor {
             public: requester.public,
             access: requester.access,
             kind: requester.kind,
+            via_mcp: requester.via_mcp,
         }
     }
 }
@@ -389,6 +394,7 @@ mod tests {
             public: false,
             access: crate::access::AccessPath::Support(Uuid::from_u128(3)),
             kind: Some(crate::access::ActorKind::Agent),
+            via_mcp: true,
         };
         let payload =
             ExportTenant { export_id: Uuid::from_u128(4), requested_by: Some(actor.into()) };

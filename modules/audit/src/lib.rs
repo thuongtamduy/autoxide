@@ -32,6 +32,7 @@ mod list_plan_tests;
 mod migration;
 #[cfg(test)]
 mod origin_tests;
+mod payload;
 mod personal;
 #[cfg(test)]
 mod personal_tests;
