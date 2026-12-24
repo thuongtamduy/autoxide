@@ -9,7 +9,7 @@ use autoxide_kernel::access::PrincipalSnapshot;
 use autoxide_kernel::db::TenantTx;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobQueue};
-use autoxide_kernel::mail::{Mail, MailPriority, Mailer};
+use autoxide_kernel::mail::{Mail, MailPriority, MailRate, Mailer};
 use autoxide_kernel::tenancy::TenantContext;
 use lettre::message::Mailbox;
 use serde::{Deserialize, Serialize};
@@ -18,6 +18,8 @@ use crate::attachments::Attachments;
 use crate::bounces::Bounces;
 use crate::config::Limits;
 use crate::messages::{MessageLog, Status};
+use crate::rate::SendRate;
+use crate::recheck::Rechecks;
 
 /// Loại job gửi một mail.
 pub(crate) const SEND: &str = "mail.send";
@@ -69,6 +71,9 @@ pub(crate) struct SendMail {
     /// Thư tài khoản (`MailPriority::Account`): ngân sách gửi riêng.
     #[serde(default)]
     pub(crate) account: bool,
+    /// Hỏi lại module gửi ngay trước khi gửi (`Mail::recheck`, `crate::recheck`).
+    #[serde(default)]
+    pub(crate) recheck: bool,
     /// Người nhận riêng tư (`crate::private`): payload job chỉ có cờ này ([`SendMail::placeholder`]) — cả thư ở bảng
     /// `mail_private_recipients` theo ID job, bộ chạy đọc lúc gửi.
     #[serde(default)]
@@ -97,6 +102,7 @@ impl SendMail {
             headers: Vec::new(),
             dedupe_key: None,
             account: false,
+            recheck: false,
             private: true,
         }
     }
@@ -144,6 +150,9 @@ pub(crate) struct MailService {
     /// Nhật ký từng thư.
     messages: Arc<MessageLog>,
     attachments: Arc<Attachments>,
+    /// Hạn mức gửi, chung với bộ chạy job: `Mailer::rate`.
+    rate: Arc<SendRate>,
+    rechecks: Rechecks,
     limits: Limits,
 }
 
@@ -153,9 +162,11 @@ impl MailService {
         bounces: Arc<Bounces>,
         messages: Arc<MessageLog>,
         attachments: Arc<Attachments>,
+        sending: (Arc<SendRate>, Rechecks),
         limits: Limits,
     ) -> Self {
-        MailService { queue, bounces, messages, attachments, limits }
+        let (rate, rechecks) = sending;
+        MailService { queue, bounces, messages, attachments, rate, rechecks, limits }
     }
 }
 
@@ -268,6 +279,7 @@ impl MailService {
     /// Phần kiểm được từ chính lá thư, không hỏi database: địa chỉ, header, giới hạn số người nhận / số file, người gửi
     /// khi có đính kèm.
     fn well_formed(&self, mail: &Mail) -> Result<Checked, Error> {
+        self.rechecks.answerable(mail)?;
         let mut problems = Vec::new();
         if !mailbox_ok(&mail.to) {
             problems.push(not_an_address("to".to_owned()));
@@ -387,6 +399,10 @@ impl Mailer for MailService {
         }
         self.queue.enqueue(transaction, tenant, &job, options).await?;
         Ok(())
+    }
+
+    async fn rate(&self, tenant: &TenantContext) -> Result<MailRate, Error> {
+        self.rate.current(tenant).await
     }
 }
 
@@ -517,6 +533,7 @@ impl MailService {
                 on_behalf_of: on_behalf_of.clone(),
                 message_id: Some(message_id),
                 account: mail.priority == MailPriority::Account,
+                recheck: mail.recheck,
                 private: mail.private_recipient,
             };
             // Người nhận riêng tư: cả thư (người nhận, tiêu đề, thân) không vào payload (bảng job giữ 7 ngày sau khi

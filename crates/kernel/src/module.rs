@@ -37,7 +37,7 @@ use crate::privacy::PersonalDataExport;
 mod apis;
 mod contribute;
 pub(crate) mod dormant;
-mod later;
+pub(crate) mod later;
 mod manifest;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod navigation;
@@ -50,6 +50,7 @@ use apis::Apis;
 pub use dormant::DormantContext;
 pub(crate) use dormant::installed;
 pub use later::Later;
+pub(crate) use later::LaterContributions;
 pub(crate) use later::{WeakSlot, stopped};
 pub use manifest::Manifest;
 pub(crate) use registry::ModuleError;
@@ -505,6 +506,16 @@ impl StartContext<'_> {
         self.apis.later()
     }
 
+    /// A handle to what each module contributes for `T`, including modules that start AFTER; read it with
+    /// `LaterContributions::of` while serving, not in `start`.
+    #[autoxide_macros::unstable_pub]
+    pub fn later_contributions<T>(&mut self) -> LaterContributions<T>
+    where
+        T: ?Sized + Send + Sync + 'static,
+    {
+        self.apis.later_contributions()
+    }
+
     /// Contributes an implementation for a trait that MANY modules provide, e.g. each SMS
     /// connector module contributes a `dyn SmsSender`:
     /// `context.contribute::<dyn SmsSender>(Arc::new(sender))?`. Unlike [`provide`](Self::provide)
@@ -514,6 +525,7 @@ impl StartContext<'_> {
     /// It is also the one way to plug into the kernel's extension points: initial data for a new tenant
     /// (`dyn TenantSeed`), sandbox copy (`dyn SandboxCopy`), personal data
     /// (`dyn PersonalData`, `dyn SubjectData`), data processors (`dyn DataProcessors`), relocation switch hooks (`dyn SwitchHook`),
+    /// the answer to "is this queued mail still wanted" (`dyn MailRecheck`),
     /// work inbox, find and connection probes — see the table in the `module::contribute` source,
     /// and `docs/MODULE_GUIDE.md`.
     ///

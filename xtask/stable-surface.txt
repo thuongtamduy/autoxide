@@ -241,6 +241,8 @@ autoxide_kernel::tenancy::SiteLinks
 autoxide_kernel::mail::Mailer
 autoxide_kernel::mail::Mail
 autoxide_kernel::mail::MailPriority
+autoxide_kernel::mail::MailRate
+autoxide_kernel::mail::MailRecheck
 autoxide_kernel::mail::MailTemplate
 autoxide_kernel::mail::Rendered
 autoxide_kernel::mail::DELIVERY_FAILED

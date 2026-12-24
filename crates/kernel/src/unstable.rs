@@ -198,6 +198,7 @@ pub mod config {
 /// tool), the sections a module adds to the client configuration, and the UI navigation a module declares.
 pub mod module {
     pub use crate::module::dormant::installed;
+    pub use crate::module::later::LaterContributions;
     pub use crate::module::registry::Modules;
     pub use crate::ops::client_config::{ClientSection, TenantClientSection};
 

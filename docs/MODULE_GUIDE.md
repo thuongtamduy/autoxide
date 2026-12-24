@@ -80,8 +80,8 @@ impl Module for NotesModule {
 - **Kernel handles**: `context.kernel::<H>()` — `Outbox`, `JobQueue`, `SyncLog`, `EntitlementsHandle`, `Trash`,
   `ControlPlane`, `DatabaseRegistry`, `unstable::privacy::PersonalDataExport`… (types that implement `KernelHandle`).
 - **Kernel extension points**: `context.contribute::<dyn Trait>(Arc::new(…))?` for `TenantSeed`, `SandboxCopy`,
-  `SwitchHook`, `RelocationCheck`, `PersonalData`, `SubjectData`, `DataProcessors`, `WorkSource`, `FinderSource`, `ConnectionProbe`. Always name the
-  trait: without `::<dyn Trait>` the concrete type is contributed, nobody reads it, and start fails.
+  `SwitchHook`, `RelocationCheck`, `PersonalData`, `SubjectData`, `DataProcessors`, `WorkSource`, `FinderSource`,
+  `ConnectionProbe`, `MailRecheck`. Always name the trait: without `::<dyn Trait>` the concrete type is contributed, nobody reads it, and start fails.
 - The contract grows only by new `Manifest` and `StartContext` functions; a module written for an older release keeps
   compiling.
 
@@ -319,7 +319,8 @@ withdraw a consent, a shared download) look in every tenant of `TenantDirectory:
 - a signed token: verify it once with the keys of `link.issued_by()`, then look for the record it names. Sign the time of
   issue too and pass it to `issued_at`, so a token issued after a split never reaches the new tenant.
 
-After a merge the answer is exact. After a split a row that was *copied* is found at the source tenant first; a refusal
+The tenants follow the order of the splits and merges: a branch that left a tenant before the data came to it is not one of
+them. After a merge the answer is exact. After a split a row that was *copied* is found at the source tenant first; a refusal
 that must bind both sides goes through all the tenants instead of stopping, then
 calls `ensure_complete`, which fails while one of them does not serve (the sender tries again). Keep `resolve_link_token` for links that sign
 someone in, reset a password or accept an invitation: they end with the tenant that issued them.
@@ -711,6 +712,13 @@ needed).
 - **Text:** a `MailTemplate` (English in code, translations in `locales/`). `Mail::dedupe_key("<module>.<kind>:<id>")`
   drops a repeat and comes back in the event `mail::DELIVERY_FAILED`, which never carries the address: use the id of
   your own row to find the recipient, and stop mailing it only when `hard` is `true`.
+- **Mail that may no longer be wanted when it leaves the queue** (newsletter, reminder; it can wait for hours):
+  `Mail::recheck()`, a dedupe key starting with your module's name, and in `start`
+  `context.contribute::<dyn MailRecheck>(…)`. The mail module asks `still_wanted(&tenant, dedupe_key)` right before
+  sending: read your own row with `read_latest()`, answer `false` when it is gone. Committing the refusal is all it takes;
+  there is no mail to withdraw. A mail being handed to the mail server at that moment still goes.
+- **Sending to many people:** `mailer.rate(&tenant)` gives the limits in force per minute and per hour (`None`: no limit).
+  Hand over about that much at a time and read it again for each batch.
 - **Link to a page of the tenant's site:** `SiteLinks::link` with a `TenantSetting::link`, asked for each mail: it checks
   the tenant's domain again and falls back to the server's page.
 - **Link to the API itself** (one-click unsubscribe, RFC 8058): `PublicUrl::link`; the mailbox POSTs to it with no

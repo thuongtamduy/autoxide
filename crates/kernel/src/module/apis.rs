@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use crate::error::Error;
 
-use super::Later;
+use super::{Later, LaterContributions};
 
 /// A trait named in a manifest (`Manifest::provides` / `Manifest::optional`): its identity and its name for
 /// messages.
@@ -105,7 +105,17 @@ impl Apis {
         later
     }
 
-    /// Fills every [`Later`] handle that was handed out (called after every module has started).
+    pub(super) fn later_contributions<T>(&mut self) -> LaterContributions<T>
+    where
+        T: ?Sized + Send + Sync + 'static,
+    {
+        let later = LaterContributions::empty();
+        let slot = later.clone();
+        self.pending.push(Box::new(move |apis: &Apis| slot.fill(&apis.contributions_named::<T>())));
+        later
+    }
+
+    /// Fills every [`Later`] and [`LaterContributions`] handle that was handed out (called after every module has started).
     pub(super) fn fill_later(&mut self) {
         for fill in std::mem::take(&mut self.pending) {
             fill(self);

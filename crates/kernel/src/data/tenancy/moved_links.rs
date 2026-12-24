@@ -131,6 +131,9 @@ impl TenantDirectory {
     /// token that signs someone in, resets a password or accepts an invitation: those keep `resolve_link_token` and end
     /// with the tenant that issued them.
     ///
+    /// Splits and merges are followed in the order they ran: a branch that left a tenant before the data came to it (the
+    /// tenant split it off, then received the issuer in a merge) is not looked in.
+    ///
     /// Following widens nothing: a tenant is only where to look next, and the module finds a row there by the hash of the
     /// raw part, or verifies the signature with the keys of [`issued_by`](LinkTenants::issued_by) first. After a merge
     /// there is exactly one tenant to look in. After a split the issuer is looked in first, and the new tenant when the

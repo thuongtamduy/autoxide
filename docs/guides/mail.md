@@ -31,6 +31,10 @@ complaints back.
   database). Plan limits `mail.rate_per_minute` / `mail.rate_per_hour` override the server level (`0` holds all
   mail); tenant settings `mail.rate.per_minute` / `mail.rate.per_hour` can only lower it. Metric:
   `mail_rate_limited_total`.
+- **Mail no longer wanted:** a module can have its mail checked again right before it is sent (`Mail::recheck`), e.g. a
+  newsletter to someone who unsubscribed while it waited. Not wanted: never sent, status `withdrawn`, no event, no use of
+  the sending limit. While that module is turned off or cannot answer, the mail stays queued and is retried (job error
+  `mail.recheck_unavailable`). Metric: `mail_withdrawn_total`.
 - **Account mail has its own budget:** mail a module marks `MailPriority::Account` (email verification, password reset,
   sign-in link) counts against `AUTOXIDE_MAIL_ACCOUNT_PER_MINUTE` / `_PER_HOUR` instead, so a big batch of other mail
   does not hold it back past the expiry of its link. Within each budget the queue is FIFO.
@@ -41,7 +45,7 @@ complaints back.
   `AUTOXIDE_MAIL_MAX_ATTACHMENT_BYTES` together. A file that cannot be read any more fails the mail
   (`mail.attachment_unavailable`, `access_revoked`, `credential_revoked`) without retries.
 - **Mail log** (`GET /api/v1/mail/messages`, `mail.messages.read`): one row per mail, recipient masked, template key,
-  status (`queued`, `waiting`, `sent`, `failed`, `bounced`, `complained`, `skipped`), times, server code. Subject and
+  status (`queued`, `waiting`, `sent`, `failed`, `bounced`, `complained`, `skipped`, `withdrawn`), times, server code. Subject and
   body are never kept. Filter `email` matches a keyed hash (HMAC under a tenant key from `AUTOXIDE_SECRET_KEY`), so
   the address itself is not stored. Kept `AUTOXIDE_MAIL_MESSAGE_RETENTION_DAYS`.
 - **Suppression** (per tenant) when:
