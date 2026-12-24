@@ -915,7 +915,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   người đó cùng lỗi và file còn giữ (`ops/imports/personal.rs`); bản xuất dữ liệu cá nhân liệt kê các lượt (`imports`), không chép
   nội dung file hay lỗi dòng vì đó thường là dữ liệu của người khác. Dòng module đã ghi từ file là của module.
   Mọi giao dịch ghi lỗi hay khối đều cập nhật dòng của lượt trước, và mọi chỗ xoá xoá dòng của lượt trước: lô hay phần tải lên
-  đang chạy không để lại gì sau khi lượt bị xoá.
+  đang chạy không để lại gì sau khi lượt bị xoá. Người nhập được kiểm lại sau khi dòng của lượt commit, nên tài khoản bị xoá lúc
+  còn chờ phần đầu của file cũng không để lại lượt.
+  Giới hạn: request đứt đúng giữa hai bước đó thì còn dòng `uploading` (không có nội dung file) tới lần dọn kế, sau 24 giờ.
   Căn cứ thời hạn: Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 (hiệu lực 01/01/2026) Điều 3 khoản 3: lưu trong khoảng
   thời gian phù hợp với mục đích xử lý; do AI rà 17/12/2026, đọc bản Công báo số 971+972, congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45578/57730-1-2025971-97291-2025-qh15.pdf.
 - **Lỗi dòng giữ câu mẫu và tham số, không giữ câu đã điền** (`message` + `params`, `ops/imports/message.rs`): dịch lúc đọc theo

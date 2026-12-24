@@ -260,7 +260,7 @@ impl<S: Send + Sync> FromRequestParts<S> for IfMatch {
 
     async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Error> {
         // `If-None-Match: *` ở lệnh ghi nghĩa là "chỉ khi chưa có bản ghi". Handler nhận `IfMatch` là sửa bản ghi đã có, nên
-        // điều kiện đó không bao giờ đúng (RFC 9110 §13.1.2): 412, không lặng lẽ bỏ qua rồi ghi đè. Lệnh tạo lần đầu hay
+        // điều kiện đó coi như không đúng (RFC 9110 §13.1.2): 412, không lặng lẽ bỏ qua rồi ghi đè. Lệnh tạo lần đầu hay
         // thay thì nhận `Precondition`.
         let absent = parts.headers.get_all(header::IF_NONE_MATCH).iter();
         if !parts.method.is_safe()

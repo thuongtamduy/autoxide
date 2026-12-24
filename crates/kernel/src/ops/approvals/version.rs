@@ -74,7 +74,15 @@ pub(super) fn of(headers: &HeaderMap, takes: Takes) -> Result<Version, Error> {
     let sent = match takes {
         Takes { version: true, absence: true } => Precondition::read(headers)?,
         Takes { absence: true, .. } => Precondition::absence(headers)?,
-        Takes { .. } => IfMatch::of(headers).into(),
+        Takes { .. } => match IfMatch::of(headers) {
+            // Kèm "chưa có bản ghi": handler sẽ từ chối (`IfMatch` ở lệnh ghi), đừng để người duyệt mất công vô ích.
+            IfMatch::Version(_)
+                if matches!(Precondition::absence(headers), Ok(Precondition::Absent)) =>
+            {
+                Precondition::Never
+            }
+            if_match => if_match.into(),
+        },
     };
     let seen = match sent {
         // Dạng chuẩn: `"1-gzip"`, `"1-masked"` và `"1"` là cùng phiên bản.
@@ -157,15 +165,15 @@ mod tests {
         assert_eq!(bound.seen.unwrap().field(), ("@if_none_match", "*"));
         // Endpoint chỉ sửa bản ghi có sẵn: vẫn phải nêu phiên bản, và header thừa vẫn vào băm.
         assert_eq!(code(&absent, EDIT), "kernel.approval_version_required");
-        let both = headers(&[(header::IF_NONE_MATCH, "*"), (header::IF_MATCH, "\"17\"")]);
-        let bound = of(&both, EDIT).unwrap();
-        assert_eq!(bound.hashed, ["if-none-match: *", "if-match: \"17\""]);
+        let extra = headers(&[(header::IF_NONE_MATCH, "\"9\""), (header::IF_MATCH, "\"17\"")]);
+        let bound = of(&extra, EDIT).unwrap();
+        assert_eq!(bound.hashed, ["if-none-match: \"9\"", "if-match: \"17\""]);
         assert_eq!(bound.seen, Some(Seen::Version("\"17\"".to_owned())));
         // Hai điều kiện trái nhau, hay `If-None-Match` không phải `*`: không có gì để duyệt.
-        assert_eq!(
-            code(&[(header::IF_NONE_MATCH, "*"), (header::IF_MATCH, "\"17\"")], PUT),
-            "precondition_failed"
-        );
+        for takes in [EDIT, PUT] {
+            let both = [(header::IF_NONE_MATCH, "*"), (header::IF_MATCH, "\"17\"")];
+            assert_eq!(code(&both, takes), "precondition_failed");
+        }
         assert_eq!(code(&[(header::IF_NONE_MATCH, "\"17\"")], PUT), "validation_failed");
         // Chỉ khai `If-None-Match` (tạo, không bao giờ thay): thiếu là 428.
         let create = Takes { version: false, absence: true };
