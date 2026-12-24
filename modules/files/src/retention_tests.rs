@@ -32,9 +32,11 @@ async fn manifest_khai_han_luu_cua_files() {
         let ours: Vec<_> =
             catalog.all().iter().filter(|(module, _)| *module == "files").map(|(_, p)| p).collect();
         let names: Vec<_> = ours.iter().map(|policy| policy.name).collect();
-        assert_eq!(names, ["files.files", "files.uploads", "files.share_links"]);
+        assert_eq!(names, ["files.files", "files.uploads", "files.share_links", "files.evidence"]);
         assert!(ours.iter().all(|policy| !policy.description.is_empty()));
-        assert_eq!((ours[0].keep, ours[2].keep), (Keep::UntilDeleted, Keep::UntilDeleted));
+        for index in [0, 2, 3] {
+            assert_eq!(ours[index].keep, Keep::UntilDeleted, "{}", names[index]);
+        }
         assert_eq!(ours[1].keep, Keep::Days(5 + 1 + ENDED_UPLOAD_KEEP_DAYS));
         assert_eq!(ours[1].setting, Some("AUTOXIDE_FILES_UPLOAD_HOURS"));
     })
