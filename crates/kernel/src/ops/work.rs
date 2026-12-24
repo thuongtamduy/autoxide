@@ -26,8 +26,9 @@ use crate::access::{OrgTarget, Permission, Principal};
 use crate::entitlement::EntitlementsHandle;
 use crate::error::Error;
 use crate::i18n::{Language, Translations};
+use crate::ops::sources::{Gate, TenantWide};
 use crate::response::{Data, Problem};
-use crate::tenancy::{OrgId, TenantContext, root_of};
+use crate::tenancy::{OrgId, TenantContext, UnitScope, root_of};
 
 /// Timeout of one work source in one collection (shared by the work inbox, global search, overview
 /// figures).
@@ -274,32 +275,19 @@ impl WorkState {
         principal: &Principal,
         org_id: Option<Uuid>,
     ) -> Result<Vec<Entry>, Error> {
-        let read = crate::db::Raw::of(tenant.database().read());
-        let target = target_of(tenant, org_id);
+        let units =
+            org_id.map_or(UnitScope::Accessible, |unit| UnitScope::Subtree(OrgId::from_uuid(unit)));
+        let mut gate =
+            Gate::new(&self.entitlements, tenant, principal, units, TenantWide::HeldAnywhere);
         let mut allowed = Vec::new();
         for (module, source) in self.sources.all() {
-            if !self.entitlements.module_enabled(tenant.id(), module).await? {
-                continue;
-            }
-            if source.for_any_signed_in() {
-                allowed.push((module, source));
-                continue;
-            }
-            let permission = source.permission();
-            // Quyền theo đơn vị, không nêu đơn vị: giữ ở đâu đó là đủ để HỎI nguồn; nguồn lọc dòng theo đúng phạm vi của
-            // người gọi. Đòi quyền ở nút gốc thì người chỉ làm ở một nhánh không bao giờ thấy việc nào.
-            // Cùng luật với tìm kiếm chung và số liệu tổng quan (`Gate::permits` ở `ops/sources.rs`): khi cả hai nằm chung một
-            // nhánh thì nên gọi chung hàm đó.
-            let permitted = if org_id.is_none() && permission.is_scoped() {
-                principal.require(&permission)
+            let admitted = if source.for_any_signed_in() {
+                gate.includes(module).await?
             } else {
-                principal.require_at(&read, &permission, target).await
+                gate.admits(module, source.permission()).await?
             };
-            match permitted {
-                Ok(()) => allowed.push((module, source)),
-                // Lỗi hạ tầng không phải "không có quyền": im lặng bỏ nguồn thì người dùng tưởng không còn việc.
-                Err(error) if error.kind().status() >= 500 => return Err(error),
-                Err(_) => {}
+            if admitted {
+                allowed.push((module, source));
             }
         }
         Ok(allowed)

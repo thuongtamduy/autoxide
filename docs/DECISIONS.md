@@ -2651,7 +2651,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Menu:** mục hiện khi module bật cho khách và người dùng có permission ở nút đang chọn; thiếu tính năng gói thì vẫn
   hiện kèm nhãn khoá. Module khai mục menu, kernel không viết cứng phân hệ.
 - **Hộp việc chỉ hiện yêu cầu duyệt mà người xem quyết được** (phủ phạm vi agent, như lúc quyết), không hiện của nhánh khác.
-- **Hộp việc không nêu `org_id`:** hỏi mọi nguồn mà người gọi có quyền theo đơn vị ở ĐÂU ĐÓ (như tìm kiếm chung), nguồn tự lọc
+- **Hộp việc không nêu `org_id`:** hỏi mọi nguồn mà người gọi có quyền theo đơn vị ở ĐÂU ĐÓ (cùng một luật với tìm kiếm chung: `Gate` ở `ops/sources.rs`), nguồn tự lọc
   dòng theo phạm vi của họ. Vì: đòi quyền ở nút gốc thì người chỉ làm ở một nhánh không bao giờ thấy việc của mình.
 - **Hộp việc** tính từ dữ liệu module, không có "Đã xử lý", vì đánh dấu tay làm lệch dữ liệu thật.
 - **Website** là mặt tiền bán hàng của một khách; không có endpoint gom dạng JSON không kiểu.

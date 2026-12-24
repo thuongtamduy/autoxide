@@ -1,5 +1,6 @@
 //! What global search (`find`) and the overview figures (`figures`) share: the registry of sources modules contribute,
-//! the decision which sources a caller may ask, the choice of units, and asking them under one time limit.
+//! the choice of units, and asking them under one time limit. The decision which sources a caller may ask ([`Gate`]) is
+//! also the work inbox's (`work`).
 
 use std::future::Future;
 use std::sync::{Arc, PoisonError, RwLock};
@@ -142,20 +143,26 @@ impl<'a> Gate<'a> {
         }
     }
 
+    /// Whether the tenant's plan turns `module` on.
+    pub(crate) async fn includes(&mut self, module: &str) -> Result<bool, Error> {
+        if self.entitlements.catalog().is_always_enabled(module) {
+            return Ok(true);
+        }
+        let plan = match &self.plan {
+            Some(plan) => plan,
+            None => self.plan.insert(self.entitlements.snapshot(self.tenant.id()).await?),
+        };
+        Ok(plan.has_module(module))
+    }
+
     /// Whether the tenant's plan turns `module` on and the caller holds `permission` in the units asked about.
     pub(crate) async fn admits(
         &mut self,
         module: &str,
         permission: Permission,
     ) -> Result<bool, Error> {
-        if !self.entitlements.catalog().is_always_enabled(module) {
-            let plan = match &self.plan {
-                Some(plan) => plan,
-                None => self.plan.insert(self.entitlements.snapshot(self.tenant.id()).await?),
-            };
-            if !plan.has_module(module) {
-                return Ok(false);
-            }
+        if !self.includes(module).await? {
+            return Ok(false);
         }
         if let Some((_, permitted)) = self.decided.iter().find(|(known, _)| *known == permission) {
             return Ok(*permitted);
