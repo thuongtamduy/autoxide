@@ -10,11 +10,13 @@ pub(super) struct Asked<'a> {
     /// The full address, `/api/v1/<module>/…` with the query string.
     pub target: &'a str,
     pub schema: &'a details::BodySchema,
+    /// The `If-Match` the approval is bound to, shown to the person who decides.
+    pub version: Option<&'a str>,
     /// The exact bytes of the body (the approved command must send them again).
     pub body: &'a [u8],
     /// Any of these permissions may approve it.
     pub permissions: &'a [String],
-    /// HMAC of method, address and body (see the gate).
+    /// HMAC of method, address, `If-Match` and body (see the gate).
     pub hash: &'a str,
 }
 
@@ -36,12 +38,20 @@ pub(super) async fn ask(
                 target.split_once('?').map_or((target, None), |(path, query)| (path, Some(query)));
             // Cột `summary` dài 600 ký tự: đường dẫn dài hơn bị cắt (theo ký tự, không cắt giữa ký tự nhiều byte), đánh
             // dấu `…`; đường dẫn đầy đủ nằm trong `details` (`@path`).
-            let line = format!("{} {}", asked.method, path);
+            // Email / số điện thoại trong đường dẫn cũng chỉ nằm trong `details`: `summary` giữ mãi làm dấu vết việc duyệt, và
+            // hiện cho cả người không được đọc nội dung lệnh.
+            let hidden = mention::path_without_people(path);
+            let line = format!("{} {}", asked.method, hidden.as_deref().unwrap_or(path));
             let cut = line.chars().count() > 600;
             let summary: String =
                 if cut { line.chars().take(599).chain(['…']).collect() } else { line };
             // Dựng từ CHÍNH byte vừa băm: lệnh chỉ chạy lại được với đúng các byte này, nên người duyệt thấy đúng lệnh sẽ chạy.
-            let details = details::build(asked.schema, cut.then_some(path), query, asked.body)?;
+            let shown = details::Shown {
+                path: (cut || hidden.is_some()).then_some(path),
+                version: asked.version,
+                query,
+            };
+            let details = details::build(asked.schema, &shown, asked.body)?;
             let details = serde_json::to_string(&details).map_err(Error::internal)?;
             let insert = SqlQuery::insert()
                 .into_table(Alias::new(TABLE))
@@ -110,7 +120,8 @@ pub(super) async fn ask(
                 Err(error) => return Err(error.into()),
             };
             // Hạn lưu của `details`: job dọn của khách (một job chờ mỗi khách).
-            personal::queue_cleanup(tenant).await?;
+            let write = crate::db::Raw::of(tenant.database().write());
+            personal::queue_cleanup(&write, tenant).await?;
             id
         }
     };

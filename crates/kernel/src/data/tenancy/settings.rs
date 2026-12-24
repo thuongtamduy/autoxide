@@ -12,7 +12,8 @@
 //!   tenant has not set a value, the module uses the shared configuration (environment variables) as before.
 //! - Stored in the table `kernel_tenant_settings` (tenant level, in the tenant's database); a secret is
 //!   encrypted with [`Sealer`](crate::secret::Sealer) and is **never** returned in the API, logs or events:
-//!   the event `kernel.setting_changed` carries only the name.
+//!   the event `kernel.setting_changed` ([`SettingChanged`]) carries the old and new value of the others only.
+//! - A module checks a new value against the tenant's data with a [`SettingGuard`].
 //! - Managed through `GET /api/v1/kernel/settings`, `PUT` / `DELETE /api/v1/kernel/settings/{name}`
 //!   (permission `kernel.settings.manage`) and the tool `kernel.list_settings`. Platform staff set values for
 //!   any tenant through `…/kernel/tenants/{id}/settings…`.
@@ -92,11 +93,6 @@ fn origin_of(url: &str) -> Option<&str> {
     }
     Some(&url[..url.len() - rest.len() + host_len])
 }
-
-/// Event: a tenant setting was just set or removed. Carries only the name, never the value.
-pub(crate) const SETTING_CHANGED: EventInfo = EventInfo::of::<SettingChanged>(
-    "A setting of the tenant was set or removed; carries only its name.",
-);
 
 /// Maximum length of one value.
 const VALUE_MAX: usize = 4000;
@@ -334,18 +330,6 @@ pub(crate) struct SettingState {
     problem: Option<String>,
 }
 
-/// Payload of `kernel.setting_changed`: the name only, never the value.
-#[derive(Debug, Serialize, ToSchema)]
-struct SettingChanged {
-    name: String,
-    /// `true` when set, `false` when removed.
-    set: bool,
-}
-
-impl Event for SettingChanged {
-    const NAME: &'static str = "kernel.setting_changed";
-}
-
 /// The stored settings of one tenant (secret values still encrypted), kept in the cache.
 type Stored = Arc<Vec<SettingRow>>;
 
@@ -577,6 +561,7 @@ impl SettingsService {
             updated_at: now,
         };
         let transaction = tenant.db().begin_write().await?;
+        let before = self.locked_row(&transaction, tenant, name).await?;
         self.check_tenant_change(&transaction, tenant, &setting, Some(value)).await?;
         transaction
             .insert(row)
@@ -591,7 +576,7 @@ impl SettingsService {
             )
             .exec()
             .await?;
-        let event = SettingChanged { name: name.to_owned(), set: true };
+        let event = SettingChanged::of(&setting, before.as_ref(), Some(value));
         self.outbox
             .record(&transaction, tenant, Actor::from(principal), Some(subject(name)), &event)
             .await?;
@@ -625,6 +610,18 @@ impl SettingsService {
         self.put(tenant, principal, name, value).await
     }
 
+    /// Takes the tenant's settings lock, then reads the stored row of `name`: two saves of one tenant run one after
+    /// the other, so the value read is the one this save replaces.
+    async fn locked_row(
+        &self,
+        transaction: &crate::db::TenantTx,
+        tenant: &TenantContext,
+        name: &str,
+    ) -> Result<Option<SettingRow>, Error> {
+        system::lock(transaction, tenant).await?;
+        transaction.find::<SettingRow>().filter(SettingRow::NAME.eq(name.to_owned())).one().await
+    }
+
     /// Removes setting `name` of tenant `tenant` (back to the shared configuration). Changes nothing if it is
     /// absent.
     pub(crate) async fn delete(
@@ -637,6 +634,7 @@ impl SettingsService {
         connection_step_up(&setting, principal)?;
         let name = setting.name;
         let transaction = tenant.db().begin_write().await?;
+        let before = self.locked_row(&transaction, tenant, name).await?;
         self.check_tenant_change(&transaction, tenant, &setting, None).await?;
         let deleted = transaction
             .delete::<SettingRow>()
@@ -644,7 +642,7 @@ impl SettingsService {
             .exec()
             .await?;
         if deleted > 0 {
-            let event = SettingChanged { name: name.to_owned(), set: false };
+            let event = SettingChanged::of(&setting, before.as_ref(), None);
             self.outbox
                 .record(&transaction, tenant, Actor::from(principal), Some(subject(name)), &event)
                 .await?;
@@ -704,6 +702,7 @@ impl TenantSettings for SettingsService {
 }
 
 mod catalog;
+mod changed;
 mod guard;
 pub(crate) mod links;
 mod rest;
@@ -711,8 +710,9 @@ mod stale;
 pub(crate) mod system;
 mod tools;
 pub(crate) use catalog::{Catalog, copy_plain, declaration_problems};
-#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
-pub use guard::SettingGuard;
+pub(crate) use changed::SETTING_CHANGED;
+pub use changed::SettingChanged;
+pub use guard::{ProposedSetting, SettingGuard};
 pub(crate) use links::LinkTrust;
 pub use links::{DOMAIN_GROUP, LINK_GROUP, SiteLinks};
 pub(crate) use rest::{PlatformSettings, routes};

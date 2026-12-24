@@ -171,7 +171,7 @@ impl IfMatch {
     /// version. A list naming several versions is checked against the newest of them: the record has one version,
     /// so this matches whenever that version is the newest listed, and otherwise answers 412 - never a change over
     /// a version the client did not list.
-    fn parse(value: Option<&str>) -> IfMatch {
+    pub(crate) fn parse(value: Option<&str>) -> IfMatch {
         let Some(value) = value.map(str::trim) else {
             return IfMatch::Missing;
         };

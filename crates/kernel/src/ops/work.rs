@@ -121,7 +121,13 @@ impl WorkItem {
 
 /// A work source a module declares with [`StartContext::contribute::<dyn WorkSource>`](crate::module::StartContext).
 ///
-/// The count statement must run on an index. The source applies the caller's (`principal`) scope at the node `target` itself.
+/// The count statement must run on an index.
+///
+/// **The source filters by the caller's reach itself.** The kernel only checked that the caller holds the permission at
+/// the unit asked about or, when none is asked about (`target` is then the tenant's root unit), *somewhere*: someone who
+/// works at one branch asks too. For a record of a unit, keep the rows of both conditions, in [`count`](Self::count) and
+/// [`items`](Self::items) alike: `principal.scope(&REVIEW, Row::ORG_ID, None)?` (what they may see) and
+/// `OrgTree::subtree(tenant, &[target.org], Row::ORG_ID)` unless `target.org` is the root (what they asked about).
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
 #[async_trait::async_trait]
@@ -230,7 +236,7 @@ pub(crate) struct WorkCounts {
 #[derive(Debug, Default, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct WorkQuery {
-    /// The organization unit chosen; omitted: the whole tenant.
+    /// The organization unit chosen; omitted: every unit where you may work.
     pub(crate) org_id: Option<Uuid>,
     /// At most this many items, 1 to 200. Defaults to 50.
     pub(crate) limit: Option<u16>,
@@ -260,26 +266,40 @@ impl WorkState {
         WorkState { sources, entitlements, translations, timeout, counts: Arc::default() }
     }
 
-    /// Sources the caller may see at `target`: the module is enabled for the tenant and the caller has the source's permission.
+    /// Sources the caller may ask at unit `org_id` (`None`: wherever they may work): the module is enabled for the
+    /// tenant and the caller has the source's permission.
     async fn allowed(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-        target: OrgTarget,
+        org_id: Option<Uuid>,
     ) -> Result<Vec<Entry>, Error> {
-        let read = tenant.database().read();
+        let read = crate::db::Raw::of(tenant.database().read());
+        let target = target_of(tenant, org_id);
         let mut allowed = Vec::new();
         for (module, source) in self.sources.all() {
             if !self.entitlements.module_enabled(tenant.id(), module).await? {
                 continue;
             }
-            if source.for_any_signed_in()
-                || principal
-                    .require_at(&crate::db::Raw::of(read), &source.permission(), target)
-                    .await
-                    .is_ok()
-            {
+            if source.for_any_signed_in() {
                 allowed.push((module, source));
+                continue;
+            }
+            let permission = source.permission();
+            // Quyền theo đơn vị, không nêu đơn vị: giữ ở đâu đó là đủ để HỎI nguồn; nguồn lọc dòng theo đúng phạm vi của
+            // người gọi. Đòi quyền ở nút gốc thì người chỉ làm ở một nhánh không bao giờ thấy việc nào.
+            // Cùng luật với tìm kiếm chung và số liệu tổng quan (`Gate::permits` ở `ops/sources.rs`): khi cả hai nằm chung một
+            // nhánh thì nên gọi chung hàm đó.
+            let permitted = if org_id.is_none() && permission.is_scoped() {
+                principal.require(&permission)
+            } else {
+                principal.require_at(&read, &permission, target).await
+            };
+            match permitted {
+                Ok(()) => allowed.push((module, source)),
+                // Lỗi hạ tầng không phải "không có quyền": im lặng bỏ nguồn thì người dùng tưởng không còn việc.
+                Err(error) if error.kind().status() >= 500 => return Err(error),
+                Err(_) => {}
             }
         }
         Ok(allowed)
@@ -302,7 +322,7 @@ impl WorkState {
             )]));
         }
         let target = target_of(tenant, org_id);
-        let sources = self.allowed(tenant, principal, target).await?;
+        let sources = self.allowed(tenant, principal, org_id).await?;
         let answers =
             futures_util::future::join_all(sources.iter().map(|(_, source)| async move {
                 let found = tokio::time::timeout(
@@ -379,7 +399,7 @@ impl WorkState {
             }
         }
         let target = target_of(tenant, org_id);
-        let sources = self.allowed(tenant, principal, target).await?;
+        let sources = self.allowed(tenant, principal, org_id).await?;
         let answers =
             futures_util::future::join_all(sources.iter().map(|(_, source)| async move {
                 (
@@ -439,7 +459,7 @@ pub(crate) fn routes(state: WorkState) -> OpenApiRouter {
 ///
 /// Any signed-in user. Work that modules compute from their data (comments waiting for approval,
 /// new form submissions, entries waiting for a review…) from the sources you have permission for
-/// at `org_id`, most urgent first. Work disappears when the record is handled; there is no "done"
+/// at `org_id` (omitted: in every unit you may work in), most urgent first. Work disappears when the record is handled; there is no "done"
 /// to set. A source that is slow or failing is skipped and named in `incomplete`.
 #[utoipa::path(
     get,
@@ -493,7 +513,7 @@ async fn count_work(
 #[derive(Debug, Default, Deserialize, crate::http::Validate, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct WorkInput {
-    /// The organization unit chosen; omitted: the whole tenant.
+    /// The organization unit chosen; omitted: every unit where you may work.
     #[serde(default)]
     org_id: Option<Uuid>,
     /// At most this many items, 1 to 200. Defaults to 50.
@@ -506,7 +526,7 @@ pub(crate) struct WorkInput {
 #[derive(Debug, Default, Deserialize, crate::http::Validate, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct WorkCountInput {
-    /// The organization unit chosen; omitted: the whole tenant.
+    /// The organization unit chosen; omitted: every unit where you may work.
     #[serde(default)]
     org_id: Option<Uuid>,
 }

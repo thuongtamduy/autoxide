@@ -444,13 +444,21 @@ impl Module for KernelModule {
         context.provide::<crate::graphql::GraphqlConfig>(Arc::new(self.graphql.clone()))?;
         // Yêu cầu duyệt của agent vào hộp việc của người quyết được.
         context.contribute::<dyn crate::ops::work::WorkSource>(Arc::new(
-            crate::ops::approvals::ApprovalsWork,
+            crate::ops::approvals::ApprovalsWork(crate::ops::approvals::ApprovalsState {
+                outbox: context.outbox()?,
+                permissions: Some(context.permissions().clone()),
+                resources: None,
+            }),
         ))?;
         let flags = Arc::new(UserFlags::new(self.max_flags));
         // Phần xuất dữ liệu cá nhân của kernel: cờ giao diện, yêu cầu duyệt do agent của người đó xin, các lượt xuất.
         context.contribute::<dyn crate::privacy::PersonalData>(personal(
             flags.clone(),
             context.tenancy(),
+        ))?;
+        // Người không có tài khoản: nội dung lệnh chờ duyệt nêu email, số điện thoại hay bản ghi của họ.
+        context.contribute::<dyn crate::privacy::SubjectData>(Arc::new(
+            crate::ops::approvals::ApprovalSubjects,
         ))?;
         self.flags.fill(flags);
         // Feature flag: danh mục đã dựng từ manifest của mọi module; dịch vụ gắn vào handle mà module khác nhận.

@@ -314,7 +314,7 @@ pub mod tenancy {
         OrgSettingStore, SettingRule, SettingSystem, SettingsView, StoredOrgSetting,
     };
     pub use crate::data::tenancy::settings::{
-        CONNECTION_GROUP, SettingGuard, StaleReport, StaleSetting, StaleTenantSettings,
+        CONNECTION_GROUP, StaleReport, StaleSetting, StaleTenantSettings,
     };
     pub use crate::data::tenancy::status::{
         DEFAULT_TENANT, MAIN_PLACEMENT, NO_TENANT, PlacementId, PlacementKind, TenancyMode,

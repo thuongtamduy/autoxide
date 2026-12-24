@@ -149,7 +149,12 @@ fn bat_truong_chua_khai_bo_qua_co_va_truong_da_khai() {
 fn details_of(document: &Value, name: &str, body: &Value) -> String {
     let reference = serde_json::json!({"$ref": format!("#/components/schemas/{name}")});
     let schema = super::details::BodySchema::of(document, &reference);
-    let details = super::details::build(&schema, None, None, body.to_string().as_bytes()).unwrap();
+    let details = super::details::build(
+        &schema,
+        &super::details::Shown::default(),
+        body.to_string().as_bytes(),
+    )
+    .unwrap();
     serde_json::to_string(&details).unwrap()
 }
 

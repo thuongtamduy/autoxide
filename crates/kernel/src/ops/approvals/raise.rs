@@ -11,9 +11,12 @@ use super::*;
 pub struct NewApproval {
     /// The module's kind of request, `<module>.<name>`, e.g. `auth.role_activation`.
     pub kind: &'static str,
-    /// The module's record the request is about (at most 128 characters), e.g. the id of the activation.
+    /// The module's record the request is about (at most 128 characters), e.g. the id of the activation. Always an id
+    /// or a code, never an email address ([`raise`] refuses it) or a phone number: it is kept for good.
     pub reference: String,
-    /// What is asked, for the person who decides (cut at 600 characters).
+    /// What is asked, for the person who decides (cut at 600 characters). Kept for good, as the record of what was
+    /// decided: name records by their code rather than people. An email address or phone number in it is masked when
+    /// that person is erased.
     pub summary: String,
     /// Who asks; they cannot decide it.
     pub requested_by: Uuid,
@@ -78,6 +81,12 @@ pub async fn raise<E: crate::db::Executor + ?Sized>(
     if approval.permissions.is_empty() {
         return Err(Error::internal(format!(
             "approval kind `{}` names no permission that decides it",
+            approval.kind
+        )));
+    }
+    if mention::holds_email(&approval.reference) {
+        return Err(Error::internal(format!(
+            "approval kind `{}`: `reference` must be an id or a code, not an email address",
             approval.kind
         )));
     }

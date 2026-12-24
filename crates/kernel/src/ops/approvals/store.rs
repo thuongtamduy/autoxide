@@ -7,13 +7,15 @@ use super::*;
 #[schema(as = ApprovalRequest)]
 pub(crate) struct ApprovalView {
     pub id: Uuid,
-    /// The command, e.g. `DELETE /api/v1/auth/roles/0190…`, or what a module asks.
+    /// The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;
+    /// the full path is in `details`), or what a module asks.
     pub summary: String,
     /// What an AI agent's command would do: every query parameter and body field, read from exactly the bytes it
     /// must send again, secrets masked, never cut. Only in a single request (`GET /approvals/{id}`, MCP `get_approval`,
     /// the `202` and the decision's answer), and only to the credential that asked (or its owner in a session) and to
     /// people who may decide it, reaching as far as the agent; lists leave it out. `null` otherwise, for a module's
-    /// request, or once cleared (30 days after the request expired, or when the account that asked was deleted).
+    /// request, or once cleared (30 days after the request expired, or when the account that asked, or a person the
+    /// command names, was deleted).
     pub details: Option<ApprovalDetails>,
     /// What a module asks approval for, e.g. `auth.role_activation`; `null`: a command an AI agent asked to run.
     #[schema(example = json!(null))]
@@ -23,14 +25,15 @@ pub(crate) struct ApprovalView {
     /// The user whose agent key asked.
     pub requested_by: Uuid,
     pub api_key_id: Option<Uuid>,
-    /// `pending`, `approved`, `rejected`, `expired` or `used` (approved, then run).
+    /// `pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when
+    /// it did).
     #[schema(example = "pending")]
     pub status: String,
     /// Any of these permissions may approve it.
     pub permissions: Vec<String>,
     pub decided_by: Option<Uuid>,
     pub decided_at: Option<Timestamp>,
-    /// Why it was rejected.
+    /// Why it was rejected; `null` again 30 days after the request expired.
     pub reason: Option<String>,
     pub expires_at: Timestamp,
     pub created_at: Timestamp,
@@ -252,46 +255,32 @@ pub(crate) async fn page_for(
     try_map_page(rows, brief)
 }
 
-/// Requests the caller may see, newest first, at most 200 (the work inbox's own count); `status` filters by
-/// status.
-pub(crate) async fn list_for(
+/// Up to [`PENDING_PAGE`] requests waiting now that the caller may see, newest first, with the reach of who asked
+/// (`requester`); `before`: older than this request.
+//
+// Phạm vi của người xin đọc CÙNG câu: đọc riêng thì bản sao trễ có thể thiếu dòng, mà thiếu phạm vi nghĩa là "yêu cầu cũ, phủ".
+pub(super) async fn pending_page(
     tenant: &TenantContext,
     principal: &Principal,
-    status: Option<&str>,
-) -> Result<Vec<ApprovalView>, Error> {
-    if status.is_some_and(|status| !STATUSES.contains(&status)) {
-        return Err(Error::validation(vec![FieldError::new(
-            "status",
-            "invalid",
-            "must be `pending`, `approved`, `rejected`, `expired` or `used`",
-        )]));
-    }
-    // Lọc người xem trong SQL (`visible_to`, như trang danh sách): đọc 500 dòng mới nhất của khách rồi mới lọc trong bộ
-    // nhớ thì 500 yêu cầu mới hơn mà người gọi không thấy (một agent lặp mãi một lệnh) che hết yêu cầu của họ.
+    before: Option<Uuid>,
+) -> Result<Vec<(ApprovalView, Option<String>)>, Error> {
     let mut select = SqlQuery::select()
         .columns(COLUMNS)
+        .column("requester")
         .from(Alias::new(TABLE))
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+        .and_where(Expr::col(Alias::new("status")).eq("pending"))
+        .and_where(Expr::col(Alias::new("expires_at")).gt(Timestamp::now()))
         .cond_where(visible_to(principal))
         .order_by(Alias::new("id"), Order::Desc)
-        .limit(500)
+        .limit(PENDING_PAGE)
         .to_owned();
-    if status == Some("pending") {
-        // Hộp việc đếm thường xuyên: chỉ đọc dòng còn chờ và còn hạn.
-        select
-            .and_where(Expr::col(Alias::new("status")).eq("pending"))
-            .and_where(Expr::col(Alias::new("expires_at")).gt(Timestamp::now()));
+    if let Some(before) = before {
+        select.and_where(Expr::col(Alias::new("id")).lt(before));
     }
     let rows = tenant.database().read().query_all(&select).await?;
-    let mut found = Vec::new();
-    for row in &rows {
-        let approval = brief(row)?;
-        if may_see(principal, &approval) && status.is_none_or(|status| status == approval.status) {
-            found.push(approval);
-        }
-        if found.len() == 200 {
-            break;
-        }
-    }
-    Ok(found)
+    rows.iter().map(|row| Ok((brief(row)?, row.try_get("", "requester")?))).collect()
 }
+
+/// Rows of one [`pending_page`].
+pub(super) const PENDING_PAGE: u64 = 500;

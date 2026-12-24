@@ -5365,7 +5365,7 @@ class Operations:
 
         Any signed-in user. Work that modules compute from their data (comments waiting for approval,
         new form submissions, entries waiting for a review…) from the sources you have permission for
-        at `org_id`, most urgent first. Work disappears when the record is handled; there is no "done"
+        at `org_id` (omitted: in every unit you may work in), most urgent first. Work disappears when the record is handled; there is no "done"
         to set. A source that is slow or failing is skipped and named in `incomplete`.
         """
         return cast(

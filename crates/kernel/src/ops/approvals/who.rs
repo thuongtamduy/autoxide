@@ -173,13 +173,55 @@ pub(super) async fn show_details(
     Ok(())
 }
 
+/// Requests the inbox shows and counts at most, and pages read to find them.
+const INBOX: usize = 200;
+const PAGES: usize = 20;
+
+/// The pending requests the caller can decide right now, newest first: [`may_decide`], and reaching as far as who
+/// asked ([`covers_requester`]) — a branch manager's inbox does not show (or count) what another branch asks.
+//
+// Lọc phạm vi TRONG vòng đọc: lấy một trang rồi mới lọc thì vài trăm lệnh mới hơn của agent nhánh khác che hết việc của
+// nhánh mình.
 pub(super) async fn decidable(
+    state: &ApprovalsState,
     tenant: &TenantContext,
     principal: &Principal,
 ) -> Result<Vec<ApprovalView>, Error> {
-    Ok(list_for(tenant, principal, Some("pending"))
-        .await?
-        .into_iter()
-        .filter(|approval| may_decide(principal, approval))
-        .collect())
+    // Một agent lặp nhiều lệnh thì cùng phạm vi, cùng permission: mỗi cặp chỉ xét một lần.
+    let mut judged: std::collections::HashMap<(Option<String>, Vec<String>), bool> =
+        std::collections::HashMap::new();
+    let mut mine = Vec::new();
+    let mut before = None;
+    for _ in 0..PAGES {
+        let page = pending_page(tenant, principal, before).await?;
+        let last = page.len() < usize::try_from(PENDING_PAGE).unwrap_or(usize::MAX);
+        before = page.last().map(|(approval, _)| approval.id);
+        for (approval, requester) in page {
+            if !may_decide(principal, &approval) {
+                continue;
+            }
+            let key = (requester, approval.permissions.clone());
+            let covers = match judged.get(&key) {
+                Some(covers) => *covers,
+                None => {
+                    let requester = key.0.as_deref();
+                    let covers =
+                        covers_requester(state, tenant, principal, &approval, requester).await?;
+                    judged.insert(key, covers);
+                    covers
+                }
+            };
+            if covers {
+                mine.push(approval);
+            }
+            if mine.len() == INBOX {
+                return Ok(mine);
+            }
+        }
+        if last {
+            return Ok(mine);
+        }
+    }
+    tracing::warn!(tenant_id = %tenant.id(), "too many pending approval requests: the inbox may miss older ones");
+    Ok(mine)
 }

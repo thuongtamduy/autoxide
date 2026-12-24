@@ -261,6 +261,10 @@ autoxide_kernel::tenancy::TenantSetting
 autoxide_kernel::tenancy::TenantSettings
 autoxide_kernel::tenancy::SettingValue
 autoxide_kernel::tenancy::parsed_setting
+# Bộ kiểm giá trị mới bằng dữ liệu của khách, và payload của event `kernel.setting_changed`.
+autoxide_kernel::tenancy::SettingGuard
+autoxide_kernel::tenancy::ProposedSetting
+autoxide_kernel::tenancy::SettingChanged
 # Link trong thư: token mang khách, tìm khách từ token (`TenantDirectory` ở bản dựng mặc định chỉ có
 # `resolve_link_token`, `link_tenants` và `ensure_writable`; các cửa rộng hơn sau feature `unstable`), link theo tên miền của khách.
 autoxide_kernel::tenancy::link_token

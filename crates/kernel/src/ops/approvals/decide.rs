@@ -103,6 +103,7 @@ async fn decide(
     }
     let reason = reason.map(valid_reason).transpose()?;
     let reason_text = reason.clone();
+    let typed = reason.is_some();
     let decider = if approval.kind.is_some() {
         Some(serde_json::to_string(&principal.snapshot()).map_err(Error::internal)?)
     } else {
@@ -150,6 +151,10 @@ async fn decide(
             },
         )
         .await?;
+    // Lý do là chữ tự do (có thể nêu người): hạn lưu như nội dung lệnh, kể cả khi khách chưa từng có lệnh nào của agent.
+    if typed {
+        personal::queue_cleanup(&crate::db::Raw::of(&transaction), tenant).await?;
+    }
     transaction.commit().await?;
     // Vừa commit: đọc bản mới nhất (bản sao đọc có thể trễ).
     view_for(state, tenant, principal, id, true).await?.ok_or_else(|| not_found(id))

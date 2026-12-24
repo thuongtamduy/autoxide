@@ -8384,7 +8384,9 @@
       "audience": false,
       "deprecation": null,
       "description": "A person approved or rejected a command an agent asked to run.",
-      "hashed": [],
+      "hashed": [
+        "reason"
+      ],
       "module": "kernel",
       "name": "kernel.approval_decided",
       "payload": {
@@ -9734,17 +9736,38 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A setting of the tenant was set or removed; carries only its name.",
+      "description": "A setting of the tenant was set or removed; carries the old and new value, never those of a secret setting.",
       "hashed": [],
       "module": "kernel",
       "name": "kernel.setting_changed",
       "payload": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "description": "Payload of `kernel.setting_changed`: the name only, never the value.",
+        "description": "Payload of `kernel.setting_changed`: which per-tenant setting changed, from what to what. Never carries a value of a\nsecret setting (`secret`), old or new.\n\nA module that keeps something derived from its setting subscribes to the event and reads the payload with\n`serde_json::from_value::<SettingChanged>(event.payload.clone())`. Events may arrive twice and out of order: treat\n`after` as a hint of what changed, and read the value in force with [`TenantSettings::get`].",
         "properties": {
+          "after": {
+            "description": "The value now; absent when removed, or for a secret setting.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "before": {
+            "description": "The value before the change; absent when the tenant had not set it, or for a secret setting.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
           "name": {
+            "description": "Name of the setting, `<module>.<key>`.",
             "type": "string",
             "x-autoxide-untrusted": true
+          },
+          "secret": {
+            "description": "The setting is secret, or its earlier value was stored as one: neither value is given.",
+            "type": "boolean"
           },
           "set": {
             "description": "`true` when set, `false` when removed.",

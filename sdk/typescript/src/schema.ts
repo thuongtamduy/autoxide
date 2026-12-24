@@ -294,8 +294,9 @@ export type AppliedGuardrailsResponse = {
 /** What the command would do, for the person who decides. */
 export type ApprovalDetails = {
   /**
-   * `@path` when the summary had to cut the path, every query parameter, then every body field, complete (never
-   * cut).
+   * `@path` when the summary had to cut or mask the path, `@if_match` (the `ETag` of the version of the record the
+   * approval is for) when the endpoint takes `If-Match`, every query parameter, then every body field, complete
+   * (never cut).
    */
   fields: ApprovalField[];
 };
@@ -309,7 +310,10 @@ export type ApprovalField = {
   labels?: {
     [key: string]: string;
   };
-  /** `@path`, a query parameter (`?force`), or a body field (`cc`). */
+  /**
+   * `@path`, `@if_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that
+   * starts with `@`, `?` or `body.`, so it never passes for one of the others).
+   */
   name: string;
   /**
    * The value as JSON (a text in quotes); invisible and direction-changing characters as `\uXXXX`. A secret reads
@@ -331,15 +335,21 @@ export type ApprovalRequest = {
   kind?: string | null;
   /** Any of these permissions may approve it. */
   permissions: string[];
-  /** Why it was rejected. */
+  /** Why it was rejected; `null` again 30 days after the request expired. */
   reason?: string | null;
   /** The module's record the request is about (e.g. the id of the role activation), with `kind`. */
   reference?: string | null;
   /** The user whose agent key asked. */
   requested_by: string;
-  /** `pending`, `approved`, `rejected`, `expired` or `used` (approved, then run). */
+  /**
+   * `pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when
+   * it did).
+   */
   status: string;
-  /** The command, e.g. `DELETE /api/v1/auth/roles/0190…`, or what a module asks. */
+  /**
+   * The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;
+   * the full path is in `details`), or what a module asks.
+   */
   summary: string;
   /** Where to look at it and decide. */
   url: string;
@@ -1589,15 +1599,21 @@ export type Data_ApprovalRequest = {
     kind?: string | null;
     /** Any of these permissions may approve it. */
     permissions: string[];
-    /** Why it was rejected. */
+    /** Why it was rejected; `null` again 30 days after the request expired. */
     reason?: string | null;
     /** The module's record the request is about (e.g. the id of the role activation), with `kind`. */
     reference?: string | null;
     /** The user whose agent key asked. */
     requested_by: string;
-    /** `pending`, `approved`, `rejected`, `expired` or `used` (approved, then run). */
+    /**
+     * `pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when
+     * it did).
+     */
     status: string;
-    /** The command, e.g. `DELETE /api/v1/auth/roles/0190…`, or what a module asks. */
+    /**
+     * The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;
+     * the full path is in `details`), or what a module asks.
+     */
     summary: string;
     /** Where to look at it and decide. */
     url: string;
@@ -7345,15 +7361,21 @@ export type Page_ApprovalRequest = {
     kind?: string | null;
     /** Any of these permissions may approve it. */
     permissions: string[];
-    /** Why it was rejected. */
+    /** Why it was rejected; `null` again 30 days after the request expired. */
     reason?: string | null;
     /** The module's record the request is about (e.g. the id of the role activation), with `kind`. */
     reference?: string | null;
     /** The user whose agent key asked. */
     requested_by: string;
-    /** `pending`, `approved`, `rejected`, `expired` or `used` (approved, then run). */
+    /**
+     * `pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when
+     * it did).
+     */
     status: string;
-    /** The command, e.g. `DELETE /api/v1/auth/roles/0190…`, or what a module asks. */
+    /**
+     * The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;
+     * the full path is in `details`), or what a module asks.
+     */
     summary: string;
     /** Where to look at it and decide. */
     url: string;
@@ -14585,6 +14607,7 @@ export interface paths {
         409: Problem;
         412: Problem;
         422: Problem;
+        428: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -15037,6 +15060,7 @@ export interface paths {
         409: Problem;
         412: Problem;
         422: Problem;
+        428: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
