@@ -424,6 +424,7 @@ async fn module_nhan_database_va_khai_route() {
                     "/exports/exporters".to_owned(),
                     "/exports/{id}".to_owned(),
                     "/exports/{id}/download".to_owned(),
+                    "/figures".to_owned(),
                     "/find".to_owned(),
                     "/flags".to_owned(),
                     "/flags/{key}".to_owned(),

@@ -383,7 +383,8 @@ async fn module_nghi_van_xuat_va_xoa_du_lieu_nguoi_khong_tai_khoan() {
         let person = Uuid::now_v7();
         let subject = Subject::Contact(person);
         assert!(!registry.subjects().export(&a, &subject).await.unwrap().contains_key("legacy"));
-        assert_eq!(registry.subjects().erase(&a, &subject).await.unwrap(), Vec::<&str>::new());
+        // Kernel luôn có phần của mình (yêu cầu duyệt nêu tên người đó); `legacy` chưa có bảng nên không bị hỏi.
+        assert_eq!(registry.subjects().erase(&a, &subject).await.unwrap(), ["kernel"]);
 
         install_legacy(&app).await;
         add_note(&a, person).await;
@@ -393,7 +394,10 @@ async fn module_nghi_van_xuat_va_xoa_du_lieu_nguoi_khong_tai_khoan() {
         assert_eq!(exported["legacy"], json!({"notes": 1}), "{exported:?}");
         // Gọi lại: không còn gì, vẫn xong.
         for _ in 0..2 {
-            assert_eq!(registry.subjects().erase(&a, &subject).await.unwrap(), ["legacy"]);
+            assert_eq!(
+                registry.subjects().erase(&a, &subject).await.unwrap(),
+                ["kernel", "legacy"]
+            );
         }
         assert_eq!(count(a.database(), a.id(), None).await, 1);
         assert_eq!(count(b.database(), b.id(), Some(person)).await, 1);
