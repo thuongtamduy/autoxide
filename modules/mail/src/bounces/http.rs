@@ -290,8 +290,8 @@ pub(crate) struct SuppressRequest {
 ///
 /// Requires `mail.bounces.manage`. New mail to the address is not sent (each skipped mail is
 /// counted on the record), until the address is released (`POST /bounces/{id}/release`). Use it
-/// when the owner of an address asks for no more mail from this tenant. Suppressing an address that
-/// is already suppressed changes nothing and keeps its reason.
+/// when the owner of an address asks for no more mail from this tenant. An address suppressed for bounces gets the reason
+/// `manual` (it is then kept suppressed until released); one suppressed by hand or after a complaint does not change.
 #[endpoint(
     post,
     path = "/bounces/suppress",

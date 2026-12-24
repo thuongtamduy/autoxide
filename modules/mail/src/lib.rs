@@ -17,6 +17,7 @@ mod doctor;
 mod erasure;
 mod messages;
 mod migration;
+mod outage;
 mod personal;
 mod private;
 mod processors;
@@ -43,6 +44,8 @@ mod feature_tests;
 mod key_rotation_tests;
 #[cfg(test)]
 mod messages_tests;
+#[cfg(test)]
+mod outage_tests;
 #[cfg(test)]
 mod personal_tests;
 #[cfg(test)]
@@ -195,6 +198,7 @@ impl Module for MailModule {
         .events([
             bounces::ADDRESS_SUPPRESSED,
             bounces::SUPPRESSION_RELEASED,
+            outage::SMTP_FAILING,
             EventInfo::of::<sender::DeliveryFailed>(
                 "A mail was refused for good because of its recipient address (SMTP enhanced status \
              5.1.x or 5.2.x); `message_id` is the mail in the mail log (`GET /api/v1/mail/messages/{id}`, masked \
@@ -330,8 +334,8 @@ impl Module for MailModule {
             bounces.clone(),
             config.allow_private_networks,
             rate.clone(),
-            (messages.clone(), attachments.clone(), rechecks.clone()),
-        ));
+            (messages.clone(), attachments.clone(), rechecks.clone(), context.later()),
+        )?);
         // Thử kết nối SMTP từ trang cài đặt (`POST /kernel/settings/{name}/test`).
         context.contribute::<dyn ConnectionProbe>(sender.clone())?;
         context.job(JobRegistration::new(service::SEND, sender))?;

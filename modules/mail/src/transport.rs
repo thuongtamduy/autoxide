@@ -24,6 +24,8 @@ pub(crate) enum Transport {
 pub(crate) struct Failed {
     pub(crate) error: Box<Error>,
     pub(crate) public: String,
+    /// Lỗi của chính máy chủ SMTP hay tài khoản gửi ([`blames_server`]), không của một người nhận.
+    pub(crate) server: bool,
 }
 
 /// Kết quả gửi một mail. Lỗi tạm thời (mạng, 4xx) là `Err`: job queue thử lại sau.
@@ -123,6 +125,7 @@ impl Transport {
                 // sách khi SMTP cấu hình sai.
                 Err(error) => {
                     return Err(Failed {
+                        server: blames_server(&error),
                         public: describe(&error),
                         // Câu trả lời của máy chủ hay nêu người nhận (`452 4.2.2 <bob@x>: mailbox full`): che địa
                         // chỉ trước khi vào log, `last_error` của job và dead-letter (job thử lại tới vài ngày).
@@ -159,6 +162,7 @@ impl Transport {
                     })
                 })
                 .map_err(|error| Failed {
+                    server: false,
                     public: "cannot write the mail file".to_owned(),
                     error: Box::new(error),
                 })?;
@@ -208,6 +212,16 @@ pub(crate) fn describe(error: &lettre::transport::smtp::Error) -> String {
     match error.status() {
         Some(code) => format!("the SMTP server answered with status {code}"),
         None => UNREACHABLE.to_owned(),
+    }
+}
+
+/// Lỗi của chính máy chủ SMTP hay của tài khoản gửi, không phải của một người nhận: không kết nối được, lỗi 5xx không
+/// nêu người nhận (sai mật khẩu, người gửi không được phép, bị khoá), `421` (máy chủ ngừng nhận), `454` (chưa xác thực được).
+/// `450` / `451` / `452` là câu trả lời về một thư hay một hộp thư (greylisting, hộp thư đầy): không tính.
+fn blames_server(error: &lettre::transport::smtp::Error) -> bool {
+    match error.status() {
+        Some(code) => error.is_permanent() || matches!(code.to_string().as_str(), "421" | "454"),
+        None => true,
     }
 }
 

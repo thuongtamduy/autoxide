@@ -93,7 +93,8 @@ pub(crate) const BOUNCES_MANAGE: Permission = Permission::new(
 pub(crate) const ADDRESS_SUPPRESSED: EventInfo = EventInfo::of::<Suppressed>(
     "A mail address is now suppressed for this tenant: it bounced too many times, its recipient \
      reported mail as spam, or an administrator suppressed it (`reason`); `bounce_id` is the record \
-     (`GET /api/v1/mail/bounces/{id}`).",
+     (`GET /api/v1/mail/bounces/{id}`). Recorded again when an address suppressed for bounces is then refused by its \
+     recipient or an administrator (`reason` `complaint` or `manual`).",
 );
 
 /// Event: quản trị gỡ chặn một địa chỉ.
@@ -339,6 +340,9 @@ impl Bounces {
     /// Đặt `suppressed_at` (và lý do) cho `address` khi chưa chặn và `condition` đúng, trong `transaction`; vừa chặn
     /// thì ghi event và trả ID dòng. Một câu `UPDATE … WHERE suppressed_at IS NULL`: hai lời gọi cùng lúc chỉ một
     /// bên ghi event.
+    ///
+    /// Địa chỉ đang chặn vì dội mà nay người nhận khiếu nại hay quản trị chặn tay: lý do được nâng lên ([`raise_reason`]) và
+    /// event ghi lý do mới; trả `None` (địa chỉ đã bị chặn từ trước).
     #[allow(clippy::too_many_arguments)]
     async fn suppress_in(
         &self,
@@ -361,7 +365,7 @@ impl Bounces {
             .exec()
             .await?
             > 0;
-        if !changed {
+        if !changed && !raise_reason(transaction, address, at, reason).await? {
             return Ok(None);
         }
         let id = transaction
@@ -387,11 +391,11 @@ impl Bounces {
             reason = reason.as_str(),
             "mail address suppressed"
         );
-        Ok(Some(id))
+        Ok(changed.then_some(id))
     }
 
-    /// Quản trị chặn tay một địa chỉ (`raw`, chấp nhận `Tên <địa chỉ>`): thư mới tới nó không được gửi. Địa chỉ đã
-    /// chặn thì giữ nguyên lý do cũ — gọi lại không đổi gì.
+    /// Quản trị chặn tay một địa chỉ (`raw`, chấp nhận `Tên <địa chỉ>`): thư mới tới nó không được gửi. Địa chỉ đang
+    /// chặn vì dội thì lý do thành `manual`; đã chặn vì khiếu nại hay chặn tay thì giữ nguyên — gọi lại không đổi gì.
     pub(crate) async fn suppress(
         &self,
         tenant: &TenantContext,
@@ -690,6 +694,44 @@ impl Bounces {
     pub(crate) async fn cleanup(&self, sweep: AllTenants<'_>, at: Timestamp) -> Result<u64, Error> {
         cleanup(self.retention_days, sweep, at).await
     }
+}
+
+/// `address` đang chặn vì dội mà nay có lời từ chối nhận thư (`reason`: khiếu nại, chặn tay): đổi lý do thành `reason`,
+/// trong `transaction`; `true` khi vừa đổi. Lời từ chối mạnh hơn dội: chặn vì dội hết theo hạn giữ và mất khi tài khoản bị
+/// xoá, lời từ chối thì không (NĐ 91/2020/NĐ-CP Điều 13 khoản 4). `suppressed_at` giữ nguyên: địa chỉ bị chặn từ lúc đó.
+async fn raise_reason(
+    transaction: &TenantTx,
+    address: &str,
+    at: Timestamp,
+    reason: Reason,
+) -> Result<bool, Error> {
+    if reason == Reason::Bounces {
+        return Ok(false);
+    }
+    let raised = transaction
+        .update::<Row>()
+        .set(Row::SUPPRESSED_REASON, Some(reason.as_str().to_owned()))
+        .set(Row::UPDATED_AT, at)
+        .filter(Row::ADDRESS.eq(address.to_owned()))
+        .filter(Row::SUPPRESSED_AT.is_not_null())
+        .filter(Row::SUPPRESSED_REASON.eq(Some(Reason::Bounces.as_str().to_owned())))
+        .exec()
+        .await?;
+    Ok(raised > 0)
+}
+
+/// Dòng xoá được khi quá hạn giữ hay khi tài khoản bị xoá: không đang chặn, hay chỉ chặn vì dội. Dòng ghi trước khi lý do
+/// được nâng lên ([`raise_reason`]) có thể mang lý do `bounces` dù người nhận đã khiếu nại: khiếu nại cuối mà chưa ai gỡ chặn
+/// sau đó thì giữ như lời từ chối.
+pub(crate) fn erasable() -> Cond<Row> {
+    let only_bounces = Cond::all()
+        .with(Row::SUPPRESSED_REASON.eq(Some(Reason::Bounces.as_str().to_owned())))
+        .with(
+            Cond::any()
+                .with(Row::COMPLAINT_COUNT.eq(0))
+                .with(Row::RELEASED_AT.expr().gt(Row::LAST_COMPLAINT_AT)),
+        );
+    Cond::any().with(Row::SUPPRESSED_AT.is_null()).with(only_bounces)
 }
 
 /// Chèn dòng trống cho `address` nếu chưa có (`ON CONFLICT DO NOTHING`: hai lần ghi cùng lúc không tạo hai dòng

@@ -108,6 +108,7 @@ mod tests {
             attachments: Vec::new(),
             on_behalf_of: None,
             account: false,
+            to_user: None,
             recheck: false,
             message_id: Some(uuid::Uuid::nil()),
             private: false,
