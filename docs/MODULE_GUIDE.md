@@ -675,9 +675,10 @@ must come down, detaching is not enough: a public file stays open at its address
   included: leave it out of your account-deletion handler, and put what you must keep about a person on a record with its
   own id.
 - **Someone else's public file**: `attach` takes a file that is public now from a caller who may not view it (a translator,
-  an editor with no permission of `files`). The record *borrows* it: the uploader may still stop publishing it or delete it,
-  which ends the link; hiding or deleting the record leaves it public. While your record shows it, it stays public even if
-  another record that holds it is hidden or deleted, and it survives the deletion of its uploader's account.
+  an editor with no permission of `files`). The record *borrows* it: the uploader may still stop publishing it or delete it, and
+  the record then no longer reads it; hiding or deleting the record leaves it public. While your record shows it, it stays public even if
+  another record that holds it is hidden or deleted, and it survives the deletion of its uploader's account (it is
+  then the record's own).
 - **Name a borrowed file in `hide` only for an order that covers the picture itself**, by someone your module lets give such
   orders: it closes the file for its uploader too. For an author who hides or deletes their own article use `Which::All`.
 - **`keep`** makes `DELETE /files/{id}` and the purge answer `409 files.file_kept`, for the uploader and `files.manage` too.
@@ -686,7 +687,7 @@ must come down, detaching is not enough: a public file stays open at its address
 - **Evidence** is a copy only your module reads (`evidence`, `open_evidence`: check first that the caller may). The file
   itself lives on as if nothing happened: its uploader deletes it and it is gone from every list and address. Hold it from a
   job (it copies the content), with a date whenever the law or your terms give one; `None` means until you release it, and
-  neither `withdraw` nor `Removed` does. It counts against the storage quota but is held even over it. When a person asks for
+  neither `withdraw` nor `Removed` does. `Held::not_held` names what could not be held. It counts against the storage quota but is held even over it. When a person asks for
   erasure, tell them what you keep and why.
 - Attach every file a record shows, at every write: a record that only stores a file's id does not keep it public.
 - Mark the route or job that takes content down `allowed_while_read_only()` ([below](#work-that-must-run-while-a-tenant-is-read-only)),

@@ -169,8 +169,8 @@ pub(crate) fn tools(service: &Arc<FileService>) -> Vec<Tool> {
         .or_requires(FILES_MANAGE),
         Tool::new(
             "purge_file",
-            "Delete a file in the trash for good, with its content; it cannot be restored. Same access as \
-             `get_file`.",
+            "Delete a file in the trash for good, with its content; it cannot be restored. Refused with \
+             `files.file_kept` while a record must keep the file. Same access as `get_file`.",
             move |tenant: TenantContext, principal: Principal, input: FileId| {
                 let service = purge.clone();
                 async move {

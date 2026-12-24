@@ -79,6 +79,51 @@ async fn kept_borrowed_and_evidence_files_go_the_right_way() {
         assert_eq!(evidence(&site, "a", going, seen).await, Ok("seen".to_owned()));
         assert_eq!(evidence(&site, "a", staying, taken).await, Ok("taken".to_owned()));
         assert_eq!(site.held("a", going).await, contents(&["kept", "lent", "taken"]));
+        // `lent` lại chỉ là mượn, dù bài đã đánh dấu giữ nó ở khách mới: người tải lên rút lại và xoá được.
+        let request = site.app.delete(&format!("/api/v1/files/{lent}/public"));
+        assert_eq!(site.send(request).await.status_code(), 204);
+        assert_eq!(site.held("a", going).await, contents(&["kept", "taken"]));
+        assert_eq!(delete(&site, "a", lent).await, None);
+    })
+    .await
+    .unwrap();
+}
+
+/// Người tải lên rút file lại: trước lượt tách thì bản riêng tư không thành của bài ở khách mới; trong lúc tách thì lượt gộp
+/// không lôi file ra khỏi thùng rác. Lệnh ẩn đích danh đi cùng nhánh không để lại file kẹt ở khách nguồn.
+#[tokio::test]
+async fn a_borrowed_file_its_uploader_took_back_stays_theirs() {
+    TestDatabase::run(async |test| {
+        let site = Site::new(test).await;
+        let (going, a) = (&site.going, site.tenant("a").await);
+        let (before, during) = (site.file("before", &[]).await, site.file("during", &[]).await);
+        let ordered = site.file("ordered", &[]).await;
+        for id in [before, during, ordered] {
+            site.publish(id).await;
+            borrow(&site, id, going).await;
+        }
+        let only = [ordered];
+        let files = site.blog.files();
+        files.hide(&a, Actor::system(), going, Which::Only(&only)).await.unwrap();
+        let request = site.app.delete(&format!("/api/v1/files/{before}/public"));
+        assert_eq!(site.send(request).await.status_code(), 204);
+
+        site.split().await;
+        assert_eq!(site.held("a-north", going).await, contents(&["during", "ordered"]));
+        let request = site.app.post(&format!("/api/v1/files/{before}/restore"));
+        let answer =
+            request.token("owner").header("autoxide-tenant", "a-north").send().await.unwrap();
+        assert_eq!(answer.json()["code"], json!("files.file_unowned"), "{}", answer.text());
+        // Ở khách nguồn: lệnh ẩn đã đi, file thôi công khai hẳn nhưng người tải lên công khai lại được.
+        assert!(!site.public_at("a", ordered).await);
+        site.publish(ordered).await;
+
+        assert_eq!(delete(&site, "a", during).await, None);
+        site.merge().await;
+        assert_eq!(site.held("a", going).await, contents(&[]));
+        let request = site.app.get(&format!("/api/v1/files/{during}"));
+        assert_eq!(site.send(request).await.status_code(), 404);
+        assert_eq!(delete(&site, "a", before).await, None);
     })
     .await
     .unwrap();

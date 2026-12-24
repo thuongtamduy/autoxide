@@ -19,8 +19,8 @@
 //!    và không chỗ nào còn nêu đích danh nó.
 //! 5. Bản ghi chỉ MƯỢN file (gắn được vì file đang công khai, `AttachmentRow::borrowed_from`) là một người dùng của file,
 //!    không phải người được giao file: đang hiện thì giữ cho file khỏi bị đóng vì bản ghi khác; còn ẩn cùng bản ghi, gỡ hay
-//!    xoá thì với file coi như không có liên kết ([`acting`]) — không ai đóng, giữ lại hay mở ảnh của người khác bằng bài
-//!    của mình. Nêu đích danh trong `hide` (lệnh gỡ của module chủ) thì vẫn đóng được.
+//!    xoá thì với file coi như không có liên kết ([`acting`]) — không ai đóng hay giữ lại ảnh của người khác bằng bài của
+//!    mình. Hiện lại thì theo luật 4 như mọi bản ghi: chỉ mở file còn dấu công khai của chủ, không vượt lệnh nêu đích danh. Nêu đích danh trong `hide` (lệnh gỡ của module chủ) thì vẫn đóng được.
 //!
 //! Khoá: dòng file theo ID tăng dần TRƯỚC dòng liên kết, như mọi đường khác của module, rồi đọc lại liên kết bằng câu
 //! mới — nên gắn, gỡ, ẩn cùng lúc xếp hàng và lệnh sau thấy kết quả của lệnh trước.
@@ -56,7 +56,9 @@ impl RecordFiles {
     }
 
     /// For the dormant part of a turned-off module (`Module::dormant`). Works while `files` is turned off too: the files
-    /// are then not public when it is turned on again; no event is recorded, because nobody would deliver it.
+    /// are then not public when it is turned on again; no event is recorded, because nobody would deliver it. Except the
+    /// calls about evidence, `release_evidence` included: they answer `files.evidence_unavailable`, and evidence past its
+    /// date is not given out but deleted only once `files` runs again.
     pub fn dormant(context: &DormantContext<'_>) -> Self {
         RecordFiles { module: context.module(), files: Later::ready(context.api::<RunningFiles>()) }
     }
@@ -280,12 +282,9 @@ async fn show(
         let others: Vec<&AttachmentRow> = acting(file, links)
             .filter(|link| link.record != own.record && link.hidden.is_some())
             .collect();
-        // Bản ghi chỉ mượn không mở file mà bản ghi khác còn ẩn.
         let release = file.withheld_at.is_some_and(|since| {
             others.is_empty()
-                || (own.created_at < since
-                    && !own.borrowed_from(file)
-                    && !others.iter().any(|link| by_name(link)))
+                || (own.created_at < since && !others.iter().any(|link| by_name(link)))
         });
         if release {
             released.push(file.id);
@@ -352,6 +351,23 @@ pub(crate) async fn settle(
     Ok(stopped)
 }
 
+/// Các file `ids` vừa mất chủ (tài khoản người tải lên bị xoá) nên thuộc về bản ghi giữ chúng: file mà mọi bản ghi ấy đang ẩn
+/// thì bị giữ lại, như khi bản ghi để hiện cuối cùng mất đi. Trước đó nó mở chỉ vì là của người tải lên.
+pub(crate) async fn withhold_hidden(writing: &Writing<'_>, ids: &[Uuid]) -> Result<(), Error> {
+    let rows = lock(writing.transaction, ids).await?;
+    let holders = links_of(writing.transaction, ids).await?;
+    let mut withheld = Vec::new();
+    for file in &rows {
+        let links = holders.get(&file.id).map(Vec::as_slice).unwrap_or_default();
+        if let Some(link) = after_loss(file, links, &[]).withhold {
+            withheld.push(file.id);
+            let event = events::FileHidden(hidden_snapshot(file.id, &link.record, true));
+            writing.record(file.id, &event).await?;
+        }
+    }
+    set_withheld(writing.transaction, &withheld, Some(hold_from(&holders))).await
+}
+
 /// Việc phải làm với một file sau khi mất vài liên kết (luật 3 ở đầu file).
 #[derive(Debug, Default)]
 pub(crate) struct After<'a> {
@@ -399,7 +415,6 @@ async fn close_file(
     shared: bool,
 ) -> Result<(), Error> {
     crate::share::close_public_access(writing.transaction, file.id).await?;
-    crate::attachments::end_loans(writing, file).await?;
     if file.published_at.is_none() && !shared {
         return Ok(());
     }

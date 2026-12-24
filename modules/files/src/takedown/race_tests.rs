@@ -15,7 +15,15 @@ async fn check_rule(fx: &Fixture, label: &str) {
     let files = read.find::<FileRow>().with_deleted().all().await.unwrap();
     let links = read.find::<AttachmentRow>().all().await.unwrap();
     for file in files {
-        let own: Vec<_> = links.iter().filter(|link| link.file_id == file.id).collect();
+        // Liên kết mượn đang ẩn cùng bản ghi của nó không có tiếng nói (luật 5).
+        let own: Vec<_> = links
+            .iter()
+            .filter(|link| link.file_id == file.id)
+            .filter(|link| {
+                !(link.borrowed_from(&file)
+                    && link.hidden.as_deref() == Some(crate::entity::HIDDEN_WITH_RECORD))
+            })
+            .collect();
         let hidden = own.iter().filter(|link| link.hidden.is_some()).count();
         let named = own.iter().any(|link| link.hidden.as_deref() == Some(HIDDEN_BY_NAME));
         let withheld = file.withheld_at.is_some();
@@ -224,6 +232,55 @@ async fn an_mo_dua_voi_thung_rac_va_xoa_tai_khoan() {
                 assert!(!fx.open(file).await, "round {round}");
             }
             check_rule(&fx, &format!("round {round}, withdrawn")).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Bản ghi mượn và bản ghi được giao cùng ẩn, hiện, gỡ, trong lúc chủ rút file lại và công khai lại: không khoá chéo, dấu
+/// trên file luôn khớp liên kết, và mọi bản ghi hiện lại thì chủ công khai được — không file nào kẹt.
+#[tokio::test]
+async fn ban_ghi_muon_dua_voi_ban_ghi_duoc_giao() {
+    TestDatabase::run(async |test| {
+        let fx = Fixture::new(test).await;
+        let shops = owned_by(&fx.files, "shop");
+        let writer = autoxide_kernel::access::Principal::new(uuid::Uuid::now_v7(), []);
+        for round in 0..20 {
+            let mine = article(&round.to_string());
+            let theirs = RecordKey::new("shop.product", round).unwrap();
+            let file = fx.public("shared", &[&theirs]).await;
+            let lent = fx.public("lent", &[]).await;
+            for one in [file, lent] {
+                fx.files.attach(&fx.tenant, &writer, &mine, one).await.unwrap();
+            }
+            let actor = Actor::system();
+            let named = [lent];
+            let (a, b, c, d, e) = tokio::join!(
+                fx.blog.hide(&fx.tenant, actor, &mine, Which::All),
+                shops.hide(&fx.tenant, actor, &theirs, Which::All),
+                fx.blog.hide(&fx.tenant, actor, &mine, Which::Only(&named)),
+                fx.files.unpublish(&fx.tenant, &fx.ada, lent),
+                fx.files.delete(&fx.tenant, &fx.ada, file),
+            );
+            a.unwrap();
+            b.unwrap();
+            c.unwrap();
+            d.unwrap();
+            e.unwrap();
+            check_rule(&fx, &format!("round {round}, hidden")).await;
+            fx.files.restore(&fx.tenant, &fx.ada, file).await.unwrap();
+            let (a, b) = tokio::join!(
+                fx.blog.show(&fx.tenant, actor, &mine, Which::All),
+                shops.withdraw(&fx.tenant, actor, &theirs, Which::All),
+            );
+            a.unwrap();
+            b.unwrap();
+            check_rule(&fx, &format!("round {round}, shown")).await;
+            for one in [file, lent] {
+                fx.files.publish(&fx.tenant, &fx.ada, one).await.unwrap();
+                assert!(fx.open(one).await, "round {round}");
+            }
         }
     })
     .await

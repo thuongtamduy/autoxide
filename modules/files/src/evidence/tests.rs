@@ -13,7 +13,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::{Attachments as _, Held, RecordKey, Which};
-use crate::entity::{EvidenceRow, SCAN_INFECTED};
+use crate::entity::{EvidenceRow, SCAN_CLEAN, SCAN_FAILED, SCAN_INFECTED, SCAN_PENDING};
 use crate::takedown::tests::{Fixture, article, owned_by, sorted, stopped};
 
 fn case(id: &str) -> RecordKey {
@@ -74,7 +74,7 @@ async fn nguoi_dung_xoa_file_ma_chung_cu_con() {
         let elsewhere = fx.upload("elsewhere", &[&article("2")]).await;
         let held = hold(&fx, &post, Which::Only(&[file, private, elsewhere]), None).await;
         assert_eq!(held.held, sorted(&[file, private]));
-        assert_eq!(held.not_attached, [elsewhere]);
+        assert_eq!(held.not_held, [elsewhere]);
         // Giữ không đổi gì ở file: vẫn mở, và không tính là bản ghi đang dùng — ẩn, gỡ bài vẫn đóng được.
         assert!(fx.open(file).await && !fx.open(private).await);
         assert_eq!(fx.hide(&post, Which::All).await, stopped(&[file]));
@@ -198,7 +198,7 @@ async fn giu_duoc_gi_tu_ban_ghi() {
         fx.files.delete(&fx.tenant, &fx.ada, binned).await.unwrap();
         let held = hold(&fx, &post, Which::Only(&[lent, taken_back, binned]), None).await;
         assert_eq!(held.held, sorted(&[lent, binned]));
-        assert_eq!(held.not_attached, [taken_back]);
+        assert_eq!(held.not_held, [taken_back]);
         assert!(!fx.open(lent).await);
         // Chủ rút lại hay xoá sau đó: bản đã giữ còn nguyên.
         fx.files.delete(&fx.tenant, &fx.ada, lent).await.unwrap();
@@ -247,13 +247,19 @@ async fn ban_giu_mang_ket_qua_quet_cua_file_goc() {
         let post = article("1");
         let file = fx.upload("bad", &[&post]).await;
         hold(&fx, &post, Which::All, None).await;
-        for (status, always, answer) in [
-            (crate::entity::SCAN_FAILED, false, Ok(b"x".to_vec())),
-            (SCAN_INFECTED, true, Err("files.infected".to_owned())),
-            (crate::entity::SCAN_CLEAN, false, Err("files.infected".to_owned())),
+        let (failed, infected) =
+            (Err("files.scan_failed".to_owned()), Err("files.infected".to_owned()));
+        // Quét hỏng không nói gì về bản đã sạch; quét lại ra sạch thì mở lại được, kể cả sau lần báo nhiễm hay quét hỏng.
+        for (status, answer) in [
+            (SCAN_FAILED, Ok(b"x".to_vec())),
+            (SCAN_INFECTED, infected),
+            (SCAN_CLEAN, Ok(b"x".to_vec())),
+            (SCAN_PENDING, Err("files.scan_pending".to_owned())),
+            (SCAN_FAILED, failed),
+            (SCAN_CLEAN, Ok(b"x".to_vec())),
         ] {
             let transaction = fx.tenant.db().begin_write().await.unwrap();
-            super::record_scan(&transaction, file, status, always).await.unwrap();
+            super::record_scan(&transaction, file, status).await.unwrap();
             transaction.commit().await.unwrap();
             assert_eq!(read(&fx, file).await, answer);
         }
@@ -329,6 +335,33 @@ async fn giu_dua_voi_giu_va_voi_xoa_han() {
             release(&fx, Which::All).await;
         }
         assert!(stored(&fx).await.is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+/// Nội dung một file mất khỏi nơi lưu: báo lỗi, nhưng file khác của bản ghi vẫn được giữ; `Which::All` cũng nêu file không
+/// giữ được.
+#[tokio::test]
+async fn mot_file_hong_khong_chan_file_khac() {
+    TestDatabase::run(async |test| {
+        let fx = Fixture::new(test).await;
+        let post = article("1");
+        let lost = fx.upload("lost", &[&post]).await;
+        let fine = fx.upload("fine", &[&post]).await;
+        fx.files.storage().delete(&crate::entity::storage_key(lost)).await.unwrap();
+        let first = case("1");
+        let system = Actor::system();
+        let held = fx.blog.hold_evidence(&fx.tenant, system, &post, Which::All, &first, None);
+        assert!(held.await.is_err());
+        assert_eq!(listed(&fx).await, [fine]);
+        fx.files.detach(&fx.tenant, &fx.ada, &post, lost).await.unwrap();
+        let writer = Principal::new(Uuid::now_v7(), []);
+        let lent = fx.public("lent", &[]).await;
+        fx.files.attach(&fx.tenant, &writer, &post, lent).await.unwrap();
+        fx.files.unpublish(&fx.tenant, &fx.ada, lent).await.unwrap();
+        let held = hold(&fx, &post, Which::All, None).await;
+        assert_eq!((held.held, held.not_held), (vec![fine], vec![lent]));
     })
     .await
     .unwrap();

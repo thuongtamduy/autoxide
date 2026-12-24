@@ -32,7 +32,7 @@ use autoxide_kernel::unstable::tenancy::{
 use uuid::Uuid;
 
 use crate::api::RecordKey;
-use crate::entity::{AttachmentRow, FileRow, NO_OWNER, SCAN_INFECTED, ShareLinkRow};
+use crate::entity::{AttachmentRow, EvidenceRow, FileRow, NO_OWNER, SCAN_INFECTED, ShareLinkRow};
 use crate::takedown::{After, acting, after_loss, by_name, hold_from, set_withheld};
 
 /// Bảng và job của `files` đi theo thế nào.
@@ -195,26 +195,31 @@ impl RelocationCheck for FilesFollowRecords {
                     .filter(FileRow::ID.is_in(unowned.iter().copied()))
                     .exec()
                     .await?;
-                // Mượn của người không sang thì ở đây là được giao. File họ đã rút lại (liên kết mượn còn sót, vì lượt tách /
-                // gộp đóng file mà không gỡ dòng nào) thì không thành của bản ghi: vào thùng rác và giữ dấu mượn, nên không
-                // khôi phục được (`FileService::restore`). Không xoá thẳng: bước kiểm của kernel đếm dòng đã chép.
+                // File người tải lên đã rút lại mà nhánh chỉ mượn thì không thành của bản ghi. Không xoá thẳng được (bước kiểm
+                // của kernel đếm dòng đã chép): vào thùng rác như đã quá hạn từ lâu, không tên, nên không khôi phục được
+                // (`FileService::restore`) và lượt dọn kế tiếp xoá hẳn cùng nội dung.
                 let withdrawn: Vec<Uuid> = files
                     .iter()
-                    .filter(|file| unowned.contains(&file.id) && file.deleted_at.is_none())
+                    .filter(|file| unowned.contains(&file.id))
                     .filter(|file| {
                         let links = held.get(&file.id).map(Vec::as_slice).unwrap_or_default();
-                        !links.is_empty() && !links.iter().any(|link| link.outlives_owner(file))
+                        !links.is_empty() && !links.iter().any(|link| link.still_lent(file))
                     })
                     .map(|file| file.id)
                     .collect();
                 if !withdrawn.is_empty() {
-                    let ids = FileRow::ID.is_in(withdrawn.iter().copied());
-                    created.trash::<FileRow>(None).filter(ids).exec().await?;
+                    created
+                        .update::<FileRow>()
+                        .with_deleted()
+                        .set(FileRow::DELETED_AT, Timestamp::from_unix(0, 0))
+                        .set(FileRow::NAME, "withdrawn".to_owned())
+                        .set(FileRow::SEARCH_TEXT, String::new())
+                        .filter(FileRow::ID.is_in(withdrawn))
+                        .exec()
+                        .await?;
                 }
-                let handed: Vec<Uuid> =
-                    unowned.iter().filter(|id| !withdrawn.contains(id)).copied().collect();
-                crate::attachments::hand_over(created, &handed).await?;
                 // Luật ở dưới xét file như nó đang có ở khách mới: không chủ thì liên kết mượn thành liên kết thường.
+                // Dấu mượn vẫn để trên liên kết: gộp về nơi người tải lên còn đó thì nó lại chỉ là mượn.
                 for file in files.iter_mut().filter(|file| unowned.contains(&file.id)) {
                     file.owner_id = NO_OWNER;
                 }
@@ -253,12 +258,23 @@ impl RelocationCheck for FilesFollowRecords {
                     (*file, kept.cloned().collect())
                 })
                 .collect();
-            // File không còn liên kết nào ở lại: hoặc rời đi (kernel xoá ngay sau đây), hoặc chưa từng gắn vào đâu.
+            // File không còn liên kết nào ở lại: hoặc rời đi (kernel xoá ngay sau đây), hoặc chưa từng gắn vào đâu, hoặc nhánh
+            // chỉ mượn nó — khi đó nó ở lại với người tải lên, và lệnh ẩn đi cùng nhánh thì hết giữ nó.
             let staying: Vec<FileRow> = files
                 .into_iter()
-                .filter(|file| held.get(&file.id).is_some_and(|links| !links.is_empty()))
+                .filter(|file| {
+                    held.get(&file.id).is_some_and(|links| !links.is_empty())
+                        || (before.contains_key(&file.id) && !context.leaves(file.id))
+                })
                 .collect();
             settle_side(source, &staying, &held, &before).await?;
+            // Không chủ, không còn bản ghi nào: như khi bản ghi cuối cùng gỡ nó.
+            for file in staying.iter().filter(|file| file.owner_id == NO_OWNER) {
+                if held.get(&file.id).is_none_or(Vec::is_empty) {
+                    source.trash::<FileRow>(None).filter(FileRow::ID.eq(file.id)).exec().await?;
+                    crate::share::close_public_access(source, file.id).await?;
+                }
+            }
         }
     }
 
@@ -310,7 +326,9 @@ impl RelocationCheck for FilesFollowRecords {
                 find = find.filter(FileRow::ID.gt(after));
             }
             let merged = find.order_asc(FileRow::ID).limit(BATCH).all().await?;
-            let Some(last) = merged.last() else { return Ok(()) };
+            let Some(last) = merged.last() else {
+                return merge_evidence(context, receiving).await;
+            };
             after = Some(last.id);
             let ids: Vec<Uuid> = merged.iter().map(|file| file.id).collect();
             let here = receiving
@@ -382,6 +400,21 @@ impl RelocationCheck for FilesFollowRecords {
                         receiving.restore::<FileRow>().filter(FileRow::ID.eq(file.id)).exec();
                     restored.await?;
                 }
+                // Ở khách bị gộp file không còn chủ nên bản ghi mượn giữ được nó; ở đây chủ file còn đó thì không.
+                let unkept: Vec<String> = links
+                    .iter()
+                    .filter(|link| link.kept.is_some() && link.borrowed_from(file))
+                    .map(|link| link.record.clone())
+                    .collect();
+                if !unkept.is_empty() {
+                    receiving
+                        .update::<AttachmentRow>()
+                        .set(AttachmentRow::KEPT, None)
+                        .filter(AttachmentRow::FILE_ID.eq(file.id))
+                        .filter(AttachmentRow::RECORD.is_in(unkept))
+                        .exec()
+                        .await?;
+                }
                 // Lệnh ẩn tới cùng liên kết: như chủ bản ghi vừa ẩn file (luật 1). Không mở file đang bị giữ lại (luật 2).
                 let mut says = acting(file, links).peekable();
                 let hides = links.iter().any(by_name)
@@ -394,6 +427,22 @@ impl RelocationCheck for FilesFollowRecords {
                 set_withheld(receiving, &withheld, Some(hold_from(&links))).await?;
             }
         }
+    }
+}
+
+/// Gộp: từng lô chứng cứ của khách bị gộp, sau khi mọi dòng file đã về đúng luật (`evidence::merge`).
+async fn merge_evidence(context: &RelocationContext, receiving: &TenantTx) -> Result<(), Error> {
+    let source = context.source_latest();
+    let mut after = None;
+    loop {
+        let mut find = source.find::<EvidenceRow>();
+        if let Some(after) = after {
+            find = find.filter(EvidenceRow::ID.gt(after));
+        }
+        let came = find.order_asc(EvidenceRow::ID).limit(BATCH).all().await?;
+        let Some(last) = came.last() else { return Ok(()) };
+        after = Some(last.id);
+        crate::evidence::merge(receiving, &came).await?;
     }
 }
 
@@ -472,8 +521,7 @@ async fn set_copied_from(
 }
 
 /// Gộp: liên kết hai khách cùng có (bản ghi và file đều là bản chép lúc tách) giữ dòng của khách nhận, nhưng dấu ẩn của
-/// khách bị gộp vẫn có hiệu lực; đích danh thắng ẩn cả bản ghi. Dấu "phải giữ" của bên nào cũng còn; bên nào được giao file
-/// (không phải mượn) thì liên kết chung là được giao.
+/// khách bị gộp vẫn có hiệu lực; đích danh thắng ẩn cả bản ghi. Dấu "phải giữ" của bên nào cũng còn.
 async fn keep_marks(
     receiving: &TenantTx,
     here: &mut HashMap<Uuid, Vec<AttachmentRow>>,
@@ -489,7 +537,7 @@ async fn keep_marks(
             own.hidden = link.hidden.clone().or_else(|| own.hidden.take());
         }
         own.kept = own.kept.or(link.kept);
-        own.borrowed = own.borrowed.and(link.borrowed);
+        // Dấu mượn của khách nhận đứng: ở đó người tải lên còn, bản của khách bị gộp có thể đã không còn chủ.
         if *own == before {
             continue;
         }
@@ -497,7 +545,6 @@ async fn keep_marks(
             .update::<AttachmentRow>()
             .set(AttachmentRow::HIDDEN, own.hidden.clone())
             .set(AttachmentRow::KEPT, own.kept)
-            .set(AttachmentRow::BORROWED, own.borrowed)
             .filter(AttachmentRow::RECORD.eq(own.record.clone()))
             .filter(AttachmentRow::FILE_ID.eq(own.file_id))
             .exec()
@@ -523,9 +570,7 @@ async fn settle_side(
             .filter(|link| !held.iter().any(|kept| kept.record == link.record))
             .cloned()
             .collect();
-        if lost.is_empty() {
-            continue;
-        }
+        // Không mất liên kết nào thì thường không đổi gì, trừ file vừa hết chủ mà bản ghi mượn nó đang ẩn.
         let After { withhold, release, close } = after_loss(file, held, &lost);
         if withhold.is_some() {
             withheld.push(file.id);

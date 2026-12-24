@@ -316,9 +316,9 @@ impl std::fmt::Display for RecordKey {
 ///
 /// A borrowed file stays its uploader's:
 ///
-/// - The uploader may stop publishing or delete it at any time, which also ends the link: attach it again if it is public
-///   again. [`RecordFiles::keep`] does not apply to it, and [`list`](Self::list) / [`open`](Self::open) leave it out while
-///   another record keeps it hidden.
+/// - [`list`](Self::list) / [`open`](Self::open) give it while it is public: not once the uploader ends that, nor while a
+///   record keeps it hidden. Public again: they give it again.
+/// - The uploader may stop publishing or delete it at any time; [`RecordFiles::keep`] does not apply to it.
 /// - The record counts as one that uses the file: while it is shown, the file is not closed because another record was
 ///   hidden or deleted. But hiding, withdrawing or detaching the borrowing record does not close the file
 ///   ([`Stopped::still_public`]); naming it in [`RecordFiles::hide`] does, for an order that covers the picture itself.
@@ -413,7 +413,9 @@ pub struct Stopped {
     /// Files of the record left public because another record holds them, or because the record only borrowed them from
     /// their uploader ([`Attachments`]). To take one down all the same, name it in
     /// [`RecordFiles::hide`] ([`Which::Only`]), before withdrawing it. It stays public until its last record withdraws it:
-    /// [`Attachments::detach`] does not end it.
+    /// [`Attachments::detach`] does not end it. And if that last record only borrowed it, it stays public after that too,
+    /// until its uploader or `files.manage` ends it: for a person's request to erase, do not rely on the other record,
+    /// name the file in `hide`.
     pub still_public: Vec<Uuid>,
     /// Files named in [`Which::Only`] that are not attached to the record: nothing was done to them.
     pub not_attached: Vec<Uuid>,
@@ -452,9 +454,9 @@ pub struct Kept {
 pub struct Held {
     /// Files held as evidence now, until the date given.
     pub held: Vec<Uuid>,
-    /// Files named in [`Which::Only`] that could not be held: not attached to the record, deleted for good, or borrowed and
-    /// no longer public.
-    pub not_attached: Vec<Uuid>,
+    /// Files NOT held, among those named in [`Which::Only`] or, for [`Which::All`], attached to the record: not attached,
+    /// deleted for good, or borrowed ([`Attachments`]) and no longer published by their uploader.
+    pub not_held: Vec<Uuid>,
 }
 
 /// A copy of a file held as evidence, from [`RecordFiles::evidence`].
@@ -526,8 +528,8 @@ pub struct Evidence {
 ///   deleted user.
 /// - While a file is hidden, attaching it to another record does not make it public, and removing the record that hides it
 ///   ends its publication for good, unless another hidden record that already held the file can still show it (and the
-///   file was not hidden by name). Any holder counts as "another record" for [`Which::All`], a complaint that has the
-///   file as evidence too: read [`Stopped::still_public`].
+///   file was not hidden by name). Any holder counts as "another record" for [`Which::All`], a complaint the
+///   file is attached to included, but not evidence ([`hold_evidence`](Self::hold_evidence)): read [`Stopped::still_public`].
 /// - Events: `files.file_unpublished`, `files.file_hidden`, `files.file_shown`, besides `files.file_detached`.
 ///
 /// How soon the file is out of reach:

@@ -2882,17 +2882,22 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Mượn file đang công khai** (24/12/2026, do AI chọn, theo yêu cầu của module ở repo riêng): `attach` nhận cả file ĐANG
   công khai của cùng khách từ người không xem được file; liên kết mang dấu `borrowed`. Không thêm hàm riêng: cùng một việc,
   module không phải biết trước người gọi có quyền gì. Dấu đó giữ cho việc gắn không thành quyền trên file của người khác:
-  - Chủ thôi công khai hay xoá file thì liên kết mượn bị gỡ (event `files.file_detached`), nên không bao giờ đọc được bản
-    riêng tư qua bản ghi; không đánh dấu "phải giữ" được.
+  - Bản ghi mượn đọc được file chỉ khi file còn công khai và không bị giữ lại (`AttachmentRow::reads`); chủ vẫn thôi công
+    khai, xoá được; không đánh dấu "phải giữ" được. Không gỡ liên kết khi chủ rút file: gỡ thì lệnh ẩn đích danh nằm trên
+    liên kết đó mất theo, file kẹt hay mở lại sai.
   - Bản ghi mượn đang hiện là một người dùng của file: bản ghi khác bị ẩn hay xoá không đóng nó. Bản ghi mượn bị ẩn, gỡ hay
-    xoá thì với file coi như chưa từng có: không đóng, không giữ lại, không mở. Vì: không thì tác giả nào cũng tắt được ảnh
+    xoá thì với file coi như chưa từng có: không đóng, không giữ lại; hiện lại thì theo luật chung của `show`. Vì: không thì tác giả nào cũng tắt được ảnh
     của người khác bằng cách gắn vào bài của mình rồi xoá bài. Lệnh gỡ thật (khiếu nại) nêu đích danh ảnh trong `hide`: kết
     quả `still_public` nêu sẵn các file đó.
-  - Xoá tài khoản người tải lên: file còn công khai thì ở lại, thành của các bản ghi đang mượn (hết mượn). File cũng gắn vào
-    bản ghi mang ID người đó (ảnh chân dung) là dữ liệu về họ: bản ghi mượn không giữ nó, không để nó công khai tiếp.
+  - Xoá tài khoản người tải lên: file còn công khai thì ở lại, thành của các bản ghi đang mượn (hết mượn; mọi
+    bản ghi ấy đang ẩn thì file bị giữ lại). File của họ, hay được giao cho bản ghi mang ID họ (ảnh chân dung), là dữ liệu về
+    họ: bản ghi mượn không giữ nó, không để nó công khai tiếp. Ảnh của người khác mà bản ghi về họ chỉ mượn thì để yên.
   - Tách khách: nhánh chỉ mượn thì được chép một bản, khách nguồn giữ bản của người tải lên (`TablePolicy::HeldBy`, cột
-    `lent`; hạng thử nghiệm).
-  Giới hạn: công khai lại thì module phải gắn lại.
+    `lent`; hạng thử nghiệm). Người tải lên không sang nên ở khách mới file là của bài; dấu mượn vẫn ở lại trên liên kết, gộp
+    về nơi còn người tải lên thì lại chỉ là mượn, dấu "phải giữ" đặt trong lúc đó mất. File người tải lên đã rút lại thì bản
+    chép vào thùng rác như đã quá hạn, không tên, không khôi phục được.
+  Giới hạn: bản ghi được giao file bị xoá trong lúc bản ghi mượn còn hiện thì file ở lại; bản ghi mượn xoá sau đó không đóng
+  nó — module làm yêu cầu xoá dữ liệu cá nhân thì nêu đích danh file trong `hide`.
 - **File phải giữ và chứng cứ là hai cơ chế, cùng nằm ở `api::RecordFiles`** (24/12/2026, do AI chọn, theo yêu cầu của module
   ở repo riêng). Không gộp một cơ chế: "phải giữ" chặn người xoá và để file như thường, "chứng cứ" để người xoá xoá thật mà
   module còn bản — hai câu trả lời ngược nhau cho cùng lệnh `DELETE`.
@@ -2913,8 +2918,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   chính đáng thì phải báo chủ thể); Điều 3 khoản 3 (chỉ lưu trong thời gian phù hợp với mục đích). Nên core chỉ cho công cụ:
   căn cứ, hạn và việc báo chủ thể do module giữ chịu trách nhiệm (ghi trong hợp đồng Rust và `docs/MODULE_GUIDE.md`), core
   không đặt hạn thay. Hạn lưu khai ở `files.evidence` (`Manifest::retention`).
-  Giới hạn: xoá hẳn khách xoá cả file phải giữ và chứng cứ. Chứng cứ chép lúc file chờ quét virus mà file bị xoá hẳn trước
-  khi quét xong thì không mở được (đóng khi nghi ngờ). Bản xuất dữ liệu của người tải lên không nêu chứng cứ (không lưu ai tải
+  Giới hạn: xoá hẳn khách xoá cả file phải giữ và chứng cứ. Chứng cứ chép lúc file chờ quét virus mà file bị xoá hẳn, hay
+  khi tách hai bên về hai khách, trước khi quét xong thì không mở được (đóng khi nghi ngờ). Bản xuất dữ liệu của người tải lên không nêu chứng cứ (không lưu ai tải
   lên): module nêu ở phần của mình.
 - **Ảnh thu nhỏ**: crate `image` chỉ bật `gif`, `jpeg`, `png`, `webp` (không `rayon`); ảnh là dữ liệu không tin cậy
   (giới hạn pixel / bộ nhớ trước khi giải mã, `spawn_blocking` có timeout). Ảnh thu nhỏ TÍNH vào hạn mức

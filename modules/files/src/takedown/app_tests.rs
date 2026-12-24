@@ -498,6 +498,14 @@ async fn files_turned_off(owner_on: bool) {
         transaction.commit().await.unwrap();
         assert_eq!(files.hide(&tenant, actor, &record, Which::All).await.unwrap().stopped, [file]);
         assert_eq!(files.show(&tenant, actor, &record, Which::All).await.unwrap().reopened, [file]);
+        // Phải giữ là dấu trong bảng: đặt, bỏ được. Chứng cứ cần nơi lưu nên nói rõ là không làm được, kể cả bỏ giữ.
+        assert_eq!(files.keep(&tenant, actor, &record, Which::All).await.unwrap().kept, [file]);
+        files.unkeep(&tenant, actor, &record, Which::All).await.unwrap();
+        let held = files.hold_evidence(&tenant, actor, &record, Which::All, &record, None).await;
+        let released = files.release_evidence(&tenant, actor, &record, Which::All).await;
+        for error in [held.unwrap_err(), released.unwrap_err()] {
+            assert_eq!(error.code(), "files.evidence_unavailable");
+        }
         let result = files.withdraw(&tenant, actor, &record, Which::All).await.unwrap();
         assert_eq!(result.stopped, [file]);
         for (sql, count) in [

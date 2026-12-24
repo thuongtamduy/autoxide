@@ -249,13 +249,6 @@ impl FileService {
         }
         // Link chia sẻ chết cùng lúc file vào thùng rác (khôi phục file không làm link sống lại).
         self.close_public_access_of(&transaction, id).await?;
-        let writing = crate::takedown::Writing {
-            transaction: &transaction,
-            tenant,
-            outbox: Some(&self.outbox),
-            actor,
-        };
-        crate::attachments::end_loans(&writing, &file).await?;
         let event = events::FileDeleted(Change::deleted(details(&file)));
         self.outbox.record(&transaction, tenant, actor, events::file_subject(id), &event).await?;
         transaction.commit().await?;
@@ -312,11 +305,13 @@ impl FileService {
             let held = transaction
                 .find::<AttachmentRow>()
                 .filter(AttachmentRow::FILE_ID.eq(id))
-                // Dấu mượn còn trên file không chủ: người tải lên đã rút file lại trước khi nó sang khách này.
-                .filter(AttachmentRow::BORROWED.is_null())
                 .exists()
                 .await?;
-            if !held {
+            // Quá hạn giữ, chỉ chờ job dọn: cả bản chép của file mà người tải lên đã rút lại (`relocation.rs`).
+            let expired = file
+                .deleted_at
+                .is_some_and(|since| since + self.trash.retention() < Timestamp::now());
+            if !held || expired {
                 transaction.rollback().await?;
                 return Err(file_unowned(id));
             }

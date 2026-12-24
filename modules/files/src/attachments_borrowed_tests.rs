@@ -74,7 +74,7 @@ async fn chi_gan_duoc_file_dang_cong_khai() {
     .unwrap();
 }
 
-/// Chủ thôi công khai: hết mượn, bản ghi không đọc được bản riêng tư; công khai lại thì gắn lại được; chủ xoá được.
+/// Chủ thôi công khai: bản ghi mượn không đọc được bản riêng tư; công khai lại thì hiện lại; chủ xoá được.
 #[tokio::test]
 async fn chu_file_rut_lai_duoc() {
     TestDatabase::run(async |test| {
@@ -84,10 +84,7 @@ async fn chu_file_rut_lai_duoc() {
         borrow(&fx, &mine, file).await.unwrap();
         fx.files.unpublish(&fx.tenant, &fx.ada, file).await.unwrap();
         assert!(!reads(&fx, &fx.tenant, &mine, file).await);
-        assert_eq!(fx.events(&["files.file_detached"]).await.len(), 1);
         fx.files.publish(&fx.tenant, &fx.ada, file).await.unwrap();
-        assert!(!reads(&fx, &fx.tenant, &mine, file).await);
-        borrow(&fx, &mine, file).await.unwrap();
         assert!(reads(&fx, &fx.tenant, &mine, file).await);
         // Bản ghi khác đang giữ file lại vì lệnh gỡ: không đi vòng qua bản ghi mượn được.
         fx.files.attach(&fx.tenant, &fx.ada, &product("1"), file).await.unwrap();
@@ -182,13 +179,22 @@ async fn anh_con_ban_ghi_dang_hien_thi_khong_bi_dong() {
         fx.files.detach(&fx.tenant, &fx.ada, &product("3"), file).await.unwrap();
         assert!(fx.open(file).await);
 
-        // Sản phẩm đang bị ẩn: bài mượn hiện lại không mở được ảnh.
+        // Sản phẩm bị ẩn cả bản ghi lúc bài đang ẩn: bài hiện lại thì đang dùng ảnh, ảnh mở. Lệnh nêu đích danh thì không.
         let file = fx.public("d", &[&product("4")]).await;
         borrow(&fx, &mine, file).await.unwrap();
         fx.hide(&mine, Which::All).await;
         let result = shops.hide(&fx.tenant, actor, &product("4"), Which::All).await.unwrap();
         assert_eq!(result, stopped(&[file]));
-        assert_eq!(fx.show(&mine, Which::Only(&[file])).await.still_hidden, [file]);
+        assert_eq!(fx.show(&mine, Which::Only(&[file])).await.reopened, [file]);
+        assert!(fx.open(file).await);
+        // Bài ẩn rồi hiện khi sản phẩm vẫn ẩn: trở lại đúng như trước.
+        fx.hide(&mine, Which::All).await;
+        assert!(!fx.open(file).await);
+        assert_eq!(fx.show(&mine, Which::All).await.reopened, [file]);
+        fx.hide(&mine, Which::All).await;
+        let only = Which::Only(&[file]);
+        shops.hide(&fx.tenant, actor, &product("4"), only).await.unwrap();
+        assert_eq!(fx.show(&mine, Which::All).await.still_hidden, [file]);
         assert!(!fx.open(file).await);
         let shown = shops.show(&fx.tenant, actor, &product("4"), Which::All).await.unwrap();
         assert_eq!(shown.reopened, [file]);
@@ -240,6 +246,88 @@ async fn xoa_tai_khoan_giu_anh_dang_dung_xoa_anh_rieng() {
         fx.show(&mine, Which::All).await;
         assert_eq!(fx.withdraw(&mine, Which::All).await, stopped(&[cover]));
         assert!(fx.row(cover).await.deleted_at.is_some());
+    })
+    .await
+    .unwrap();
+}
+
+/// Chủ rút file lại (thôi công khai, xoá rồi khôi phục) trong lúc nó bị ẩn đích danh ở bản ghi mượn: lệnh còn nguyên, và
+/// module mở ra thì chủ công khai lại được — không kẹt.
+#[tokio::test]
+async fn lenh_an_dich_danh_song_qua_viec_chu_rut_file() {
+    TestDatabase::run(async |test| {
+        let fx = Fixture::new(test).await;
+        let (mine, own) = (article("1"), product("1"));
+        let shops = owned_by(&fx.files, "shop");
+        for by_trash in [false, true] {
+            let file = fx.public("ordered", &[]).await;
+            borrow(&fx, &mine, file).await.unwrap();
+            fx.hide(&mine, Which::Only(&[file])).await;
+            if by_trash {
+                fx.files.delete(&fx.tenant, &fx.ada, file).await.unwrap();
+                fx.files.restore(&fx.tenant, &fx.ada, file).await.unwrap();
+            } else {
+                fx.files.unpublish(&fx.tenant, &fx.ada, file).await.unwrap();
+            }
+            // Đi vòng qua bản ghi của mình không bỏ được lệnh.
+            fx.files.attach(&fx.tenant, &fx.ada, &own, file).await.unwrap();
+            shops.hide(&fx.tenant, Actor::system(), &own, Which::All).await.unwrap();
+            shops.show(&fx.tenant, Actor::system(), &own, Which::All).await.unwrap();
+            let refused = fx.files.publish(&fx.tenant, &fx.ada, file).await.err().unwrap();
+            assert_eq!(refused.code(), "files.file_withheld");
+            fx.show(&mine, Which::All).await;
+            assert!(!fx.open(file).await);
+            fx.files.publish(&fx.tenant, &fx.ada, file).await.unwrap();
+            assert!(fx.open(file).await);
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Ảnh mặc định của Carol được nhiều hồ sơ nhân viên mượn: xoá tài khoản một nhân viên không đụng tới các hồ sơ khác hay ảnh.
+#[tokio::test]
+async fn xoa_mot_nguoi_khong_go_anh_dung_chung() {
+    TestDatabase::run(async |test| {
+        let fx = Fixture::new(test).await;
+        let shared = fx.public("default avatar", &[]).await;
+        let profile = |id: Uuid| RecordKey::new("hr.employee", id).unwrap();
+        let (binh, chi) = (Uuid::now_v7(), Uuid::now_v7());
+        for record in [&profile(binh), &profile(chi), &article("1")] {
+            borrow(&fx, record, shared).await.unwrap();
+        }
+        delete_account(&fx, binh).await;
+        assert!(fx.open(shared).await);
+        assert!(!reads(&fx, &fx.tenant, &profile(binh), shared).await);
+        for record in [&profile(chi), &article("1")] {
+            assert!(reads(&fx, &fx.tenant, record, shared).await);
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Bài mượn đang ẩn lúc tài khoản người tải lên bị xoá: ảnh thành của bài nên bị giữ lại cùng bài, hiện lại thì mở. Ảnh bị
+/// ẩn đích danh thì không còn công khai: xoá như file riêng của họ.
+#[tokio::test]
+async fn xoa_tai_khoan_luc_bai_muon_dang_an() {
+    TestDatabase::run(async |test| {
+        let fx = Fixture::new(test).await;
+        let mine = article("1");
+        let cover = fx.public("cover", &[]).await;
+        let ordered = fx.public("ordered", &[]).await;
+        for file in [cover, ordered] {
+            borrow(&fx, &mine, file).await.unwrap();
+        }
+        fx.hide(&mine, Which::All).await;
+        fx.hide(&mine, Which::Only(&[ordered])).await;
+        assert!(fx.open(cover).await);
+        delete_account(&fx, fx.ada.user_id()).await;
+        assert!(!fx.open(cover).await);
+        let boss = Principal::with_all_permissions(Uuid::now_v7());
+        assert!(fx.files.get(&fx.tenant, &boss, ordered).await.is_err());
+        assert_eq!(fx.show(&mine, Which::All).await.reopened, [cover]);
+        assert!(fx.open(cover).await);
     })
     .await
     .unwrap();

@@ -5,8 +5,8 @@
 //!   `files` (chủ file có `files.upload`, hay `files.manage`): không ai lấy được file của người khác bằng cách gắn nó
 //!   vào bản ghi mình sửa được rồi đọc qua bản ghi.
 //! - Không xem được file nhưng file ĐANG công khai: gắn được, liên kết là MƯỢN (`AttachmentRow::borrowed_from`) nên không
-//!   thêm quyền gì trên file của người khác: chủ vẫn xoá, thôi công khai được, và file thôi công khai thì liên kết mượn bị
-//!   gỡ ([`end_loans`]) nên không đọc được bản riêng tư qua bản ghi; bản ghi bị ẩn hay xoá không đóng file (`takedown.rs`); không đánh dấu phải giữ được (`keep.rs`). Đổi lại, file còn
+//!   thêm quyền gì trên file của người khác: đọc qua bản ghi chỉ khi file còn công khai (`AttachmentRow::reads`); chủ vẫn
+//!   xoá, thôi công khai được; bản ghi bị ẩn hay xoá không đóng file (`takedown.rs`); không đánh dấu phải giữ được (`keep.rs`). Đổi lại, file còn
 //!   công khai lúc tài khoản người tải bị xoá thì ở lại với bản ghi. Người xem được file gắn lại thì hết mượn.
 //! - Route của `files` giữ luật cũ: `GET /files?attached_to=…` chỉ lọc trong số file người gọi vốn xem được. Biết
 //!   khoá bản ghi không mở thêm quyền nào.
@@ -295,38 +295,6 @@ pub(crate) async fn hand_over(transaction: &TenantTx, ids: &[Uuid]) -> Result<()
         .exec()
         .await
         .map(drop)
-}
-
-/// `file` (đã khoá) vừa thôi công khai hẳn: hết chuyện mượn, liên kết mượn bị gỡ, mỗi liên kết một event. Nhờ vậy một liên
-/// kết mượn luôn là của file đang công khai; công khai lại thì gắn lại.
-pub(crate) async fn end_loans(writing: &Writing<'_>, file: &FileRow) -> Result<(), Error> {
-    if file.owner_id == NO_OWNER {
-        return Ok(());
-    }
-    let lent = AttachmentRow::BORROWED.eq(Some(true));
-    let rows = writing
-        .transaction
-        .find::<AttachmentRow>()
-        .filter(AttachmentRow::FILE_ID.eq(file.id))
-        .filter(lent.clone())
-        .order_asc(AttachmentRow::RECORD)
-        .for_update()
-        .all()
-        .await?;
-    if rows.is_empty() {
-        return Ok(());
-    }
-    writing
-        .transaction
-        .delete::<AttachmentRow>()
-        .filter(AttachmentRow::FILE_ID.eq(file.id))
-        .filter(lent)
-        .exec()
-        .await?;
-    for row in &rows {
-        writing.record(file.id, &events::FileDetached(snapshot(&row.record, file.id))).await?;
-    }
-    Ok(())
 }
 
 /// Điều kiện "liên kết tới bản ghi mang chính ID người dùng `user_id`" (`auth.user:<id>`, `hr.employee:<id>`…).

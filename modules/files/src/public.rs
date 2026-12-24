@@ -165,9 +165,6 @@ impl FileService {
             record: None,
         };
         self.outbox.record(&transaction, tenant, actor, events::file_subject(id), &event).await?;
-        let outbox = Some(&self.outbox);
-        let writing = crate::takedown::Writing { transaction: &transaction, tenant, outbox, actor };
-        crate::attachments::end_loans(&writing, &file).await?;
         transaction.commit().await?;
         tracing::info!(file_id = %id, "file no longer public");
         Ok(file)

@@ -180,7 +180,7 @@ async fn erase_deleted_user(
         let transaction = tenant.db().begin_write().await?;
         // Mọi dòng của lô còn mang người đó làm chủ, trong hay ngoài thùng rác: nội dung đã xoá ở trên, nên một file
         // người quản lý vừa khôi phục (và có thể vừa gắn vào bản ghi) cũng xoá dòng — không để lại dòng không nội dung,
-        // không giữ dữ liệu của người đã xoá. Khoá theo ID tăng dần như mọi đường khác.
+        // không giữ dữ liệu của người đã xoá; cả khi module vừa đánh dấu phải giữ (`keep.rs`) — không còn gì để giữ. Khoá theo ID tăng dần như mọi đường khác.
         let still = transaction
             .find::<FileRow>()
             .with_deleted()
@@ -250,6 +250,8 @@ async fn erase_deleted_user(
     // không còn ai giữ vào thùng rác. Lệnh gắn tới SAU khi xoá xong thì `files` không chặn được: module chủ không gắn
     // vào bản ghi của người đã xoá (xem `api::Attachments`).
     forget_user_marks(tenant, outbox, user_id).await?;
+    // Cũng vậy với chứng cứ mà một job giữ đang chép dở lúc lần dọn đầu chạy.
+    crate::evidence::erase_about(tenant, &store, entitlements, user_id).await?;
     tracing::info!(user_id = %user_id, files = removed, kept, uploads, "files of a deleted user removed");
     Ok(())
 }
@@ -326,7 +328,8 @@ async fn forget_user_marks(
             .filter(AttachmentRow::FILE_ID.is_in(linked.clone()))
             .exec()
             .await?;
-        drop_loans(&transaction, &files, &mut lost).await?;
+        let writing = Writing { transaction: &transaction, tenant, outbox, actor: Actor::system() };
+        drop_loans(&writing, user_id, &files, &mut lost).await?;
     }
     if !marked.is_empty() {
         transaction
@@ -361,6 +364,8 @@ async fn forget_user_marks(
         let writing = Writing { transaction: &transaction, tenant, outbox, actor: Actor::system() };
         settle(&writing, links, Cause::AccountDeleted, true).await?;
     }
+    let writing = Writing { transaction: &transaction, tenant, outbox, actor: Actor::system() };
+    crate::takedown::withhold_hidden(&writing, &held).await?;
     // File (của người khác, đã bỏ dấu chủ) chỉ còn gắn vào bản ghi của người này: không ai giữ nữa — vào thùng rác.
     crate::attachments::trash_unowned(&transaction, tenant, outbox, &linked).await?;
     transaction.commit().await
@@ -404,7 +409,8 @@ async fn claim_erasable(
             .filter(AttachmentRow::FILE_ID.is_in(locked_ids))
             .exec()
             .await?;
-        drop_loans(&transaction, &locked, &mut lost).await?;
+        let writing = Writing { transaction: &transaction, tenant, outbox, actor: Actor::system() };
+        drop_loans(&writing, owner, &locked, &mut lost).await?;
     }
     // Câu đọc mới sau khi khoá: thấy cả liên kết một lệnh gắn vừa commit trong lúc ta chờ khoá.
     let attached = holding(&transaction, &locked.iter().collect::<Vec<_>>()).await?;
@@ -418,6 +424,7 @@ async fn claim_erasable(
         lost.retain(|link| kept.contains(&link.file_id));
         let writing = Writing { transaction: &transaction, tenant, outbox, actor: Actor::system() };
         settle(&writing, &lost, Cause::AccountDeleted, true).await?;
+        crate::takedown::withhold_hidden(&writing, &kept).await?;
     }
     if !erasable.is_empty() {
         transaction
@@ -435,28 +442,44 @@ async fn claim_erasable(
     Ok((erasable, held))
 }
 
-/// File vừa mất liên kết `lost` tới bản ghi mang chính ID người bị xoá là dữ liệu về họ (ảnh chân dung). Bản ghi chỉ MƯỢN
-/// nó lúc nó công khai (`AttachmentRow::borrowed_from`) không giữ nó lại và không để nó công khai tiếp: không còn bản ghi nào
-/// được giao file thì gỡ luôn các liên kết mượn, thêm vào `lost`. `files`: các dòng file đã khoá trong `transaction`.
+/// File là dữ liệu về người bị xoá `user_id` khi nó vừa mất liên kết `lost` tới bản ghi mang ID họ và chính họ tải lên, hay
+/// bản ghi đó được GIAO file (ảnh chân dung do nhân sự tải lên). Bản ghi chỉ MƯỢN nó lúc nó công khai
+/// (`AttachmentRow::borrowed_from`) không giữ nó lại và không để nó công khai tiếp: không còn bản ghi nào được giao file thì
+/// gỡ luôn các liên kết mượn, thêm vào `lost`. Ảnh của người khác mà bản ghi về họ cũng chỉ mượn (ảnh mặc định dùng chung)
+/// thì không phải dữ liệu về họ: để yên. `files`: các dòng file đã khoá trong transaction.
 async fn drop_loans(
-    transaction: &autoxide_kernel::db::TenantTx,
+    writing: &Writing<'_>,
+    user_id: Uuid,
     files: &[FileRecord],
     lost: &mut Vec<AttachmentRow>,
 ) -> Result<(), Error> {
-    let about: Vec<&FileRecord> =
-        files.iter().filter(|file| lost.iter().any(|link| link.file_id == file.id)).collect();
+    let about: Vec<&FileRecord> = files
+        .iter()
+        .filter(|file| {
+            lost.iter().any(|link| {
+                link.file_id == file.id && (file.owner_id == user_id || !link.borrowed_from(file))
+            })
+        })
+        .collect();
     let ids: Vec<Uuid> = about.iter().map(|file| file.id).collect();
-    let links = crate::takedown::links_of(transaction, &ids).await?;
+    let links = crate::takedown::links_of(writing.transaction, &ids).await?;
     for file in about {
         let links = links.get(&file.id).map(Vec::as_slice).unwrap_or_default();
         if links.is_empty() || !links.iter().all(|link| link.borrowed_from(file)) {
             continue;
         }
-        transaction
+        writing
+            .transaction
             .delete::<AttachmentRow>()
             .filter(AttachmentRow::FILE_ID.eq(file.id))
             .exec()
             .await?;
+        // File của chính người đó thì không event, như mọi thứ của họ.
+        for link in links.iter().filter(|_| file.owner_id != user_id) {
+            let event =
+                events::FileDetached(crate::attachments::snapshot(&link.record, link.file_id));
+            writing.record(file.id, &event).await?;
+        }
         lost.extend(links.iter().cloned());
     }
     Ok(())
@@ -470,7 +493,7 @@ async fn holding(
     let ids: Vec<Uuid> = files.iter().map(|file| file.id).collect();
     let links = crate::takedown::links_of(transaction, &ids).await?;
     let held = files.iter().filter(|file| {
-        links.get(&file.id).is_some_and(|links| links.iter().any(|link| link.outlives_owner(file)))
+        links.get(&file.id).is_some_and(|links| links.iter().any(|link| link.reads(file)))
     });
     Ok(held.map(|file| file.id).collect())
 }

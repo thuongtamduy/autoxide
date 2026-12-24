@@ -6,7 +6,7 @@
 //!   không tính là "bản ghi khác đang dùng" (`takedown.rs`). Đánh đổi: thêm một bản nội dung ở nơi lưu.
 //! - Chỉ module chủ bản ghi đọc, bỏ giữ được (`RecordFiles` nêu tên module). Không route, không tool MCP.
 //! - Lấy từ file đang gắn vào một bản ghi CỦA module: gắn thật thì module vốn đọc được nội dung (kể cả khi file vừa vào
-//!   thùng rác); mượn thì chỉ khi chủ còn để công khai (`AttachmentRow::outlives_owner`) — nội dung của một ID không bao giờ
+//!   thùng rác); mượn thì chỉ khi chủ còn để công khai (`AttachmentRow::still_lent`) — nội dung của một ID không bao giờ
 //!   đổi, nên giữ bản ai cũng tải được không lộ thêm gì.
 //! - Tới `held_until` thì job dọn mỗi giờ xoá; đọc bị từ chối đúng từ lúc đó.
 //! - Không giữ ID người tải lên. Xoá tài khoản: chứng cứ ở lại (lưu theo mục đích của module, module chịu căn cứ và hạn),
@@ -28,7 +28,9 @@ use autoxide_kernel::unstable::storage::{Storage as _, TenantStorage};
 use uuid::Uuid;
 
 use crate::api::{Evidence, FileInfo, Held, OpenedFile, RecordFiles, RecordKey, Which};
-use crate::entity::{AttachmentRow, EvidenceRow, FileRow, SCAN_PENDING};
+use crate::entity::{
+    AttachmentRow, EvidenceRow, FileRow, SCAN_CLEAN, SCAN_FAILED, SCAN_INFECTED, SCAN_PENDING,
+};
 use crate::events;
 use crate::service::{FileService, STORAGE_LIMIT, file_not_found};
 use crate::takedown::missing;
@@ -45,10 +47,17 @@ impl RecordFiles {
     /// the file, public or not, and never brings it back.
     ///
     /// Hold **before** [`withdraw`](Self::withdraw): it finds the file through its link to `record`. A file in the trash is
-    /// still found. One `record` only borrowed is held as long as its uploader leaves it public. Holding again for the same
-    /// `case` only sets the new `until` (a later or an earlier one).
+    /// still found. One `record` only borrowed is held as long as its uploader has not ended its publication. Holding again
+    /// for the same `case` only sets the new `until` (a later or an earlier one). [`Held::not_held`] names every file that
+    /// was not held, for [`Which::All`] too.
     ///
-    /// Copies the content, which takes time for a large file: call it from a job, retried until it succeeds.
+    /// Not for a `case` whose id is the id of a user being deleted: `files` deletes such evidence with the account, but
+    /// cannot stop evidence held after.
+    ///
+    /// Copies the content, which takes time for a large file: call it from a job, retried until it succeeds. An error means
+    /// some file could not be copied; the others are held.
+    ///
+    /// Needs the `files` module running, like every call about evidence: `503 files.evidence_unavailable` otherwise.
     pub async fn hold_evidence(
         &self,
         tenant: &TenantContext,
@@ -205,20 +214,21 @@ impl FileService {
             .await?;
         let already: HashSet<Uuid> = already.into_iter().map(|(id,)| id).collect();
         let mut held = Vec::new();
+        // Một file hỏng (nơi lưu lỗi) không chặn file khác: giữ hết những gì giữ được rồi mới báo lỗi đầu tiên.
+        let mut failure = None;
         for file in &rows {
             let link = links.iter().find(|link| link.file_id == file.id);
-            if !link.is_some_and(|link| link.outlives_owner(file)) {
+            if !link.is_some_and(|link| link.still_lent(file)) {
                 continue;
             }
-            // Đã giữ thì chỉ đổi ngày, không chép lại; bản đó vừa được bỏ giữ xen vào giữa thì chép như mới.
-            let mut saved = already.contains(&file.id)
-                && self.save_evidence(tenant, actor, (file.id, case), None, until).await?;
-            if !saved && let Some(copy) = self.copy_content(tenant, file, case).await? {
-                saved =
-                    self.save_evidence(tenant, actor, (file.id, case), Some(copy), until).await?;
-            }
-            if saved {
-                held.push(file.id);
+            let known = already.contains(&file.id);
+            match self.hold_one(tenant, actor, file, case, known, until).await {
+                Ok(true) => held.push(file.id),
+                Ok(false) => {}
+                Err(error) => {
+                    tracing::warn!(file_id = %file.id, error = %error, "cannot hold a file as evidence");
+                    failure.get_or_insert(error);
+                }
             }
         }
         // Đã giữ từ trước mà file (hay liên kết) không còn: vẫn đổi được ngày giữ khi nêu đích danh.
@@ -232,9 +242,34 @@ impl FileService {
                 }
             }
         }
+        if let Some(error) = failure {
+            return Err(error);
+        }
         held.sort_unstable();
-        let not_attached = missing(files, &held);
-        Ok(Held { held, not_attached })
+        // Cả với `Which::All`: file đang gắn mà không giữ được thì nêu ra.
+        let mut not_held = missing(files, &held);
+        not_held.extend(links.iter().map(|link| link.file_id).filter(|id| !held.contains(id)));
+        not_held.sort_unstable();
+        not_held.dedup();
+        Ok(Held { held, not_held })
+    }
+
+    /// Giữ `file` cho `case`. `known`: đã giữ từ trước, chỉ đổi ngày — trừ khi bản đó vừa được bỏ giữ xen vào giữa thì chép
+    /// như mới. `false`: file vừa bị xoá hẳn.
+    async fn hold_one(
+        &self,
+        tenant: &TenantContext,
+        actor: Actor,
+        file: &FileRow,
+        case: &RecordKey,
+        known: bool,
+        until: Option<Timestamp>,
+    ) -> Result<bool, Error> {
+        if known && self.save_evidence(tenant, actor, (file.id, case), None, until).await? {
+            return Ok(true);
+        }
+        let Some(copy) = self.copy_content(tenant, file, case).await? else { return Ok(false) };
+        self.save_evidence(tenant, actor, (file.id, case), Some(copy), until).await
     }
 
     /// Chép nội dung `file` sang chỗ riêng của một dòng chứng cứ mới. `None`: nội dung không còn (file vừa bị xoá hẳn).
@@ -245,7 +280,17 @@ impl FileService {
         case: &RecordKey,
     ) -> Result<Option<EvidenceRow>, Error> {
         let store = self.store(tenant);
-        let Some(content) = store.get(&file.storage_key()).await? else { return Ok(None) };
+        let Some(content) = store.get(&file.storage_key()).await? else {
+            let read = tenant.db().read_latest();
+            let row = read.find::<FileRow>().with_deleted().filter(FileRow::ID.eq(file.id));
+            if row.exists().await? {
+                return Err(Error::internal(format!(
+                    "the content of file {} is missing from storage",
+                    file.id
+                )));
+            }
+            return Ok(None);
+        };
         let row = copy_of(tenant, file, case);
         // Chứng cứ là việc bắt buộc: hết hạn mức thì vẫn giữ (bộ đếm đối soát vẫn cộng nó, `StorageCounter`).
         let reserved = self
@@ -306,6 +351,14 @@ impl FileService {
             .for_update()
             .all()
             .await?;
+        // Bản đã giữ theo kết quả quét mới nhất của file, nếu lần ghi kết quả ấy không tới được nó.
+        let scanned =
+            current.as_ref().map(|file| &file.scan_status).filter(|status| decided(status));
+        if let Some(status) = scanned
+            && known.iter().any(|row| row.scan_status != *status)
+        {
+            record_scan(&transaction, file, status).await?;
+        }
         let mut unused = None;
         let mut saved = None;
         let held = if let Some(mut first) = known.first().cloned() {
@@ -522,22 +575,67 @@ impl FileService {
     }
 }
 
-/// Trong `transaction` ghi kết quả quét của file `file`: chứng cứ chép từ nó mang cùng kết quả. File sạch hay quét hỏng chỉ
-/// đổi chứng cứ còn chờ quét; nhiễm (`always`) thì đổi mọi bản — nội dung như nhau.
+/// Trong `transaction` ghi kết quả quét `status` của file `file`: chứng cứ chép từ nó là cùng nội dung nên mang cùng kết quả,
+/// sạch hay nhiễm. Quét hỏng thì không nói gì về nội dung: chỉ bản còn chờ quét mới đổi.
 pub(crate) async fn record_scan(
     transaction: &TenantTx,
     file: Uuid,
     status: &str,
-    always: bool,
 ) -> Result<(), Error> {
     let mut update = transaction
         .update::<EvidenceRow>()
         .set(EvidenceRow::SCAN_STATUS, status.to_owned())
         .filter(EvidenceRow::FILE_ID.eq(file));
-    if !always {
+    if status == SCAN_FAILED {
         update = update.filter(EvidenceRow::SCAN_STATUS.eq(SCAN_PENDING.to_owned()));
     }
     update.exec().await.map(drop)
+}
+
+/// Gộp khách, trong transaction ở khách nhận sau khi mọi dòng đã sang. `came`: chứng cứ của khách bị gộp. Bản hai bên cùng
+/// có (hồ sơ được chép lúc tách) giữ dòng của khách nhận nhưng theo ngày giữ lâu hơn; và mọi chứng cứ vừa sang mang kết quả
+/// quét của file cùng ID ở khách nhận, nếu có: lượt quét của khách nào chỉ ghi vào chứng cứ của khách đó.
+pub(crate) async fn merge(receiving: &TenantTx, came: &[EvidenceRow]) -> Result<(), Error> {
+    if came.is_empty() {
+        return Ok(());
+    }
+    let here = receiving
+        .find::<EvidenceRow>()
+        .filter(EvidenceRow::ID.is_in(came.iter().map(|row| row.id)))
+        .all()
+        .await?;
+    for row in &here {
+        let Some(other) = came.iter().find(|other| other.id == row.id) else { continue };
+        let until = match (row.held_until, other.held_until) {
+            (Some(mine), Some(theirs)) => Some(mine.max(theirs)),
+            _ => None,
+        };
+        if until != row.held_until {
+            receiving
+                .update::<EvidenceRow>()
+                .set(EvidenceRow::HELD_UNTIL, until)
+                .filter(EvidenceRow::ID.eq(row.id))
+                .exec()
+                .await?;
+        }
+    }
+    let files = receiving
+        .find::<FileRow>()
+        .with_deleted()
+        .filter(FileRow::ID.is_in(here.iter().map(|row| row.file_id)))
+        .all()
+        .await?;
+    for file in files.iter().filter(|file| decided(&file.scan_status)) {
+        if here.iter().any(|row| row.file_id == file.id && row.scan_status != file.scan_status) {
+            record_scan(receiving, file.id, &file.scan_status).await?;
+        }
+    }
+    Ok(())
+}
+
+/// Máy quét đã nói về nội dung: sạch hay nhiễm.
+fn decided(status: &str) -> bool {
+    status == SCAN_CLEAN || status == SCAN_INFECTED
 }
 
 /// Tài khoản `user_id` bị xoá: xoá chứng cứ của mọi bản ghi mang chính ID người đó, như liên kết tới chúng

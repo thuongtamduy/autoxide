@@ -212,17 +212,10 @@ impl FileService {
             transaction.rollback().await?;
             return Ok(());
         }
-        crate::evidence::record_scan(&transaction, file.id, status, threat.is_some()).await?;
+        crate::evidence::record_scan(&transaction, file.id, status).await?;
         if let Some(threat) = threat {
             // Cách ly: link chia sẻ của file chết cùng lúc.
             self.close_public_access_of(&transaction, file.id).await?;
-            let writing = crate::takedown::Writing {
-                transaction: &transaction,
-                tenant,
-                outbox: Some(&self.outbox),
-                actor: Actor::system(),
-            };
-            crate::attachments::end_loans(&writing, file).await?;
             let event = events::FileInfected {
                 file_id: file.id,
                 file: details(file),
@@ -265,7 +258,7 @@ impl FileService {
             .exec()
             .await?;
         if failed > 0 {
-            crate::evidence::record_scan(&transaction, id, SCAN_FAILED, false).await?;
+            crate::evidence::record_scan(&transaction, id, SCAN_FAILED).await?;
         }
         transaction.commit().await
     }

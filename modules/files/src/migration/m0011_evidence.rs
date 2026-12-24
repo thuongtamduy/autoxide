@@ -1,7 +1,8 @@
 //! Files kept as evidence for a record of another module (`evidence.rs`): each row is a copy with its own content
 //! (`files-evidence/<id>`), so it outlives the file it was made from. Read by record (`files_evidence_record_idx`) and, when
 //! a virus scan of the original ends, by file (`files_evidence_file_idx`); the hourly sweep finds the rows of every tenant
-//! whose date has passed (`files_evidence_sweep_idx`).
+//! whose date has passed (`files_evidence_sweep_idx`). `down` drops the rows only: the stored content under
+//! `files-evidence/` stays until a version that knows the folder runs again and its daily cleanup removes it.
 
 use autoxide_kernel::migration::prelude::*;
 

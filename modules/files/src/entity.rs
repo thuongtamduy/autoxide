@@ -256,15 +256,15 @@ impl AttachmentRow {
         self.borrowed == Some(true) && file.owner_id != NO_OWNER
     }
 
-    /// Bản ghi đọc được nội dung `file` qua liên kết này. File mượn: chỉ khi ai cũng tải được nó (chủ file thôi công khai,
+    /// Bản ghi đọc được nội dung `file` qua liên kết này, và giữ được nó khi tài khoản người tải lên bị xoá. File mượn: chỉ khi ai cũng tải được nó (chủ file thôi công khai,
     /// hay một bản ghi khác đang giữ nó lại, thì thôi).
     pub(crate) fn reads(&self, file: &FileRow) -> bool {
         !self.borrowed_from(file) || (file.published_at.is_some() && file.withheld_at.is_none())
     }
 
-    /// Liên kết này giữ `file` lại khi tài khoản người tải lên bị xoá. File mượn: chỉ khi chủ còn để công khai — họ đã rút
-    /// lại thì xoá như file cá nhân.
-    pub(crate) fn outlives_owner(&self, file: &FileRow) -> bool {
+    /// Chủ `file` chưa rút nó lại: file mượn còn dấu công khai, dù một bản ghi đang giữ nó khỏi mắt người lạ. Đủ để giữ làm
+    /// chứng cứ và để bản chép sang khách mới khi tách thuộc về bản ghi.
+    pub(crate) fn still_lent(&self, file: &FileRow) -> bool {
         !self.borrowed_from(file) || file.published_at.is_some()
     }
 }
