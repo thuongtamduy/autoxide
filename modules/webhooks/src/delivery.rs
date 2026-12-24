@@ -596,7 +596,11 @@ impl Sender {
             crate::load::succeeded(&transaction, row.endpoint_id).await?;
         } else if sent {
             // Bên nhận trả lỗi / không trả lời: chuỗi lỗi của endpoint dài thêm (lần không gửi thì không tính).
-            crate::load::failed(&transaction, row.endpoint_id, now, answer.asked).await?;
+            let after =
+                crate::load::failed(&transaction, row.endpoint_id, now, answer.asked).await?;
+            if let Some(after) = after.filter(crate::health::starts_failing) {
+                crate::health::tell_failing(&self.outbox, &transaction, tenant, &after).await?;
+            }
         }
         let mut update = transaction
             .update::<DeliveryRow>()

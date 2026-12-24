@@ -265,23 +265,26 @@ fn http_date(raw: &str) -> Option<Timestamp> {
 }
 
 /// Một lần thử gửi tới `endpoint_id` vừa lỗi: tăng chuỗi lỗi, tới ngưỡng thì endpoint chờ; bên nhận xin chờ
-/// (`asked`, [`asked_wait`]) thì chờ ít nhất ngần đó, kể cả trước ngưỡng. Trên transaction ghi kết quả lần thử.
+/// (`asked`, [`asked_wait`]) thì chờ ít nhất ngần đó, kể cả trước ngưỡng. Trên transaction ghi kết quả lần thử. Trả dòng
+/// endpoint sau khi cộng (`None`: endpoint vừa bị xoá).
 pub(crate) async fn failed(
     transaction: &TenantTx,
     endpoint_id: Uuid,
     now: Timestamp,
     asked: Option<Duration>,
-) -> Result<(), Error> {
+) -> Result<Option<EndpointRow>, Error> {
     // `RETURNING`: số lỗi sau khi cộng, đúng cả khi nhiều lần gửi cùng lỗi một lúc.
     let updated = transaction
         .update::<EndpointRow>()
         .adjust(EndpointRow::FAILURES, 1, autoxide_kernel::db::Bounds::ANY)
         .filter(EndpointRow::ID.eq(endpoint_id))
         .returning()
-        .await?;
-    let backoff = updated.first().and_then(|row| backoff(row.failures));
+        .await?
+        .into_iter()
+        .next();
+    let backoff = updated.as_ref().and_then(|row| backoff(row.failures));
     let Some(wait) = backoff.into_iter().chain(asked).max() else {
-        return Ok(());
+        return Ok(updated);
     };
     // Chỉ kéo dài: lần thử song song lỗi với backoff ngắn không rút ngắn lần chờ bên nhận vừa xin (`Retry-After`).
     let until = now + wait;
@@ -296,7 +299,7 @@ pub(crate) async fn failed(
         )
         .exec()
         .await?;
-    Ok(())
+    Ok(updated)
 }
 
 /// Một lần gửi tới `endpoint_id` vừa thành công: endpoint thôi chờ. Theo database, không theo bản đọc trước khi gửi.
