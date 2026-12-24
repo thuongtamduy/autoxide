@@ -17,7 +17,7 @@ pub(crate) const UNITS_WRITE: ScopedPermission = ScopedPermission::new(
 
 pub(crate) const UNITS_MANAGE: ScopedPermission = ScopedPermission::new(
     "organizations.units.manage",
-    "Approve, suspend, archive and reactivate organization units in your scope. A suspended or \
+    "Approve, reject, suspend, archive and reactivate organization units in your scope. A suspended or \
      archived unit and everything below it can no longer be written to.",
 );
 

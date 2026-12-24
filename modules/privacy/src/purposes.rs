@@ -212,6 +212,7 @@ impl PrivacyService {
         principal: &Principal,
         id: Uuid,
         changes: PurposeChanges,
+        expected: Option<Timestamp>,
     ) -> Result<PurposeWithNotice, Error> {
         staff(principal, &PURPOSES_MANAGE)?;
         let mut problems = Vec::new();
@@ -223,6 +224,7 @@ impl PrivacyService {
         invalid(problems)?;
         let transaction = tenant.db().begin_write().await?;
         let before = purpose_for_update(&transaction, id).await?;
+        crate::version::require(before.updated_at, expected)?;
         let mut after = before.clone();
         after.key = key.unwrap_or(after.key);
         after.active = changes.active.unwrap_or(after.active);
@@ -271,6 +273,7 @@ impl PrivacyService {
         principal: &Principal,
         id: Uuid,
         input: NewNotice,
+        expected: Option<Timestamp>,
     ) -> Result<PurposeWithNotice, Error> {
         staff(principal, &PURPOSES_MANAGE)?;
         let mut problems = Vec::new();
@@ -280,6 +283,7 @@ impl PrivacyService {
         invalid(problems)?;
         let transaction = tenant.db().begin_write().await?;
         let before = purpose_for_update(&transaction, id).await?;
+        crate::version::require(before.updated_at, expected)?;
         let previous = current_notice(&transaction, &before).await?;
         let mut problems = Vec::new();
         let (legal_basis, basis_detail) = self.check_basis(&mut problems, &input, Some(&previous));

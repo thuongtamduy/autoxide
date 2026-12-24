@@ -8,6 +8,7 @@ use autoxide_kernel::http::{Path, Query, Schema, State, ValidJson, Validate, end
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest, page_of};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::{TenantContext, TenantDirectory};
+use autoxide_kernel::version::{IfMatch, Tagged};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -283,7 +284,7 @@ pub(super) async fn create_purpose(
     signed_in,
     params(("id" = Uuid, Path, description = "Id of the purpose.")),
     responses(
-        (status = 200, description = "The purpose.", body = Data<PurposeResponse>),
+        (status = 200, description = "The purpose.", body = Data<PurposeResponse>, etag),
         (status = 401, description = "Not signed in.", body = Problem),
         (status = 404, description = "No purpose with this id; code `privacy.purpose_not_found`.", body = Problem),
     )
@@ -292,9 +293,9 @@ pub(super) async fn get_purpose(
     State(service): State<Arc<PrivacyService>>,
     tenant: TenantContext,
     Path(id): Path<Uuid>,
-) -> Result<Data<PurposeResponse>, Error> {
+) -> Result<Tagged<PurposeResponse>, Error> {
     let purpose = service.get_purpose(&tenant, id).await?;
-    Ok(Data { data: purpose.into() })
+    Ok(Tagged { version: purpose.0.updated_at, data: purpose.into() })
 }
 
 /// Rename, re-key, describe, or turn a purpose on or off.
@@ -305,13 +306,14 @@ pub(super) async fn get_purpose(
     patch,
     path = "/purposes/{id}",
     permission = "privacy.purposes.manage",
-    params(("id" = Uuid, Path, description = "Id of the purpose.")),
+    params(("id" = Uuid, Path, description = "Id of the purpose."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.")),
     request_body = UpdatePurposeRequest,
     responses(
-        (status = 200, description = "The purpose after the change.", body = Data<PurposeResponse>),
+        (status = 200, description = "The purpose after the change.", body = Data<PurposeResponse>, etag),
         (status = 403, description = "Missing permission `privacy.purposes.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
         (status = 404, description = "No purpose with this id; code `privacy.purpose_not_found`.", body = Problem),
         (status = 409, description = "Another purpose has this key (`privacy.purpose_key_taken`), or the purpose is on while its key changes (`privacy.purpose_active`).", body = Problem),
+        (status = 412, description = "`If-Match` does not match: the record changed since you read it. Get it again and retry; code `precondition_failed`.", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
 )]
@@ -320,17 +322,19 @@ pub(super) async fn update_purpose(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
+    if_match: IfMatch,
     ValidJson(input): ValidJson<UpdatePurposeRequest>,
-) -> Result<Data<PurposeResponse>, Error> {
+) -> Result<Tagged<PurposeResponse>, Error> {
     principal.require(&PURPOSES_MANAGE)?;
+    let expected = if_match.expected()?;
     let changes = PurposeChanges {
         key: input.key,
         name: input.name,
         description: input.description,
         active: input.active,
     };
-    let purpose = service.update_purpose(&tenant, &principal, id, changes).await?;
-    Ok(Data { data: purpose.into() })
+    let purpose = service.update_purpose(&tenant, &principal, id, changes, expected).await?;
+    Ok(Tagged { version: purpose.0.updated_at, data: purpose.into() })
 }
 
 /// Publish a new version of the notice of a purpose.
@@ -345,12 +349,13 @@ pub(super) async fn update_purpose(
     path = "/purposes/{id}/notices",
     permission = "privacy.purposes.manage",
     approval = "agent",
-    params(("id" = Uuid, Path, description = "Id of the purpose.")),
+    params(("id" = Uuid, Path, description = "Id of the purpose."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.")),
     request_body = NoticeRequest,
     responses(
         (status = 201, description = "Published; the purpose with its new notice.", body = Data<PurposeResponse>),
         (status = 403, description = "Missing permission `privacy.purposes.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
         (status = 404, description = "No purpose with this id; code `privacy.purpose_not_found`.", body = Problem),
+        (status = 412, description = "`If-Match` does not match: the record changed since you read it. Get it again and retry; code `precondition_failed`.", body = Problem),
         (status = 422, description = "A value is invalid, or `reconsent: false` for a change that requires consent again; see `errors`.", body = Problem),
     )
 )]
@@ -359,9 +364,11 @@ pub(super) async fn publish_purpose_notice(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
+    if_match: IfMatch,
     ValidJson(input): ValidJson<NoticeRequest>,
 ) -> Result<Created<PurposeResponse>, Error> {
     principal.require(&PURPOSES_MANAGE)?;
+    let expected = if_match.expected()?;
     let notice = NewNotice {
         text: input.text,
         data_kinds: input.data_kinds,
@@ -370,7 +377,7 @@ pub(super) async fn publish_purpose_notice(
         legal_basis: input.legal_basis,
         basis_detail: input.basis_detail,
     };
-    let purpose = service.publish_notice(&tenant, &principal, id, notice).await?;
+    let purpose = service.publish_notice(&tenant, &principal, id, notice, expected).await?;
     let version = purpose.0.version;
     Ok(Created::new(format!("/privacy/purposes/{id}/notices/{version}"), purpose.into()))
 }
@@ -477,7 +484,7 @@ pub(super) async fn list_my_consent_history(
 ) -> Result<Page<ConsentRecordResponse>, Error> {
     let request = PageRequest::try_from(query)?;
     let page = service.consent_history(&tenant, &principal, principal.user_id(), &request).await?;
-    Ok(page.map(ConsentRecordResponse::from))
+    Ok(page.map(ConsentRecordResponse::for_subject))
 }
 
 /// Give or withdraw your consent to a purpose.
@@ -566,7 +573,7 @@ pub(super) async fn list_user_consent_history(
     principal.require(&CONSENTS_READ)?;
     let request = PageRequest::try_from(query)?;
     let page = service.consent_history(&tenant, &principal, user_id, &request).await?;
-    Ok(page.map(ConsentRecordResponse::from))
+    Ok(page.map(|record| ConsentRecordResponse::for_reader(&principal, record)))
 }
 
 /// Record a consent or withdrawal a person gave on another channel.
@@ -583,7 +590,7 @@ pub(super) async fn list_user_consent_history(
     responses(
         (status = 200, description = "The person's consent to the purpose now.", body = Data<ConsentStateResponse>),
         (status = 403, description = "Missing permission `privacy.consents.record` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). Or consent was given while the tenant is read-only; code `tenant_read_only`.", body = Problem),
-        (status = 404, description = "No purpose with this id; code `privacy.purpose_not_found`.", body = Problem),
+        (status = 404, description = "No purpose with this id (`privacy.purpose_not_found`), or no account or registered subject with this `user_id` — never there or deleted (`privacy.subject_not_found`).", body = Problem),
         (status = 409, description = "The notice changed (`privacy.notice_outdated`), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), or its key changed since the notice was published (`privacy.notice_required`).", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )

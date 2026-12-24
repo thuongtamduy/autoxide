@@ -66,6 +66,9 @@ pub(crate) struct UpdateRequestInput {
     third_parties: Option<bool>,
     /// `true`: the first answer was sent to the subject (status `in_progress`).
     responded: Option<bool>,
+    /// The `version` of the request you read. When given, the change is made only if nobody changed the request since
+    /// (otherwise `precondition_failed`). Omit to make it without checking.
+    version: Option<String>,
 }
 
 /// The one extension the law allows.
@@ -78,6 +81,9 @@ pub(crate) struct ExtendRequestInput {
     days: i32,
     /// Why, as told to the subject; 1 to 1000 characters.
     reason: String,
+    /// The `version` of the request you read. When given, the change is made only if nobody changed the request since
+    /// (otherwise `precondition_failed`). Omit to make it without checking.
+    version: Option<String>,
 }
 
 /// Lift a completed restriction or objection.
@@ -88,6 +94,9 @@ pub(crate) struct LiftRequestInput {
     id: Uuid,
     /// Why processing may resume (e.g. the subject withdrew the request); 1 to 1000 characters.
     reason: String,
+    /// The `version` of the request you read. When given, the change is made only if nobody changed the request since
+    /// (otherwise `precondition_failed`). Omit to make it without checking.
+    version: Option<String>,
 }
 
 /// Why staff confirm the address left with a request for its owner.
@@ -98,6 +107,9 @@ pub(crate) struct ConfirmContactInput {
     id: Uuid,
     /// How staff know the address is theirs (e.g. the parent came in person and showed it); 1 to 1000 characters.
     reason: String,
+    /// The `version` of the request you read. When given, the change is made only if nobody changed the request since
+    /// (otherwise `precondition_failed`). Omit to make it without checking.
+    version: Option<String>,
 }
 
 pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
@@ -157,7 +169,7 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                 let service = get.clone();
                 async move {
                     let request = service.get_request(&tenant, &principal, input.id).await?;
-                    Ok::<_, Error>(RequestResponse::from(request))
+                    Ok::<_, Error>(RequestResponse::for_reader(&principal, request))
                 }
             },
         )
@@ -175,8 +187,10 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                         third_parties: input.third_parties,
                         responded: input.responded,
                     };
-                    let request =
-                        service.update_request(&tenant, &principal, input.id, changes).await?;
+                    let expected = crate::version::expected(input.version.as_deref())?;
+                    let request = service
+                        .update_request(&tenant, &principal, input.id, changes, expected)
+                        .await?;
                     Ok::<_, Error>(RequestResponse::from(request))
                 }
             },
@@ -189,8 +203,10 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: ExtendRequestInput| {
                 let service = extend.clone();
                 async move {
+                    let expected = crate::version::expected(input.version.as_deref())?;
+                    let (id, days, reason) = (input.id, input.days, input.reason);
                     let request = service
-                        .extend_request(&tenant, &principal, input.id, input.days, input.reason)
+                        .extend_request(&tenant, &principal, id, days, reason, expected)
                         .await?;
                     Ok::<_, Error>(RequestResponse::from(request))
                 }
@@ -221,8 +237,10 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: LiftRequestInput| {
                 let service = lift.clone();
                 async move {
-                    let request =
-                        service.lift_restriction(&tenant, &principal, input.id, input.reason).await?;
+                    let expected = crate::version::expected(input.version.as_deref())?;
+                    let request = service
+                        .lift_restriction(&tenant, &principal, input.id, input.reason, expected)
+                        .await?;
                     Ok::<_, Error>(RequestResponse::from(request))
                 }
             },
@@ -238,8 +256,9 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: ConfirmContactInput| {
                 let service = contact.clone();
                 async move {
+                    let expected = crate::version::expected(input.version.as_deref())?;
                     let request = service
-                        .confirm_contact_for(&tenant, &principal, input.id, input.reason)
+                        .confirm_contact_for(&tenant, &principal, input.id, input.reason, expected)
                         .await?;
                     Ok::<_, Error>(RequestResponse::from(request))
                 }

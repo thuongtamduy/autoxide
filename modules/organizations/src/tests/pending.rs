@@ -104,3 +104,52 @@ async fn nut_moi_cho_duyet_khi_khong_co_quyen_quan_ly() {
     .await
     .unwrap();
 }
+
+/// Từ chối đơn vị chờ duyệt qua REST và MCP: nút thành lưu trữ kèm lý do, trả chỗ hạn mức, có event mang trạng thái cũ
+/// `pending`; người không quản lý không từ chối được.
+#[tokio::test]
+async fn tu_choi_don_vi_cho_duyet() {
+    use super::quota::{Slots, app_with, assert_ledger, tool_refused};
+    use autoxide_kernel::unstable::db::SqlQueries as _;
+    TestDatabase::run(async |test| {
+        let slots = Slots::new(5, &[]);
+        let (app, root) = app_with(test, &slots).await;
+        let propose = async |name: &str| {
+            let body = json!({"parent_id": root, "unit_type": "store", "name": name});
+            let created =
+                expect(&app, "POST", "/units", "writer", Some(body), StatusCode::CREATED).await;
+            assert_eq!(created["data"]["status"], "pending");
+            id(&created)
+        };
+        let (first, second) = (propose("One").await, propose("Two").await);
+        let reject = json!({"status": "archived", "reason": "Duplicate"});
+        let path = format!("/units/{first}/status");
+        let (status, _) = call(&app, "POST", &path, "writer", Some(reject.clone())).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let done = expect(&app, "POST", &path, "admin", Some(reject), StatusCode::OK).await;
+        assert_eq!(
+            (done["data"]["status"].as_str(), done["data"]["status_reason"].as_str()),
+            (Some("archived"), Some("Duplicate"))
+        );
+        let input = json!({"id": second, "status": "archived"});
+        assert!(!tool_refused(&app, "admin", "organizations.change_unit_status", input).await);
+        assert_ledger(&app, &slots).await;
+        assert_eq!(slots.confirmed().len(), 0, "nút bị từ chối không tính vào hạn mức");
+
+        let sql = "SELECT payload FROM organizations_events \
+                   WHERE name = 'organizations.unit_status_changed'";
+        let rows: Vec<(String,)> =
+            autoxide_testkit::all_tenants(app.database()).read().sql(sql).all().await.unwrap();
+        let events: Vec<Value> =
+            rows.iter().map(|(payload,)| serde_json::from_str(payload).unwrap()).collect();
+        assert!(
+            events.iter().any(|event| event["before"]["status"] == "pending"
+                && event["after"]["status"] == "archived"
+                && event["after"]["reason"] == "Duplicate"
+                && event["after"]["org_id"] == first.as_str()),
+            "{events:?}"
+        );
+    })
+    .await
+    .unwrap();
+}

@@ -38,6 +38,7 @@ pub(crate) async fn forget_user(
     };
     let closed = close_gone(&transaction, outbox, tenant, user_id, &gone).await?;
     transaction.delete::<ConsentState>().filter(ConsentState::USER_ID.eq(user_id)).exec().await?;
+    crate::consent_proof::limit(&transaction, user_id).await?;
     transaction.commit().await?;
     tracing::info!(user_id = %user_id, closed, "privacy data of a deleted user handled");
     Ok(())
@@ -107,6 +108,8 @@ async fn close_gone(
         .set(Request::CONTACT_CONFIRMED_BY, None::<Uuid>)
         .set(Request::CONTACT_CONFIRM_REASON, None::<String>)
         .set(Request::CONTACT_COUNTED_AT, None::<autoxide_kernel::time::Timestamp>)
+        // Nội dung đổi thì phiên bản (`ETag`) đổi, cả với yêu cầu đã đóng từ trước.
+        .set(Request::UPDATED_AT, at)
         .filter(Request::USER_ID.eq(user_id))
         .exec()
         .await?;

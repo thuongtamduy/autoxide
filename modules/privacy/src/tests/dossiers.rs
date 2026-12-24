@@ -392,6 +392,7 @@ async fn agent_goi_rest_phai_cho_duyet() {
         let body = json!({"kind": "processing_impact", "title": "Một", "content": complete_content(&app, "processing_impact").await});
         let (_, created) = rest(&app, "POST", "/dossiers", "dpo", Some(body)).await;
         let id = created["data"]["id"].as_str().unwrap().to_owned();
+        let etag = format!("\"{}\"", created["data"]["etag"].as_str().unwrap());
         for (method, uri) in [
             ("POST", format!("/api/v1/privacy/dossiers/{id}/finalize")),
             ("POST", format!("/api/v1/privacy/dossiers/{id}/submission")),
@@ -404,6 +405,8 @@ async fn agent_goi_rest_phai_cho_duyet() {
             let answer = request
                 .token("robot")
                 .header("Idempotency-Key", &uuid::Uuid::now_v7().to_string())
+                // Người duyệt đồng ý cho đúng phiên bản agent đã đọc.
+                .header("If-Match", &etag)
                 .json(json!({}))
                 .send()
                 .await

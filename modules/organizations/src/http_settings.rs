@@ -10,14 +10,22 @@ use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageRequest, page
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::version::{IfMatch, MaybeTagged};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::permissions::{SETTINGS_WRITE, UNITS_READ};
 use crate::service::OrgService;
+use crate::settings::UnitSetting;
 
 pub(crate) fn routes() -> Routes<Arc<OrgService>> {
-    routes![list_settings, get_unit_settings, set_unit_setting, clear_unit_setting]
+    routes![
+        list_settings,
+        get_unit_settings,
+        get_unit_setting,
+        set_unit_setting,
+        clear_unit_setting
+    ]
 }
 
 /// A setting that units can set and the units below them inherit.
@@ -61,6 +69,41 @@ impl From<crate::api::EffectiveSetting> for UnitSettingResponse {
             inherited: setting.inherited,
         }
     }
+}
+
+/// The value of one setting at a unit, with the version of the unit's own value.
+#[derive(Debug, Serialize, Deserialize, Schema)]
+pub(crate) struct UnitSettingRecord {
+    /// Key of the setting.
+    #[schema(example = "organizations.timezone")]
+    key: String,
+    /// The value in force; `null` when nothing sets it and it has no default.
+    #[schema(example = "Asia/Ho_Chi_Minh")]
+    value: Option<serde_json::Value>,
+    /// The unit that set this value (this unit or one above it); `null`: the default.
+    source_unit_id: Option<Uuid>,
+    /// `true` when the value comes from a unit above or the default, not from this unit.
+    inherited: bool,
+    /// Version of the value this unit sets itself: the `ETag` of the REST responses. Send it back as `version` of the
+    /// MCP tools that set or clear the setting; `null` while the unit inherits.
+    #[schema(example = "1796112000000000")]
+    version: Option<String>,
+}
+
+impl From<UnitSetting> for UnitSettingRecord {
+    fn from(setting: UnitSetting) -> Self {
+        UnitSettingRecord {
+            key: setting.effective.key,
+            value: setting.effective.value,
+            source_unit_id: setting.effective.source_unit_id.map(|org| org.as_uuid()),
+            inherited: setting.effective.inherited,
+            version: setting.version.map(crate::version::text),
+        }
+    }
+}
+
+fn tagged(setting: UnitSetting) -> MaybeTagged<UnitSettingRecord> {
+    MaybeTagged { version: setting.version, data: setting.into() }
 }
 
 /// A new value for a setting.
@@ -160,6 +203,33 @@ pub(crate) async fn unit_settings_page(
     Ok(page_of(found, |setting| setting.key.clone(), page)?.map(UnitSettingResponse::from))
 }
 
+/// Get one setting in force at an organization unit.
+///
+/// Requires `organizations.units.read` covering the unit. Unlike the list, it is read without a cache and carries the
+/// version of the value the unit sets itself, for a conditional change.
+#[endpoint(
+    get,
+    path = "/units/{id}/settings/{key}",
+    permission = "organizations.units.read",
+    operation_id = "get_unit_setting",
+    params(("id" = Uuid, Path, description = "Id of the unit."), ("key" = String, Path, description = "Key of the setting, e.g. `organizations.timezone`.")),
+    responses(
+        (status = 200, description = "The setting at this unit.", body = Data<UnitSettingRecord>, headers(("ETag" = String, description = "Version of the value this unit sets itself, to send back in `If-Match`; no header while the unit inherits."))),
+        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
+        (status = 403, description = "Missing permission `organizations.units.read`; code `permission_denied`.", body = Problem),
+        (status = 404, description = "No such unit in your scope (`organizations.unit_not_found`), or no such setting (`organizations.setting_unknown`).", body = Problem),
+    )
+)]
+async fn get_unit_setting(
+    State(service): State<Arc<OrgService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Path((id, key)): Path<(Uuid, String)>,
+) -> Result<MaybeTagged<UnitSettingRecord>, Error> {
+    principal.may_attempt(&UNITS_READ)?;
+    Ok(tagged(service.unit_setting(&tenant, &principal, id, &key).await?))
+}
+
 /// Set a setting of an organization unit.
 ///
 /// Requires `organizations.settings.write` covering the unit; the unit must be active. Units
@@ -169,13 +239,14 @@ pub(crate) async fn unit_settings_page(
     path = "/units/{id}/settings/{key}",
     permission = "organizations.settings.write",
     operation_id = "set_unit_setting",
-    params(("id" = Uuid, Path, description = "Id of the unit."), ("key" = String, Path, description = "Key of the setting, e.g. `organizations.timezone`.")),
+    params(("id" = Uuid, Path, description = "Id of the unit."), ("key" = String, Path, description = "Key of the setting, e.g. `organizations.timezone`."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the change is made only if the unit still sets the value you read; otherwise `412`.")),
     request_body = SettingValueRequest,
     responses(
-        (status = 200, description = "The setting at this unit after the change.", body = Data<UnitSettingResponse>),
+        (status = 200, description = "The setting at this unit after the change.", body = Data<UnitSettingRecord>, headers(("ETag" = String, description = "Version of the value this unit sets itself, to send back in `If-Match`; no header while the unit inherits."))),
         (status = 401, description = "Not signed in, or the setting needs a recent sign-in (`step_up_required`); see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission (`permission_denied`), it does not cover this unit (`org_out_of_scope`), the unit is not active (`org_frozen`), or the setting needs a recent sign-in that an API key or OAuth client cannot give (`step_up_not_delegable`) or an automation rule cannot give (`step_up_not_automatable`).", body = Problem),
         (status = 404, description = "No such unit in your scope (`organizations.unit_not_found`), or no such setting (`organizations.setting_unknown`).", body = Problem),
+        (status = 412, description = "`If-Match` does not match: the unit's own value changed since you read it, or it sets none. Get it again and retry; code `precondition_failed`.", body = Problem),
         (status = 422, description = "The value is not accepted by the setting; code `organizations.setting_invalid`.", body = Problem),
     )
 )]
@@ -184,11 +255,13 @@ async fn set_unit_setting(
     tenant: TenantContext,
     principal: Principal,
     Path((id, key)): Path<(Uuid, String)>,
+    if_match: IfMatch,
     ValidJson(input): ValidJson<SettingValueRequest>,
-) -> Result<Data<UnitSettingResponse>, Error> {
+) -> Result<MaybeTagged<UnitSettingRecord>, Error> {
     principal.may_attempt(&SETTINGS_WRITE)?;
-    let setting = service.set_setting(&tenant, &principal, id, &key, Some(input.value)).await?;
-    Ok(Data { data: setting.into() })
+    let expected = if_match.expected()?;
+    let value = Some(input.value);
+    Ok(tagged(service.set_setting(&tenant, &principal, id, &key, value, expected).await?))
 }
 
 /// Clear a setting of an organization unit, so it inherits again.
@@ -203,12 +276,13 @@ async fn set_unit_setting(
     permission = "organizations.settings.write",
     approval = "agent",
     operation_id = "clear_unit_setting",
-    params(("id" = Uuid, Path, description = "Id of the unit."), ("key" = String, Path, description = "Key of the setting.")),
+    params(("id" = Uuid, Path, description = "Id of the unit."), ("key" = String, Path, description = "Key of the setting."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the change is made only if the unit still sets the value you read; otherwise `412`.")),
     responses(
-        (status = 200, description = "The setting at this unit, now inherited.", body = Data<UnitSettingResponse>),
+        (status = 200, description = "The setting at this unit, now inherited.", body = Data<UnitSettingRecord>),
         (status = 401, description = "Not signed in, or the setting needs a recent sign-in (`step_up_required`); see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission (`permission_denied`), it does not cover this unit (`org_out_of_scope`), the unit is not active (`org_frozen`), or the setting needs a recent sign-in that an API key or OAuth client cannot give (`step_up_not_delegable`) or an automation rule cannot give (`step_up_not_automatable`).", body = Problem),
         (status = 404, description = "No such unit in your scope (`organizations.unit_not_found`), or no such setting (`organizations.setting_unknown`).", body = Problem),
+        (status = 412, description = "`If-Match` does not match: the unit's own value changed since you read it, or it sets none. Get it again and retry; code `precondition_failed`.", body = Problem),
     )
 )]
 async fn clear_unit_setting(
@@ -216,8 +290,10 @@ async fn clear_unit_setting(
     tenant: TenantContext,
     principal: Principal,
     Path((id, key)): Path<(Uuid, String)>,
-) -> Result<Data<UnitSettingResponse>, Error> {
+    if_match: IfMatch,
+) -> Result<Data<UnitSettingRecord>, Error> {
     principal.may_attempt(&SETTINGS_WRITE)?;
-    let setting = service.set_setting(&tenant, &principal, id, &key, None).await?;
+    let expected = if_match.expected()?;
+    let setting = service.set_setting(&tenant, &principal, id, &key, None, expected).await?;
     Ok(Data { data: setting.into() })
 }

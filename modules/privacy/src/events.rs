@@ -198,6 +198,25 @@ impl From<&Request> for RequestSnapshot {
     }
 }
 
+/// Who a data subject request was assigned to. Carries no free text and nothing about the data subject.
+#[derive(Debug, Clone, Serialize, Schema)]
+pub(crate) struct Assignment {
+    /// The request (`GET /api/v1/privacy/requests/{id}`).
+    pub request_id: Uuid,
+    /// See `kind` of `POST /api/v1/privacy/me/requests`.
+    pub kind: String,
+    /// The staff member now handling it (possibly the one who made the change: compare with the actor).
+    pub assignee_id: Uuid,
+    /// Who handled it before; `null`: nobody.
+    pub previous_assignee_id: Option<Uuid>,
+    /// Deadline for the first answer.
+    pub respond_by: Timestamp,
+    /// When the first answer was sent; `null`: still to send.
+    pub responded_at: Option<Timestamp>,
+    /// Deadline to carry it out, extension included.
+    pub due_at: Timestamp,
+}
+
 /// The data subject must be told how their request stands: it was extended, or closed as completed or rejected. Carries
 /// no free text: the reason is read where the person sees the request.
 #[derive(Debug, Clone, Serialize, Schema)]
@@ -372,6 +391,7 @@ event!(PurposeUpdated, Change<PurposeSnapshot>, "privacy.purpose_updated");
 event!(ConsentRecorded, Change<ConsentSnapshot>, "privacy.consent_recorded");
 event!(RequestSubmitted, Change<RequestSnapshot>, "privacy.request_submitted");
 event!(RequestUpdated, Change<RequestSnapshot>, "privacy.request_updated");
+event!(RequestAssigned, Assignment, "privacy.request_assigned");
 event!(RequestOutcome, OutcomeSnapshot, "privacy.request_outcome");
 event!(RequestDataExported, Change<RequestSnapshot>, "privacy.request_data_exported");
 event!(RequestDeadline, Deadline, "privacy.request_deadline");
@@ -419,7 +439,8 @@ pub(crate) fn all() -> Vec<EventInfo> {
         .about_tenant(),
         EventInfo::of::<SubjectErased>(
             "A data subject without an account was erased: their identifier, birth date and current consents are gone; \
-             the consent history stays under the bare id. `modules`: the other modules that \
+             the consent history stays under the bare id, with the proof of consents given kept for a limited time \
+             (`privacy.consent_proof`). `modules`: the other modules that \
              erased what they held about them first; `null` when staff left them out.",
         )
         .about_tenant(),
@@ -444,6 +465,10 @@ pub(crate) fn all() -> Vec<EventInfo> {
         EventInfo::of::<RequestSubmitted>("A data subject request was received.").about_tenant(),
         EventInfo::of::<RequestUpdated>(
             "A data subject request changed: answered, assigned, extended or closed.",
+        )
+        .about_tenant(),
+        EventInfo::of::<RequestAssigned>(
+            "A data subject request was assigned to a staff member, or to another one: tell `assignee_id`.",
         )
         .about_tenant(),
         EventInfo::of::<RequestOutcome>(

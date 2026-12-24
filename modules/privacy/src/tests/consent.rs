@@ -139,6 +139,10 @@ async fn nhan_su_ghi_thay_va_quyen_o_nut_goc() {
             rest(&app, "GET", &format!("/users/{bob}/consents/history"), "dpo", None).await;
         assert_eq!(history["data"][0]["evidence"], "Form 12/2026");
         assert_eq!(history["data"][0]["recorded_by"], Uuid::from_u128(super::DPO).to_string());
+        // Chính người đó: có bằng chứng, không biết nhân sự nào ghi.
+        let (_, own) = rest(&app, "GET", "/me/consents/history", "bob", None).await;
+        assert_eq!(own["data"][0]["evidence"], "Form 12/2026", "{own}");
+        assert_eq!(own["data"][0]["recorded_by"], serde_json::Value::Null, "{own}");
 
         // Người thường: 403; người có permission chỉ ở một nhánh: 403 `org_out_of_scope`.
         for (who, code) in [("ada", "permission_denied"), ("branch", "org_out_of_scope")] {

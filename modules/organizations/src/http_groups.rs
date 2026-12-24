@@ -50,6 +50,10 @@ pub(crate) struct GroupResponse {
     excluded_org_count: u64,
     created_at: Timestamp,
     updated_at: Timestamp,
+    /// Version of the group (it changes with every edit, its units included): the `ETag` of the REST responses. Send it
+    /// back as `version` of the MCP tools that change or delete the group.
+    #[schema(example = "1796112000000000")]
+    version: String,
 }
 
 impl From<GroupView> for GroupResponse {
@@ -62,6 +66,7 @@ impl From<GroupView> for GroupResponse {
             excluded_org_count: view.excluded_org_count,
             created_at: view.row.created_at,
             updated_at: view.row.updated_at,
+            version: crate::version::text(view.row.updated_at),
         }
     }
 }
@@ -252,8 +257,7 @@ async fn update_group(
 ) -> Result<Tagged<GroupResponse>, Error> {
     principal.require(&GROUPS_MANAGE)?;
     let expected = if_match.expected()?;
-    service.update_group(&tenant, &principal, id, input.into(), expected).await?;
-    let view = service.get_group(&tenant, &principal, id).await?;
+    let view = service.update_group(&tenant, &principal, id, input.into(), expected).await?;
     Ok(Tagged { version: view.row.updated_at, data: view.into() })
 }
 
@@ -269,12 +273,13 @@ async fn update_group(
     permission = "organizations.groups.manage",
     approval = "agent",
     operation_id = "delete_unit_group",
-    params(("id" = Uuid, Path, description = "Id of the group.")),
+    params(("id" = Uuid, Path, description = "Id of the group."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the record is deleted only if nobody changed it since; otherwise `412`.")),
     responses(
         (status = 204, description = "Deleted."),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `organizations.groups.manage`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No such group in this tenant; code `organizations.group_not_found`.", body = Problem),
+        (status = 412, description = "`If-Match` does not match: the record changed since you read it. Get it again and retry; code `precondition_failed`.", body = Problem),
     )
 )]
 async fn delete_group(
@@ -282,9 +287,10 @@ async fn delete_group(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
+    if_match: IfMatch,
 ) -> Result<NoContent, Error> {
     principal.require(&GROUPS_MANAGE)?;
-    service.delete_group(&tenant, &principal, id).await?;
+    service.delete_group(&tenant, &principal, id, if_match.expected()?).await?;
     Ok(NoContent)
 }
 

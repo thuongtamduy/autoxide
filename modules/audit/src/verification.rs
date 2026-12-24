@@ -7,6 +7,7 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{TimeUnit, Timestamp};
@@ -16,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::entity::Verification;
+use crate::events::ChainBroken;
 use crate::http::VerificationResponse;
 use crate::service::AuditService;
 
@@ -135,6 +137,47 @@ fn blank(tenant: TenantKey) -> Verification {
         key_id: None,
         mac: None,
     }
+}
+
+/// Khoá để đọc lại chữ ký của kết quả đã lưu.
+pub(crate) struct Proof {
+    /// Mọi khoá chuỗi của khách; `None`: có dòng khoá bị sửa tay nên không mở được cả bộ.
+    known: Option<crate::chain::ChainKeys>,
+    /// Khoá đang hoạt động; `None`: chính nó bị sửa tay.
+    active: Option<DataKey>,
+}
+
+impl Proof {
+    /// Kết quả `last` do chương trình ghi, chưa ai sửa trong database. Khoá đang hoạt động không mở được thì kết quả lưu
+    /// không ký: tin đúng dạng đó, kẻo báo lại ở mọi lần kiểm.
+    pub(crate) fn holds(&self, last: &Verification) -> bool {
+        match (last.key_id, &last.mac) {
+            (Some(id), Some(stored)) => {
+                let known = self.known.as_ref().and_then(|known| known.get(&id));
+                let key = known.or_else(|| self.active.as_ref().filter(|key| key.id() == id));
+                key.is_some_and(|key| {
+                    let expected = mac(key, last.tenant_id, last);
+                    constant_time_eq(expected.as_bytes(), stored.as_bytes())
+                })
+            }
+            (None, None) => {
+                self.active.is_none() && last.reason.as_deref() == Some(crate::chain::KEY_TAMPERED)
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Lần kiểm trước (`last`) đã thấy chuỗi hỏng ở `sequence` hay trước đó, nên đã báo. Chỉ tin kết quả còn chứng minh được:
+/// người sửa database ghi sẵn "đã hỏng" vào dòng kết quả thì không bịt được event.
+fn already_told(proof: &Proof, last: &Verification, sequence: Option<i64>) -> bool {
+    // Hỏng ở chỗ sớm hơn lần trước là một lần sửa khác. Chỗ muộn hơn thì không: checkpoint so với chuỗi tiến dần, đoạn đầu
+    // bị dọn theo thời hạn lưu.
+    let earlier = match (sequence, last.broken_sequence) {
+        (Some(now), Some(before)) => now < before,
+        _ => false,
+    };
+    proof.holds(last) && last.status.as_deref() == Some("broken") && !earlier
 }
 
 impl AuditService {
@@ -288,30 +331,35 @@ impl AuditService {
         Ok(answer)
     }
 
-    /// Chạy một lần kiểm chuỗi của khách `tenant` rồi lưu kết quả đã ký. Yêu cầu tới SAU lúc bắt đầu kiểm (lần kiểm này có
-    /// thể không thấy dòng nó muốn kiểm) thì xếp thêm một lần.
-    pub(crate) async fn record_check(&self, tenant: &TenantContext) -> Result<(), Error> {
-        let started = Timestamp::now().truncate_to(TimeUnit::Microsecond);
-        let mut outcome = self.check(tenant).await?;
+    /// Khoá để đọc lại kết quả đã lưu của khách `tenant`. Chỉ lỗi khi hỏi khoá không được; khoá bị sửa tay thì trống.
+    pub(crate) async fn proof(&self, tenant: &TenantContext) -> Result<Proof, Error> {
         let chain = self
             .chain
             .as_ref()
             .ok_or_else(|| Error::internal("the audit chain keys are not set up"))?;
+        let keys = chain.keys.for_tenant(tenant);
+        let active = crate::chain::unless_tampered(
+            crate::chain::active_key(&keys).await,
+            crate::chain::KEY_TAMPERED,
+        )?;
+        Ok(Proof { known: crate::chain::keys_to_verify(&keys).await?.ok(), active: active.ok() })
+    }
+
+    /// Chạy một lần kiểm chuỗi của khách `tenant` rồi lưu kết quả đã ký. Yêu cầu tới SAU lúc bắt đầu kiểm (lần kiểm này có
+    /// thể không thấy dòng nó muốn kiểm) thì xếp thêm một lần. Vừa phát hiện chuỗi hỏng thì ghi event `audit.chain_broken`.
+    pub(crate) async fn record_check(&self, tenant: &TenantContext) -> Result<(), Error> {
+        let started = Timestamp::now().truncate_to(TimeUnit::Microsecond);
+        let mut outcome = self.check(tenant).await?;
         // Khoá lấy trước transaction: không gọi nhà cung cấp khoá khi đang giữ transaction ghi. Khoá đang hoạt động bị
         // sửa tay (không mở được): vẫn lưu kết quả "hỏng", không ký — job thử lại cũng không mở được, kết quả đã lưu
         // phải nói chuỗi hỏng thay vì giữ lần kiểm cũ.
-        let key = match crate::chain::unless_tampered(
-            crate::chain::active_key(&chain.keys.for_tenant(tenant)).await,
-            crate::chain::KEY_TAMPERED,
-        )? {
-            Ok(key) => Some(key),
-            Err(reason) => {
-                tracing::warn!(tenant = %tenant.id(), "the active audit chain key does not open; the check result is stored unsigned");
-                outcome.status = "broken";
-                outcome.reason = Some(reason.to_owned());
-                None
-            }
-        };
+        let proof = self.proof(tenant).await?;
+        let key = proof.active.as_ref();
+        if key.is_none() {
+            tracing::warn!(tenant = %tenant.id(), "the active audit chain key does not open; the check result is stored unsigned");
+            outcome.status = "broken";
+            outcome.reason = Some(crate::chain::KEY_TAMPERED.to_owned());
+        }
         let id = TenantKey::new(tenant.id());
         let transaction = tenant.db().begin_write().await?;
         transaction
@@ -346,10 +394,18 @@ impl AuditService {
             broken_entry_id: outcome.broken_entry_id,
             reason: outcome.reason,
             checkpoint_sequence: outcome.checkpoint_sequence,
-            key_id: key.as_ref().map(DataKey::id),
+            key_id: key.map(DataKey::id),
             ..blank(id)
         };
-        row.mac = key.as_ref().map(|key| mac(key, id, &row));
+        row.mac = key.map(|key| mac(key, id, &row));
+        // Dòng kết quả đã khoá: hai lần kiểm cùng lúc chỉ một lần báo.
+        if outcome.status == "broken"
+            && !already_told(&proof, &current, row.broken_sequence)
+            && let (Some(outbox), Some(checked_at)) = (&self.outbox, row.checked_at)
+        {
+            let event = ChainBroken { broken_sequence: row.broken_sequence, checked_at };
+            outbox.record(&transaction, tenant, Actor::system(), None, &event).await?;
+        }
         transaction
             .update::<Verification>()
             .set(Verification::REQUESTED_AT, row.requested_at)

@@ -50,7 +50,8 @@ pub(crate) struct SubjectExport {
     pub subject: SubjectResponse,
     /// Every consent and withdrawal, oldest first.
     pub consents: Vec<ConsentRecordResponse>,
-    /// The requests they made about their data, oldest first.
+    /// The requests they made about their data, oldest first. Each lists in `left_out` what it does not show because it is
+    /// about somebody else (an address another person left, how a guardian was identified).
     #[schema(value_type = Vec<Object>)]
     pub requests: Vec<Value>,
     /// What each other module holds, by module name (`null`: nothing); `null` when they were left out
@@ -63,7 +64,7 @@ impl SubjectExport {
     pub(crate) fn of(service: &PrivacyService, parts: SubjectParts) -> Self {
         SubjectExport {
             subject: SubjectResponse::of(service, parts.subject),
-            consents: parts.consents.into_iter().map(ConsentRecordResponse::from).collect(),
+            consents: parts.consents.into_iter().map(ConsentRecordResponse::for_subject).collect(),
             requests: parts.requests,
             modules: parts.modules.map(|modules| {
                 modules.into_iter().map(|(name, part)| (name.to_owned(), part)).collect()

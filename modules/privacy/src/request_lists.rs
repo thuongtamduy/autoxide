@@ -86,6 +86,17 @@ impl PrivacyService {
         }
     }
 
+    /// Một trang của cả sổ yêu cầu theo thứ tự nhận, không lọc (bản xuất CSV). Cùng quyền với [`Self::list_requests`].
+    pub(crate) async fn requests_received(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        page: &PageRequest,
+    ) -> Result<Page<Request>, Error> {
+        staff(principal, &REQUESTS_READ)?;
+        tenant.db().read().find::<Request>().page(Request::ID, page).await
+    }
+
     /// Một trang yêu cầu của chính người gọi.
     pub(crate) async fn list_own_requests(
         &self,

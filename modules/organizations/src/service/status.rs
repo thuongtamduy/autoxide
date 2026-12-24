@@ -18,8 +18,9 @@ use crate::events::{self, UnitStatusAfter, UnitStatusBefore};
 use crate::permissions::{UNITS_MANAGE, UNITS_READ};
 
 impl OrgService {
-    /// Đổi trạng thái nút `id`. Chuyển hợp lệ: `pending → active`, `active ↔ suspended`,
-    /// `active / suspended → archived`, `archived → active`. Gốc không đổi được.
+    /// Đổi trạng thái nút `id`. Chuyển hợp lệ: `pending → active` (duyệt), `pending → archived` (từ chối), `active ↔
+    /// suspended`, `active / suspended → archived`, `archived → active`. Gốc không đổi được. Nút bị từ chối trả chỗ hạn
+    /// mức như mọi lần lưu trữ; event `organizations.unit_status_changed` mang `before.status = pending` và lý do.
     pub(crate) async fn change_status(
         &self,
         tenant: &TenantContext,
@@ -99,7 +100,7 @@ impl OrgService {
         let current = UnitStatus::parse(&before.status).unwrap_or(UnitStatus::Pending);
         let allowed = matches!(
             (current, target),
-            (UnitStatus::Pending, UnitStatus::Active)
+            (UnitStatus::Pending, UnitStatus::Active | UnitStatus::Archived)
                 | (UnitStatus::Active, UnitStatus::Suspended)
                 | (UnitStatus::Suspended, UnitStatus::Active)
                 | (UnitStatus::Active | UnitStatus::Suspended, UnitStatus::Archived)
@@ -108,7 +109,7 @@ impl OrgService {
         if !allowed {
             return Err(Error::conflict(
                 "organizations.invalid_transition",
-                "A unit cannot go from `{from}` to `{to}`. Allowed: pending → active, active ↔ \
+                "A unit cannot go from `{from}` to `{to}`. Allowed: pending → active or archived, active ↔ \
                  suspended, active or suspended → archived, archived → active.",
             )
             .with_param("from", current.as_str())
@@ -128,7 +129,7 @@ impl OrgService {
         {
             return Err(Error::conflict(
                 "organizations.unit_has_children",
-                "The unit `{id}` still has child units that are not archived. Archive or move them first (approve a pending child before archiving it).",
+                "The unit `{id}` still has child units that are not archived. Archive or move them first.",
             )
             .with_param("id", id));
         }

@@ -601,14 +601,15 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="organizations.group_name_taken"></a>`organizations.group_name_taken` | [409](#status-409) | The group name `{name}` is already used by another group. |
 | <a id="organizations.group_not_found"></a>`organizations.group_not_found` | [404](#status-404) | There is no unit group `{id}`. |
 | <a id="organizations.group_too_large"></a>`organizations.group_too_large` | [422](#status-422) | A group can have at most {max} units. |
-| <a id="organizations.invalid_transition"></a>`organizations.invalid_transition` | [409](#status-409) | A unit cannot go from `{from}` to `{to}`. Allowed: pending → active, active ↔ suspended, active or suspended → archived, archived → active. |
+| <a id="organizations.invalid_transition"></a>`organizations.invalid_transition` | [409](#status-409) | A unit cannot go from `{from}` to `{to}`. Allowed: pending → active or archived, active ↔ suspended, active or suspended → archived, archived → active. |
+| <a id="organizations.move_needs_session"></a>`organizations.move_needs_session` | [403](#status-403) | The full permissions of the person behind this API key or app cannot be read, so the server cannot tell whether the move would widen them. Move the unit while signed in as a person. |
 | <a id="organizations.move_widens_access"></a>`organizations.move_widens_access` | [403](#status-403) | Moving this unit there would give you `{permission}` on it, which you do not have now. Ask someone who already has that permission on the unit, or on the whole tenant, to move it. |
 | <a id="organizations.parent_archived"></a>`organizations.parent_archived` | [409](#status-409) | The parent unit `{parent}` is archived. Reactivate it first. |
 | <a id="organizations.setting_invalid"></a>`organizations.setting_invalid` | [422](#status-422) | The value of `{key}` is invalid: {reason} |
 | <a id="organizations.setting_unknown"></a>`organizations.setting_unknown` | [404](#status-404) | There is no setting `{key}`; see `GET /api/v1/organizations/settings`. |
 | <a id="organizations.unit_changed"></a>`organizations.unit_changed` | [409](#status-409) | The unit `{id}` changed while your request ran (another request archived, reactivated or retyped it). Get it again and retry. |
 | <a id="organizations.unit_code_taken"></a>`organizations.unit_code_taken` | [409](#status-409) | The code `{code}` is already used by another unit. Choose another code. |
-| <a id="organizations.unit_has_children"></a>`organizations.unit_has_children` | [409](#status-409) | The unit `{id}` still has child units that are not archived. Archive or move them first (approve a pending child before archiving it). |
+| <a id="organizations.unit_has_children"></a>`organizations.unit_has_children` | [409](#status-409) | The unit `{id}` still has child units that are not archived. Archive or move them first. |
 | <a id="organizations.unit_not_found"></a>`organizations.unit_not_found` | [404](#status-404) | There is no organization unit `{id}`. |
 | <a id="organizations.unit_type_in_use"></a>`organizations.unit_type_in_use` | [409](#status-409) | The unit type `{code}` is used by {count} units, so it cannot be deleted; a type that units use stays in place. |
 | <a id="organizations.unit_type_not_found"></a>`organizations.unit_type_not_found` | [404](#status-404) | There is no unit type `{code}`; see `GET /api/v1/organizations/unit-types`. |

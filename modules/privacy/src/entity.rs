@@ -60,7 +60,8 @@ pub(crate) struct Notice {
     pub basis_detail: Option<String>,
 }
 
-/// Một lần đồng ý hay rút đồng ý: sổ chỉ THÊM, không sửa, không xoá (lịch sử là bằng chứng).
+/// Một lần đồng ý hay rút đồng ý: sổ chỉ THÊM, không sửa, không xoá (lịch sử là bằng chứng). Ngoại lệ duy nhất: sau khi
+/// người đó bị xoá, phần kèm có tên người hay chữ tự do bị bỏ khi hết hạn chứng minh (`consent_proof.rs`).
 #[derive(Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "privacy_consent", scope = tenant)]
 pub(crate) struct Consent {
@@ -90,6 +91,9 @@ pub(crate) struct Consent {
     /// Bằng chứng kèm theo (số văn bản, mã cuộc gọi ghi âm…).
     pub evidence: Option<String>,
     pub recorded_at: Timestamp,
+    /// Người đó đã bị xoá: `guardian_name` và `evidence` giữ tới lúc này rồi bị bỏ (`consent_proof.rs`). `None`: chưa xoá,
+    /// hay không còn gì để bỏ.
+    pub proof_until: Option<Timestamp>,
 }
 
 /// Trạng thái đồng ý HIỆN TẠI của một người với một mục đích: bản tóm của sổ [`Consent`], cập nhật cùng transaction,

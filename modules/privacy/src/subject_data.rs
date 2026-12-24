@@ -98,8 +98,8 @@ impl PrivacyService {
 
     /// Xoá chủ thể không tài khoản `id`: dữ liệu mọi module khác giữ về họ, rồi ở module này bỏ mã băm (giá trị không còn
     /// tra ra họ), ngày sinh và trạng thái đồng ý hiện tại (không còn đồng ý nào tính); dòng giữ làm dấu "đã xoá" (không
-    /// ai ghi được đồng ý cho ID này nữa); sổ đồng ý giữ dưới ID trần làm bằng chứng (Nghị định 356/2025 Điều 6). Người
-    /// dùng thì xoá tài khoản. Cần `privacy.requests.manage` ở nút gốc.
+    /// ai ghi được đồng ý cho ID này nữa); sổ đồng ý giữ dưới ID trần làm bằng chứng (Nghị định 356/2025 Điều 6), tên
+    /// người giám hộ và `evidence` của nó có hạn (`consent_proof.rs`). Người dùng thì xoá tài khoản. Cần `privacy.requests.manage` ở nút gốc.
     pub(crate) async fn erase_subject(
         &self,
         tenant: &TenantContext,
@@ -146,6 +146,7 @@ impl PrivacyService {
         let subject = live_for_update(transaction, id).await?;
         let at = Timestamp::now();
         transaction.delete::<ConsentState>().filter(ConsentState::USER_ID.eq(id)).exec().await?;
+        crate::consent_proof::limit(transaction, id).await?;
         // Email thô của các lần người đó xin link (`request_links.rs`): không giữ sau khi xoá.
         transaction
             .delete::<RequestLink>()

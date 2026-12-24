@@ -21,9 +21,8 @@ use uuid::Uuid;
 use crate::controller::ControllerInput;
 use crate::dossiers::{DossierChanges, DossierFilter};
 use crate::http::{
-    BreachRequest, BreachResponse, ConsentRequest, ConsentStateResponse, ControllerRequest,
-    ControllerResponse, DossierExport, DossierRequest, DossierResponse, PurposeResponse,
-    RequestResponse,
+    BreachRequest, BreachResponse, ConsentRequest, ConsentStateResponse, ControllerResponse,
+    DossierExport, DossierRequest, DossierResponse, PurposeResponse, RequestResponse,
 };
 use crate::permissions::{
     BREACHES_MANAGE, BREACHES_READ, DOSSIERS_MANAGE, DOSSIERS_READ, REQUESTS_MANAGE, REQUESTS_READ,
@@ -119,6 +118,9 @@ pub(crate) struct CloseRequestInput {
     /// For `rejected`: the legal ground (`legal_bases` whose `refuses` lists the kind, in `list_privacy_rules`); required to refuse
     /// `delete`, `withdraw_consent`, `restrict` or `object`.
     refusal_basis: Option<String>,
+    /// The `version` of the request you read. When given, the change is made only if nobody changed the request since
+    /// (otherwise `precondition_failed`). Omit to make it without checking.
+    version: Option<String>,
 }
 
 /// Which breaches to list.
@@ -182,6 +184,46 @@ pub(crate) struct DossierIdInput {
     id: Uuid,
 }
 
+/// A draft dossier to complete or discard.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DossierDraftInput {
+    /// Id of the draft.
+    id: Uuid,
+    /// The `etag` of the draft you read. When given, the change is made only if nobody changed the draft since
+    /// (otherwise `precondition_failed`). Omit to make it without checking.
+    version: Option<String>,
+}
+
+/// The tenant's legal-entity profile; it replaces the whole profile, so an omitted text means "not given".
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ControllerProfileInput {
+    /// Name of the organisation, 1 to 200 characters.
+    name: String,
+    /// Enterprise or tax code, up to 50 characters.
+    #[serde(default)]
+    tax_code: String,
+    /// Address of the head office, up to 500 characters.
+    #[serde(default)]
+    address: String,
+    /// Legal representative, up to 200 characters.
+    #[serde(default)]
+    representative: String,
+    /// Contact details of the organisation (phone, email), up to 500 characters.
+    #[serde(default)]
+    contact: String,
+    /// Unit or staff in charge of personal data protection (name, title), up to 500 characters.
+    #[serde(default)]
+    protection_unit: String,
+    /// Contact details of that unit or staff (phone, email), up to 500 characters.
+    #[serde(default)]
+    protection_contact: String,
+    /// The `version` of the profile you read. When given, the change is made only if nobody changed the profile since
+    /// (otherwise `precondition_failed`). Omit to make it without checking.
+    version: Option<String>,
+}
+
 /// Changes to a draft dossier.
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
@@ -193,6 +235,9 @@ pub(crate) struct UpdateDossierInput {
     /// Items to change by key: a value replaces the item, `null` (or an empty text or list) removes it.
     #[schema(value_type = Option<Object>)]
     content: Option<serde_json::Map<String, serde_json::Value>>,
+    /// The `etag` of the dossier version you read. When given, the change is made only if nobody changed the dossier version since
+    /// (otherwise `precondition_failed`). Omit to make it without checking.
+    version: Option<String>,
 }
 
 /// The filing of a completed dossier.
@@ -205,6 +250,9 @@ pub(crate) struct DossierSubmissionInput {
     submitted_at: Option<autoxide_kernel::time::Timestamp>,
     /// The receipt or file number the authority gave, up to 200 characters.
     reference: Option<String>,
+    /// The `etag` of the dossier version you read. When given, the change is made only if nobody changed the dossier version since
+    /// (otherwise `precondition_failed`). Omit to make it without checking.
+    version: Option<String>,
 }
 
 /// Phân trang như REST (cùng kiểm, cùng lỗi).
@@ -342,15 +390,14 @@ pub(crate) fn all(service: &Arc<PrivacyService>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: CloseRequestInput| {
                 let service = close.clone();
                 async move {
+                    let expected = crate::version::expected(input.version.as_deref())?;
+                    let closing = crate::request_closing::Closing {
+                        outcome: input.outcome,
+                        resolution: input.resolution,
+                        refusal_basis: input.refusal_basis,
+                    };
                     let request = service
-                        .close_request(
-                            &tenant,
-                            &principal,
-                            input.id,
-                            input.outcome,
-                            input.resolution,
-                            input.refusal_basis,
-                        )
+                        .close_request(&tenant, &principal, input.id, closing, expected)
                         .await?;
                     Ok::<_, Error>(RequestResponse::from(request))
                 }
@@ -479,8 +526,10 @@ fn dossier_tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                 let service = update.clone();
                 async move {
                     let changes = DossierChanges { title: input.title, content: input.content };
-                    let dossier =
-                        service.update_dossier(&tenant, &principal, input.id, changes).await?;
+                    let expected = crate::version::expected(input.version.as_deref())?;
+                    let dossier = service
+                        .update_dossier(&tenant, &principal, input.id, changes, expected)
+                        .await?;
                     DossierResponse::try_from(dossier)
                 }
             },
@@ -489,10 +538,12 @@ fn dossier_tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
         Tool::new(
             "finalize_dossier",
             "Complete a draft dossier once every required item is filled in; it no longer changes afterwards.",
-            move |tenant: TenantContext, principal: Principal, input: DossierIdInput| {
+            move |tenant: TenantContext, principal: Principal, input: DossierDraftInput| {
                 let service = finalize.clone();
                 async move {
-                    let dossier = service.finalize_dossier(&tenant, &principal, input.id).await?;
+                    let expected = crate::version::expected(input.version.as_deref())?;
+                    let dossier =
+                        service.finalize_dossier(&tenant, &principal, input.id, expected).await?;
                     DossierResponse::try_from(dossier)
                 }
             },
@@ -513,6 +564,7 @@ fn dossier_tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                             input.id,
                             input.submitted_at,
                             input.reference,
+                            crate::version::expected(input.version.as_deref())?,
                         )
                         .await?;
                     DossierResponse::try_from(dossier)
@@ -536,10 +588,11 @@ fn dossier_tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
         Tool::new(
             "delete_dossier",
             "Discard a draft dossier (a completed version is never deleted).",
-            move |tenant: TenantContext, principal: Principal, input: DossierIdInput| {
+            move |tenant: TenantContext, principal: Principal, input: DossierDraftInput| {
                 let service = delete.clone();
                 async move {
-                    service.delete_dossier(&tenant, &principal, input.id).await?;
+                    let expected = crate::version::expected(input.version.as_deref())?;
+                    service.delete_dossier(&tenant, &principal, input.id, expected).await?;
                     Ok::<_, Error>(autoxide_kernel::mcp::Deleted::new(input.id))
                 }
             },
@@ -555,8 +608,7 @@ fn dossier_tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
 #[serde(deny_unknown_fields)]
 pub(crate) struct NoInput {}
 
-/// Tool của hồ sơ pháp nhân: cùng service, cùng permission với `/privacy/controller` (không có `If-Match`: tool ghi
-/// đè như REST khi không gửi `If-Match`).
+/// Tool của hồ sơ pháp nhân: cùng service, cùng permission với `/privacy/controller` (`version` thay `If-Match`).
 fn controller_tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
     let (get, set) = (service.clone(), service.clone());
     vec![
@@ -578,13 +630,23 @@ fn controller_tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
         Tool::new(
             "set_controller_profile",
             "Set or replace the tenant's legal-entity profile for personal data protection; an omitted text is cleared. \
-             Dossiers already started or completed keep the details they were made with.",
-            move |tenant: TenantContext, principal: Principal, input: ControllerRequest| {
+             Dossiers already started or completed keep the details they were made with. Send the `version` you read so \
+             that you do not overwrite a change someone else made since (`precondition_failed`).",
+            move |tenant: TenantContext, principal: Principal, input: ControllerProfileInput| {
                 let service = set.clone();
                 async move {
-                    let controller = service
-                        .set_controller(&tenant, &principal, ControllerInput::from(input), None)
-                        .await?;
+                    let expected = crate::version::expected(input.version.as_deref())?;
+                    let profile = ControllerInput {
+                        name: input.name,
+                        tax_code: input.tax_code,
+                        address: input.address,
+                        representative: input.representative,
+                        contact: input.contact,
+                        protection_unit: input.protection_unit,
+                        protection_contact: input.protection_contact,
+                    };
+                    let controller =
+                        service.set_controller(&tenant, &principal, profile, expected).await?;
                     Ok::<_, Error>(ControllerResponse::from(controller))
                 }
             },

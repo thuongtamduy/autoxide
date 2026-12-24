@@ -459,6 +459,7 @@ mod tests {
         TestDatabase::run(async |test| {
             let app = TestApp::builder(test)
                 .user("auditor", 9, &["audit.read", "audit.verify"])
+                .module(crate::declared_events::Declared("notes", &["notes.note_updated"]))
                 .module(crate::module())
                 .build()
                 .await

@@ -47,7 +47,7 @@ pub(crate) fn relocation(keys: KeySlot) -> autoxide_kernel::tenancy::Relocation 
         // xem, nên công cụ "nút lạc" không liệt kê, không gắn lại.
         .access_scoped(&["audit_entry"])
         // Kiểm chuỗi của chính khách nguồn.
-        .ephemeral_jobs(&[crate::verification::VERIFY_JOB])
+        .ephemeral_jobs(&[crate::verification::VERIFY_JOB, crate::scheduled_check::SCHEDULED_CHECK])
 }
 
 struct AuditRelocation {

@@ -13,6 +13,7 @@ async fn setup(test: &TestDatabase) -> (TestApp, crate::recorder::Recorder) {
     let app = TestApp::builder(test)
         .user("auditor", 0xa0d, &["audit.read"])
         .user("ada", 0xada, &[])
+        .module(crate::declared_events::Declared("notes", &["notes.note_updated"]))
         .module(crate::module())
         .build()
         .await

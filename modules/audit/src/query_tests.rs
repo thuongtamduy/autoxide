@@ -11,6 +11,7 @@ use autoxide_testkit::{TestApp, TestDatabase, branch_leak_check, tool};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::declared_events::Declared;
 use crate::recorder::Recorder;
 
 fn recorder(app: &TestApp) -> Recorder {
@@ -254,6 +255,7 @@ async fn xuat_ndjson_va_csv() {
         let app = TestApp::builder(test)
             .user("auditor", 9, &["audit.read"])
             .user("nobody", 8, &[])
+            .module(Declared("auth", &["auth.user_updated"]))
             .module(crate::module())
             .build()
             .await
@@ -488,6 +490,7 @@ async fn che_bi_mat_khi_ghi() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test)
             .user("auditor", 9, &["audit.read", "audit.verify"])
+            .module(Declared("auth", &["auth.user_updated"]))
             .module(crate::module())
             .build()
             .await

@@ -158,6 +158,8 @@ impl PrivacyService {
                 .set(Request::CONTACT_CONFIRMED_BY, None::<Uuid>)
                 .set(Request::CONTACT_CONFIRM_REASON, None::<String>)
                 .set(Request::CONTACT_COUNTED_AT, None::<Timestamp>)
+                // `contact_status` đổi: phiên bản (`ETag`) đổi theo.
+                .set(Request::UPDATED_AT, at)
                 .filter(Request::CLOSED_AT.lte(Some(cutoff)))
                 .filter(Request::CONTACT_EMAIL.is_not_null())
                 .filter(Request::CONTACT_CONFIRM_BY.is_null());
@@ -178,6 +180,7 @@ impl PrivacyService {
             .set(Request::CONTACT_CONFIRMED_BY, None::<Uuid>)
             .set(Request::CONTACT_CONFIRM_REASON, None::<String>)
             .set(Request::CONTACT_COUNTED_AT, None::<Timestamp>)
+            .set(Request::UPDATED_AT, at)
             .filter(Request::CONTACT_CONFIRM_BY.lte(Some(at)))
             .exec()
             .await?;
@@ -374,13 +377,15 @@ impl PrivacyService {
 
     /// Nhân sự xác nhận thay chủ nhân địa chỉ của yêu cầu `id` (đã tự kiểm địa chỉ là của người để lại nó, vd. người
     /// giám hộ đến tận nơi), lý do bắt buộc: từ đó như chủ nhân tự xác nhận (thư kết quả, kể cả kết quả đã lỡ). Gọi lại
-    /// khi đã xác nhận (hay địa chỉ của chính chủ thể trong sổ): trả yêu cầu như cũ.
+    /// khi đã xác nhận (hay địa chỉ của chính chủ thể trong sổ): trả yêu cầu như cũ, bất kể `expected` (`If-Match`) — việc
+    /// đã xong, không ghi gì.
     pub(crate) async fn confirm_contact_for(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
         reason: String,
+        expected: Option<Timestamp>,
     ) -> Result<Request, Error> {
         staff(principal, &REQUESTS_MANAGE)?;
         let mut problems: Vec<FieldError> = Vec::new();
@@ -405,6 +410,7 @@ impl PrivacyService {
             Some(deadline) if kept && deadline > Timestamp::now() => {}
             _ => return Err(contact_missing(id)),
         }
+        crate::version::require(before.updated_at, expected)?;
         let after = self
             .mark_confirmed(
                 &transaction,

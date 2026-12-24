@@ -36,6 +36,10 @@ root unit for records of no unit):
   sees no entry (entries hold data of every record).
 - Before / after of an event carrying personal data is `null` unless you also hold that module's unmasked-personal-data
   permission **at the entry's unit**.
+- An event that no running module declares (its module was turned off or removed) shows its name, who, when and which
+  record, but no before / after / details, to anyone and in every export: nothing says any more whether it carries
+  personal data. The content is still stored; turn the module on again to see it. Only a person's own data export still
+  holds the changes to their account.
 
 ## Tamper evidence
 
@@ -52,8 +56,14 @@ Checks (all read-only):
   returns the latest result: `intact` with the entry count, `broken` with the first bad entry and why, or `unchecked`;
   `removed_before` after a purge; `pending` while a check waits or runs. The stored result is signed with the tenant's
   chain key: changed in the database, it reads as `broken`. Not through an API key for selected records.
+- Job `audit.scheduled_check`: each tenant once a week on its own, at night (01:00 to 05:00 Vietnam time, a seventh of
+  the tenants per night), also while the tenant is read-only. A tenant checked by hand a few days before is skipped.
 - `autoxide doctor`: every tenant and the latest checkpoint.
 - Task `audit.verify_anchors`: every tenant against every checkpoint.
+
+A check that finds the chain broken, by schedule or by hand, records the event **`audit.chain_broken`**
+(`broken_sequence`, `checked_at`): subscribe to it, or send it to a webhook, to be told. Later checks of the same damage
+do not repeat it; an earlier entry breaking too, or a break after the chain was intact again, does.
 
 **Rotate the chain key** of every tenant: stop every server writing to the database, then
 `autoxide task audit.rotate_chain_key confirm=true`. It first checks every chain and the latest checkpoint (any

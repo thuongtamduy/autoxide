@@ -785,3 +785,23 @@
     column resolved_at timestamp_with_timezone_text NULL
     UNIQUE index (auto) (id)
     index privacy_request_link_created_sweep_idx (created_at)
+
+## m0018_consent_proof
+~ table privacy_consent
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column user_id uuid_text NOT NULL
+    column purpose_id uuid_text NOT NULL
+    column notice_version integer NOT NULL
+    column granted boolean NOT NULL
+    column channel varchar(20) NOT NULL
+    column recorded_by uuid_text NULL
+    column evidence varchar(500) NULL
+    column recorded_at timestamp_with_timezone_text NOT NULL
+    column party varchar(10) NOT NULL DEFAULT 'subject'
+    column guardian_relation varchar(20) NULL
+    column guardian_name varchar(200) NULL
+    column proof_until timestamp_with_timezone_text NULL
+    UNIQUE index (auto) (id)
+    index privacy_consent_proof_sweep_idx (proof_until, id)
+    index privacy_consent_user_idx (tenant_id, user_id, id)

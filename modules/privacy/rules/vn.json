@@ -71,6 +71,10 @@
         "keep_years_after_closed": 5,
         "basis": "Luật 91/2025/QH15 Điều 23 khoản 1 (báo cơ quan chuyên trách chậm nhất 72 giờ); Nghị định 356/2025/NĐ-CP Điều 28 (nội dung thông báo, Mẫu số 08), Điều 29 (dữ liệu vị trí, sinh trắc học: báo chủ thể trong 72 giờ, giữ hồ sơ 5 năm)"
       },
+      "consents": {
+        "proof_years_after_erasure": 3,
+        "basis": "Nghị định 356/2025/NĐ-CP Điều 6 khoản 2 (lưu trữ sự đồng ý, bên kiểm soát chứng minh khi có tranh chấp); Luật 91/2025/QH15 Điều 3 khoản 3 (lưu trong thời gian phù hợp mục đích), Điều 4 khoản 3 điểm b, Điều 14 khoản 2 (việc xoá không cản nghĩa vụ của bên kiểm soát); thời hạn lấy theo thời hiệu khởi kiện 03 năm của Bộ luật Dân sự 2015 Điều 429, Điều 588"
+      },
       "reminders": {
         "request_hours_before": 48,
         "breach_hours_before": 24,
@@ -719,6 +723,10 @@
         "special_data_subjects_hours": 72,
         "keep_years_after_closed": 5,
         "basis": "Luật 91/2025/QH15 Điều 23 khoản 1 (báo cơ quan chuyên trách chậm nhất 72 giờ); Nghị định 356/2025/NĐ-CP Điều 28 (nội dung thông báo, Mẫu số 08), Điều 29 (dữ liệu vị trí, sinh trắc học: báo chủ thể trong 72 giờ, giữ hồ sơ 5 năm)"
+      },
+      "consents": {
+        "proof_years_after_erasure": 3,
+        "basis": "Nghị định 356/2025/NĐ-CP Điều 6 khoản 2 (lưu trữ sự đồng ý, bên kiểm soát chứng minh khi có tranh chấp); Luật 91/2025/QH15 Điều 3 khoản 3 (lưu trong thời gian phù hợp mục đích), Điều 4 khoản 3 điểm b, Điều 14 khoản 2 (việc xoá không cản nghĩa vụ của bên kiểm soát); thời hạn lấy theo thời hiệu khởi kiện 03 năm của Bộ luật Dân sự 2015 Điều 429, Điều 588"
       },
       "reminders": {
         "request_hours_before": 48,

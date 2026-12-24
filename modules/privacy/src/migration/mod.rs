@@ -14,7 +14,8 @@
 //! `m0015_dossier_updates` keeps the deadline to update a filed impact assessment and its reminders;
 //! `m0016_request_contact` keeps, for a day after the request closes at most, the address to tell a person without an
 //! account, or a parent or guardian, how the request stands; `m0017_request_link_resolved` records when a request link
-//! ask was looked up, matched or not, and keeps unmatched asks for the same day.
+//! ask was looked up, matched or not, and keeps unmatched asks for the same day; `m0018_consent_proof` records until
+//! when the proof kept with the consents of an erased person stays.
 
 mod m0001_create_privacy;
 mod m0002_notice_reconsent;
@@ -33,6 +34,7 @@ mod m0014_breach_record;
 mod m0015_dossier_updates;
 mod m0016_request_contact;
 mod m0017_request_link_resolved;
+mod m0018_consent_proof;
 
 use autoxide_kernel::migration::Migration;
 
@@ -55,5 +57,6 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         Box::new(m0015_dossier_updates::Migration),
         Box::new(m0016_request_contact::Migration),
         Box::new(m0017_request_link_resolved::Migration),
+        Box::new(m0018_consent_proof::Migration),
     ]
 }
