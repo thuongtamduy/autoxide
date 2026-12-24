@@ -18,6 +18,11 @@ release may contain breaking changes, which are always listed under **Changed** 
 - **AI agents**: a request for approval of `PUT /api/v1/auth/roles/{id}` or `PATCH /api/v1/auth/service-accounts/{id}`
   (or of a module's endpoint that takes `If-Match`) still open at the upgrade can no longer be used. The agent asks
   again, with the record's `ETag` in `If-Match`.
+- **Sign-in providers (OIDC)**: a change of `issuer` must send the new `client_secret` in the same request when a secret
+  is stored, and a change of `issuer` or `client_id` now removes the account links to the provider. If either was
+  changed on a provider before this release, delete the provider and add it again, so that people link their accounts
+  anew; read first how they sign in meanwhile
+  ([guide](https://github.com/thuongtamduy/autoxide/blob/main/docs/guides/oidc.md)).
 - **Clients of global search**: replace `scope=node` with `scope=unit`; for `scope=accessible`, leave out `scope` and
   `org_id`.
 - **Modules in their own repository**: change the paths and signatures listed under **Changed** and **Removed**. Check
@@ -166,6 +171,20 @@ Rust API for modules, new signatures and rules:
   fail. `Timestamp::MAX` is now stored and read back on PostgreSQL too.
 - `TenantDirectory::link_tenants` no longer leads to a tenant split off before the data of the link reached the tenant
   it left: it follows splits and merges in the order they ran.
+- Module `auth`: two changes to a sign-in provider at the same time no longer undo each other: a change starts from the
+  latest saved version.
+- Module `files`: merging a tenant into one that was split off from it gives a file both have back to its uploader. The
+  receiving tenant's records keep using it, and a copy that went to the trash there no longer takes the uploader's file
+  with it.
+
+### Security
+
+- Module `auth`: an account link to a sign-in provider is valid only with the `issuer` and `client_id` that created it.
+  Changing either (`PATCH /api/v1/auth/oidc-providers/{id}`) removes every account link to the provider, in the same
+  transaction, and ends sign-ins in progress. The answer and the event `auth.oidc_provider_updated` say how many links
+  went (`removed_links`). Links are not checked in retrospect: if the `issuer` or `client_id` of a provider was changed
+  before this release, delete the provider and add it again. Changing `issuer` while a client secret is stored needs the
+  new `client_secret` in the same request.
 
 ## [0.5.0] - 2026-12-23
 
