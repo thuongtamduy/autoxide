@@ -27,7 +27,9 @@ use autoxide_kernel::unstable::entitlement::EntitlementsHandle;
 use autoxide_kernel::unstable::storage::{Storage as _, TenantStorage};
 use uuid::Uuid;
 
-use crate::api::{Evidence, FileInfo, Held, OpenedFile, RecordFiles, RecordKey, Which};
+use crate::api::{
+    Evidence, EvidenceStore, FileInfo, Held, OpenedFile, RecordFiles, RecordKey, Which,
+};
 use crate::entity::{
     AttachmentRow, EvidenceRow, FileRow, SCAN_CLEAN, SCAN_FAILED, SCAN_INFECTED, SCAN_PENDING,
 };
@@ -76,7 +78,7 @@ impl RecordFiles {
                 "must be in the future",
             )]));
         }
-        running.0.hold_evidence(tenant, actor, record, files, case, until).await
+        running.evidence.hold(tenant, actor, (record, files), case, until).await
     }
 
     /// One page of the evidence held for `case`, by the time it was first held (`desc`: newest first).
@@ -86,7 +88,7 @@ impl RecordFiles {
         case: &RecordKey,
         page: &PageRequest,
     ) -> Result<Page<Evidence>, Error> {
-        self.running(tenant, case).await?.0.evidence(tenant, case, page).await
+        self.running(tenant, case).await?.evidence.list(tenant, case, page).await
     }
 
     /// The content of file `file_id` as held for `case`, whatever became of the file. Not held for `case`, or its date has
@@ -100,7 +102,7 @@ impl RecordFiles {
         case: &RecordKey,
         file_id: Uuid,
     ) -> Result<OpenedFile, Error> {
-        self.running(tenant, case).await?.0.open_evidence(tenant, case, file_id).await
+        self.running(tenant, case).await?.evidence.open(tenant, case, file_id).await
     }
 
     /// Deletes the evidence held for `case` of `files`, content included. The files themselves, if they still exist, are
@@ -114,7 +116,7 @@ impl RecordFiles {
         case: &RecordKey,
         files: Which<'_>,
     ) -> Result<(), Error> {
-        self.running(tenant, case).await?.0.release_evidence(tenant, actor, case, files).await
+        self.running(tenant, case).await?.evidence.release(tenant, actor, case, files).await
     }
 
     /// `files` đang chạy và `record` là của module này. Chứng cứ cần nơi lưu, nên `files` tắt thì không làm được gì.
@@ -180,13 +182,13 @@ fn held_at(now: Timestamp) -> Cond<EvidenceRow> {
     Cond::any().with(EvidenceRow::HELD_UNTIL.is_null()).with(EvidenceRow::HELD_UNTIL.gt(Some(now)))
 }
 
-impl FileService {
-    async fn hold_evidence(
+#[autoxide_kernel::async_trait]
+impl EvidenceStore for FileService {
+    async fn hold(
         &self,
         tenant: &TenantContext,
         actor: Actor,
-        record: &RecordKey,
-        files: Which<'_>,
+        (record, files): (&RecordKey, Which<'_>),
         case: &RecordKey,
         until: Option<Timestamp>,
     ) -> Result<Held, Error> {
@@ -231,9 +233,10 @@ impl FileService {
                 }
             }
         }
-        // Đã giữ từ trước mà file (hay liên kết) không còn: vẫn đổi được ngày giữ khi nêu đích danh.
-        if let Which::Only(ids) = files {
-            let named: HashSet<Uuid> = ids.iter().copied().collect();
+        // Đã giữ từ trước mà nay không chép mới được (file hay liên kết không còn, chủ đã rút lại): vẫn đổi được ngày giữ.
+        {
+            let mut named: HashSet<Uuid> = crate::takedown::named(files).into_iter().collect();
+            named.extend(links.iter().map(|link| link.file_id));
             let rest: Vec<Uuid> =
                 named.intersection(&already).filter(|id| !held.contains(id)).copied().collect();
             for id in rest {
@@ -254,6 +257,66 @@ impl FileService {
         Ok(Held { held, not_held })
     }
 
+    async fn list(
+        &self,
+        tenant: &TenantContext,
+        case: &RecordKey,
+        page: &PageRequest,
+    ) -> Result<Page<Evidence>, Error> {
+        let read = tenant.db().read_latest();
+        let rows = read
+            .find::<EvidenceRow>()
+            .filter(EvidenceRow::RECORD.eq(case.as_str().to_owned()))
+            .filter(held_at(Timestamp::now()))
+            .page(EvidenceRow::ID, page)
+            .await?;
+        Ok(rows.map(|row| Evidence {
+            file: info(&row),
+            held_at: row.created_at,
+            until: row.held_until,
+        }))
+    }
+
+    async fn open(
+        &self,
+        tenant: &TenantContext,
+        case: &RecordKey,
+        file_id: Uuid,
+    ) -> Result<OpenedFile, Error> {
+        let read = tenant.db().read_latest();
+        let row = read
+            .find::<EvidenceRow>()
+            .filter(EvidenceRow::RECORD.eq(case.as_str().to_owned()))
+            .filter(EvidenceRow::FILE_ID.eq(file_id))
+            .filter(held_at(Timestamp::now()))
+            .order_asc(EvidenceRow::ID)
+            .limit(1)
+            .one()
+            .await?
+            .ok_or_else(|| file_not_found(file_id))?;
+        crate::scan::ensure_cleared(file_id, &row.scan_status)?;
+        let stored = self.store(tenant).get(&row.storage_key()).await?.ok_or_else(|| {
+            Error::internal(format!("the evidence {} is missing from storage", row.id))
+        })?;
+        Ok(OpenedFile::new(info(&row), stored.content))
+    }
+
+    async fn release(
+        &self,
+        tenant: &TenantContext,
+        actor: Actor,
+        case: &RecordKey,
+        files: Which<'_>,
+    ) -> Result<(), Error> {
+        let mut which = Cond::all().with(EvidenceRow::RECORD.eq(case.as_str().to_owned()));
+        if let Which::Only(ids) = files {
+            which = which.with(EvidenceRow::FILE_ID.is_in(ids.iter().copied()));
+        }
+        self.end_evidence(tenant, actor, which).await.map(drop)
+    }
+}
+
+impl FileService {
     /// Giữ `file` cho `case`. `known`: đã giữ từ trước, chỉ đổi ngày — trừ khi bản đó vừa được bỏ giữ xen vào giữa thì chép
     /// như mới. `false`: file vừa bị xoá hẳn.
     async fn hold_one(
@@ -352,12 +415,10 @@ impl FileService {
             .all()
             .await?;
         // Bản đã giữ theo kết quả quét mới nhất của file, nếu lần ghi kết quả ấy không tới được nó.
-        let scanned =
-            current.as_ref().map(|file| &file.scan_status).filter(|status| decided(status));
-        if let Some(status) = scanned
-            && known.iter().any(|row| row.scan_status != *status)
+        if let Some(current) = &current
+            && known.iter().any(|row| row.scan_status != current.scan_status)
         {
-            record_scan(&transaction, file, status).await?;
+            catch_up(&transaction, file, &current.scan_status).await?;
         }
         let mut unused = None;
         let mut saved = None;
@@ -419,64 +480,6 @@ impl FileService {
         event: &E,
     ) -> Result<(), Error> {
         self.outbox.record(transaction, tenant, actor, events::file_subject(file), event).await
-    }
-
-    async fn evidence(
-        &self,
-        tenant: &TenantContext,
-        case: &RecordKey,
-        page: &PageRequest,
-    ) -> Result<Page<Evidence>, Error> {
-        let read = tenant.db().read_latest();
-        let rows = read
-            .find::<EvidenceRow>()
-            .filter(EvidenceRow::RECORD.eq(case.as_str().to_owned()))
-            .filter(held_at(Timestamp::now()))
-            .page(EvidenceRow::ID, page)
-            .await?;
-        Ok(rows.map(|row| Evidence {
-            file: info(&row),
-            held_at: row.created_at,
-            until: row.held_until,
-        }))
-    }
-
-    async fn open_evidence(
-        &self,
-        tenant: &TenantContext,
-        case: &RecordKey,
-        file_id: Uuid,
-    ) -> Result<OpenedFile, Error> {
-        let read = tenant.db().read_latest();
-        let row = read
-            .find::<EvidenceRow>()
-            .filter(EvidenceRow::RECORD.eq(case.as_str().to_owned()))
-            .filter(EvidenceRow::FILE_ID.eq(file_id))
-            .filter(held_at(Timestamp::now()))
-            .order_asc(EvidenceRow::ID)
-            .limit(1)
-            .one()
-            .await?
-            .ok_or_else(|| file_not_found(file_id))?;
-        crate::scan::ensure_cleared(file_id, &row.scan_status)?;
-        let stored = self.store(tenant).get(&row.storage_key()).await?.ok_or_else(|| {
-            Error::internal(format!("the evidence {} is missing from storage", row.id))
-        })?;
-        Ok(OpenedFile::new(info(&row), stored.content))
-    }
-
-    async fn release_evidence(
-        &self,
-        tenant: &TenantContext,
-        actor: Actor,
-        case: &RecordKey,
-        files: Which<'_>,
-    ) -> Result<(), Error> {
-        let mut which = Cond::all().with(EvidenceRow::RECORD.eq(case.as_str().to_owned()));
-        if let Which::Only(ids) = files {
-            which = which.with(EvidenceRow::FILE_ID.is_in(ids.iter().copied()));
-        }
-        self.end_evidence(tenant, actor, which).await.map(drop)
     }
 
     /// Xoá các dòng chứng cứ khớp `which`, mỗi dòng một event, rồi xoá nội dung. Trả số dòng đã xoá.
@@ -625,17 +628,31 @@ pub(crate) async fn merge(receiving: &TenantTx, came: &[EvidenceRow]) -> Result<
         .filter(FileRow::ID.is_in(here.iter().map(|row| row.file_id)))
         .all()
         .await?;
-    for file in files.iter().filter(|file| decided(&file.scan_status)) {
+    for file in &files {
         if here.iter().any(|row| row.file_id == file.id && row.scan_status != file.scan_status) {
-            record_scan(receiving, file.id, &file.scan_status).await?;
+            catch_up(receiving, file.id, &file.scan_status).await?;
         }
     }
     Ok(())
 }
 
-/// Máy quét đã nói về nội dung: sạch hay nhiễm.
-fn decided(status: &str) -> bool {
-    status == SCAN_CLEAN || status == SCAN_INFECTED
+/// Chứng cứ của file `file` nhận kết quả `status` mà lần ghi của máy quét không tới được. Kết quả này có thể cũ hơn của chứng
+/// cứ (mỗi khách quét một lần), nên sạch không xoá nhiễm: chỉ một lần quét lại thật làm việc đó ([`record_scan`]).
+async fn catch_up(transaction: &TenantTx, file: Uuid, status: &str) -> Result<(), Error> {
+    if status == SCAN_INFECTED {
+        return record_scan(transaction, file, status).await;
+    }
+    if status != SCAN_CLEAN {
+        return Ok(());
+    }
+    transaction
+        .update::<EvidenceRow>()
+        .set(EvidenceRow::SCAN_STATUS, status.to_owned())
+        .filter(EvidenceRow::FILE_ID.eq(file))
+        .filter(EvidenceRow::SCAN_STATUS.is_in([SCAN_PENDING.to_owned(), SCAN_FAILED.to_owned()]))
+        .exec()
+        .await
+        .map(drop)
 }
 
 /// Tài khoản `user_id` bị xoá: xoá chứng cứ của mọi bản ghi mang chính ID người đó, như liên kết tới chúng

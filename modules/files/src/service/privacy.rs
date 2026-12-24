@@ -364,8 +364,8 @@ async fn forget_user_marks(
         let writing = Writing { transaction: &transaction, tenant, outbox, actor: Actor::system() };
         settle(&writing, links, Cause::AccountDeleted, true).await?;
     }
-    let writing = Writing { transaction: &transaction, tenant, outbox, actor: Actor::system() };
-    crate::takedown::withhold_hidden(&writing, &held).await?;
+    // Ảnh các bản ghi khác đang mượn thành của chúng.
+    crate::attachments::trash_unowned(&transaction, tenant, outbox, &held).await?;
     // File (của người khác, đã bỏ dấu chủ) chỉ còn gắn vào bản ghi của người này: không ai giữ nữa — vào thùng rác.
     crate::attachments::trash_unowned(&transaction, tenant, outbox, &linked).await?;
     transaction.commit().await
@@ -424,7 +424,7 @@ async fn claim_erasable(
         lost.retain(|link| kept.contains(&link.file_id));
         let writing = Writing { transaction: &transaction, tenant, outbox, actor: Actor::system() };
         settle(&writing, &lost, Cause::AccountDeleted, true).await?;
-        crate::takedown::withhold_hidden(&writing, &kept).await?;
+        crate::attachments::trash_unowned(&transaction, tenant, outbox, &kept).await?;
     }
     if !erasable.is_empty() {
         transaction
@@ -444,7 +444,7 @@ async fn claim_erasable(
 
 /// File là dữ liệu về người bị xoá `user_id` khi nó vừa mất liên kết `lost` tới bản ghi mang ID họ và chính họ tải lên, hay
 /// bản ghi đó được GIAO file (ảnh chân dung do nhân sự tải lên). Bản ghi chỉ MƯỢN nó lúc nó công khai
-/// (`AttachmentRow::borrowed_from`) không giữ nó lại và không để nó công khai tiếp: không còn bản ghi nào được giao file thì
+/// (`AttachmentRow::is_borrowed`) không giữ nó lại và không để nó công khai tiếp: không còn bản ghi nào được giao file thì
 /// gỡ luôn các liên kết mượn, thêm vào `lost`. Ảnh của người khác mà bản ghi về họ cũng chỉ mượn (ảnh mặc định dùng chung)
 /// thì không phải dữ liệu về họ: để yên. `files`: các dòng file đã khoá trong transaction.
 async fn drop_loans(
@@ -457,7 +457,7 @@ async fn drop_loans(
         .iter()
         .filter(|file| {
             lost.iter().any(|link| {
-                link.file_id == file.id && (file.owner_id == user_id || !link.borrowed_from(file))
+                link.file_id == file.id && (file.owner_id == user_id || !link.is_borrowed())
             })
         })
         .collect();
@@ -465,7 +465,7 @@ async fn drop_loans(
     let links = crate::takedown::links_of(writing.transaction, &ids).await?;
     for file in about {
         let links = links.get(&file.id).map(Vec::as_slice).unwrap_or_default();
-        if links.is_empty() || !links.iter().all(|link| link.borrowed_from(file)) {
+        if links.is_empty() || !links.iter().all(|link| link.is_borrowed()) {
             continue;
         }
         writing
@@ -511,5 +511,5 @@ async fn disown(transaction: &autoxide_kernel::db::TenantTx, ids: &[Uuid]) -> Re
         .filter(FileRow::ID.is_in(ids.iter().copied()))
         .exec()
         .await?;
-    crate::attachments::hand_over(transaction, ids).await
+    Ok(())
 }

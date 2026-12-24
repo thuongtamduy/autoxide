@@ -305,13 +305,11 @@ impl FileService {
             let held = transaction
                 .find::<AttachmentRow>()
                 .filter(AttachmentRow::FILE_ID.eq(id))
+                // Bản ghi chỉ mượn không giữ file: cả bản chép của file mà người tải lên đã rút lại (`relocation.rs`).
+                .filter(AttachmentRow::BORROWED.is_null())
                 .exists()
                 .await?;
-            // Quá hạn giữ, chỉ chờ job dọn: cả bản chép của file mà người tải lên đã rút lại (`relocation.rs`).
-            let expired = file
-                .deleted_at
-                .is_some_and(|since| since + self.trash.retention() < Timestamp::now());
-            if !held || expired {
+            if !held {
                 transaction.rollback().await?;
                 return Err(file_unowned(id));
             }

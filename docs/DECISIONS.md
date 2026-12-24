@@ -2892,10 +2892,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   - Xoá tài khoản người tải lên: file còn công khai thì ở lại, thành của các bản ghi đang mượn (hết mượn; mọi
     bản ghi ấy đang ẩn thì file bị giữ lại). File của họ, hay được giao cho bản ghi mang ID họ (ảnh chân dung), là dữ liệu về
     họ: bản ghi mượn không giữ nó, không để nó công khai tiếp. Ảnh của người khác mà bản ghi về họ chỉ mượn thì để yên.
+  - File không còn người tải lên lẫn bản ghi nào được giao thì các bản ghi đang mượn thành được giao; file đã thôi công khai
+    thì vào thùng rác.
   - Tách khách: nhánh chỉ mượn thì được chép một bản, khách nguồn giữ bản của người tải lên (`TablePolicy::HeldBy`, cột
-    `lent`; hạng thử nghiệm). Người tải lên không sang nên ở khách mới file là của bài; dấu mượn vẫn ở lại trên liên kết, gộp
-    về nơi còn người tải lên thì lại chỉ là mượn, dấu "phải giữ" đặt trong lúc đó mất. File người tải lên đã rút lại thì bản
-    chép vào thùng rác như đã quá hạn, không tên, không khôi phục được.
+    `lent`; hạng thử nghiệm). Người tải lên không sang nên ở khách mới bài được giao bản chép; cột `lent_elsewhere` nhớ để
+    gộp về nơi còn người tải lên thì lại chỉ là mượn, dấu "phải giữ" đặt trong lúc đó mất. File người tải lên đã rút lại thì
+    bản chép vào thùng rác như đã quá hạn, không tên, không khôi phục được, không giữ làm chứng cứ được.
   Giới hạn: bản ghi được giao file bị xoá trong lúc bản ghi mượn còn hiện thì file ở lại; bản ghi mượn xoá sau đó không đóng
   nó — module làm yêu cầu xoá dữ liệu cá nhân thì nêu đích danh file trong `hide`.
 - **File phải giữ và chứng cứ là hai cơ chế, cùng nằm ở `api::RecordFiles`** (24/12/2026, do AI chọn, theo yêu cầu của module

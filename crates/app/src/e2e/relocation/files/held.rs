@@ -110,10 +110,15 @@ async fn a_borrowed_file_its_uploader_took_back_stays_theirs() {
 
         site.split().await;
         assert_eq!(site.held("a-north", going).await, contents(&["during", "ordered"]));
-        let request = site.app.post(&format!("/api/v1/files/{before}/restore"));
-        let answer =
-            request.token("owner").header("autoxide-tenant", "a-north").send().await.unwrap();
-        assert_eq!(answer.json()["code"], json!("files.file_unowned"), "{}", answer.text());
+        // Bản chép của file đã rút lại: không ai ở khách mới đọc được, kể cả giữ làm chứng cứ.
+        let north = site.tenant("a-north").await;
+        let boss = Principal::with_all_permissions(Uuid::now_v7()).in_tenant(north.id());
+        let library = site.app.api::<dyn autoxide_files::api::Files>().unwrap();
+        assert!(library.find(&north, &boss, before).await.is_err());
+        let only = [before];
+        let held =
+            files.hold_evidence(&north, Actor::system(), going, Which::Only(&only), going, None);
+        assert_eq!(held.await.unwrap().not_held, [before]);
         // Ở khách nguồn: lệnh ẩn đã đi, file thôi công khai hẳn nhưng người tải lên công khai lại được.
         assert!(!site.public_at("a", ordered).await);
         site.publish(ordered).await;
@@ -124,6 +129,32 @@ async fn a_borrowed_file_its_uploader_took_back_stays_theirs() {
         let request = site.app.get(&format!("/api/v1/files/{during}"));
         assert_eq!(site.send(request).await.status_code(), 404);
         assert_eq!(delete(&site, "a", before).await, None);
+    })
+    .await
+    .unwrap();
+}
+
+/// Tách hai lần: ảnh bài mượn thành của bài ở khách mới, nên lần sau nó đi hẳn cùng bài và địa chỉ khách ở giữa cấp vẫn mở.
+#[tokio::test]
+async fn a_borrowed_file_moves_on_with_its_record() {
+    TestDatabase::run(async |test| {
+        let site = Site::new(test).await;
+        let unit = unit(&site.app, site.north, "Shop").await;
+        let small = post(&site.tenant("a").await, unit).await;
+        let file = site.file("lent", &[]).await;
+        let first = site.publish(file).await;
+        borrow(&site, file, &small).await;
+        site.split().await;
+        let library = site.app.api::<dyn autoxide_files::api::Files>().unwrap();
+        let north = site.tenant("a-north").await;
+        let second = library.public_files(&north, &[file]).await.unwrap()[&file].url.clone();
+        site.split_off("a-north", unit, "a-shop", "third").await;
+        assert_eq!(site.held("a-shop", &small).await, contents(&["lent"]));
+        assert!(!site.public_at("a-north", file).await);
+        for address in [first, second] {
+            assert_eq!(site.open(&address).await, Ok("lent".to_owned()));
+        }
+        assert!(site.public_at("a", file).await && site.public_at("a-shop", file).await);
     })
     .await
     .unwrap();

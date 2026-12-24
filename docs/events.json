@@ -7243,6 +7243,104 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "A module holds a copy of a file as evidence for a record (`record`), until `until` or until it releases it; only that module reads it, even once the file is deleted.",
+      "hashed": [],
+      "module": "files",
+      "name": "files.evidence_held",
+      "payload": {
+        "$defs": {
+          "EvidenceSnapshot": {
+            "description": "Payload of `files.evidence_held` and `files.evidence_released`.",
+            "properties": {
+              "file_id": {
+                "description": "The file the evidence is a copy of; it may be deleted since.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "record": {
+                "description": "The record the evidence is held for, `<module>.<kind>:<id>`.",
+                "example": "blog.case:0190a5b2-0000-7000-8000-000000000001",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "until": {
+                "description": "When it is deleted; absent: when the module releases it.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "file_id",
+              "record"
+            ],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/EvidenceSnapshot",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `files.evidence_held`.",
+        "title": "EvidenceHeld"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A copy of a file held as evidence for a record (`record`) was deleted: the module released it, or its date passed.",
+      "hashed": [],
+      "module": "files",
+      "name": "files.evidence_released",
+      "payload": {
+        "$defs": {
+          "EvidenceSnapshot": {
+            "description": "Payload of `files.evidence_held` and `files.evidence_released`.",
+            "properties": {
+              "file_id": {
+                "description": "The file the evidence is a copy of; it may be deleted since.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "record": {
+                "description": "The record the evidence is held for, `<module>.<kind>:<id>`.",
+                "example": "blog.case:0190a5b2-0000-7000-8000-000000000001",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "until": {
+                "description": "When it is deleted; absent: when the module releases it.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "file_id",
+              "record"
+            ],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/EvidenceSnapshot",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `files.evidence_released`.",
+        "title": "EvidenceReleased"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "A file was attached to a record of another module (`record`, `<module>.<kind>:<id>`).",
       "hashed": [],
       "module": "files",
@@ -7250,7 +7348,7 @@
       "payload": {
         "$defs": {
           "AttachmentSnapshot": {
-            "description": "Payload of `files.file_attached` and `files.file_detached`.",
+            "description": "Payload of `files.file_attached`, `files.file_detached`, `files.file_kept` and `files.file_unkept`.",
             "properties": {
               "file_id": {
                 "format": "uuid",
@@ -7394,7 +7492,7 @@
       "payload": {
         "$defs": {
           "AttachmentSnapshot": {
-            "description": "Payload of `files.file_attached` and `files.file_detached`.",
+            "description": "Payload of `files.file_attached`, `files.file_detached`, `files.file_kept` and `files.file_unkept`.",
             "properties": {
               "file_id": {
                 "format": "uuid",
@@ -7542,6 +7640,46 @@
         ],
         "title": "FileInfected",
         "type": "object"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A record (`record`) of a module must keep a file: nobody can delete it until the module lets it go.",
+      "hashed": [],
+      "module": "files",
+      "name": "files.file_kept",
+      "payload": {
+        "$defs": {
+          "AttachmentSnapshot": {
+            "description": "Payload of `files.file_attached`, `files.file_detached`, `files.file_kept` and `files.file_unkept`.",
+            "properties": {
+              "file_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "record": {
+                "description": "The record, `<module>.<kind>:<id>`.",
+                "example": "orders.order:0190a5b2-0000-7000-8000-000000000001",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              }
+            },
+            "required": [
+              "file_id",
+              "record"
+            ],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/AttachmentSnapshot",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `files.file_kept`.",
+        "title": "FileKept"
       },
       "recipient": false,
       "scope": "tenant",
@@ -7871,6 +8009,46 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "Payload of `files.file_shown`.",
         "title": "FileShown"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A record (`record`) no longer needs to keep a file: it can be deleted again unless another record must keep it.",
+      "hashed": [],
+      "module": "files",
+      "name": "files.file_unkept",
+      "payload": {
+        "$defs": {
+          "AttachmentSnapshot": {
+            "description": "Payload of `files.file_attached`, `files.file_detached`, `files.file_kept` and `files.file_unkept`.",
+            "properties": {
+              "file_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "record": {
+                "description": "The record, `<module>.<kind>:<id>`.",
+                "example": "orders.order:0190a5b2-0000-7000-8000-000000000001",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              }
+            },
+            "required": [
+              "file_id",
+              "record"
+            ],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/AttachmentSnapshot",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `files.file_unkept`.",
+        "title": "FileUnkept"
       },
       "recipient": false,
       "scope": "tenant",

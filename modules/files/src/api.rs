@@ -25,14 +25,13 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::module::Later;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::stream::ByteStream;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
-
-use crate::service::FileService;
 
 /// Information about an uploaded file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -323,7 +322,11 @@ impl std::fmt::Display for RecordKey {
 ///   hidden or deleted. But hiding, withdrawing or detaching the borrowing record does not close the file
 ///   ([`Stopped::still_public`]); naming it in [`RecordFiles::hide`] does, for an order that covers the picture itself.
 /// - Still public when its uploader's account is deleted, it is kept and belongs to the records that use it, borrowed no
-///   more. Not public by then, or also attached to a record of that person (a portrait), it is deleted like their other files.
+///   more: from then on it is hidden when all of them are. Not public by then, or also attached to a record of that person
+///   (a portrait), it is deleted like their other files.
+/// - A file someone else uploaded and attached, not borrowed, to a record of the deleted person counts as about them:
+///   records that borrow it lose it, and it stops being public. Do not attach a shared picture, such as a default portrait,
+///   to each person's record.
 /// - Attached again by someone who may view it, it is borrowed no more.
 ///
 /// Lifecycle:
@@ -561,14 +564,53 @@ pub struct RecordFiles {
     pub(super) files: Later<RunningFiles>,
 }
 
-// Service của `files`, `files` công bố cho `RecordFiles` dựng ở module khác. Kiểu riêng tư: ngoài crate không gọi tên được,
-// nên không ai dùng service hay ghi event của `files` bằng đường này.
-pub(super) struct RunningFiles(pub(super) Arc<FileService>);
+// Phần đang chạy của `files`, `files` công bố cho `RecordFiles` dựng ở module khác. Kiểu riêng tư: ngoài crate không gọi tên
+// được, nên không ai ghi event hay lấy chứng cứ của `files` bằng đường này.
+pub(super) struct RunningFiles {
+    pub(super) outbox: Outbox,
+    pub(super) evidence: Arc<dyn EvidenceStore>,
+}
 
 impl std::fmt::Debug for RunningFiles {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str("RunningFiles")
     }
+}
+
+// Việc của `files` với chứng cứ (`evidence.rs`), sau khi `RecordFiles` đã kiểm bản ghi thuộc module gọi. Trait chứ không phải
+// kiểu service: `api` không trỏ vào phần bên trong của crate.
+#[autoxide_kernel::async_trait]
+pub(super) trait EvidenceStore: Send + Sync {
+    async fn hold(
+        &self,
+        tenant: &TenantContext,
+        actor: Actor,
+        (record, files): (&RecordKey, Which<'_>),
+        case: &RecordKey,
+        until: Option<Timestamp>,
+    ) -> Result<Held, Error>;
+
+    async fn list(
+        &self,
+        tenant: &TenantContext,
+        case: &RecordKey,
+        page: &PageRequest,
+    ) -> Result<Page<Evidence>, Error>;
+
+    async fn open(
+        &self,
+        tenant: &TenantContext,
+        case: &RecordKey,
+        file_id: Uuid,
+    ) -> Result<OpenedFile, Error>;
+
+    async fn release(
+        &self,
+        tenant: &TenantContext,
+        actor: Actor,
+        case: &RecordKey,
+        files: Which<'_>,
+    ) -> Result<(), Error>;
 }
 
 /// A virus scanner that another module plugs into `files`.

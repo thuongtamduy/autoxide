@@ -33,7 +33,7 @@ pub(crate) fn uploader() -> Principal {
 
 /// Tay nắm của module `module`, như dựng từ context của nó khi `files` đang chạy.
 pub(crate) fn owned_by(files: &Arc<FileService>, module: &'static str) -> RecordFiles {
-    let running = RunningFiles(files.clone());
+    let running = RunningFiles { outbox: files.outbox.clone(), evidence: files.clone() };
     RecordFiles { module, files: Later::ready(Some(Arc::new(running))) }
 }
 

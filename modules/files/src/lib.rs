@@ -307,7 +307,10 @@ impl Module for FilesModule {
             import_source::ImportSource(service.clone()),
         ))?;
         // Cho `api::RecordFiles` module khác dựng từ context của nó (kiểu riêng tư, chỉ crate này gọi tên được).
-        context.provide::<api::RunningFiles>(Arc::new(api::RunningFiles(service.clone())))?;
+        context.provide::<api::RunningFiles>(Arc::new(api::RunningFiles {
+            outbox: service.outbox.clone(),
+            evidence: service.clone(),
+        }))?;
         context.provide::<dyn api::Attachments>(service.clone())?;
         context.provide::<dyn api::Files>(service)?;
         // Nơi lưu riêng của placement mở bằng cùng cài đặt.

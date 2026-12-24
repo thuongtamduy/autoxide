@@ -243,29 +243,32 @@ pub(crate) struct AttachmentRow {
     pub hidden: Option<String>,
     /// Module chủ cần file này (`keep.rs`): còn liên kết thì không ai xoá được file. `None` là "không".
     pub kept: Option<bool>,
-    /// Gắn được chỉ vì file đang công khai, người gắn không có quyền xem file (xem [`Self::borrowed_from`]). `None` là
+    /// Gắn được chỉ vì file đang công khai, người gắn không có quyền xem file (xem [`Self::is_borrowed`]). `None` là
     /// "không".
     pub borrowed: Option<bool>,
+    /// Lượt tách đưa bản ghi sang khách này mà không có người tải lên, nên nó được giao bản chép của file; ở khách cũ nó chỉ
+    /// mượn. Gộp về nơi file còn người tải lên thì lại là mượn (`relocation.rs`). `None` là "không".
+    pub lent_elsewhere: Option<bool>,
 }
 
 impl AttachmentRow {
-    /// Liên kết này chỉ MƯỢN `file` của người tải lên: bản ghi đọc được file chừng nào nó còn công khai, không giữ được file
-    /// khi người đó xoá, và số phận của bản ghi không đóng / mở file. Tài khoản người tải đã xoá mà file được giữ
-    /// ([`NO_OWNER`]) thì không còn ai để mượn: các bản ghi là chủ file, liên kết như mọi liên kết khác.
-    pub(crate) fn borrowed_from(&self, file: &FileRow) -> bool {
-        self.borrowed == Some(true) && file.owner_id != NO_OWNER
+    /// Liên kết này chỉ MƯỢN file: của người tải lên, hay của bản ghi được giao nó khi không còn người tải lên. Bản ghi đọc
+    /// được file chừng nào nó còn công khai, không giữ được file khi chủ xoá, và số phận của bản ghi không đóng / mở file.
+    /// File không còn chủ lẫn bản ghi nào được giao thì các bản ghi đang mượn thành được giao (`attachments::settle_unowned`).
+    pub(crate) fn is_borrowed(&self) -> bool {
+        self.borrowed == Some(true)
     }
 
     /// Bản ghi đọc được nội dung `file` qua liên kết này, và giữ được nó khi tài khoản người tải lên bị xoá. File mượn: chỉ khi ai cũng tải được nó (chủ file thôi công khai,
     /// hay một bản ghi khác đang giữ nó lại, thì thôi).
     pub(crate) fn reads(&self, file: &FileRow) -> bool {
-        !self.borrowed_from(file) || (file.published_at.is_some() && file.withheld_at.is_none())
+        !self.is_borrowed() || (file.published_at.is_some() && file.withheld_at.is_none())
     }
 
     /// Chủ `file` chưa rút nó lại: file mượn còn dấu công khai, dù một bản ghi đang giữ nó khỏi mắt người lạ. Đủ để giữ làm
     /// chứng cứ và để bản chép sang khách mới khi tách thuộc về bản ghi.
     pub(crate) fn still_lent(&self, file: &FileRow) -> bool {
-        !self.borrowed_from(file) || file.published_at.is_some()
+        !self.is_borrowed() || file.published_at.is_some()
     }
 }
 

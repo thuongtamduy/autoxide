@@ -20,7 +20,7 @@ async fn check_rule(fx: &Fixture, label: &str) {
             .iter()
             .filter(|link| link.file_id == file.id)
             .filter(|link| {
-                !(link.borrowed_from(&file)
+                !(link.is_borrowed()
                     && link.hidden.as_deref() == Some(crate::entity::HIDDEN_WITH_RECORD))
             })
             .collect();

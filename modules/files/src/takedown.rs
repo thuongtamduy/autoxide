@@ -17,7 +17,7 @@
 //!    đích danh file — lúc đó file chờ bản ghi ấy mở lại.
 //! 4. Chỉ `show` mở: khi không bản ghi nào còn ẩn file, hay khi bản ghi vừa mở lại đã giữ file từ trước lúc bị giữ lại
 //!    và không chỗ nào còn nêu đích danh nó.
-//! 5. Bản ghi chỉ MƯỢN file (gắn được vì file đang công khai, `AttachmentRow::borrowed_from`) là một người dùng của file,
+//! 5. Bản ghi chỉ MƯỢN file (gắn được vì file đang công khai, `AttachmentRow::is_borrowed`) là một người dùng của file,
 //!    không phải người được giao file: đang hiện thì giữ cho file khỏi bị đóng vì bản ghi khác; còn ẩn cùng bản ghi, gỡ hay
 //!    xoá thì với file coi như không có liên kết ([`acting`]) — không ai đóng hay giữ lại ảnh của người khác bằng bài của
 //!    mình. Hiện lại thì theo luật 4 như mọi bản ghi: chỉ mở file còn dấu công khai của chủ, không vượt lệnh nêu đích danh. Nêu đích danh trong `hide` (lệnh gỡ của module chủ) thì vẫn đóng được.
@@ -81,7 +81,7 @@ impl RecordFiles {
         if !self.ready(tenant, record, running.is_some()).await? {
             return Ok(Stopped { not_attached: named(files), ..Stopped::default() });
         }
-        let outbox = running.as_ref().map(|files| &files.0.outbox);
+        let outbox = running.as_ref().map(|files| &files.outbox);
         withdraw(tenant, outbox, actor, record, files).await
     }
 
@@ -101,7 +101,7 @@ impl RecordFiles {
         if !self.ready(tenant, record, running.is_some()).await? {
             return Ok(Stopped { not_attached: named(files), ..Stopped::default() });
         }
-        let outbox = running.as_ref().map(|files| &files.0.outbox);
+        let outbox = running.as_ref().map(|files| &files.outbox);
         hide(tenant, outbox, actor, record, files).await
     }
 
@@ -118,7 +118,7 @@ impl RecordFiles {
         if !self.ready(tenant, record, running.is_some()).await? {
             return Ok(Shown { not_attached: named(files), ..Shown::default() });
         }
-        let outbox = running.as_ref().map(|files| &files.0.outbox);
+        let outbox = running.as_ref().map(|files| &files.outbox);
         show(tenant, outbox, actor, record, files).await
     }
 
@@ -225,7 +225,7 @@ async fn hide(
         let used_elsewhere =
             links.iter().any(|link| link.record != own.record && link.hidden.is_none());
         // Mọi bản ghi đều chỉ mượn: file là của người tải lên, bản ghi bị ẩn không đóng nó.
-        let lent = links.iter().all(|link| link.borrowed_from(file));
+        let lent = links.iter().all(|link| link.is_borrowed());
         let hold = file.withheld_at.is_none() && (named || !(used_elsewhere || lent));
         if open_to_all(file, &shared) {
             let list = if hold { &mut stopped.stopped } else { &mut stopped.still_public };
@@ -279,7 +279,7 @@ async fn show(
             continue;
         }
         marked.push(file.id);
-        let others: Vec<&AttachmentRow> = acting(file, links)
+        let others: Vec<&AttachmentRow> = acting(links)
             .filter(|link| link.record != own.record && link.hidden.is_some())
             .collect();
         let release = file.withheld_at.is_some_and(|since| {
@@ -334,8 +334,8 @@ pub(crate) async fn settle(
             writing.record(file.id, &event).await?;
         }
         // Chỉ mất liên kết mượn thì file về lại đúng như trước khi được mượn: của người tải lên, vẫn mở.
-        let handed = lost.iter().any(|link| link.file_id == file.id && !link.borrowed_from(file));
-        let unheld = file.withheld_at.is_none() && handed && acting(file, links).next().is_none();
+        let handed = lost.iter().any(|link| link.file_id == file.id && !link.is_borrowed());
+        let unheld = file.withheld_at.is_none() && handed && acting(links).next().is_none();
         let close = after.close || (unheld && close_unheld);
         if close {
             close_file(writing, file, cause, shared.contains(&file.id)).await?;
@@ -349,23 +349,6 @@ pub(crate) async fn settle(
     set_withheld(writing.transaction, &released, None).await?;
     set_withheld(writing.transaction, &withheld, Some(hold_from(&holders))).await?;
     Ok(stopped)
-}
-
-/// Các file `ids` vừa mất chủ (tài khoản người tải lên bị xoá) nên thuộc về bản ghi giữ chúng: file mà mọi bản ghi ấy đang ẩn
-/// thì bị giữ lại, như khi bản ghi để hiện cuối cùng mất đi. Trước đó nó mở chỉ vì là của người tải lên.
-pub(crate) async fn withhold_hidden(writing: &Writing<'_>, ids: &[Uuid]) -> Result<(), Error> {
-    let rows = lock(writing.transaction, ids).await?;
-    let holders = links_of(writing.transaction, ids).await?;
-    let mut withheld = Vec::new();
-    for file in &rows {
-        let links = holders.get(&file.id).map(Vec::as_slice).unwrap_or_default();
-        if let Some(link) = after_loss(file, links, &[]).withhold {
-            withheld.push(file.id);
-            let event = events::FileHidden(hidden_snapshot(file.id, &link.record, true));
-            writing.record(file.id, &event).await?;
-        }
-    }
-    set_withheld(writing.transaction, &withheld, Some(hold_from(&holders))).await
 }
 
 /// Việc phải làm với một file sau khi mất vài liên kết (luật 3 ở đầu file).
@@ -385,16 +368,14 @@ pub(crate) fn after_loss<'a>(
     links: &'a [AttachmentRow],
     lost: &[AttachmentRow],
 ) -> After<'a> {
-    let used = acting(file, links).any(|link| link.hidden.is_none());
-    let hiding: Vec<&AttachmentRow> =
-        acting(file, links).filter(|link| link.hidden.is_some()).collect();
+    let used = acting(links).any(|link| link.hidden.is_none());
+    let hiding: Vec<&AttachmentRow> = acting(links).filter(|link| link.hidden.is_some()).collect();
     let Some(since) = file.withheld_at else {
         // Bản ghi để hiện cuối cùng vừa mất, chỉ còn bản ghi đang ẩn: giữ lại tới khi nó mở.
         let withhold = hiding.first().filter(|_| !used).copied();
         return After { withhold, ..After::default() };
     };
-    let mut lifted =
-        acting(file, lost).filter(|link| link.file_id == file.id && link.hidden.is_some());
+    let mut lifted = acting(lost).filter(|link| link.file_id == file.id && link.hidden.is_some());
     let lifted_by_name = lifted.clone().any(by_name);
     After {
         withhold: None,
@@ -428,19 +409,14 @@ async fn close_file(
     Ok(())
 }
 
-/// Các liên kết trong `links` có tiếng nói về việc `file` mở hay đóng (luật 5): mọi liên kết, trừ liên kết mượn đang ẩn
+/// Các liên kết trong `links` có tiếng nói về việc file mở hay đóng (luật 5): mọi liên kết, trừ liên kết mượn đang ẩn
 /// cùng cả bản ghi của nó.
 pub(crate) fn acting<'a>(
-    file: &FileRow,
     links: &'a [AttachmentRow],
 ) -> impl Iterator<Item = &'a AttachmentRow> + Clone {
-    // Lọc bằng giá trị đã tính, không mượn `file`: iterator trả về chỉ sống theo `links`.
-    let owned = file.owner_id != crate::entity::NO_OWNER;
-    links.iter().filter(move |link| {
-        !(owned
-            && link.borrowed == Some(true)
-            && link.hidden.as_deref() == Some(HIDDEN_WITH_RECORD))
-    })
+    links
+        .iter()
+        .filter(|link| !(link.is_borrowed() && link.hidden.as_deref() == Some(HIDDEN_WITH_RECORD)))
 }
 
 pub(crate) fn by_name(link: &AttachmentRow) -> bool {
@@ -572,7 +548,11 @@ fn open_to_all(file: &FileRow, shared: &HashSet<Uuid>) -> bool {
     file.withheld_at.is_none() && marked_open(file, shared)
 }
 
-fn hidden_snapshot(file_id: Uuid, record: &str, withheld: bool) -> events::HiddenSnapshot {
+pub(crate) fn hidden_snapshot(
+    file_id: Uuid,
+    record: &str,
+    withheld: bool,
+) -> events::HiddenSnapshot {
     events::HiddenSnapshot { file_id, record: record.to_owned(), withheld }
 }
 

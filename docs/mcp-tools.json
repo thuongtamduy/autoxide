@@ -14884,7 +14884,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Move a file to the trash; restore it with `restore_file` until the daily purge deletes it for good (30 days by default). Same access as `get_file`.",
+      "description": "Move a file to the trash; restore it with `restore_file` until the daily purge deletes it for good (30 days by default). Refused with `files.file_kept` while a record must keep the file. Same access as `get_file`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A file to act on.",
@@ -16857,7 +16857,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Delete a file in the trash for good, with its content; it cannot be restored. Same access as `get_file`.",
+      "description": "Delete a file in the trash for good, with its content; it cannot be restored. Refused with `files.file_kept` while a record must keep the file. Same access as `get_file`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A file to act on.",

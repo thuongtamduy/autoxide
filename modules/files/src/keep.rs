@@ -12,7 +12,7 @@
 //! - Tách / gộp khách: dấu đi cùng liên kết, file đi (hay được chép) theo; gộp hai bản thì dấu của bên nào cũng còn.
 //! - Ẩn / thôi công khai / cách ly virus không xoá file: không liên quan.
 //!
-//! File chỉ MƯỢN (`AttachmentRow::borrowed_from`) thì không đánh dấu được: không ai giữ mãi file của người khác bằng cách
+//! File chỉ MƯỢN (`AttachmentRow::is_borrowed`) thì không đánh dấu được: không ai giữ mãi file của người khác bằng cách
 //! gắn nó lúc nó đang công khai.
 
 use std::collections::{BTreeSet, HashSet};
@@ -47,7 +47,7 @@ impl RecordFiles {
         if !self.ready(tenant, record, running.is_some()).await? {
             return Ok(Kept { not_attached: named(files), ..Kept::default() });
         }
-        let outbox = running.as_ref().map(|files| &files.0.outbox);
+        let outbox = running.as_ref().map(|files| &files.outbox);
         keep(tenant, outbox, actor, record, files).await
     }
 
@@ -64,7 +64,7 @@ impl RecordFiles {
         if !self.ready(tenant, record, running.is_some()).await? {
             return Ok(());
         }
-        let outbox = running.as_ref().map(|files| &files.0.outbox);
+        let outbox = running.as_ref().map(|files| &files.outbox);
         unkeep(tenant, outbox, actor, record, files).await
     }
 }
@@ -91,7 +91,7 @@ async fn keep(
         linked.push(file.id);
         if own.kept == Some(true) {
             kept.kept.push(file.id);
-        } else if own.borrowed_from(file) {
+        } else if own.is_borrowed() {
             kept.borrowed.push(file.id);
         } else if file.deleted_at.is_some() {
             kept.in_trash.push(file.id);
