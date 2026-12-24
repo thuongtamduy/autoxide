@@ -6008,6 +6008,12 @@
                 "example": "https://example.com/hooks/autoxide",
                 "type": "string",
                 "x-autoxide-untrusted": true
+              },
+              "version": {
+                "description": "Version of the endpoint (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`\n(MCP tools) or `If-Match` (REST) when changing or deleting the endpoint.",
+                "example": "1795000000000000",
+                "type": "string",
+                "x-autoxide-untrusted": true
               }
             },
             "required": [
@@ -6017,7 +6023,8 @@
               "events",
               "header_names",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -8364,6 +8371,12 @@
               "updated_at": {
                 "format": "date-time",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the draft (it changes with every save): the `ETag` of the REST responses. Send it back as `version`\n(MCP tool) or `If-Match` (REST) when throwing the draft away.",
+                "example": "1795000000000000",
+                "type": "string",
+                "x-autoxide-untrusted": true
               }
             },
             "required": [
@@ -8373,7 +8386,8 @@
               "subject",
               "body_text",
               "short",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -8473,6 +8487,15 @@
               "live": {
                 "description": "This version is the one in use.",
                 "type": "boolean"
+              },
+              "live_etag": {
+                "description": "With `live`: the `ETag` to send in `If-Match` when you stop using it (`DELETE …/published`); it changes each time\na version is published or used again. `null` on the other versions.",
+                "example": "\"1795000000000000\"",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
               },
               "locale": {
                 "type": "string",
@@ -13881,6 +13904,12 @@
             "example": "https://example.com/hooks/autoxide",
             "type": "string",
             "x-autoxide-untrusted": true
+          },
+          "version": {
+            "description": "Version of the endpoint (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`\n(MCP tools) or `If-Match` (REST) when changing or deleting the endpoint.",
+            "example": "1795000000000000",
+            "type": "string",
+            "x-autoxide-untrusted": true
           }
         },
         "required": [
@@ -13890,7 +13919,8 @@
           "events",
           "header_names",
           "created_at",
-          "updated_at"
+          "updated_at",
+          "version"
         ],
         "type": "object"
       },
@@ -18966,6 +18996,12 @@
           "updated_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "version": {
+            "description": "Version of the draft (it changes with every save): the `ETag` of the REST responses. Send it back as `version`\n(MCP tool) or `If-Match` (REST) when throwing the draft away.",
+            "example": "1795000000000000",
+            "type": "string",
+            "x-autoxide-untrusted": true
           }
         },
         "required": [
@@ -18975,7 +19011,8 @@
           "subject",
           "body_text",
           "short",
-          "updated_at"
+          "updated_at",
+          "version"
         ],
         "type": "object"
       },
@@ -19172,6 +19209,15 @@
           "live": {
             "description": "This version is the one in use.",
             "type": "boolean"
+          },
+          "live_etag": {
+            "description": "With `live`: the `ETag` to send in `If-Match` when you stop using it (`DELETE …/published`); it changes each time\na version is published or used again. `null` on the other versions.",
+            "example": "\"1795000000000000\"",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
           },
           "locale": {
             "type": "string",
@@ -21928,6 +21974,12 @@
                   "example": "https://example.com/hooks/autoxide",
                   "type": "string",
                   "x-autoxide-untrusted": true
+                },
+                "version": {
+                  "description": "Version of the endpoint (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`\n(MCP tools) or `If-Match` (REST) when changing or deleting the endpoint.",
+                  "example": "1795000000000000",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
                 }
               },
               "required": [
@@ -21937,7 +21989,8 @@
                 "events",
                 "header_names",
                 "created_at",
-                "updated_at"
+                "updated_at",
+                "version"
               ],
               "type": "object"
             },
@@ -24549,6 +24602,15 @@
                 "live": {
                   "description": "This version is the one in use.",
                   "type": "boolean"
+                },
+                "live_etag": {
+                  "description": "With `live`: the `ETag` to send in `If-Match` when you stop using it (`DELETE …/published`); it changes each time\na version is published or used again. `null` on the other versions.",
+                  "example": "\"1795000000000000\"",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
                 },
                 "locale": {
                   "type": "string",
@@ -74844,7 +74906,7 @@
     },
     "/api/v1/mail/bounces/suppress": {
       "post": {
-        "description": "Requires `mail.bounces.manage`. New mail to the address is not sent (each skipped mail is\ncounted on the record), until the address is released (`POST /bounces/{id}/release`). Use it\nwhen the owner of an address asks for no more mail from this tenant. Suppressing an address that\nis already suppressed changes nothing and keeps its reason.",
+        "description": "Requires `mail.bounces.manage`. New mail to the address is not sent (each skipped mail is\ncounted on the record), until the address is released (`POST /bounces/{id}/release`). Use it\nwhen the owner of an address asks for no more mail from this tenant. An address suppressed for bounces gets the reason\n`manual` (it is then kept suppressed until released); one suppressed by hand or after a complaint does not change.",
         "operationId": "mail_suppress_mail_address",
         "parameters": [
           {
@@ -78945,7 +79007,7 @@
                 }
               }
             },
-            "description": "The message was sent, skipped or canceled (`notifications.message_not_retryable`), or its last attempt is still finishing (`notifications.message_busy`, try again)."
+            "description": "The message was sent, skipped or canceled (`notifications.message_not_retryable`), its content was removed after the retention time (`notifications.message_expired`), or its last attempt is still finishing (`notifications.message_busy`, try again)."
           },
           "422": {
             "content": {
@@ -79248,6 +79310,18 @@
             }
           },
           {
+            "description": "The `ETag` of the draft you read. When given, the draft is thrown away only if nobody saved it since; otherwise `412`.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
             "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
             "in": "header",
             "name": "Accept-Language",
@@ -79327,6 +79401,16 @@
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
           },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`If-Match` does not match: someone saved the draft since you read it. Get it again and retry; code `precondition_failed`."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -79336,6 +79420,16 @@
               }
             },
             "description": "Unknown kind, channel or language."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Called by an AI agent without the version of the record in `If-Match` (`kernel.approval_version_required`): a person approves the command for that version. If the record changed by the time the approved command runs, nothing is done: 412 `kernel.approval_outdated`, ask again."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -79424,7 +79518,15 @@
                 }
               }
             },
-            "description": "The draft."
+            "description": "The draft.",
+            "headers": {
+              "ETag": {
+                "description": "Version of the record: send it back in `If-Match` when changing it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -79566,7 +79668,15 @@
                 }
               }
             },
-            "description": "The saved draft."
+            "description": "The saved draft.",
+            "headers": {
+              "ETag": {
+                "description": "Version of the record: send it back in `If-Match` when changing it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -79833,7 +79943,15 @@
                 }
               }
             },
-            "description": "The new version, now in use."
+            "description": "The new version, now in use.",
+            "headers": {
+              "ETag": {
+                "description": "Version of the record: send it back in `If-Match` when changing it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -79932,6 +80050,18 @@
             }
           },
           {
+            "description": "The `live_etag` of the version in use (`GET …/versions`), or the `ETag` answered when it was published. When given, it stops being used only if it is still the one in use; otherwise `412`.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
             "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
             "in": "header",
             "name": "Accept-Language",
@@ -80011,6 +80141,16 @@
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
           },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`If-Match` does not match: another version came into use since you read it. List the versions again and retry; code `precondition_failed`."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -80020,6 +80160,16 @@
               }
             },
             "description": "Unknown kind, channel or language."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Called by an AI agent without the version of the record in `If-Match` (`kernel.approval_version_required`): a person approves the command for that version. If the record changed by the time the approved command runs, nothing is done: 412 `kernel.approval_outdated`, ask again."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -80133,7 +80283,15 @@
                 }
               }
             },
-            "description": "The version now in use."
+            "description": "The version now in use.",
+            "headers": {
+              "ETag": {
+                "description": "Version of the record: send it back in `If-Match` when changing it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -92391,6 +92549,18 @@
             }
           },
           {
+            "description": "The `ETag` you read. When given, the endpoint is deleted only if nobody changed it since; otherwise `412`.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
             "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
             "in": "header",
             "name": "Accept-Language",
@@ -92470,6 +92640,16 @@
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
           },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`If-Match` does not match: the endpoint changed since you read it. Get it again and retry; code `precondition_failed`."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -92479,6 +92659,16 @@
               }
             },
             "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Called by an AI agent without the version of the record in `If-Match` (`kernel.approval_version_required`): a person approves the command for that version. If the record changed by the time the approved command runs, nothing is done: 412 `kernel.approval_outdated`, ask again."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

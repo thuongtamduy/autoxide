@@ -1670,6 +1670,10 @@ class CreatedEndpointResponse(TypedDict):
 
     url: str
 
+    #: Version of the endpoint (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`
+    #: (MCP tools) or `If-Match` (REST) when changing or deleting the endpoint.
+    version: str
+
     #: Verify the `webhook-signature` header of each request with this secret (Standard
     #: Webhooks). Store it now: it cannot be shown again, only replaced.
     secret: str
@@ -3315,6 +3319,10 @@ class EndpointResponse(TypedDict):
     updated_at: str
 
     url: str
+
+    #: Version of the endpoint (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`
+    #: (MCP tools) or `If-Match` (REST) when changing or deleting the endpoint.
+    version: str
 
 
 class EraseRequest(TypedDict):
@@ -5627,6 +5635,10 @@ class NotificationTemplateDraft(TypedDict):
 
     updated_at: str
 
+    #: Version of the draft (it changes with every save): the `ETag` of the REST responses. Send it back as `version`
+    #: (MCP tool) or `If-Match` (REST) when throwing the draft away.
+    version: str
+
 
 class NotificationTemplateDraftRequest(TypedDict):
     """A template written with the template engine (`{{ name }}`, `{% if %}`, `{% for %}`). Only the
@@ -5723,6 +5735,10 @@ class NotificationTemplateVersion(TypedDict):
 
     #: This version is the one in use.
     live: bool
+
+    #: With `live`: the `ETag` to send in `If-Match` when you stop using it (`DELETE …/published`); it changes each time
+    #: a version is published or used again. `null` on the other versions.
+    live_etag: NotRequired[str | None]
 
     locale: str
 

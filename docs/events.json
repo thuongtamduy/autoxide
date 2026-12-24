@@ -11031,7 +11031,7 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A mail address is now suppressed for this tenant: it bounced too many times, its recipient reported mail as spam, or an administrator suppressed it (`reason`); `bounce_id` is the record (`GET /api/v1/mail/bounces/{id}`).",
+      "description": "A mail address is now suppressed for this tenant: it bounced too many times, its recipient reported mail as spam, or an administrator suppressed it (`reason`); `bounce_id` is the record (`GET /api/v1/mail/bounces/{id}`). Recorded again when an address suppressed for bounces is then refused by its recipient or an administrator (`reason` `complaint` or `manual`).",
       "hashed": [],
       "module": "mail",
       "name": "mail.address_suppressed",
@@ -11124,6 +11124,40 @@
           "copy"
         ],
         "title": "DeliveryFailed",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The tenant's own SMTP server (`mail.connection.smtp.url`) keeps failing, so its mail waits and is lost after a few days, or fails at once when no sender is set (`reason`). At most once a day for each `reason`.",
+      "hashed": [],
+      "module": "mail",
+      "name": "mail.smtp_failing",
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `mail.smtp_failing`.",
+        "properties": {
+          "error": {
+            "description": "What went wrong, without any address, login or password.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "reason": {
+            "description": "`mail.smtp_unreachable` (no connection, or the server refuses the login or the sender) or `mail.sender_missing`\n(`mail.connection.smtp.from` is not set).",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "reason",
+          "error"
+        ],
+        "title": "SmtpFailing",
         "type": "object"
       },
       "recipient": false,
@@ -16082,6 +16116,98 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "Payload of `webhooks.endpoint_deleted`: `before` is the deleted endpoint.",
         "title": "EndpointDeleted"
+      },
+      "recipient": false,
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Deliveries to a webhook endpoint started to fail: 10 attempts in a row got no 2xx answer, or one delivery failed for good. Recorded once, until a delivery succeeds or someone changes the endpoint. The server keeps retrying and turns the endpoint off (`webhooks.endpoint_paused`) only when nothing succeeds for days.",
+      "hashed": [],
+      "module": "webhooks",
+      "name": "webhooks.endpoint_failing",
+      "payload": {
+        "$defs": {
+          "Change_FailingEndpoint": {
+            "description": "A record before and after a change: `before` is absent when the record was created, `after` when it was\ndeleted.",
+            "properties": {
+              "after": {
+                "description": "A webhook endpoint whose deliveries fail, as `webhooks.endpoint_failing` tells it.",
+                "properties": {
+                  "endpoint_id": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "failures": {
+                    "description": "Attempts in a row (of every delivery to it) that got no 2xx answer; `0` when the server refused to send (an\naddress inside a private network).",
+                    "format": "int32",
+                    "type": "integer"
+                  },
+                  "org_id": {
+                    "description": "The endpoint's unit; `null`: an endpoint of the whole tenant.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "url": {
+                    "description": "The address's origin only (`scheme://host[:port]`), without path, query or credentials.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  }
+                },
+                "required": [
+                  "endpoint_id",
+                  "url",
+                  "failures"
+                ],
+                "type": "object"
+              },
+              "before": {
+                "description": "A webhook endpoint whose deliveries fail, as `webhooks.endpoint_failing` tells it.",
+                "properties": {
+                  "endpoint_id": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "failures": {
+                    "description": "Attempts in a row (of every delivery to it) that got no 2xx answer; `0` when the server refused to send (an\naddress inside a private network).",
+                    "format": "int32",
+                    "type": "integer"
+                  },
+                  "org_id": {
+                    "description": "The endpoint's unit; `null`: an endpoint of the whole tenant.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "url": {
+                    "description": "The address's origin only (`scheme://host[:port]`), without path, query or credentials.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  }
+                },
+                "required": [
+                  "endpoint_id",
+                  "url",
+                  "failures"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/Change_FailingEndpoint",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `webhooks.endpoint_failing`: `after` tells which endpoint fails.",
+        "title": "EndpointFailing"
       },
       "recipient": false,
       "scope": "unit",

@@ -6054,8 +6054,8 @@ class Operations:
 
         Requires `mail.bounces.manage`. New mail to the address is not sent (each skipped mail is
         counted on the record), until the address is released (`POST /bounces/{id}/release`). Use it
-        when the owner of an address asks for no more mail from this tenant. Suppressing an address that
-        is already suppressed changes nothing and keeps its reason.
+        when the owner of an address asks for no more mail from this tenant. An address suppressed for bounces gets the reason
+        `manual` (it is then kept suppressed until released); one suppressed by hand or after a complaint does not change.
         """
         return cast(
             'BounceResponse',
@@ -6236,6 +6236,7 @@ class Operations:
         channel: str,
         locale: str,
         *,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> dict[str, Any] | None:
         """`DELETE /api/v1/notifications/templates/{kind}/{channel}/{locale}/draft`: Throw the draft of a template away.
@@ -6246,7 +6247,7 @@ class Operations:
         """
         return cast(
             'dict[str, Any] | None',
-            self._call('delete', '/api/v1/notifications/templates/{kind}/{channel}/{locale}/draft', path_params={'kind': kind, 'channel': channel, 'locale': locale}, headers={'Idempotency-Key': idempotency_key}),
+            self._call('delete', '/api/v1/notifications/templates/{kind}/{channel}/{locale}/draft', path_params={'kind': kind, 'channel': channel, 'locale': locale}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}),
         )
 
     def notifications_get_my_notification_delivery_settings(
@@ -6753,6 +6754,7 @@ class Operations:
         channel: str,
         locale: str,
         *,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> dict[str, Any] | None:
         """`DELETE /api/v1/notifications/templates/{kind}/{channel}/{locale}/published`: Stop using the published template.
@@ -6764,7 +6766,7 @@ class Operations:
         """
         return cast(
             'dict[str, Any] | None',
-            self._call('delete', '/api/v1/notifications/templates/{kind}/{channel}/{locale}/published', path_params={'kind': kind, 'channel': channel, 'locale': locale}, headers={'Idempotency-Key': idempotency_key}),
+            self._call('delete', '/api/v1/notifications/templates/{kind}/{channel}/{locale}/published', path_params={'kind': kind, 'channel': channel, 'locale': locale}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}),
         )
 
     def notifications_unsubscribe_from_email(
@@ -8340,6 +8342,7 @@ class Operations:
         self,
         id: str,
         *,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> dict[str, Any] | None:
         """`DELETE /api/v1/webhooks/{id}`: Delete a webhook endpoint and its delivery history.
@@ -8348,7 +8351,7 @@ class Operations:
         """
         return cast(
             'dict[str, Any] | None',
-            self._call('delete', '/api/v1/webhooks/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+            self._call('delete', '/api/v1/webhooks/{id}', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}),
         )
 
     def webhooks_get_webhook_delivery(

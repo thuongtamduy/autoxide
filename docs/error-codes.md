@@ -578,6 +578,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="notifications.inbox_not_found"></a>`notifications.inbox_not_found` | [404](#status-404) | There is no such notification in your inbox. |
 | <a id="notifications.kind_unknown"></a>`notifications.kind_unknown` | [422](#status-422) | There is no notification kind `{kind}`; see `GET /api/v1/notifications/kinds`. |
 | <a id="notifications.message_busy"></a>`notifications.message_busy` | [409](#status-409) | The last delivery attempt of this message is still finishing; try again in a minute. |
+| <a id="notifications.message_expired"></a>`notifications.message_expired` | [409](#status-409) | The content of this message was removed after its retention time, so it cannot be sent again; send a new notification. |
 | <a id="notifications.message_not_found"></a>`notifications.message_not_found` | [404](#status-404) | There is no such message. |
 | <a id="notifications.message_not_retryable"></a>`notifications.message_not_retryable` | [409](#status-409) | Only a failed message can be sent again; this one is `{status}`. |
 | <a id="notifications.preference_locked"></a>`notifications.preference_locked` | [422](#status-422) | Security notifications cannot be turned off. |
