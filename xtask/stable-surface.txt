@@ -347,6 +347,7 @@ autoxide_testkit::module_openapi
 autoxide_testkit::check_openapi_snapshot
 # Đồ giả của hợp đồng ổn định `tenancy::TenantSettings`, `mail::Mailer`.
 autoxide_testkit::FakeTenantSettings
+autoxide_testkit::FakePlans
 autoxide_testkit::FakeMailer
 # Đồ giả của hợp đồng ổn định `access::AccountVerification` và `access::IdentityRecorder`.
 autoxide_testkit::FakeAccountVerification

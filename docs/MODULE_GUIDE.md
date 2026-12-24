@@ -239,8 +239,9 @@ async fn list_products(
 - The unit may be the root (the whole tenant; e.g. after a split), suspended or archived: filter by
   `OrgTree::subtree`, not by equality, and check the unit as for any other `org_id`.
 - Changes to a domain reach the other servers within `AUTOXIDE_TENANCY_CACHE_SECONDS`.
-- In tests: `TestAppBuilder::domain(tenant, "store.test")`, attach it with the `PATCH` above (needs a module that keeps
-  the tree, `organizations`), then `app.get(…).host("store.test")`.
+- In tests: `TestAppBuilder::domain_on(tenant, "north.store.test", org)` gives a verified domain attached to unit `org`
+  (no module that keeps the tree is needed, and the unit is not checked), `domain(tenant, "store.test")` one of the whole
+  tenant; then `app.get(…).host("north.store.test")`.
 
 ### Splitting and merging tenants
 
@@ -932,12 +933,21 @@ assert_eq!(answer.status_code(), StatusCode::CREATED);   // `autoxide_testkit::h
 let client = app.mcp("ada").await.unwrap();              // a real MCP client
 ```
 
-- Also: `app.database()`, `app.api::<dyn Trait>()`, `app.run_jobs()`, `app.module_names()`,
-  `app.control_plane_tables()`.
+- Also: `app.database()`, `app.api::<dyn Trait>()`, `app.module_names()`, `app.control_plane_tables()`.
+- Domains: `.domain(tenant, host)` / `.domain_on(tenant, host, org)` ([Request domain](#the-domain-a-request-came-through)).
+- Read-only plan: keep a `FakePlans`, pass it with `.plans(&plans)`, then `plans.set_read_only(tenant_id, true)`. Use a
+  tenant declared with `.tenant(…)`: the platform tenant and `always_enabled` modules are never restricted by a plan.
+- Events and jobs run only when the test asks: `app.deliver_events()` is one delivery round, `app.run_jobs()` one round
+  of due jobs (schedules queued first), **at most one job per module** (and per database). To finish everything, call
+  both until they return 0.
+- Personal data: `app.personal_data_modules()` / `app.subject_data_modules()` name the modules that registered
+  `PersonalData` / `SubjectData`. Assert yours is there, also with `.module_turned_off(…)`.
 - Time: each test has its own clock, `test.clock()` / `app.clock()` (`TestClock`). `set(at)` stops it, `advance(d)`
   moves it; `Timestamp::now()` in services, handlers and jobs reads it, and `app.run_jobs()` runs a job once its
-  `run_at` has passed by it. Set a fixed instant first, so the test never compares against the real time. Other tests
-  in the process are not affected. Example: `crates/kernel/tests/integration/scheduled_work.rs`.
+  `run_at` has passed by it. A schedule of the manifest is queued when the clock enters a new period of its `every`.
+  Set a fixed instant first, so the test never compares against the real time. Other tests in the process are not
+  affected. Examples: `crates/testkit/tests/integration/module_probes.rs`,
+  `crates/kernel/tests/integration/scheduled_work.rs`.
 - **Statement count** (catch N+1): `let (answer, statements) = test.statements(work).await;` returns every SQL
   statement `work` itself ran through a `Database` opened from `test` (`test.connect()` or a `TestApp` built on it),
   reads and writes; `app.statements(work)` is the same log. Pin that a list page costs the same with few and with

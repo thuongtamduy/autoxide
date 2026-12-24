@@ -360,3 +360,50 @@ async fn cau_viet_tay_ghi_va_loc_duoc_cot_thoi_gian() {
     .await
     .unwrap();
 }
+
+// Mọi ngày và thời điểm kiểu của kernel nhận thì ghi được và đọc lại đúng trên cả hai database, kể cả hai biên (ngày
+// "không hạn" 31/12/9999), trước 1970 và ngày nhuận.
+#[tokio::test]
+async fn bien_cua_ngay_va_thoi_diem_ghi_roi_doc_lai_dung() {
+    TestDatabase::run(async |database| {
+        let db_pool = database.connect().await.unwrap();
+        let db = &db_pool.write().clone();
+        create_table(&db_pool).await;
+
+        let days = [
+            "0001-01-01",
+            "0001-12-31",
+            "1582-10-10",
+            "1900-02-28",
+            "1969-12-31",
+            "1970-01-01",
+            "2000-02-29",
+            "2024-02-29",
+            "9999-12-30",
+            "9999-12-31",
+        ];
+        for text in days {
+            let id = insert(db, ts("2026-01-01T00:00:00Z"), None, day(text)).await;
+            let row = probe::Entity::find_by_id(id).one(db).await.unwrap().unwrap();
+            assert_eq!(row.day, day(text), "{text}");
+        }
+
+        let moments = [
+            Timestamp::MIN,
+            ts("1969-12-31T23:59:59.999999Z"),
+            ts("2024-02-29T23:59:59.999999Z"),
+            day("9999-12-30").start_of_day_utc(),
+            day("9999-12-31").start_of_day_utc(),
+            Timestamp::MAX,
+            Timestamp::MAX + SignedDuration::from_hours(1),
+            Timestamp::MIN - SignedDuration::from_hours(1),
+        ];
+        for at in moments {
+            let id = insert(db, at, Some(at), day("2026-01-01")).await;
+            let row = probe::Entity::find_by_id(id).one(db).await.unwrap().unwrap();
+            assert_eq!((row.at, row.maybe_at), (at, Some(at)), "{at:?}");
+        }
+    })
+    .await
+    .unwrap();
+}

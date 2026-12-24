@@ -7,6 +7,7 @@
 mod app;
 mod directory;
 mod isolation;
+mod module_probes;
 mod ownership;
 mod sessions;
 mod statements;
