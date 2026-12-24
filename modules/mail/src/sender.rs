@@ -20,6 +20,7 @@ use crate::bounces::Bounces;
 use crate::compose::compose;
 use crate::messages::{MessageLog, Status};
 use crate::rate::SendRate;
+use crate::recheck::{Answer, Rechecks, SENDER_ABSENT};
 use crate::service::SendMail;
 use crate::tenant_smtp::{TENANT_FROM, TENANT_SMTP_URL, TENANT_TRANSPORT_TTL};
 use crate::transport::{Delivery, Transport};
@@ -83,7 +84,9 @@ pub(crate) struct Sender {
     /// `AUTOXIDE_MAIL_ALLOW_PRIVATE_NETWORKS`.
     allow_private_networks: bool,
     /// Hạn mức gửi theo khách: hết lượt thì thư chờ trong hàng đợi.
-    rate: SendRate,
+    rate: Arc<SendRate>,
+    /// Module gửi trả lời "thư này còn muốn gửi không".
+    rechecks: Rechecks,
     /// Nhật ký từng thư: job đổi trạng thái dòng của nó.
     messages: Arc<MessageLog>,
     /// Đọc đính kèm lúc gửi, bằng quyền hiện tại của người gửi.
@@ -96,18 +99,18 @@ pub(crate) struct Sender {
 
 impl Sender {
     /// `server`: đường gửi, người gửi và envelope sender (`AUTOXIDE_MAIL_RETURN_PATH`) của máy chủ (khi khách không
-    /// đặt SMTP riêng). `records`: nhật ký thư và bộ đọc đính kèm.
+    /// đặt SMTP riêng). `records`: nhật ký thư, bộ đọc đính kèm và chỗ hỏi lại module gửi.
     pub(crate) fn new(
         server: (Arc<Transport>, Mailbox, Option<Address>),
         outbox: Outbox,
         settings: Arc<dyn TenantSettings>,
         bounces: Arc<Bounces>,
         allow_private_networks: bool,
-        rate: SendRate,
-        records: (Arc<MessageLog>, Arc<Attachments>),
+        rate: Arc<SendRate>,
+        records: (Arc<MessageLog>, Arc<Attachments>, Rechecks),
     ) -> Self {
         let (transport, from, return_path) = server;
-        let (messages, attachments) = records;
+        let (messages, attachments, rechecks) = records;
         Sender {
             transport,
             from,
@@ -117,6 +120,7 @@ impl Sender {
             bounces,
             allow_private_networks,
             rate,
+            rechecks,
             messages,
             attachments,
             tenant_transports: Mutex::new(HashMap::new()),
@@ -289,6 +293,11 @@ impl Sender {
             }
             Err(error) => return Err(error),
         };
+        // Module gửi nói thư không còn được muốn gửi nữa (người nhận đã từ chối: phải ngừng ngay, NĐ 91/2020/NĐ-CP Điều 13
+        // khoản 4, Điều 20 khoản 3). Hỏi trước hạn mức: thư đã rút không tốn lượt của thư còn cần gửi.
+        if self.withdrawn(job, tenant, &mail).await? {
+            return Ok(());
+        }
         // Hạn mức của khách (sau bước chặn: thư bị bỏ không tốn lượt). Hết lượt: lỗi `Deferred`, worker đưa thư về
         // hàng đợi tới lúc cửa sổ đếm mở lại mà không tính lần thử. Lượt đã lấy vẫn tính khi gửi lỗi (máy chủ SMTP đã
         // nhận một lần thử) — đếm dư chỉ làm chậm hơn, không bao giờ vượt mức.
@@ -333,6 +342,11 @@ impl Sender {
         let token =
             mail.message_id.map(|id| autoxide_kernel::tenancy::link_token(tenant, &id.to_string()));
         let message = compose(&mail, token, (route.from, route.envelope_from), to, rcpt, loaded)?;
+        // Hỏi lại lần nữa, sát lúc trao thư: lấy lượt ghi vào database (trên SQLite có thể chờ đúng transaction đang ghi lời từ
+        // chối), đọc đính kèm có thể mất nhiều giây — lời từ chối commit trong lúc đó vẫn phải kịp.
+        if self.withdrawn(job, tenant, &mail).await? {
+            return Ok(());
+        }
         // Ghi lần dùng của kết nối SMTP: người quản trị thấy lỗi cuối mà không đọc log. Thư riêng tư không ghi: giờ dùng
         // cuối của kết nối đổi ngay sau một yêu cầu qua API công khai thì lộ người nhận như một dòng nhật ký.
         let delivered = route.transport.deliver(message).await;
@@ -444,6 +458,37 @@ fn label_of(event: &DeliveryFailed) -> String {
 }
 
 impl Sender {
+    /// `true`: thư cần hỏi lại (`Mail::recheck`) không được gửi nữa, job xong — module gửi trả lời "không" (`withdrawn`),
+    /// hay module đó không chạy đã quá lâu (`failed`). Chưa biết được: lỗi, thư ở lại hàng và hỏi lại sau.
+    async fn withdrawn(
+        &self,
+        job: &JobContext,
+        tenant: &TenantContext,
+        mail: &SendMail,
+    ) -> Result<bool, Error> {
+        if !mail.recheck {
+            return Ok(false);
+        }
+        let answer = self.rechecks.answer(tenant, job.id, mail.dedupe_key.as_deref()).await;
+        let unknown = match answer {
+            Ok(Answer::Wanted) => return Ok(false),
+            Ok(Answer::Unwanted) => {
+                tracing::info!(job_id = %job.id, "mail not sent: the module that queued it no longer wants it sent");
+                self.note(tenant, job.id, mail.private, Status::Withdrawn, None).await;
+                metrics::counter!("mail_withdrawn_total").increment(1);
+                return Ok(true);
+            }
+            Ok(Answer::Absent) => {
+                self.fail(tenant, job.id, mail.private, SENDER_ABSENT).await;
+                return Ok(true);
+            }
+            Ok(Answer::Hold(wait)) => Deferred::by(wait).into(),
+            Err(error) => error,
+        };
+        self.note(tenant, job.id, mail.private, Status::Queued, None).await;
+        Err(unknown)
+    }
+
     async fn load_attachments(
         &self,
         tenant: &TenantContext,

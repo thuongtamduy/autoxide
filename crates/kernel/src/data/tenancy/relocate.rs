@@ -37,6 +37,7 @@ mod narrow;
 mod plan;
 mod policy;
 mod prepare;
+mod received;
 mod records;
 mod remap;
 mod resolver;
@@ -70,10 +71,11 @@ pub use narrow::Narrowed;
 #[cfg(feature = "unstable")]
 pub use narrow::NarrowedValue;
 pub(crate) use policy::Policies;
+pub(crate) use received::received_from;
 #[cfg(feature = "unstable")]
 pub use remap::MergeRemap;
+pub(crate) use run::Wiring;
 pub use run::{RelocationInput, TenantRelocations};
-pub(crate) use run::{Wiring, received_from};
 pub(crate) use store::UNFINISHED as RELOCATION_UNFINISHED;
 #[cfg(feature = "unstable")]
 pub use stray::StrayUnit;

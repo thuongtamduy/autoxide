@@ -37,6 +37,9 @@ pub(crate) struct AcceptMail {
     on_behalf_of: Option<PrincipalSnapshot>,
     account: bool,
     to_user: Option<Uuid>,
+    // `serde(default)`: job xếp hàng trước khi có trường này vẫn đọc được.
+    #[serde(default)]
+    recheck: bool,
 }
 
 impl Job for AcceptMail {
@@ -67,6 +70,7 @@ impl AcceptMail {
             attachments: mail.attachments,
             account: mail.priority == MailPriority::Account,
             to_user: mail.to_user,
+            recheck: mail.recheck,
         })
     }
 
@@ -82,6 +86,7 @@ impl AcceptMail {
         mail.attachments = self.attachments;
         mail.on_behalf_of = self.on_behalf_of;
         mail.to_user = self.to_user;
+        mail.recheck = self.recheck;
         if self.account { mail.account() } else { mail }
     }
 }

@@ -8,6 +8,9 @@
 //!   is committed. Use it for mail that follows from a write.
 //! - [`Mailer::send`]: on its own, outside any transaction.
 //!
+//! A mail can wait in the queue for hours (sending limits, a mail server that is down). [`Mail::recheck`] makes the mail
+//! module ask the sending module, right before it is sent, whether it is still wanted ([`MailRecheck`]).
+//!
 //! When the receiving server flatly rejects the RECIPIENT ADDRESS ITSELF (SMTP 5xx with extended code `5.1.x` /
 //! `5.2.x`: no mailbox…) the mail is not retried and the event [`DELIVERY_FAILED`] is emitted. Any other permanent
 //! error is a sender-side error: it is retried and then goes to the dead-letter queue.
@@ -86,6 +89,10 @@ pub struct Mail {
     /// ([`USER_DELETED`](crate::privacy::USER_DELETED)); `cc` / `bcc` copies never are. Set with the `to_user` method;
     /// without it the mail is linked to no account, as before.
     pub to_user: Option<Uuid>,
+    /// Ask the module that sends the mail, right before it is sent, whether it is still wanted; see [`MailRecheck`]. For
+    /// mail a person may refuse, or that may no longer be true when it leaves the queue (a newsletter, a reminder). Set
+    /// with the `recheck` method.
+    pub recheck: bool,
     /// The `to` recipient must not be identifiable by the tenant's administrators, e.g. a mail to a raw address of a
     /// person without an account about a request on their personal data. This hides it in the mail module only: the
     /// module that sends it hides its own records. The mail has no row in the mail log (its
@@ -132,7 +139,35 @@ impl Mail {
             on_behalf_of: None,
             priority: MailPriority::Normal,
             to_user: None,
+            recheck: false,
             private_recipient: false,
+        }
+    }
+
+    /// Asks the sending module's [`MailRecheck`] right before the mail is sent (the field `recheck`).
+    pub fn recheck(mut self) -> Self {
+        self.recheck = true;
+        self
+    }
+
+    /// The module whose [`MailRecheck`] is asked about this mail: the part of the dedupe key before its first `.`.
+    /// `Ok(None)` without [`recheck`](Self::recheck). `Err` (`internal_error`, a programming mistake) for a mail with
+    /// `recheck` that has no key of the form `<module>.<kind>:<id>`, or that is an account mail.
+    pub fn recheck_module(&self) -> Result<Option<&str>, Error> {
+        if !self.recheck {
+            return Ok(None);
+        }
+        if self.priority == MailPriority::Account {
+            return Err(Error::internal(
+                "an account mail is always sent: do not ask for a recheck (`Mail::recheck`) on it",
+            ));
+        }
+        let kind = self.dedupe_key.as_deref().and_then(|key| key.split_once(':'));
+        match kind.and_then(|(kind, _)| kind.split_once('.')) {
+            Some((module, name)) if !module.is_empty() && !name.is_empty() => Ok(Some(module)),
+            _ => Err(Error::internal(
+                "a mail with `Mail::recheck` needs a dedupe key `<module>.<kind>:<id>` naming the module to ask",
+            )),
         }
     }
 
@@ -238,6 +273,67 @@ impl Mail {
     }
 }
 
+/// Says whether a mail of the module, already queued, is still wanted. The mail module asks right before it sends each mail
+/// queued with [`Mail::recheck`], whatever kept it waiting (sending limits, retries). "No" drops the mail for good: status
+/// `withdrawn` in the mail log, no event.
+///
+/// So nothing has to be withdrawn: the module commits its own change (the person unsubscribed, the order was cancelled) and
+/// from then on the answer is "no". A mail being handed to the mail server at that very moment still goes; if that attempt
+/// fails, the next one asks again.
+///
+/// - A module contributes one, `context.contribute::<dyn MailRecheck>(…)` in `start`, and is only asked about mail whose
+///   [`Mail::dedupe_key`] starts with its own name (`<module>.<kind>:<id>`).
+/// - Read with `read_latest()`: a lagging copy may miss the refusal. Write nothing: the question may be asked more than
+///   once per mail, and once for each recipient (`cc`, `bcc`).
+/// - A record that is gone (deleted, or moved to another tenant in a split) means `Ok(false)`. After an
+///   error, or no answer within 10 seconds, the attempt is retried like one the mail server refused for now. While the
+///   module is turned off its mail is held, without using up attempts, for at most 30 days.
+/// - Mail without `recheck` is never asked about, and an account mail ([`MailPriority::Account`]) cannot have it.
+///
+/// ```
+/// use autoxide_kernel::error::Error;
+/// use autoxide_kernel::mail::{Mail, MailRecheck};
+/// use autoxide_kernel::tenancy::TenantContext;
+///
+/// struct Newsletter;
+///
+/// # async fn subscribed(_: &TenantContext, _: &str) -> Result<bool, Error> { Ok(true) }
+/// #[autoxide_kernel::async_trait]
+/// impl MailRecheck for Newsletter {
+///     async fn still_wanted(&self, tenant: &TenantContext, dedupe_key: &str) -> Result<bool, Error> {
+///         let Some(delivery) = dedupe_key.strip_prefix("news.issue:") else { return Ok(false) };
+///         // The row of this delivery in `tenant.db().read_latest()`, its subscriber still subscribed.
+///         subscribed(tenant, delivery).await
+///     }
+/// }
+///
+/// let mail = Mail::new("ada@example.com", "News", "…").dedupe_key("news.issue:0199").recheck();
+/// assert_eq!(mail.recheck_module().unwrap(), Some("news"));
+/// ```
+#[async_trait::async_trait]
+pub trait MailRecheck: Send + Sync {
+    /// Whether the mail of `tenant` queued with `dedupe_key` is still to be sent.
+    async fn still_wanted(&self, tenant: &TenantContext, dedupe_key: &str) -> Result<bool, Error>;
+}
+
+/// How fast the ordinary mail of a tenant leaves the queue at most ([`Mailer::rate`]). `None`: no limit; `Some(0)`: every
+/// mail is held.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub struct MailRate {
+    /// Mails per minute.
+    pub per_minute: Option<u32>,
+    /// Mails per hour.
+    pub per_hour: Option<u32>,
+}
+
+impl MailRate {
+    /// At most `per_minute` mails a minute and `per_hour` an hour.
+    pub const fn new(per_minute: Option<u32>, per_hour: Option<u32>) -> Self {
+        MailRate { per_minute, per_hour }
+    }
+}
+
 /// The program's mail sender: `context.require::<dyn Mailer>()` in `start`. For a sandbox tenant the kernel holds back
 /// mail to people who may not enter the sandbox, whichever way it is sent.
 #[async_trait::async_trait]
@@ -280,6 +376,15 @@ pub trait Mailer: Send + Sync {
         tenant: &TenantContext,
         mail: Mail,
     ) -> Result<(), Error>;
+
+    /// The sending limits in force for the ordinary mail of `tenant` right now: a module that sends to many people hands
+    /// over about as much as leaves the queue, instead of filling it for hours. The result only: not whether the plan, the
+    /// tenant's settings or the server set it. Every module of the tenant shares these limits, and they can change at any
+    /// time, so read them again for each batch. Mail beyond them waits; nothing is lost. A sender without limits keeps this
+    /// default answer, no limit.
+    async fn rate(&self, _tenant: &TenantContext) -> Result<MailRate, Error> {
+        Ok(MailRate::default())
+    }
 }
 
 /// Mail template: the English subject and body live in code (with `{name}` placeholders), the
@@ -386,6 +491,20 @@ mod tests {
             mail.on_behalf_of(&caller).on_behalf_of.map(|s| s.user_id()),
             Some(Uuid::from_u128(1))
         );
+    }
+
+    #[test]
+    fn hoi_lai_chi_module_neu_trong_khoa() {
+        let mail = |key: &str| Mail::new("a@example.com", "s", "t").dedupe_key(key);
+        assert_eq!(mail("news.issue:1").recheck_module().unwrap(), None);
+        assert_eq!(mail("news.issue:1").recheck().recheck_module().unwrap(), Some("news"));
+        // Khoá thiếu module, thiếu loại hay thiếu mã: không biết hỏi ai.
+        for wrong in ["", "news", "news:1", "news.issue", ".issue:1", "news.:1", "1:news.issue"] {
+            assert!(mail(wrong).recheck().recheck_module().is_err(), "{wrong}");
+        }
+        assert!(Mail::new("a@example.com", "s", "t").recheck().recheck_module().is_err());
+        // Thư tài khoản (đặt lại mật khẩu, xác minh) luôn đi.
+        assert!(mail("auth.reset:1").account().recheck().recheck_module().is_err());
     }
 
     const RESET: MailTemplate = MailTemplate::new(

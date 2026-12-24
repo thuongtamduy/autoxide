@@ -35,8 +35,9 @@ pub(crate) struct MailMessageResponse {
     template: Option<String>,
     /// `queued` (in the queue), `waiting` (held by the tenant's sending limit, goes out when the limit allows),
     /// `sent`, `failed` (every attempt failed), `bounced` (refused for good by the receiving server, or reported as
-    /// bounced by the mail provider), `complained` (the recipient reported it as spam) or `skipped` (not sent: the
-    /// address is suppressed).
+    /// bounced by the mail provider), `complained` (the recipient reported it as spam), `skipped` (not sent: the
+    /// address is suppressed) or `withdrawn` (not sent: the module that queued it said it was no longer wanted, e.g. the
+    /// person unsubscribed meanwhile).
     #[schema(example = "sent")]
     status: String,
     /// The status the receiving server or the mail provider gave, e.g. `550 5.1.1`; `null` when none was given.
@@ -78,7 +79,8 @@ impl From<MailMessage> for MailMessageResponse {
 #[derive(Debug, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct MessageQuery {
-    /// Only mail with this status: `queued`, `waiting`, `sent`, `failed`, `bounced`, `complained` or `skipped`.
+    /// Only mail with this status: `queued`, `waiting`, `sent`, `failed`, `bounced`, `complained`, `skipped` or
+    /// `withdrawn`.
     status: Option<String>,
     /// Only mail queued at or after this time (RFC 3339).
     since: Option<Timestamp>,

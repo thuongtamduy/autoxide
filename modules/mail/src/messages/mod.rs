@@ -3,7 +3,7 @@
 //!
 //! - **Trạng thái:** `queued` (vào hàng đợi) → `waiting` (chờ hạn mức gửi của khách) → `sent`; `failed` (hết lần thử),
 //!   `bounced` (máy chủ nhận từ chối hẳn, hay nhà cung cấp báo dội sau đó), `complained` (người nhận báo spam),
-//!   `skipped` (địa chỉ đang bị chặn: thư không đi).
+//!   `skipped` (địa chỉ đang bị chặn: thư không đi), `withdrawn` (module gửi trả lời "không còn cần gửi", `crate::recheck`).
 //! - **Dữ liệu cá nhân (Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 Điều 3 khoản 2, 3: đúng phạm vi mục đích, lưu vừa
 //!   đủ thời gian):** người nhận lưu dạng che bớt
 //!   (`a***@example.com`, đủ để người quản trị nhận ra) và mã HMAC-SHA256 của địa chỉ đã chuẩn hoá, khoá dẫn xuất
@@ -85,10 +85,11 @@ pub(crate) enum Status {
     Bounced,
     Complained,
     Skipped,
+    Withdrawn,
 }
 
 impl Status {
-    pub(crate) const ALL: [Status; 7] = [
+    pub(crate) const ALL: [Status; 8] = [
         Status::Queued,
         Status::Waiting,
         Status::Sent,
@@ -96,6 +97,7 @@ impl Status {
         Status::Bounced,
         Status::Complained,
         Status::Skipped,
+        Status::Withdrawn,
     ];
 
     pub(crate) const fn as_str(self) -> &'static str {
@@ -107,6 +109,7 @@ impl Status {
             Status::Bounced => "bounced",
             Status::Complained => "complained",
             Status::Skipped => "skipped",
+            Status::Withdrawn => "withdrawn",
         }
     }
 
@@ -598,7 +601,7 @@ impl MessageLog {
                     problems.push(FieldError::new(
                         "status",
                         "invalid",
-                        "must be one of `queued`, `waiting`, `sent`, `failed`, `bounced`, `complained`, `skipped`",
+                        "must be one of `queued`, `waiting`, `sent`, `failed`, `bounced`, `complained`, `skipped`, `withdrawn`",
                     ));
                     None
                 }

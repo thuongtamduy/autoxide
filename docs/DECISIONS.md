@@ -209,7 +209,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `domain_on` ghi thẳng nút vào dòng tên miền, không hỏi cây tổ chức (nút của test chỉ tạo được sau khi app dựng xong).
   `FakePlans` chỉ đổi đọc / ghi theo khách, không giới hạn hạn mức.
 - **Gửi thư và link trong thư là ổn định** (22/12/2026, do AI chọn, theo yêu cầu của module ở repo riêng):
-  `mail::{Mailer, Mail, MailPriority, MailTemplate, Rendered, DELIVERY_FAILED}`, `public_url::PublicUrl`,
+  `mail::{Mailer, Mail, MailPriority, MailRate, MailRecheck, MailTemplate, Rendered, DELIVERY_FAILED}`, `public_url::PublicUrl`,
   `tenancy::{link_token, split_link_token, OptionalTenant, TenantDirectory, LinkTenants, SiteLinks}`, `FakeMailer` của
   testkit; đường `unstable::` cũ đã gỡ. `TenantDirectory` ổn định chỉ có `resolve_link_token`, `link_tenants` và
   `ensure_writable`, `SiteLinks` chỉ có
@@ -2304,7 +2304,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   chặt: link đăng nhập, đặt lại mật khẩu, lời mời kết thúc cùng khách cấp. Token có chữ ký kiểm bằng khoá của khách CẤP;
   token nên ký cả lúc cấp để token cấp sau lúc tách không với sang khách mới. Huỷ nhận thư áp cho mọi khách còn giữ tài
   khoản đó; khách nào đang tạm không phục vụ thì trả lỗi để hộp thư gửi lại (`ensure_complete`). Vì: sau khi tách cả hai bên đều gửi tiếp loại tin đó; người nhận từ chối một lần là đủ.
-  Giới hạn: tách thì dòng được chép (hai bên cùng có) tìm thấy ở khách cấp trước; tối đa 32 khách mỗi token.
+  Đi theo đúng thứ tự thời gian (24/12/2026, do AI chọn): lượt tách mà khách nhận đã xong TRƯỚC khi dữ liệu tới nó thì
+  không theo (A tách C, rồi B gộp vào A: link của B không hỏi C). Mốc so là lúc khách ngừng phục vụ cho lượt đó
+  (`frozen_at` trong `options`), không phải `created_at`: lượt lập kế hoạch trước có thể chạy sau. Bước đóng băng ghi
+  `frozen_at` từ 0.0.1 nên sổ cũ đủ thông tin, không cần migration; dòng thiếu nó thì theo `created_at`.
+  Giới hạn: tách thì dòng được chép (hai bên cùng có) tìm thấy ở khách cấp trước; tối đa 32 khách mỗi token. Khách nhận
+  tách nhánh khác SAU khi dữ liệu tới thì nhánh đó vẫn được hỏi: bảng chép khi tách có thể đã mang dòng sang.
 - **Gộp khách không mang cài đặt khách** (23/12/2026, do AI chọn): không dòng `kernel_tenant_settings` nào của
   khách bị gộp sang, kể cả cài đặt khách nhận chưa đặt; kế hoạch nêu tên chúng (`relocation_settings_left_out`, không
   bao giờ nêu giá trị) để người vận hành đặt lại. Tách: cài đặt ở lại khách nguồn. Tài khoản khẩn cấp cũng không sang.
@@ -2649,6 +2654,20 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Tài khoản nhận (`to_user`) bị xoá trong lúc job chờ thì bỏ thư, để không tạo lại dữ liệu của người đã xoá.
   Giới hạn: đính kèm hỏng chỉ biết sau commit (job vào dead-letter, không có dòng nhật ký); thư riêng tư bị từ chối vì
   nội dung không được nằm trong bảng job.
+- **Thư chờ mà không còn cần gửi: `mail` hỏi lại module gửi ngay trước khi gửi** (24/12/2026, do AI chọn). Thư có
+  `Mail::recheck` thì module nêu ở đầu `dedupe_key` (`dyn MailRecheck`) trả lời "còn muốn gửi không"; "không" thì bỏ hẳn,
+  nhật ký ghi `withdrawn`. Vì: câu trả lời đọc thẳng dữ liệu của module, nên từ chối có hiệu lực đúng lúc transaction của
+  module commit, ở mọi chỗ thư đang chờ (hạn mức, thử lại, dead-letter được chạy lại), không thêm bảng. Không chọn "rút
+  thư theo `dedupe_key`": module phải nhớ và rút từng khoá đang chờ, sót một khoá là gửi cho người đã từ chối.
+  - Không biết thì không gửi: module tắt thì giữ thư, không tốn lần thử, tối đa 30 ngày rồi `failed` (module bị
+    gỡ hẳn thì địa chỉ và nội dung không nằm lại mãi trong hàng đợi); module lỗi thì tính một lần thử. Hỏi trước hạn mức (thư đã rút không tốn lượt), và lần nữa ngay trước khi trao cho máy chủ thư
+    (lấy lượt có thể phải chờ chính transaction của lời từ chối). Thư đang được trao cho máy chủ SMTP đúng lúc từ chối thì vẫn đi; lần thử sau hỏi lại.
+  - Chỉ thư bật `recheck` bị hỏi; thư tài khoản (`MailPriority::Account`) không bật được, nên thư bảo mật luôn đi.
+  - Căn cứ (do AI rà 24/12/2026): NĐ 91/2020/NĐ-CP Điều 13 khoản 4 và Điều 20 khoản 3 (chấm dứt gửi thư quảng cáo ngay khi
+    nhận yêu cầu từ chối); còn hiệu lực, nghị định thay thế mới là dự thảo (dự kiến 01/01/2027, xem "Căn cứ chống thư rác").
+    Nguồn đọc: bản chữ qtsc.com.vn/uploads/files/2020/09/07/91_2020_ND-CP.pdf; tìm trên web chưa thấy số hiệu văn bản thay thế.
+- **`Mailer::rate` chỉ trả con số đang áp** (24/12/2026, do AI chọn): mức mỗi phút, mỗi giờ của thư thường, không nói mức
+  đó của gói, của khách hay của máy chủ. Vì: module chỉ cần chia đợt; nguồn của mức là cấu hình của người vận hành.
 - **`mail.delivery_failed` không mang địa chỉ hay mã băm địa chỉ** (22/12/2026, do AI chọn): bên gửi nhận lại `dedupe_key`
   của mình, đặt nó theo ID dòng của mình thì tra ra người nhận. Vì: khoá đó đã có sẵn; mã băm là thêm một định danh cá
   nhân trong event và webhook, sống lâu hơn dữ liệu gốc.

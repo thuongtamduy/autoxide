@@ -21,6 +21,7 @@ mod personal;
 mod private;
 mod processors;
 mod rate;
+mod recheck;
 mod sender;
 mod service;
 mod tenant_smtp;
@@ -54,6 +55,8 @@ mod private_feedback_tests;
 mod private_tests;
 #[cfg(test)]
 mod rate_tests;
+#[cfg(test)]
+mod recheck_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -303,13 +306,15 @@ impl Module for MailModule {
             Arc::new(bounces::Cleanup(bounces.clone())),
         ))?;
         context.routes(bounces::http::routes(bounces.clone()))?;
-        let rate = rate::SendRate::new(
+        let rate = Arc::new(rate::SendRate::new(
             config.tenant_per_minute,
             config.tenant_per_hour,
             (config.account_per_minute, config.account_per_hour),
             context.kernel()?,
             settings.clone(),
-        );
+        ));
+        // Module gửi thư đăng ký sau `mail`, nên câu trả lời của chúng cũng lấy sau khi mọi module khởi động xong.
+        let rechecks = recheck::Rechecks(context.later_contributions());
         // Đính kèm đọc qua `dyn Files` của module `files`, người gửi kiểm lại qua bộ xác thực của module tài khoản —
         // cả hai đăng ký SAU `mail` (module khác gửi thư cần `dyn Mailer` đăng ký trước), nên lấy bằng `later`: kernel
         // điền sau khi mọi module khởi động xong.
@@ -324,8 +329,8 @@ impl Module for MailModule {
             settings,
             bounces.clone(),
             config.allow_private_networks,
-            rate,
-            (messages.clone(), attachments.clone()),
+            rate.clone(),
+            (messages.clone(), attachments.clone(), rechecks.clone()),
         ));
         // Thử kết nối SMTP từ trang cài đặt (`POST /kernel/settings/{name}/test`).
         context.contribute::<dyn ConnectionProbe>(sender.clone())?;
@@ -335,6 +340,7 @@ impl Module for MailModule {
             bounces.clone(),
             messages.clone(),
             attachments,
+            (rate, rechecks),
             config.limits,
         );
         let service = Arc::new(service);

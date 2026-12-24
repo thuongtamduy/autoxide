@@ -14,6 +14,15 @@ impl Modules {
         self.apis.contributions()
     }
 
+    /// What module `module` contributed for `T`, if anything.
+    pub fn contribution_of<T>(&self, module: &str) -> Option<Arc<T>>
+    where
+        T: ?Sized + Send + Sync + 'static,
+    {
+        let contributed = self.apis.contributions_named::<T>();
+        contributed.into_iter().find(|(owner, _)| *owner == module).map(|(_, api)| api)
+    }
+
     /// Collects the sandbox copies (`contribute::<dyn SandboxCopy>`) in registration order.
     pub(super) fn fill_sandbox(&self) -> Result<(), ModuleError> {
         let copies = self.per_module::<dyn crate::tenancy::sandbox::SandboxCopy>()?;

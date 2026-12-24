@@ -81,11 +81,20 @@ impl Module for Direct {
             context.recheck(),
             limits,
         );
+        let rate = crate::rate::SendRate::new(
+            0,
+            0,
+            (0, 0),
+            context.kernel()?,
+            context.require::<dyn autoxide_kernel::tenancy::TenantSettings>()?,
+        );
+        let rechecks = crate::recheck::Rechecks(context.later_contributions());
         let service = MailService::new(
             JobQueue::new("mail"),
             Arc::new(bounces),
             messages,
             Arc::new(attachments),
+            (Arc::new(rate), rechecks),
             limits,
         );
         assert!(self.0.set(service).is_ok());

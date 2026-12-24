@@ -47,7 +47,8 @@ pub(crate) struct ListBouncesInput {
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListMessagesInput {
-    /// Only mail with this status: `queued`, `waiting`, `sent`, `failed`, `bounced`, `complained` or `skipped`.
+    /// Only mail with this status: `queued`, `waiting`, `sent`, `failed`, `bounced`, `complained`, `skipped` or
+    /// `withdrawn`.
     status: Option<String>,
     /// Only mail queued at or after this time (RFC 3339).
     since: Option<autoxide_kernel::time::Timestamp>,
@@ -270,8 +271,8 @@ pub(crate) fn all(
         Tool::new(
             "list_mail_messages",
             "List this tenant's outgoing mail, newest first: masked recipient, template, status (`queued`, `waiting` \
-             for the sending limit, `sent`, `failed`, `bounced`, `complained`, `skipped`) and provider code — never \
-             the subject or body; mail whose sender marked its recipient private is not listed. Filter by `email` to \
+             for the sending limit, `sent`, `failed`, `bounced`, `complained`, `skipped`, `withdrawn`) and provider \
+             code — never the subject or body; mail whose sender marked its recipient private is not listed. Filter by `email` to \
              answer \"did the mail to this person go out\". Follow \
              `pagination.next_cursor` for more.",
             move |tenant: TenantContext, principal: Principal, input: ListMessagesInput| {

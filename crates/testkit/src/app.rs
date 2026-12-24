@@ -360,6 +360,14 @@ impl TestApp {
         self.modules.api::<T>()
     }
 
+    /// What module `module` contributed for `T` (`context.contribute`), if anything.
+    pub(crate) fn contribution_of<T>(&self, module: &str) -> Option<Arc<T>>
+    where
+        T: ?Sized + Send + Sync + 'static,
+    {
+        self.modules.contribution_of::<T>(module)
+    }
+
     pub fn get(&self, uri: &str) -> TestRequest<'_> {
         self.request(Method::GET, uri)
     }

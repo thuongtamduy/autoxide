@@ -50,7 +50,7 @@ async fn start(test: &TestDatabase, pairs: &[(&str, &str)]) -> (Modules, Databas
 }
 
 /// Như [`start`] trên database đã có hàng đợi: không chạy job nào (job dọn theo lịch đã chạy ở lần đầu).
-async fn restart(test: &TestDatabase, pairs: &[(&str, &str)]) -> (Modules, Database) {
+pub(crate) async fn restart(test: &TestDatabase, pairs: &[(&str, &str)]) -> (Modules, Database) {
     let mut all = vec![("DATABASE_URL", test.url())];
     all.extend_from_slice(pairs);
     let source = ConfigSource::from_pairs(all);
