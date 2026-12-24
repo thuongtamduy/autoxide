@@ -4274,6 +4274,7 @@ class Operations:
         self,
         plan: str,
         *,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> dict[str, Any] | None:
         """`DELETE /api/v1/kernel/plans/{plan}`: Delete a plan.
@@ -4285,7 +4286,7 @@ class Operations:
         """
         return cast(
             'dict[str, Any] | None',
-            self._call('delete', '/api/v1/kernel/plans/{plan}', path_params={'plan': plan}, headers={'Idempotency-Key': idempotency_key}),
+            self._call('delete', '/api/v1/kernel/plans/{plan}', path_params={'plan': plan}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}),
         )
 
     def kernel_delete_sandbox(
@@ -4311,6 +4312,7 @@ class Operations:
         id: str,
         name: str,
         *,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> dict[str, Any] | None:
         """`DELETE /api/v1/kernel/tenants/{id}/settings/{name}`: Remove a setting of a tenant (platform staff).
@@ -4323,7 +4325,7 @@ class Operations:
         """
         return cast(
             'dict[str, Any] | None',
-            self._call('delete', '/api/v1/kernel/tenants/{id}/settings/{name}', path_params={'id': id, 'name': name}, headers={'Idempotency-Key': idempotency_key}),
+            self._call('delete', '/api/v1/kernel/tenants/{id}/settings/{name}', path_params={'id': id, 'name': name}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}),
         )
 
     def kernel_delete_share(
@@ -4345,6 +4347,7 @@ class Operations:
         self,
         name: str,
         *,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> dict[str, Any] | None:
         """`DELETE /api/v1/kernel/settings/{name}`: Remove one of this tenant's settings.
@@ -4357,7 +4360,7 @@ class Operations:
         """
         return cast(
             'dict[str, Any] | None',
-            self._call('delete', '/api/v1/kernel/settings/{name}', path_params={'name': name}, headers={'Idempotency-Key': idempotency_key}),
+            self._call('delete', '/api/v1/kernel/settings/{name}', path_params={'name': name}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}),
         )
 
     def kernel_download_export(
@@ -5481,6 +5484,7 @@ class Operations:
         self,
         id: str,
         *,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> dict[str, Any] | None:
         """`DELETE /api/v1/kernel/tenants/{id}/plan`: Take a tenant off its plan.
@@ -5492,7 +5496,7 @@ class Operations:
         """
         return cast(
             'dict[str, Any] | None',
-            self._call('delete', '/api/v1/kernel/tenants/{id}/plan', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+            self._call('delete', '/api/v1/kernel/tenants/{id}/plan', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}),
         )
 
     def kernel_request_relocation(

@@ -17,7 +17,7 @@ Read when: limiting what a tenant may use (modules, features, storage, staff, mo
   negative levels: `422` listing every problem.
 - **Changing a plan:** `PATCH /api/v1/kernel/plans/{id or code}` with `If-Match`; `limits` replaces the whole map.
   `"is_default": true` makes it the plan of every tenant without one. `DELETE` is refused while a tenant uses it
-  (`409 plan_in_use`).
+  (`409 plan_in_use`) and takes `If-Match` too.
 - **Assigning:** `PUT /api/v1/kernel/tenants/{tenant}/plan` (needs `AUTOXIDE_TENANCY_MODE=multi`); its `limits`
   override the plan's per key. The answer shows each limit's `max` and `used`. Existing usage counts at once: a
   tenant over a new level keeps its data but cannot add more. `DELETE` falls back to the default plan, or none.

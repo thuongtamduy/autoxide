@@ -36,6 +36,8 @@ pub use contracts::{mail, privacy};
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use data::sync;
 pub use data::{database, db, migration, pagination, search, tenancy, version};
+// Hạng thử nghiệm: `unstable::version`.
+pub(crate) use data::precondition;
 // Hạng nội bộ: chính kernel chạy `backup` (backup theo lịch) và `transfer` (dời / tách / xuất khách) nên code ở đây,
 // nhưng chỉ binary dùng — bên ngoài đi qua `autoxide_kernel::host::…` khi bật feature `host` (chỉ `autoxide-host`
 // bật). Tắt feature thì phần chỉ binary gọi thành "không ai gọi": `allow` là vì thế, không phải mã chết.

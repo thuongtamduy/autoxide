@@ -90,6 +90,43 @@ async fn tool_quan_ly_khach_cung_service_va_chot_nhu_rest() {
             call(&staff, "kernel.update_tenant", json!({"tenant": "acme", "status": "gone"})).await;
         assert_eq!(invalid["code"], "validation_failed", "{invalid}");
 
+        // `updated_at` như câu trả lời ghi cũng là phiên bản (tool không có header `ETag`).
+        let current = renamed["data"]["updated_at"].clone();
+        let renamed = call(
+            &staff,
+            "kernel.update_tenant",
+            json!({"tenant": "acme", "name": "Acme Inc", "version": current}),
+        )
+        .await;
+        assert_eq!(renamed["data"]["name"], "Acme Inc", "{renamed}");
+
+        // Danh sách khách: mọi bộ lọc của REST, cùng kết quả, cùng lỗi.
+        for (arguments, query) in [
+            (json!({"status": "suspended"}), "status=suspended"),
+            (json!({"parent_id": id}), &format!("parent_id={id}")[..]),
+            (json!({"read_only": true}), "read_only=true"),
+            (json!({"placement_kind": "dedicated"}), "placement_kind=dedicated"),
+            (json!({"schema_state": "behind"}), "schema_state=behind"),
+            (json!({"subscription_status": "past_due"}), "subscription_status=past_due"),
+            (json!({"near_limit": true}), "near_limit=true"),
+            (
+                json!({"expand": "placement", "limit": 2, "count": true}),
+                "expand=placement&limit=2&count=true",
+            ),
+        ] {
+            let listed = call(&staff, "kernel.list_tenants", arguments).await;
+            assert_eq!(listed, rest(&format!("/api/v1/kernel/tenants?{query}")).await, "{query}");
+            if query.starts_with("status") {
+                assert_eq!(listed["data"].as_array().unwrap().len(), 1, "{listed}");
+            } else if !query.starts_with("expand") {
+                assert_eq!(listed["data"], json!([]), "{query}");
+            }
+        }
+        let wrong =
+            call(&staff, "kernel.list_tenants", json!({"status": "gone", "placement_kind": "x"}))
+                .await;
+        assert_eq!(wrong["errors"].as_array().unwrap().len(), 2, "{wrong}");
+
         // Cấu hình của một khách: cùng trang với REST; secret thì từ chối (người đặt qua REST).
         let set = call(
             &staff,

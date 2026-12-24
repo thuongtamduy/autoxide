@@ -94,7 +94,8 @@ in `If-Match` when changing the record: if someone changed it in between, the an
 (code `precondition_failed`) instead of silently overwriting their change. Without `If-Match` \
 the change is made anyway, except on endpoints that say `If-Match` is required: those answer \
 `428` (code `precondition_required`). `If-Match` takes a list of `ETag`s; a compressed answer's \
-`ETag` names its encoding (`\"…-gzip\"`) and means the same version.
+`ETag` names its encoding (`\"…-gzip\"`) and means the same version. A `PUT` that creates the record \
+the first time may also take `If-None-Match: *`: it runs only if there is still no record (else `412`).
 - **Caching**: send the `ETag` you have in `If-None-Match` when reading again; if nothing \
 changed the answer is `304 Not Modified` with no body.
 - **Deprecation**: an endpoint being retired is marked `deprecated` here and answers with \

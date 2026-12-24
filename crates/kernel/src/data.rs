@@ -10,6 +10,8 @@ pub mod db;
 pub(crate) mod helper_rows;
 pub mod migration;
 pub mod pagination;
+// Hạng thử nghiệm: `unstable::version`.
+pub(crate) mod precondition;
 pub(crate) mod rows;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod search;

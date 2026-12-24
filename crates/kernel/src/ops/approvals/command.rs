@@ -10,13 +10,13 @@ pub(super) struct Asked<'a> {
     /// The full address, `/api/v1/<module>/…` with the query string.
     pub target: &'a str,
     pub schema: &'a details::BodySchema,
-    /// The `If-Match` the approval is bound to, shown to the person who decides.
-    pub version: Option<&'a str>,
+    /// The version of the record (or that there is none yet) the approval is bound to, shown to the person who decides.
+    pub seen: Option<&'a version::Seen>,
     /// The exact bytes of the body (the approved command must send them again).
     pub body: &'a [u8],
     /// Any of these permissions may approve it.
     pub permissions: &'a [String],
-    /// HMAC of method, address, `If-Match` and body (see the gate).
+    /// HMAC of method, address, `If-Match`, `If-None-Match` and body (see the gate).
     pub hash: &'a str,
 }
 
@@ -48,7 +48,7 @@ pub(super) async fn ask(
             // Dựng từ CHÍNH byte vừa băm: lệnh chỉ chạy lại được với đúng các byte này, nên người duyệt thấy đúng lệnh sẽ chạy.
             let shown = details::Shown {
                 path: (cut || hidden.is_some()).then_some(path),
-                version: asked.version,
+                seen: asked.seen,
                 query,
             };
             let details = details::build(asked.schema, &shown, asked.body)?;

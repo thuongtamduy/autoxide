@@ -6,11 +6,14 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::access::{Grant, OrgTarget, Permission, Principal, Scope, ScopedPermission};
+use autoxide_kernel::access::{
+    AccessPath, Grant, OrgTarget, Permission, Principal, Scope, ScopedPermission,
+};
 use autoxide_kernel::db::{Cond, Queries as _, Record, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
+use autoxide_kernel::unstable::approvals::{NewApproval, raise};
 use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_kernel::unstable::work::{Severity, WorkItem, WorkSource};
 use autoxide_testkit::http::StatusCode;
@@ -253,6 +256,66 @@ async fn nguoi_mot_nhanh_thay_dung_viec_cua_nhanh_minh() {
         let listed = listed.structured_content.unwrap();
         assert_eq!(listed["data"]["items"].as_array().unwrap().len(), 2, "{listed}");
         assert!(!listed.to_string().contains("south"), "{listed}");
+    })
+    .await
+    .unwrap();
+}
+
+// Yêu cầu do module tạo chỉ người của chính khách, vào trực tiếp, quyết được: người vào bằng uỷ quyền, lần cấp hỗ trợ hay
+// từ khách khác không thấy và không đếm nó trong hộp việc — nhưng vẫn mở được yêu cầu, và bấm duyệt thì nhận 403 nói rõ lý
+// do (không phải 404). Lệnh của agent thì họ quyết được nên vẫn thấy.
+#[tokio::test]
+async fn yeu_cau_cua_module_khong_vao_hop_viec_cua_nguoi_ngoai_khach() {
+    TestDatabase::run(async |test| {
+        let person = |id: u128| Principal::new(Uuid::from_u128(id), ["desk.review".to_owned()]);
+        let app = TestApp::builder(test)
+            .module(Desk)
+            .principal("member", person(1))
+            .principal("delegate", person(2).with_access(AccessPath::Delegation(Uuid::now_v7())))
+            .principal("support", person(3).with_access(AccessPath::Support(Uuid::now_v7())))
+            .build()
+            .await
+            .unwrap();
+        let tenant = app.tenant("default").await.unwrap();
+        let write = tenant.db().begin_write().await.unwrap();
+        let asked = NewApproval::new(
+            "desk.two_people",
+            "ticket-1",
+            "Close ticket 1",
+            Uuid::from_u128(9),
+            vec!["desk.review".to_owned()],
+        );
+        let id = raise(&write, &tenant, asked).await.unwrap().to_string();
+        write.commit().await.unwrap();
+        let robot = person(8)
+            .via_api_key(Uuid::from_u128(8))
+            .with_actor_kind(autoxide_kernel::access::ActorKind::Agent);
+        let command = insert_scoped_request(&app, &robot, "desk.review").await;
+
+        let mine = async |token: &str| -> (Vec<String>, u64) {
+            let work = app.get("/api/v1/kernel/work").token(token).send().await.unwrap().json();
+            let items = work["data"]["items"].as_array().unwrap().clone();
+            let ids = items
+                .iter()
+                .filter(|item| item["source"] == "kernel.approvals")
+                .map(|item| item["target"]["record_id"].as_str().unwrap().to_owned());
+            let counts = app.get("/api/v1/kernel/work/counts").token(token).send().await.unwrap();
+            let count = counts.json()["data"]["counts"]["kernel.approvals"].as_u64().unwrap();
+            (ids.collect(), count)
+        };
+        let (ids, count) = mine("member").await;
+        assert_eq!(count, 2);
+        assert!(ids.contains(&id) && ids.contains(&command), "{ids:?}");
+        for outsider in ["delegate", "support"] {
+            assert_eq!(mine(outsider).await, (vec![command.clone()], 1), "{outsider}");
+            let path = format!("/api/v1/kernel/approvals/{id}");
+            let seen = app.get(&path).token(outsider).send().await.unwrap();
+            assert_eq!(seen.status_code(), StatusCode::OK, "{outsider}: {}", seen.text());
+            let refused =
+                app.post(&format!("{path}/approve")).token(outsider).send().await.unwrap();
+            assert_eq!(refused.status_code(), StatusCode::FORBIDDEN, "{}", refused.text());
+            assert_eq!(refused.json()["code"], "kernel.approval_members_only");
+        }
     })
     .await
     .unwrap();

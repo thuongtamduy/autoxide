@@ -5,7 +5,9 @@
 //! - tool và operation cùng việc phải nhận **đúng cùng tập permission**. Cả hai bên đều hiểu tập là "bất kỳ một" trong
 //!   danh sách (`x-permissions` của OpenAPI; `Tool::requires` + `or_requires` của tool), nên so hai tập bằng nhau là so
 //!   đúng nghĩa: tập khác nghĩa là một bên cho vào người bên kia từ chối;
-//!   lệch có chủ đích ghi `permission <tool>` ở [`ALLOW_FILE`].
+//!   lệch có chủ đích ghi `permission <tool>` ở [`ALLOW_FILE`];
+//! - operation khai header `If-Match` thì tool cùng việc phải nhận tham số chữ `version` (`IfMatch::from_value`): thiếu thì
+//!   agent dùng MCP ghi đè lên thay đổi của người khác mà không có cách nào nói mình đã đọc bản nào. Không có danh sách miễn.
 //!
 //! "Cùng việc": theo quy ước tên (`operationId` `<module>_<tên>` ↔ tool `<module>.<tên>`), hay theo cặp khai tay ở
 //! [`PAIRS_FILE`] (`<tool> <METHOD> <đường dẫn>`; một tool có thể đi với nhiều operation) khi tên khác nhau. Manifest
@@ -42,6 +44,14 @@ struct Operation {
     id: String,
     permissions: BTreeSet<String>,
     public: bool,
+    /// Khai header `If-Match`.
+    versioned: bool,
+}
+
+/// Một tool MCP: permission, có tham số chữ `version` hay không.
+struct Tool {
+    permissions: BTreeSet<String>,
+    takes_version: bool,
 }
 
 pub fn check(root: &Path) -> Result<Report, String> {
@@ -63,7 +73,7 @@ fn check_documents(
     pairs: &str,
 ) -> Result<Report, String> {
     let operations = operations(openapi);
-    let tool_permissions = tool_permissions(tools);
+    let tools = tools_by_name(tools);
     let (rest_only, permission_lines) = parse_allow(allow)?;
     let manual = parse_pairs(pairs)?;
 
@@ -73,7 +83,7 @@ fn check_documents(
     let mut paired: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let mut violations = Vec::new();
     let mut warnings = Vec::new();
-    for name in tool_permissions.keys() {
+    for name in tools.keys() {
         if let Some((module, rest)) = name.split_once('.')
             && let Some(operation) = by_id.get(format!("{module}_{rest}").as_str())
         {
@@ -81,7 +91,7 @@ fn check_documents(
         }
     }
     for (line, tool, key) in &manual {
-        let problem = if !tool_permissions.contains_key(tool) {
+        let problem = if !tools.contains_key(tool) {
             Some(format!("the tool `{tool}` does not exist"))
         } else if !operations.contains_key(key) {
             Some(format!("the operation `{key}` does not exist"))
@@ -143,7 +153,7 @@ fn check_documents(
     // 2) Permission của từng cặp.
     let mut used_permission = BTreeSet::new();
     for (tool, keys) in &paired {
-        let tool_set = &tool_permissions[tool];
+        let tool_set = &tools[tool].permissions;
         for key in keys {
             let rest_set = &operations[key].permissions;
             if tool_set == rest_set {
@@ -170,6 +180,22 @@ fn check_documents(
             warnings.push(format!(
                 "warning: {ALLOW_FILE}: `permission {tool}`: the permissions now match (or the pair is gone); remove the line"
             ));
+        }
+    }
+
+    // 3) Sửa theo phiên bản đã đọc.
+    for (tool, keys) in &paired {
+        for key in keys {
+            if operations[key].versioned && !tools[tool].takes_version {
+                violations.push(Violation {
+                    rule: RULE,
+                    location: format!("{MCP_FILE} {tool}"),
+                    message: format!(
+                        "`{key}` takes `If-Match` but the tool has no text input `version`; add `version: \
+                         Option<String>`, read it with `IfMatch::from_value` and pass it to the same service function"
+                    ),
+                });
+            }
         }
     }
     Ok(Report { violations, warnings })
@@ -209,6 +235,7 @@ fn operations(openapi: &Value) -> BTreeMap<String, Operation> {
                         .to_owned(),
                     permissions,
                     public: operation.get("x-public").and_then(Value::as_bool) == Some(true),
+                    versioned: takes_if_match(operation),
                 },
             );
         }
@@ -216,7 +243,27 @@ fn operations(openapi: &Value) -> BTreeMap<String, Operation> {
     found
 }
 
-fn tool_permissions(tools: &Value) -> BTreeMap<String, BTreeSet<String>> {
+/// Operation khai header `If-Match` (tên header không phân biệt hoa thường).
+fn takes_if_match(operation: &Value) -> bool {
+    operation.get("parameters").and_then(Value::as_array).into_iter().flatten().any(|parameter| {
+        parameter.get("in").and_then(Value::as_str) == Some("header")
+            && parameter
+                .get("name")
+                .and_then(Value::as_str)
+                .is_some_and(|name| name.eq_ignore_ascii_case("if-match"))
+    })
+}
+
+/// Tool có tham số `version` kiểu chữ. Tham số `version` kiểu số là chuyện khác (số phiên bản của nội dung).
+fn takes_version(tool: &Value) -> bool {
+    match tool.pointer("/input_schema/properties/version/type") {
+        Some(Value::String(kind)) => kind == "string",
+        Some(Value::Array(kinds)) => kinds.iter().any(|kind| kind == "string"),
+        _ => false,
+    }
+}
+
+fn tools_by_name(tools: &Value) -> BTreeMap<String, Tool> {
     tools
         .get("tools")
         .and_then(Value::as_array)
@@ -232,7 +279,7 @@ fn tool_permissions(tools: &Value) -> BTreeMap<String, BTreeSet<String>> {
                 .filter_map(Value::as_str)
                 .map(str::to_owned)
                 .collect();
-            Some((name.to_owned(), permissions))
+            Some((name.to_owned(), Tool { permissions, takes_version: takes_version(tool) }))
         })
         .collect()
 }
@@ -353,6 +400,35 @@ mod tests {
         let report = check_documents(&openapi(), &tools, allow, "").unwrap();
         assert!(report.violations.is_empty());
         assert_eq!(report.warnings.len(), 2);
+    }
+
+    #[test]
+    fn if_match_đòi_tham_số_version() {
+        let openapi = json!({"paths": {"/api/v1/notes/{id}": {"patch": {
+            "operationId": "notes_update_note",
+            "x-permissions": ["notes.write"],
+            "parameters": [{"in": "path", "name": "id"}, {"in": "header", "name": "If-Match"}]
+        }}}});
+        let found = |name: &str, version: Value, pairs: &str| {
+            let tools = json!({"tools": [{
+                "name": name,
+                "permissions": ["notes.write"],
+                "input_schema": {"properties": {"id": {"type": "string"}, "version": version}}
+            }]});
+            let report = check_documents(&openapi, &tools, "", pairs).unwrap();
+            report.violations.into_iter().map(|v| v.message).collect::<Vec<_>>()
+        };
+        for missing in [json!(null), json!({"type": ["integer", "null"], "format": "int32"})] {
+            let messages = found("notes.update_note", missing.clone(), "");
+            assert_eq!(messages.len(), 1, "{messages:?}");
+            assert!(messages[0].contains("If-Match") && messages[0].contains("version"));
+            // Cặp khai tay cũng bị kiểm.
+            let pairs = "notes.rename PATCH /api/v1/notes/{id}\n";
+            assert_eq!(found("notes.rename", missing, pairs).len(), 1);
+        }
+        for given in [json!({"type": ["string", "null"]}), json!({"type": "string"})] {
+            assert!(found("notes.update_note", given, "").is_empty());
+        }
     }
 
     #[test]

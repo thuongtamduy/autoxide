@@ -230,19 +230,22 @@ async fn run(
         }
         (Body::from(bytes.clone()), content, Some(bytes))
     };
-    // Cùng key mà khác đường dẫn, query, loại nội dung, `If-Match` hay thân: là request khác
+    // Cùng key mà khác đường dẫn, query, loại nội dung, điều kiện (`If-Match`, `If-None-Match`) hay thân: là request khác
     // (client đọc lại rồi gửi `If-Match` mới thì không nhận lại lỗi 412 cũ).
     // Mọi dòng `If-Match` (nhiều dòng là một danh sách, RFC 9110 §5.3), không chỉ dòng đầu.
-    let if_match: Vec<u8> = parts
-        .headers
-        .get_all(header::IF_MATCH)
-        .iter()
-        .map(HeaderValue::as_bytes)
-        .collect::<Vec<_>>()
-        .join(&b","[..]);
+    let sent = |name: header::HeaderName| -> Vec<u8> {
+        let lines = parts.headers.get_all(name).iter().map(HeaderValue::as_bytes);
+        lines.collect::<Vec<_>>().join(&b","[..])
+    };
+    let mut condition = sent(header::IF_MATCH);
+    // `If-None-Match: *` (lệnh tạo lần đầu) cũng là điều kiện; không gửi thì dấu như trước.
+    if parts.headers.contains_key(header::IF_NONE_MATCH) {
+        condition.extend_from_slice(b"\nif-none-match: ");
+        condition.extend(sent(header::IF_NONE_MATCH));
+    }
     let fingerprint = keyed_hash(
         &tenant,
-        &[parts.method.as_str().as_bytes(), target.as_bytes(), content_type, &if_match, &content],
+        &[parts.method.as_str().as_bytes(), target.as_bytes(), content_type, &condition, &content],
     )
     .await?;
     let lock = SignedDuration::try_from(settings.request_timeout + LOCK_MARGIN)

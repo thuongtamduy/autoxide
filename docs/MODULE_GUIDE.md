@@ -489,7 +489,8 @@ and registered with `context.routes(…)`. A module declares only the tail; it i
   mark a secret request field `#[schema(write_only)]` (or `format = Password`) so it is masked. For a command on a
   record people edit, take `if_match: IfMatch` and document the `If-Match` header: the kernel then makes the agent name
   the version it read (428), shows it to the person and, when the record changed before the approved command ran, turns
-  your 412 into `kernel.approval_outdated` (nothing done, ask again).
+  your 412 into `kernel.approval_outdated` (nothing done, ask again). A command that creates the record the first time
+  and replaces it afterwards takes [`Precondition`](#create-or-replace) instead.
 - **Docs**: a `///` summary, the permission, and a `description` for every response naming its error `code`s —
   English, for callers.
 - **Input**: JSON bodies with `ValidJson<T>`. A field the service checks is checked only there; the service collects
@@ -512,7 +513,27 @@ and registered with `context.routes(…)`. A module declares only the tail; it i
   `ETag`); the update takes `if_match: IfMatch`, passes `if_match.expected()?` (or `.required()?`: 428 when missing)
   to the service, which answers `version::changed()` (412) when no row matched. `If-None-Match` → 304 needs no code.
   The tool of the same update takes `version` (`IfMatch::from_value`), and the response carries it
-  (`modules/notes`: `NoteResponse::version`, `update_note`).
+  (`modules/notes`: `NoteResponse::version`, `update_note`). `cargo xtask check` (`mcp-parity`) requires it wherever the
+  REST operation documents `If-Match`. An answer that is not exactly the record (a list, a status with live counters)
+  carries `version` in its body instead of an `ETag`.
+- <a id="create-or-replace"></a>**Create or replace** (`PUT` on a fixed address): a caller who saw no record has no `ETag`,
+  and says so with `If-None-Match: *`. Take `seen: Precondition` (`autoxide_kernel::unstable::version`), not `IfMatch`,
+  and document both headers:
+
+  ```rust
+  params(
+      ("If-Match" = Option<String>, Header, description = "The `ETag` you read. …otherwise `412`."),
+      ("If-None-Match" = Option<String>, Header, description = "`*`: there was no record when you looked. …otherwise `412`."),
+  )
+  // Service, in the write transaction, after a lock that two first writes both take:
+  transaction.lock_key("crm.profile").await?;
+  let current = transaction.find::<Profile>().filter(…).one().await?;
+  seen.check(current.as_ref().map(|row| row.updated_at))?; // 412 `precondition_failed`
+  ```
+
+  With `approval = "agent"` the agent must send one of the two (428); the person sees `@if_match` or `@if_none_match`, and
+  a record created meanwhile answers `kernel.approval_outdated`. A handler that takes `IfMatch` answers `If-None-Match: *` with
+  412: it only changes a record that exists. A tool passes `IfMatch::from_value(version).into()`.
 - **Sending a file**: `Download` for content already in memory (an export of a few rows). A larger file, or one whose
   size a user decides, is a `StreamedDownload`, never held in memory: take `range: RangeRequest` as an input of the
   handler and answer the `Range` of a client that resumes an interrupted download:
