@@ -550,8 +550,8 @@ What the command would do, for the person who decides.
 type ApprovalDetails {
 	"""
 	`@path` when the summary had to cut or mask the path, `@if_match` (the `ETag` of the version of the record the
-	approval is for) when the endpoint takes `If-Match`, every query parameter, then every body field, complete
-	(never cut).
+	approval is for) when the endpoint takes `If-Match`, or `@if_none_match` (`*`: the agent saw no record yet, the
+	command runs only if there is still none), every query parameter, then every body field, complete (never cut).
 	"""
 	fields: [ApprovalField]
 }
@@ -566,7 +566,7 @@ type ApprovalField {
 	"""
 	labels: JSON
 	"""
-	`@path`, `@if_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that
+	`@path`, `@if_match`, `@if_none_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that
 	starts with `@`, `?` or `body.`, so it never passes for one of the others).
 	"""
 	name: String
@@ -7688,6 +7688,10 @@ type Mutation {
 		"""
 		plan: String!,
 		"""
+		The `ETag` you read. When given, the plan is deleted only if nobody changed it since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
 		idempotency_key: String,
@@ -7741,6 +7745,10 @@ type Mutation {
 		"""
 		name: String!,
 		"""
+		The `version` of the setting in `GET /api/v1/kernel/tenants/{id}/settings`. When given, the setting is removed only if nobody set or removed it since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
 		idempotency_key: String,
@@ -7782,6 +7790,10 @@ type Mutation {
 		Name of the setting.
 		"""
 		name: String!,
+		"""
+		The `version` of the setting in `GET /api/v1/kernel/settings`. When given, the setting is removed only if nobody set or removed it since; otherwise `412`.
+		"""
+		if_match: String,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -7967,6 +7979,10 @@ type Mutation {
 		Id or slug of the tenant.
 		"""
 		id: String!,
+		"""
+		The `version` of `GET /api/v1/kernel/tenants/{id}/plan`. When given, the tenant is taken off its plan only if its assignment is still the one you read; otherwise `412`.
+		"""
+		if_match: String,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -19927,6 +19943,11 @@ type TenantPlanStatus {
 	"""
 	source: String
 	tenant_id: ID
+	"""
+	Version of this tenant's assignment (it changes each time the tenant is put on a plan): send it as it is in
+	`If-Match` (MCP: `version`) when taking the tenant off its plan. `null`: no plan is assigned to the tenant itself.
+	"""
+	version: String
 }
 
 """
@@ -20003,6 +20024,11 @@ type TenantSettingState {
 	The value, for settings that are not secret and are set.
 	"""
 	value: String
+	"""
+	Version of the stored value (it changes each time the setting is set): send it as it is in `If-Match` (MCP:
+	`version`) when removing the setting. `null`: this tenant has not set it.
+	"""
+	version: String
 }
 
 """

@@ -332,6 +332,12 @@ pub mod tenancy {
     }
 }
 
+/// The precondition of a command that creates a record the first time and replaces it afterwards (`If-Match` or
+/// `If-None-Match: *`). Commands that only change an existing record use [`crate::version::IfMatch`].
+pub mod version {
+    pub use crate::data::precondition::Precondition;
+}
+
 /// Keys for data at rest: the key provider contract (KMS / Vault connectors) and the data keys of each tenant.
 pub mod security {
     pub use crate::security::keys::{

@@ -451,7 +451,8 @@ impl Module for KernelModule {
             }),
         ))?;
         let flags = Arc::new(UserFlags::new(self.max_flags));
-        // Phần xuất dữ liệu cá nhân của kernel: cờ giao diện, yêu cầu duyệt do agent của người đó xin, các lượt xuất.
+        // Phần xuất dữ liệu cá nhân của kernel: cờ giao diện, yêu cầu duyệt do agent của người đó xin, các lượt
+        // nhập, các lượt xuất.
         context.contribute::<dyn crate::privacy::PersonalData>(personal(
             flags.clone(),
             context.tenancy(),
@@ -590,13 +591,19 @@ impl Module for KernelModule {
     }
 }
 
+/// The kernel's personal data of one user, one wrapper per kind of record.
+type KernelPersonal = crate::ops::exports::WithExports<
+    crate::ops::imports::WithImports<crate::ops::approvals::WithApprovals<UserFlags>>,
+>;
+
 /// What the kernel holds about one user — the interface flags, the approval requests their agents raised, their bulk
-/// exports — as one part: a module contributes and subscribes once.
+/// imports and exports — as one part: a module contributes and subscribes once.
 fn personal(
     flags: Arc<UserFlags>,
     databases: crate::tenancy::DatabaseRegistry,
-) -> Arc<crate::ops::exports::WithExports<crate::ops::approvals::WithApprovals<UserFlags>>> {
-    let inner = Arc::new(crate::ops::approvals::WithApprovals(flags));
+) -> Arc<KernelPersonal> {
+    let approvals = Arc::new(crate::ops::approvals::WithApprovals(flags));
+    let inner = Arc::new(crate::ops::imports::WithImports(approvals));
     Arc::new(crate::ops::exports::WithExports { inner, databases })
 }
 

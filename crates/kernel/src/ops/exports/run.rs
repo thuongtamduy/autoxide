@@ -155,6 +155,7 @@ fn finished(row: &ExportRunRow) -> ExportFinished {
         rows_written: row.rows_written,
         file_size: row.file_size,
         error_code: row.error_code.clone(),
+        requested_by: Some(row.created_by),
     }
 }
 

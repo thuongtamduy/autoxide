@@ -175,23 +175,25 @@ async fn update_plan(
     extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["kernel.plans.manage"]))),
     operation_id = "delete_plan",
     security(("bearer" = [])),
-    params(("plan" = String, Path, description = "Id or code of the plan.")),
+    params(("plan" = String, Path, description = "Id or code of the plan."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the plan is deleted only if nobody changed it since; otherwise `412`.")),
     responses(
         (status = 204, description = "The plan is deleted."),
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
         (status = 403, description = "Missing permission `kernel.plans.manage` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`).", body = Problem),
         (status = 404, description = "No such plan; code `plan_not_found`.", body = Problem),
         (status = 409, description = "Tenants are on the plan; code `plan_in_use`.", body = Problem),
+        (status = 412, description = "`If-Match` does not match: the plan changed since you read it; code `precondition_failed`.", body = Problem),
     )
 )]
 async fn delete_plan(
     State(service): State<Arc<PlanService>>,
     principal: Principal,
     Path(plan): Path<String>,
+    if_match: IfMatch,
 ) -> Result<StatusCode, Error> {
     principal.require(&super::PLANS_MANAGE)?;
     require_platform(&principal)?;
-    service.delete_plan(Actor::from(&principal), &plan).await?;
+    service.delete_plan(Actor::from(&principal), &plan, if_match.expected()?).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -272,23 +274,26 @@ async fn set_tenant_plan(
     extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["kernel.plans.manage"]))),
     operation_id = "remove_tenant_plan",
     security(("bearer" = [])),
-    params(("id" = String, Path, description = "Id or slug of the tenant.")),
+    params(("id" = String, Path, description = "Id or slug of the tenant."), ("If-Match" = Option<String>, Header, description = "The `version` of `GET /api/v1/kernel/tenants/{id}/plan`. When given, the tenant is taken off its plan only if its assignment is still the one you read; otherwise `412`.")),
     responses(
         (status = 204, description = "The tenant has no plan assigned."),
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
         (status = 403, description = "Missing permission `kernel.plans.manage` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`).", body = Problem),
         (status = 404, description = "No such tenant; code `tenant_not_found`.", body = Problem),
+        (status = 412, description = "`If-Match` does not match: the tenant was put on a plan again, or taken off it, since you read it; code `precondition_failed`.", body = Problem),
     )
 )]
 async fn remove_tenant_plan(
     State(service): State<Arc<PlanService>>,
     principal: Principal,
     Path(id): Path<String>,
+    if_match: IfMatch,
 ) -> Result<StatusCode, Error> {
     principal.require(&super::PLANS_MANAGE)?;
     require_platform(&principal)?;
+    let expected = if_match.expected()?;
     let tenant = service.tenant(&id).await?;
-    service.unassign(Actor::from(&principal), tenant).await?;
+    service.unassign(Actor::from(&principal), tenant, expected).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

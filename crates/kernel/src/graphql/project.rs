@@ -480,7 +480,7 @@ impl<'d> Projector<'d> {
                     wire.to_owned(),
                     self.input(schema, &format!("{pascal_id}{}", pascal(wire))),
                 ),
-                "header" => match header_argument(wire) {
+                "header" => match header_argument(wire, method != Method::GET) {
                     Some(name) => (Place::Header, name, Shape::Scalar(TypeRef::STRING)),
                     None => continue,
                 },
@@ -633,9 +633,11 @@ fn description(schema: &Json) -> Option<String> {
 
 // Header nào thành đối số: khoá idempotency, điều kiện ghi, token riêng của endpoint (`Cart-Token`). Ngôn ngữ đi
 // theo request GraphQL; header của tải file / luồng sự kiện không áp dụng.
-fn header_argument(wire: &str) -> Option<String> {
+// `If-None-Match` là điều kiện của lệnh ghi (`*`: chưa có bản ghi); ở lệnh đọc nó chỉ phục vụ cache.
+fn header_argument(wire: &str, writes: bool) -> Option<String> {
     let lower = wire.to_ascii_lowercase();
     match lower.as_str() {
+        "if-none-match" if writes => Some("if_none_match".to_owned()),
         "accept-language" | "if-none-match" | "if-modified-since" | "if-range" | "range"
         | "last-event-id" => None,
         _ => Some(lower.replace('-', "_")),
@@ -648,8 +650,10 @@ mod tests {
 
     #[test]
     fn header_thanh_doi_so() {
-        assert_eq!(header_argument("Idempotency-Key").as_deref(), Some("idempotency_key"));
-        assert_eq!(header_argument("Accept-Language"), None);
+        assert_eq!(header_argument("Idempotency-Key", true).as_deref(), Some("idempotency_key"));
+        assert_eq!(header_argument("Accept-Language", true), None);
+        assert_eq!(header_argument("If-None-Match", true).as_deref(), Some("if_none_match"));
+        assert_eq!(header_argument("If-None-Match", false), None);
     }
 
     #[test]

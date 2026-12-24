@@ -876,7 +876,7 @@
         "description": "What the command would do, for the person who decides.",
         "properties": {
           "fields": {
-            "description": "`@path` when the summary had to cut or mask the path, `@if_match` (the `ETag` of the version of the record the\napproval is for) when the endpoint takes `If-Match`, every query parameter, then every body field, complete\n(never cut).",
+            "description": "`@path` when the summary had to cut or mask the path, `@if_match` (the `ETag` of the version of the record the\napproval is for) when the endpoint takes `If-Match`, or `@if_none_match` (`*`: the agent saw no record yet, the\ncommand runs only if there is still none), every query parameter, then every body field, complete (never cut).",
             "items": {
               "$ref": "#/components/schemas/ApprovalField"
             },
@@ -906,7 +906,7 @@
             "type": "object"
           },
           "name": {
-            "description": "`@path`, `@if_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that\nstarts with `@`, `?` or `body.`, so it never passes for one of the others).",
+            "description": "`@path`, `@if_match`, `@if_none_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that\nstarts with `@`, `?` or `body.`, so it never passes for one of the others).",
             "example": "bcc",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -11553,6 +11553,15 @@
               "tenant_id": {
                 "format": "uuid",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of this tenant's assignment (it changes each time the tenant is put on a plan): send it as it is in\n`If-Match` (MCP: `version`) when taking the tenant off its plan. `null`: no plan is assigned to the tenant itself.",
+                "example": "\"1766570000000000\"",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
               }
             },
             "required": [
@@ -11746,6 +11755,15 @@
               },
               "value": {
                 "description": "The value, for settings that are not secret and are set.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
+              "version": {
+                "description": "Version of the stored value (it changes each time the setting is set): send it as it is in `If-Match` (MCP:\n`version`) when removing the setting. `null`: this tenant has not set it.",
+                "example": "\"1766570000000000\"",
                 "type": [
                   "string",
                   "null"
@@ -27313,6 +27331,15 @@
                     "null"
                   ],
                   "x-autoxide-untrusted": true
+                },
+                "version": {
+                  "description": "Version of the stored value (it changes each time the setting is set): send it as it is in `If-Match` (MCP:\n`version`) when removing the setting. `null`: this tenant has not set it.",
+                  "example": "\"1766570000000000\"",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
                 }
               },
               "required": [
@@ -33801,6 +33828,15 @@
           "tenant_id": {
             "format": "uuid",
             "type": "string"
+          },
+          "version": {
+            "description": "Version of this tenant's assignment (it changes each time the tenant is put on a plan): send it as it is in\n`If-Match` (MCP: `version`) when taking the tenant off its plan. `null`: no plan is assigned to the tenant itself.",
+            "example": "\"1766570000000000\"",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
           }
         },
         "required": [
@@ -33976,6 +34012,15 @@
           },
           "value": {
             "description": "The value, for settings that are not secret and are set.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "version": {
+            "description": "Version of the stored value (it changes each time the setting is set): send it as it is in `If-Match` (MCP:\n`version`) when removing the setting. `null`: this tenant has not set it.",
+            "example": "\"1766570000000000\"",
             "type": [
               "string",
               "null"
@@ -35907,7 +35952,7 @@
     }
   },
   "info": {
-    "description": "REST API of Autoxide.\n\n## Conventions\n\nEvery endpoint follows the same rules, so learning one endpoint teaches all of them.\n\n- **Success**: a single result is `{\"data\": …}`; a list is `{\"data\": […], \"pagination\": {\"limit\", \"next_cursor\"}}`. Creating a record answers `201` with a `Location` header pointing to it.\n- **Errors**: always RFC 9457 Problem Details (`application/problem+json`). Branch on the stable `code` field, never on `detail`. Problems with the request's input list every wrong field in `errors`, all at once, in two rounds: first the body's shape (`422 invalid_body`: each missing field, field of the wrong type or format such as a malformed UUID, and the unknown fields of each object, `code` `required` or `invalid`; at most 50 entries, then one `more_errors` entry), then, once the shape is right, the values (`422 validation_failed`).\n- **Input size**: a JSON body is at most `AUTOXIDE_HTTP_BODY_LIMIT_BYTES` (1 MiB by default; `413 payload_too_large`), and every array (items) and object (keys) in the body of an operation, nested ones too, each counted alone, holds at most 1000 items (or keys) unless the operation's `x-max-items` gives another number (`422 too_many_items`, the array or object named in `errors`). GraphQL `variables` are not counted; each field is checked by the endpoint it calls. MCP tool arguments get the same cap, shown in each tool's `inputSchema` (`maxItems`, `maxProperties`).\n- **Lists**: accept `limit` (1–200, default 50), `order` (`desc` or `asc`, by creation time) and `cursor`. Some lists also take `sort` to order by another field, and their own filters. To get the next page, pass `pagination.next_cursor` as `cursor` with the same `order`, `sort` and filters; `null` means last page. A cursor remembers the `order` (and `sort`) it was issued for: sending it with another `order` answers `422` (`validation_failed`, `errors[].code` `order_mismatch` on `cursor`) instead of skipping rows.\n- **Authentication**: endpoints that need it list the `bearer` security scheme (an access token from sign-in) and, when a machine may call them, the `apiKey` scheme (an API key, `axk1_…`). Both are sent as `Authorization: Bearer <token or key>`. A `401` response carries `WWW-Authenticate: Bearer`; its `code` says whether the token is missing, invalid or expired. Public endpoints list an empty requirement next to `bearer`: they work without a token, and a sent token must still be valid.\n- **Retries**: send `Idempotency-Key: <a random UUID>` with `POST`, `PUT`, `PATCH` and `DELETE` — a signed-in `POST` without it is refused with `400` (code `idempotency_key_required`). Use a new key for each new request. Repeating the same request with the same key within 24 hours returns the first result (marked `Idempotent-Replayed: true`) instead of doing it twice; a different request with a used key gets `422`, and a repeat while the first is still running gets `409`. A `4xx` answer is kept and replayed like a success for the same 24 hours: after fixing the cause, send the request again with a NEW key. Server errors (`5xx`), `429` and `408` are not kept, and neither is a command an AI agent sent that waits for a person to approve it: resend it with the same key.\n- **Concurrent edits**: reading a single record returns its version in `ETag`. Send it back in `If-Match` when changing the record: if someone changed it in between, the answer is `412` (code `precondition_failed`) instead of silently overwriting their change. Without `If-Match` the change is made anyway, except on endpoints that say `If-Match` is required: those answer `428` (code `precondition_required`). `If-Match` takes a list of `ETag`s; a compressed answer's `ETag` names its encoding (`\"…-gzip\"`) and means the same version.\n- **Caching**: send the `ETag` you have in `If-None-Match` when reading again; if nothing changed the answer is `304 Not Modified` with no body.\n- **Deprecation**: an endpoint being retired is marked `deprecated` here and answers with `Deprecation` (RFC 9745), `Sunset` (RFC 8594, the removal date) and `Link: <…>; rel=\"successor-version\"` headers. Move to the successor before the sunset date.\n- **Language**: send `Accept-Language` (e.g. `vi`) to get the `detail` of errors in that language; English (`en`) by default and for unsupported languages. Responses carry `Content-Language`. Codes never change with the language.\n- **Rate limits**: requests are limited per client address, per API key and per tenant. When limits are on, responses carry `RateLimit-Policy` and `RateLimit` (draft-ietf-httpapi-ratelimit-headers-12): how many requests are left now (`a`) and when the quota is back (`w` seconds), so a client can slow down before it is refused. Too many requests are answered with `429` (code `rate_limited` or `tenant_rate_limited`) and a `Retry-After` header giving the seconds to wait.\n- **Which tenant**: on a server with many tenants, a request is served for the tenant of its credential (the token or API key); without one, for the tenant named in the header `Autoxide-Tenant: <slug or id>`, else for the tenant whose verified domain is in `Host` (behind a trusted proxy, `X-Forwarded-Host` or `Forwarded`). A tenant endpoint that cannot tell answers `400` with code `tenant_required` (for example a domain not bound to any tenant). With a credential, a header or domain of another tenant than the credential's answers `403` with code `tenant_mismatch`, and so does a header naming no tenant: the answer does not tell whether that tenant exists (platform staff with `kernel.tenants.read` get `404` with code `tenant_not_found` instead). Without a credential, a header naming no tenant answers `404` with code `tenant_not_found`. A server with one tenant ignores both.\n- **Tenant state**: any endpoint of a tenant may answer `403` with code `tenant_suspended` (the tenant is suspended: nothing works, reads included), `403` with code `tenant_read_only` (the tenant can only read for now: `GET` works, as do sign-in, exports, links from mails, refusing mail, withdrawing consent, requests about personal data, erasing a person and recording a data breach; other changes are refused, and so is an MCP tool that writes unless `tools/list` still shows it) or `503` with code `tenant_maintenance` and a `Retry-After` header.\n- **Webhooks**: events sent to your webhook endpoints are described under `webhooks`: a signed `POST` (Standard Webhooks) that you acknowledge with any `2xx`.\n- **Request id**: every response carries `x-request-id`. Send your own to correlate calls; quote it when reporting a problem.\n- **IDs** are UUIDv7 strings; **timestamps** are UTC in RFC 3339; **money** is an integer amount in the smallest currency unit plus a currency code.",
+    "description": "REST API of Autoxide.\n\n## Conventions\n\nEvery endpoint follows the same rules, so learning one endpoint teaches all of them.\n\n- **Success**: a single result is `{\"data\": …}`; a list is `{\"data\": […], \"pagination\": {\"limit\", \"next_cursor\"}}`. Creating a record answers `201` with a `Location` header pointing to it.\n- **Errors**: always RFC 9457 Problem Details (`application/problem+json`). Branch on the stable `code` field, never on `detail`. Problems with the request's input list every wrong field in `errors`, all at once, in two rounds: first the body's shape (`422 invalid_body`: each missing field, field of the wrong type or format such as a malformed UUID, and the unknown fields of each object, `code` `required` or `invalid`; at most 50 entries, then one `more_errors` entry), then, once the shape is right, the values (`422 validation_failed`).\n- **Input size**: a JSON body is at most `AUTOXIDE_HTTP_BODY_LIMIT_BYTES` (1 MiB by default; `413 payload_too_large`), and every array (items) and object (keys) in the body of an operation, nested ones too, each counted alone, holds at most 1000 items (or keys) unless the operation's `x-max-items` gives another number (`422 too_many_items`, the array or object named in `errors`). GraphQL `variables` are not counted; each field is checked by the endpoint it calls. MCP tool arguments get the same cap, shown in each tool's `inputSchema` (`maxItems`, `maxProperties`).\n- **Lists**: accept `limit` (1–200, default 50), `order` (`desc` or `asc`, by creation time) and `cursor`. Some lists also take `sort` to order by another field, and their own filters. To get the next page, pass `pagination.next_cursor` as `cursor` with the same `order`, `sort` and filters; `null` means last page. A cursor remembers the `order` (and `sort`) it was issued for: sending it with another `order` answers `422` (`validation_failed`, `errors[].code` `order_mismatch` on `cursor`) instead of skipping rows.\n- **Authentication**: endpoints that need it list the `bearer` security scheme (an access token from sign-in) and, when a machine may call them, the `apiKey` scheme (an API key, `axk1_…`). Both are sent as `Authorization: Bearer <token or key>`. A `401` response carries `WWW-Authenticate: Bearer`; its `code` says whether the token is missing, invalid or expired. Public endpoints list an empty requirement next to `bearer`: they work without a token, and a sent token must still be valid.\n- **Retries**: send `Idempotency-Key: <a random UUID>` with `POST`, `PUT`, `PATCH` and `DELETE` — a signed-in `POST` without it is refused with `400` (code `idempotency_key_required`). Use a new key for each new request. Repeating the same request with the same key within 24 hours returns the first result (marked `Idempotent-Replayed: true`) instead of doing it twice; a different request with a used key gets `422`, and a repeat while the first is still running gets `409`. A `4xx` answer is kept and replayed like a success for the same 24 hours: after fixing the cause, send the request again with a NEW key. Server errors (`5xx`), `429` and `408` are not kept, and neither is a command an AI agent sent that waits for a person to approve it: resend it with the same key.\n- **Concurrent edits**: reading a single record returns its version in `ETag`. Send it back in `If-Match` when changing the record: if someone changed it in between, the answer is `412` (code `precondition_failed`) instead of silently overwriting their change. Without `If-Match` the change is made anyway, except on endpoints that say `If-Match` is required: those answer `428` (code `precondition_required`). `If-Match` takes a list of `ETag`s; a compressed answer's `ETag` names its encoding (`\"…-gzip\"`) and means the same version. A `PUT` that creates the record the first time may also take `If-None-Match: *`: it runs only if there is still no record (else `412`).\n- **Caching**: send the `ETag` you have in `If-None-Match` when reading again; if nothing changed the answer is `304 Not Modified` with no body.\n- **Deprecation**: an endpoint being retired is marked `deprecated` here and answers with `Deprecation` (RFC 9745), `Sunset` (RFC 8594, the removal date) and `Link: <…>; rel=\"successor-version\"` headers. Move to the successor before the sunset date.\n- **Language**: send `Accept-Language` (e.g. `vi`) to get the `detail` of errors in that language; English (`en`) by default and for unsupported languages. Responses carry `Content-Language`. Codes never change with the language.\n- **Rate limits**: requests are limited per client address, per API key and per tenant. When limits are on, responses carry `RateLimit-Policy` and `RateLimit` (draft-ietf-httpapi-ratelimit-headers-12): how many requests are left now (`a`) and when the quota is back (`w` seconds), so a client can slow down before it is refused. Too many requests are answered with `429` (code `rate_limited` or `tenant_rate_limited`) and a `Retry-After` header giving the seconds to wait.\n- **Which tenant**: on a server with many tenants, a request is served for the tenant of its credential (the token or API key); without one, for the tenant named in the header `Autoxide-Tenant: <slug or id>`, else for the tenant whose verified domain is in `Host` (behind a trusted proxy, `X-Forwarded-Host` or `Forwarded`). A tenant endpoint that cannot tell answers `400` with code `tenant_required` (for example a domain not bound to any tenant). With a credential, a header or domain of another tenant than the credential's answers `403` with code `tenant_mismatch`, and so does a header naming no tenant: the answer does not tell whether that tenant exists (platform staff with `kernel.tenants.read` get `404` with code `tenant_not_found` instead). Without a credential, a header naming no tenant answers `404` with code `tenant_not_found`. A server with one tenant ignores both.\n- **Tenant state**: any endpoint of a tenant may answer `403` with code `tenant_suspended` (the tenant is suspended: nothing works, reads included), `403` with code `tenant_read_only` (the tenant can only read for now: `GET` works, as do sign-in, exports, links from mails, refusing mail, withdrawing consent, requests about personal data, erasing a person and recording a data breach; other changes are refused, and so is an MCP tool that writes unless `tools/list` still shows it) or `503` with code `tenant_maintenance` and a `Retry-After` header.\n- **Webhooks**: events sent to your webhook endpoints are described under `webhooks`: a signed `POST` (Standard Webhooks) that you acknowledge with any `2xx`.\n- **Request id**: every response carries `x-request-id`. Send your own to correlate calls; quote it when reporting a problem.\n- **IDs** are UUIDv7 strings; **timestamps** are UTC in RFC 3339; **money** is an integer amount in the smallest currency unit plus a currency code.",
     "license": {
       "identifier": "MIT OR Apache-2.0",
       "name": "MIT OR Apache-2.0"
@@ -68719,6 +68764,18 @@
             }
           },
           {
+            "description": "The `ETag` you read. When given, the plan is deleted only if nobody changed it since; otherwise `412`.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
             "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
             "in": "header",
             "name": "Accept-Language",
@@ -68798,6 +68855,16 @@
             },
             "description": "Tenants are on the plan; code `plan_in_use`."
           },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`If-Match` does not match: the plan changed since you read it; code `precondition_failed`."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -68807,6 +68874,16 @@
               }
             },
             "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Called by an AI agent without the version of the record in `If-Match` (`kernel.approval_version_required`): a person approves the command for that version. If the record changed by the time the approved command runs, nothing is done: 412 `kernel.approval_outdated`, ask again."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -70162,6 +70239,18 @@
             }
           },
           {
+            "description": "The `version` of the setting in `GET /api/v1/kernel/settings`. When given, the setting is removed only if nobody set or removed it since; otherwise `412`.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
             "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
             "in": "header",
             "name": "Accept-Language",
@@ -70231,6 +70320,16 @@
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
           },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`If-Match` does not match: the setting was set or removed since you read it; code `precondition_failed`."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -70240,6 +70339,16 @@
               }
             },
             "description": "No module takes this setting; code `tenant_setting_unknown`."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Called by an AI agent without the version of the record in `If-Match` (`kernel.approval_version_required`): a person approves the command for that version. If the record changed by the time the approved command runs, nothing is done: 412 `kernel.approval_outdated`, ask again."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -73362,6 +73471,18 @@
             }
           },
           {
+            "description": "The `version` of `GET /api/v1/kernel/tenants/{id}/plan`. When given, the tenant is taken off its plan only if its assignment is still the one you read; otherwise `412`.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
             "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
             "in": "header",
             "name": "Accept-Language",
@@ -73441,6 +73562,16 @@
             },
             "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
           },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`If-Match` does not match: the tenant was put on a plan again, or taken off it, since you read it; code `precondition_failed`."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -73450,6 +73581,16 @@
               }
             },
             "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Called by an AI agent without the version of the record in `If-Match` (`kernel.approval_version_required`): a person approves the command for that version. If the record changed by the time the approved command runs, nothing is done: 412 `kernel.approval_outdated`, ask again."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -74182,6 +74323,18 @@
             }
           },
           {
+            "description": "The `version` of the setting in `GET /api/v1/kernel/tenants/{id}/settings`. When given, the setting is removed only if nobody set or removed it since; otherwise `412`.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
             "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
             "in": "header",
             "name": "Accept-Language",
@@ -74261,6 +74414,16 @@
             },
             "description": "The tenant is being moved to another placement; code `tenant_moving`."
           },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`If-Match` does not match: the setting was set or removed since you read it; code `precondition_failed`."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -74270,6 +74433,16 @@
               }
             },
             "description": "No module takes this setting; code `tenant_setting_unknown`."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Called by an AI agent without the version of the record in `If-Match` (`kernel.approval_version_required`): a person approves the command for that version. If the record changed by the time the approved command runs, nothing is done: 412 `kernel.approval_outdated`, ask again."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

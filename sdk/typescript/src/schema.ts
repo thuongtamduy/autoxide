@@ -295,8 +295,8 @@ export type AppliedGuardrailsResponse = {
 export type ApprovalDetails = {
   /**
    * `@path` when the summary had to cut or mask the path, `@if_match` (the `ETag` of the version of the record the
-   * approval is for) when the endpoint takes `If-Match`, every query parameter, then every body field, complete
-   * (never cut).
+   * approval is for) when the endpoint takes `If-Match`, or `@if_none_match` (`*`: the agent saw no record yet, the
+   * command runs only if there is still none), every query parameter, then every body field, complete (never cut).
    */
   fields: ApprovalField[];
 };
@@ -311,7 +311,7 @@ export type ApprovalField = {
     [key: string]: string;
   };
   /**
-   * `@path`, `@if_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that
+   * `@path`, `@if_match`, `@if_none_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that
    * starts with `@`, `?` or `body.`, so it never passes for one of the others).
    */
   name: string;
@@ -4266,6 +4266,11 @@ export type Data_TenantPlanStatus = {
      */
     source: string;
     tenant_id: string;
+    /**
+     * Version of this tenant's assignment (it changes each time the tenant is put on a plan): send it as it is in
+     * `If-Match` (MCP: `version`) when taking the tenant off its plan. `null`: no plan is assigned to the tenant itself.
+     */
+    version?: string | null;
   };
 };
 
@@ -4334,6 +4339,11 @@ export type Data_TenantSettingState = {
     updated_at?: string | null;
     /** The value, for settings that are not secret and are set. */
     value?: string | null;
+    /**
+     * Version of the stored value (it changes each time the setting is set): send it as it is in `If-Match` (MCP:
+     * `version`) when removing the setting. `null`: this tenant has not set it.
+     */
+    version?: string | null;
   };
 };
 
@@ -9711,6 +9721,11 @@ export type Page_TenantSettingState = {
     updated_at?: string | null;
     /** The value, for settings that are not secret and are set. */
     value?: string | null;
+    /**
+     * Version of the stored value (it changes each time the setting is set): send it as it is in `If-Match` (MCP:
+     * `version`) when removing the setting. `null`: this tenant has not set it.
+     */
+    version?: string | null;
   }[];
   pagination: Pagination;
 };
@@ -12190,6 +12205,11 @@ export type TenantPlanStatus = {
    */
   source: string;
   tenant_id: string;
+  /**
+   * Version of this tenant's assignment (it changes each time the tenant is put on a plan): send it as it is in
+   * `If-Match` (MCP: `version`) when taking the tenant off its plan. `null`: no plan is assigned to the tenant itself.
+   */
+  version?: string | null;
 };
 
 /** A split or merge of tenants. */
@@ -12252,6 +12272,11 @@ export type TenantSettingState = {
   updated_at?: string | null;
   /** The value, for settings that are not secret and are set. */
   value?: string | null;
+  /**
+   * Version of the stored value (it changes each time the setting is set): send it as it is in `If-Match` (MCP:
+   * `version`) when removing the setting. `null`: this tenant has not set it.
+   */
+  version?: string | null;
 };
 
 /** The new value of a setting. */
@@ -17045,7 +17070,7 @@ export interface paths {
     };
     /** Delete a plan. */
     delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { plan: string }; };
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { plan: string }; };
       responses: {
         202: Record<string, unknown>;
         204: void;
@@ -17053,7 +17078,9 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        412: Problem;
         422: Problem;
+        428: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -17198,14 +17225,16 @@ export interface paths {
     };
     /** Remove one of this tenant's settings. */
     delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { name: string }; };
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { name: string }; };
       responses: {
         202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
         409: Problem;
+        412: Problem;
         422: Problem;
+        428: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -17591,7 +17620,7 @@ export interface paths {
     };
     /** Take a tenant off its plan. */
     delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         202: Record<string, unknown>;
         204: void;
@@ -17599,7 +17628,9 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        412: Problem;
         422: Problem;
+        428: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -17668,7 +17699,7 @@ export interface paths {
     };
     /** Remove a setting of a tenant (platform staff). */
     delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string; name: string }; };
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string; name: string }; };
       responses: {
         202: Record<string, unknown>;
         204: void;
@@ -17676,7 +17707,9 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        412: Problem;
         422: Problem;
+        428: Problem;
         429: Problem;
         503: Problem;
         default: Problem;

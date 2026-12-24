@@ -9,6 +9,9 @@
 //!   one statement `UPDATE … WHERE updated_at = <expected version>`: 0 rows means the record was just edited by
 //!   someone else → [`changed`] (412). The check is inside the `UPDATE` itself, so two concurrent requests
 //!   cannot overwrite each other, on both databases.
+//! - A command that creates the record the first time and replaces it afterwards takes
+//!   [`Precondition`](crate::precondition::Precondition) instead: the caller who saw no record, so no `ETag`, sends
+//!   `If-None-Match: *`.
 //! - Without `If-Match`, the edit works as before (overwrites), so old clients keep working, except endpoints
 //!   that call [`IfMatch::required`]: omitting it is 428 `precondition_required` (RFC 6585).
 //! - A compressed body is another representation (RFC 9110 §8.8.3): the HTTP layer appends `-gzip` / `-br` to its
@@ -149,13 +152,32 @@ impl IfMatch {
         }
     }
 
+    /// The `If-Match` of a request with `headers`.
+    pub(crate) fn of(headers: &axum::http::HeaderMap) -> IfMatch {
+        // Nhiều dòng `If-Match` là một danh sách (RFC 9110 §5.3): nối lại bằng dấu phẩy. Byte không phải ASCII in được:
+        // không ETag nào có, coi như không khớp gì.
+        let lines: Vec<&str> = headers
+            .get_all(header::IF_MATCH)
+            .iter()
+            .map(|line| line.to_str().unwrap_or("?"))
+            .collect();
+        if lines.is_empty() {
+            return IfMatch::Missing;
+        }
+        IfMatch::parse(Some(&lines.join(",")))
+    }
+
     /// Reads an `ETag` value (or `*`) received through a channel other than a header (e.g. the `version`
     /// parameter of an MCP tool), exactly like the `If-Match` header.
     ///
     /// The value may be sent with its quotes, exactly as read (`"\"1795\""`), or without (`"1795"`): an agent
-    /// that strips the quotes of a JSON string still names the same version.
+    /// that strips the quotes of a JSON string still names the same version. The `updated_at` of the record as JSON
+    /// shows it (RFC 3339) names the same version too: a tool's answer has no `ETag` header.
     pub fn from_value(value: &str) -> IfMatch {
         let value = value.trim();
+        if let Ok(updated_at) = value.parse::<Timestamp>() {
+            return IfMatch::Version(updated_at);
+        }
         let bare = !value.is_empty()
             && value != "*"
             && !value.starts_with(['"', 'W'])
@@ -237,17 +259,16 @@ impl<S: Send + Sync> FromRequestParts<S> for IfMatch {
     type Rejection = Error;
 
     async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Error> {
-        // Nhiều dòng `If-Match` là một danh sách (RFC 9110 §5.3): nối lại bằng dấu phẩy.
-        let values: Vec<&str> = parts
-            .headers
-            .get_all(header::IF_MATCH)
-            .iter()
-            .map(|value| value.to_str().unwrap_or_default())
-            .collect();
-        if values.is_empty() {
-            return Ok(IfMatch::Missing);
+        // `If-None-Match: *` ở lệnh ghi nghĩa là "chỉ khi chưa có bản ghi". Handler nhận `IfMatch` là sửa bản ghi đã có, nên
+        // điều kiện đó không bao giờ đúng (RFC 9110 §13.1.2): 412, không lặng lẽ bỏ qua rồi ghi đè. Lệnh tạo lần đầu hay
+        // thay thì nhận `Precondition`.
+        let absent = parts.headers.get_all(header::IF_NONE_MATCH).iter();
+        if !parts.method.is_safe()
+            && absent.into_iter().any(|line| line.as_bytes().trim_ascii() == b"*")
+        {
+            return Ok(IfMatch::Never);
         }
-        Ok(IfMatch::parse(Some(&values.join(","))))
+        Ok(IfMatch::of(&parts.headers))
     }
 }
 
@@ -377,6 +398,20 @@ mod tests {
         let (mut parts, ()) = request.into_parts();
         let parsed = IfMatch::from_request_parts(&mut parts, &()).await.unwrap();
         assert_eq!(parsed, IfMatch::Version(Timestamp::from_unix_micros(2_000).unwrap()));
+    }
+
+    // Lệnh sửa nhận `IfMatch`: `If-None-Match: *` không bị bỏ qua. Ở lệnh đọc nó chỉ phục vụ cache.
+    #[tokio::test]
+    async fn if_none_match_sao_o_lenh_sua_khong_bao_gio_khop() {
+        for (method, expected) in [("PUT", IfMatch::Never), ("GET", IfMatch::Missing)] {
+            let request = axum::http::Request::builder()
+                .method(method)
+                .header(header::IF_NONE_MATCH, "*")
+                .body(())
+                .unwrap();
+            let (mut parts, ()) = request.into_parts();
+            assert_eq!(IfMatch::from_request_parts(&mut parts, &()).await.unwrap(), expected);
+        }
     }
 
     #[test]

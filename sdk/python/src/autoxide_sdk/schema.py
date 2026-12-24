@@ -393,8 +393,8 @@ class ApprovalDetails(TypedDict):
     """What the command would do, for the person who decides."""
 
     #: `@path` when the summary had to cut or mask the path, `@if_match` (the `ETag` of the version of the record the
-    #: approval is for) when the endpoint takes `If-Match`, every query parameter, then every body field, complete
-    #: (never cut).
+    #: approval is for) when the endpoint takes `If-Match`, or `@if_none_match` (`*`: the agent saw no record yet, the
+    #: command runs only if there is still none), every query parameter, then every body field, complete (never cut).
     fields: list[ApprovalField]
 
 
@@ -405,7 +405,7 @@ class ApprovalField(TypedDict):
     #: may see, read when shown (never stored). Absent when there are none.
     labels: NotRequired[dict[str, str]]
 
-    #: `@path`, `@if_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that
+    #: `@path`, `@if_match`, `@if_none_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that
     #: starts with `@`, `?` or `body.`, so it never passes for one of the others).
     name: str
 
@@ -9029,6 +9029,10 @@ class TenantPlanStatus(TypedDict):
 
     tenant_id: str
 
+    #: Version of this tenant's assignment (it changes each time the tenant is put on a plan): send it as it is in
+    #: `If-Match` (MCP: `version`) when taking the tenant off its plan. `null`: no plan is assigned to the tenant itself.
+    version: NotRequired[str | None]
+
 
 class TenantRelocation(TypedDict):
     """A split or merge of tenants."""
@@ -9102,6 +9106,10 @@ class TenantSettingState(TypedDict):
 
     #: The value, for settings that are not secret and are set.
     value: NotRequired[str | None]
+
+    #: Version of the stored value (it changes each time the setting is set): send it as it is in `If-Match` (MCP:
+    #: `version`) when removing the setting. `null`: this tenant has not set it.
+    version: NotRequired[str | None]
 
 
 class TenantSettingValue(TypedDict):

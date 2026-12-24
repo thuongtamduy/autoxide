@@ -911,7 +911,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Route nhập của kernel tự áp chốt gói của module đích** (403 `module_not_enabled` / `tenant_read_only`); hạn mức là
   của module đích, áp qua handler. Người thấy lượt: người tạo và người có `kernel.imports.manage` cùng khách.
 - **Lượt và lỗi dòng giữ `AUTOXIDE_IMPORT_RETENTION_DAYS` (30)** (`Manifest::retention` `kernel.imports`, loại `basic` —
-  lỗi dòng có thể trích giá trị trong file), dọn bằng job theo khách tự hoãn mỗi ngày.
+  lỗi dòng có thể trích giá trị trong file), dọn bằng job theo khách tự hoãn mỗi ngày. Xoá tài khoản thì xoá ngay lượt của
+  người đó cùng lỗi và file còn giữ (`ops/imports/personal.rs`); bản xuất dữ liệu cá nhân liệt kê các lượt (`imports`), không chép
+  nội dung file hay lỗi dòng vì đó thường là dữ liệu của người khác. Dòng module đã ghi từ file là của module.
+  Mọi giao dịch ghi lỗi hay khối đều cập nhật dòng của lượt trước, và mọi chỗ xoá xoá dòng của lượt trước: lô hay phần tải lên
+  đang chạy không để lại gì sau khi lượt bị xoá.
   Căn cứ thời hạn: Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 (hiệu lực 01/01/2026) Điều 3 khoản 3: lưu trong khoảng
   thời gian phù hợp với mục đích xử lý; do AI rà 17/12/2026, đọc bản Công báo số 971+972, congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45578/57730-1-2025971-97291-2025-qh15.pdf.
 - **Lỗi dòng giữ câu mẫu và tham số, không giữ câu đã điền** (`message` + `params`, `ops/imports/message.rs`): dịch lúc đọc theo
@@ -981,7 +985,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 
 ### Tool, resource, prompt
 - **Tool tên `<module>.<động_từ>_<danh_từ>`,** đầu vào phẳng (không kiểu lồng, không `$ref`, vì client không đọc
-  `$ref`), khai permission hoặc `for_any_signed_in()`. Tool sửa nhận `version` (= `ETag`) thay `If-Match`.
+  `$ref`), khai permission hoặc `for_any_signed_in()`. Tool sửa nhận `version` (= `ETag`) thay `If-Match` (gate
+  `mcp-parity`, không có danh sách miễn); `updated_at` như câu trả lời ghi cũng được, vì tool không có header `ETag`.
 - **Gợi ý tool ghi đủ bốn, cả `false`** (mặc định của đặc tả là `destructiveHint` / `openWorldHint` = `true`).
   `open_world` xét theo tác dụng cuối (người ngoài nhận tin, đối tác bị gọi — trực tiếp, qua job hay event); phân vân
   thì đánh open world. `idempotent`: tạo mới chỉ khi khoá chống trùng bắt buộc trong đầu vào; chuyển trạng thái khi gọi
@@ -1079,6 +1084,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   → 428 `kernel.approval_version_required`), vào băm lệnh và hiện ở `@if_match`; chạy mà handler trả 412 thì thành
   `kernel.approval_outdated`. Endpoint không khai header thì không đòi, header thừa vẫn băm nhưng không hiện (khỏi tưởng
   là đã gắn). Vì: lệnh chờ tới 24 giờ, bản ghi đổi thì người duyệt xem một bản mà lệnh ghi lên bản khác.
+- **Lệnh "tạo lần đầu hoặc thay":** chưa có bản ghi thì chưa có `ETag` để nêu, nên agent gửi `If-None-Match: *` ("tôi thấy
+  chưa có gì"; RFC 9110 §13.1.2), vào băm và hiện ở `@if_none_match`; lúc chạy đã có bản ghi thì 412 `kernel.approval_outdated`.
+  Chỉ endpoint khai header `If-None-Match`; handler nhận `unstable::version::Precondition` thay `IfMatch`.
+  Handler nhận `IfMatch` gặp `If-None-Match: *` ở lệnh ghi thì 412, để khai nhầm kiểu không thành ghi đè lặng lẽ.
+- **Phiên bản nằm trong thân (`version`) khi câu trả lời không phải đúng một bản ghi:** danh sách cài đặt khách, gói của khách
+  (kèm lượng đang dùng). Vì: danh sách không có một `ETag`; `ETag` theo lần gán gói sẽ làm `If-None-Match` trả 304 với lượng
+  dùng cũ.
 - **Một lượt duyệt chạy nhiều nhất một lần:** đánh `used` TRƯỚC khi handler chạy, transaction riêng. Tiến trình chết ở
   giữa thì lệnh có thể chưa chạy, agent xin lại. Vì: kernel không biết handler đã commit chưa; chạy sót thì xin lại
   được, chạy hai lần thì không gỡ được. Lời từ chối của chính lớp duyệt không giữ theo `Idempotency-Key`.
@@ -2650,7 +2662,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ### Khung quản trị và mặt tiền (chủ dự án)
 - **Menu:** mục hiện khi module bật cho khách và người dùng có permission ở nút đang chọn; thiếu tính năng gói thì vẫn
   hiện kèm nhãn khoá. Module khai mục menu, kernel không viết cứng phân hệ.
-- **Hộp việc chỉ hiện yêu cầu duyệt mà người xem quyết được** (phủ phạm vi agent, như lúc quyết), không hiện của nhánh khác.
+- **Hộp việc chỉ hiện yêu cầu duyệt mà người xem quyết được** (phủ phạm vi agent, như lúc quyết), không hiện của nhánh khác; yêu cầu do
+  module tạo thì không hiện cho người vào từ khách khác (duyệt sẽ nhận `kernel.approval_members_only`), họ vẫn mở được yêu cầu đó.
 - **Hộp việc không nêu `org_id`:** hỏi mọi nguồn mà người gọi có quyền theo đơn vị ở ĐÂU ĐÓ (cùng một luật với tìm kiếm chung: `Gate` ở `ops/sources.rs`), nguồn tự lọc
   dòng theo phạm vi của họ. Vì: đòi quyền ở nút gốc thì người chỉ làm ở một nhánh không bao giờ thấy việc của mình.
 - **Hộp việc** tính từ dữ liệu module, không có "Đã xử lý", vì đánh dấu tay làm lệch dữ liệu thật.

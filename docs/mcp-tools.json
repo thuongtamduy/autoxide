@@ -20048,7 +20048,7 @@
             "description": "What the command would do, for the person who decides.",
             "properties": {
               "fields": {
-                "description": "`@path` when the summary had to cut or mask the path, `@if_match` (the `ETag` of the version of the record the\napproval is for) when the endpoint takes `If-Match`, every query parameter, then every body field, complete\n(never cut).",
+                "description": "`@path` when the summary had to cut or mask the path, `@if_match` (the `ETag` of the version of the record the\napproval is for) when the endpoint takes `If-Match`, or `@if_none_match` (`*`: the agent saw no record yet, the\ncommand runs only if there is still none), every query parameter, then every body field, complete (never cut).",
                 "items": {
                   "$ref": "#/$defs/ApprovalField"
                 },
@@ -20077,7 +20077,7 @@
                 "type": "object"
               },
               "name": {
-                "description": "`@path`, `@if_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that\nstarts with `@`, `?` or `body.`, so it never passes for one of the others).",
+                "description": "`@path`, `@if_match`, `@if_none_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that\nstarts with `@`, `?` or `body.`, so it never passes for one of the others).",
                 "example": "bcc",
                 "type": "string"
               },
@@ -20281,12 +20281,19 @@
       "description": "Delete a plan no tenant is on (platform staff only).",
       "input_schema": {
         "additionalProperties": false,
-        "description": "Which plan.",
+        "description": "Which plan to delete.",
         "maxProperties": 1000,
         "properties": {
           "plan": {
             "description": "Id or code of the plan.",
             "type": "string"
+          },
+          "version": {
+            "description": "The version of the plan you read (its `updated_at`, the `ETag` of REST). When given, the plan is deleted only if\nnobody changed it since; otherwise `precondition_failed`. Omit to delete it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -20401,6 +20408,13 @@
             "description": "Name of the setting.",
             "example": "kernel.public_url",
             "type": "string"
+          },
+          "version": {
+            "description": "The `version` of the setting in `kernel.list_settings`. When given, the setting is removed only if nobody set or\nremoved it since; otherwise `precondition_failed`. Omit to remove it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -20463,6 +20477,13 @@
           "tenant": {
             "description": "Id or slug of the tenant.",
             "type": "string"
+          },
+          "version": {
+            "description": "The `version` of the setting in `kernel.list_settings_of_tenant`. When given, the setting is removed only if nobody set or\nremoved it since; otherwise `precondition_failed`. Omit to remove it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -21207,7 +21228,7 @@
             "description": "What the command would do, for the person who decides.",
             "properties": {
               "fields": {
-                "description": "`@path` when the summary had to cut or mask the path, `@if_match` (the `ETag` of the version of the record the\napproval is for) when the endpoint takes `If-Match`, every query parameter, then every body field, complete\n(never cut).",
+                "description": "`@path` when the summary had to cut or mask the path, `@if_match` (the `ETag` of the version of the record the\napproval is for) when the endpoint takes `If-Match`, or `@if_none_match` (`*`: the agent saw no record yet, the\ncommand runs only if there is still none), every query parameter, then every body field, complete (never cut).",
                 "items": {
                   "$ref": "#/$defs/ApprovalField"
                 },
@@ -21236,7 +21257,7 @@
                 "type": "object"
               },
               "name": {
-                "description": "`@path`, `@if_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that\nstarts with `@`, `?` or `body.`, so it never passes for one of the others).",
+                "description": "`@path`, `@if_match`, `@if_none_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that\nstarts with `@`, `?` or `body.`, so it never passes for one of the others).",
                 "example": "bcc",
                 "type": "string"
               },
@@ -24373,6 +24394,14 @@
               "tenant_id": {
                 "format": "uuid",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of this tenant's assignment (it changes each time the tenant is put on a plan): send it as it is in\n`If-Match` (MCP: `version`) when taking the tenant off its plan. `null`: no plan is assigned to the tenant itself.",
+                "example": "\"1766570000000000\"",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -24461,7 +24490,7 @@
             "description": "What the command would do, for the person who decides.",
             "properties": {
               "fields": {
-                "description": "`@path` when the summary had to cut or mask the path, `@if_match` (the `ETag` of the version of the record the\napproval is for) when the endpoint takes `If-Match`, every query parameter, then every body field, complete\n(never cut).",
+                "description": "`@path` when the summary had to cut or mask the path, `@if_match` (the `ETag` of the version of the record the\napproval is for) when the endpoint takes `If-Match`, or `@if_none_match` (`*`: the agent saw no record yet, the\ncommand runs only if there is still none), every query parameter, then every body field, complete (never cut).",
                 "items": {
                   "$ref": "#/$defs/ApprovalField"
                 },
@@ -24490,7 +24519,7 @@
                 "type": "object"
               },
               "name": {
-                "description": "`@path`, `@if_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that\nstarts with `@`, `?` or `body.`, so it never passes for one of the others).",
+                "description": "`@path`, `@if_match`, `@if_none_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that\nstarts with `@`, `?` or `body.`, so it never passes for one of the others).",
                 "example": "bcc",
                 "type": "string"
               },
@@ -29288,6 +29317,14 @@
                   "string",
                   "null"
                 ]
+              },
+              "version": {
+                "description": "Version of the stored value (it changes each time the setting is set): send it as it is in `If-Match` (MCP:\n`version`) when removing the setting. `null`: this tenant has not set it.",
+                "example": "\"1766570000000000\"",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -29490,6 +29527,14 @@
               },
               "value": {
                 "description": "The value, for settings that are not secret and are set.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "description": "Version of the stored value (it changes each time the setting is set): send it as it is in `If-Match` (MCP:\n`version`) when removing the setting. `null`: this tenant has not set it.",
+                "example": "\"1766570000000000\"",
                 "type": [
                   "string",
                   "null"
@@ -30114,10 +30159,10 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List the tenants of the platform, newest first (platform staff only).",
+      "description": "List the tenants of the platform, newest first (platform staff only); filter by state, parent, placement, subscription or use of their limits, and add related records with `expand`.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "description": "Which tenants to list, and what to add to each.",
         "maxProperties": 1000,
         "properties": {
           "count": {
@@ -30128,7 +30173,15 @@
             ]
           },
           "cursor": {
-            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page.",
+            "description": "The `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expand": {
+            "description": "Related records to add to each tenant under `expanded`, comma-separated: `placement`, `subscription`, `usage`.",
+            "example": "placement,usage",
             "type": [
               "string",
               "null"
@@ -30137,15 +30190,64 @@
           "limit": {
             "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
             "format": "int32",
-            "maximum": 200,
-            "minimum": 1,
+            "minimum": 0,
             "type": [
               "integer",
               "null"
             ]
           },
+          "near_limit": {
+            "description": "`true`: only tenants using 80% or more of a limit of their plan. `false` filters nothing.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "order": {
-            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
+            "description": "`desc` (newest first, the default) or `asc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parent_id": {
+            "description": "Only children of this tenant.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "placement_kind": {
+            "description": "Only tenants whose placement is of this kind: `shared` or `dedicated`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "read_only": {
+            "description": "Only read-only tenants (`true`) or writable ones (`false`).",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "schema_state": {
+            "description": "Only tenants whose placement is in this state: `ready`, `behind` (migrations pending) or `migrating`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "description": "Only tenants in this state: `provisioning`, `active`, `suspended`, `maintenance`, `moving`, `abandoned`,\n`merged` or `deleted`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subscription_status": {
+            "description": "Only tenants whose subscription is in this state: `trialing`, `active`, `past_due`, `suspended`, `canceled` or\n`deleted`. Subscriptions come with a billing module; without one the page is empty.",
             "type": [
               "string",
               "null"
@@ -31193,6 +31295,14 @@
               "tenant_id": {
                 "format": "uuid",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of this tenant's assignment (it changes each time the tenant is put on a plan): send it as it is in\n`If-Match` (MCP: `version`) when taking the tenant off its plan. `null`: no plan is assigned to the tenant itself.",
+                "example": "\"1766570000000000\"",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -32232,12 +32342,19 @@
       "description": "Take a tenant off its plan: it gets the default plan, or no limits when there is none (platform staff only).",
       "input_schema": {
         "additionalProperties": false,
-        "description": "Which tenant.",
+        "description": "Which tenant to take off its plan.",
         "maxProperties": 1000,
         "properties": {
           "tenant": {
             "description": "Id or slug of the tenant.",
             "type": "string"
+          },
+          "version": {
+            "description": "The `version` of `kernel.get_tenant_plan`. When given, the tenant is taken off its plan only if its assignment is\nstill the one you read; otherwise `precondition_failed`. Omit to do it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -32379,6 +32496,14 @@
               "tenant_id": {
                 "format": "uuid",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of this tenant's assignment (it changes each time the tenant is put on a plan): send it as it is in\n`If-Match` (MCP: `version`) when taking the tenant off its plan. `null`: no plan is assigned to the tenant itself.",
+                "example": "\"1766570000000000\"",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -33732,6 +33857,14 @@
                   "string",
                   "null"
                 ]
+              },
+              "version": {
+                "description": "Version of the stored value (it changes each time the setting is set): send it as it is in `If-Match` (MCP:\n`version`) when removing the setting. `null`: this tenant has not set it.",
+                "example": "\"1766570000000000\"",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -33854,6 +33987,14 @@
               },
               "value": {
                 "description": "The value, for settings that are not secret and are set.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "description": "Version of the stored value (it changes each time the setting is set): send it as it is in `If-Match` (MCP:\n`version`) when removing the setting. `null`: this tenant has not set it.",
+                "example": "\"1766570000000000\"",
                 "type": [
                   "string",
                   "null"
@@ -34175,6 +34316,14 @@
               "tenant_id": {
                 "format": "uuid",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of this tenant's assignment (it changes each time the tenant is put on a plan): send it as it is in\n`If-Match` (MCP: `version`) when taking the tenant off its plan. `null`: no plan is assigned to the tenant itself.",
+                "example": "\"1766570000000000\"",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -34639,6 +34788,13 @@
           "plan": {
             "description": "Id or code of the plan.",
             "type": "string"
+          },
+          "version": {
+            "description": "The version of the plan you read (its `updated_at`, the `ETag` of REST). When given, the change is made only if\nnobody changed the plan since; otherwise `precondition_failed`. Omit to change it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -34790,7 +34946,7 @@
             "type": "string"
           },
           "version": {
-            "description": "The `version` of the tenant you read (its `updated_at`, the `ETag` of REST). When given, the change is made only\nif nobody changed the tenant since; otherwise `precondition_failed`. Omit to change it without checking.",
+            "description": "The version of the tenant you read (its `updated_at`, the `ETag` of REST). When given, the change is made only\nif nobody changed the tenant since; otherwise `precondition_failed`. Omit to change it without checking.",
             "type": [
               "string",
               "null"

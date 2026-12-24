@@ -5,7 +5,7 @@
 //! out, so nothing runs that the person did not see. Each value is shown as JSON (a text in quotes, so `"true"` never
 //! reads like `true`), with invisible and direction-changing characters written as `\uXXXX`. A path longer than the
 //! summary holds, or naming a person (an email address, a phone number), comes first, as `@path`; then the version of
-//! the record the command is bound to, as `@if_match`.
+//! the record the command is bound to, as `@if_match`, or `@if_none_match` when the agent saw no record yet.
 //!
 //! A secret is masked (`"•••"`) at any depth: a field the request schema marks `writeOnly` or `format: password`, or a
 //! field the schema declares under a name like a password, token, API key or card (`mcp::sensitive_name`, a safety
@@ -39,8 +39,8 @@ pub(super) const MAX_BYTES: usize = 32 * 1024;
 #[schema(as = ApprovalDetails)]
 pub(crate) struct ApprovalDetails {
     /// `@path` when the summary had to cut or mask the path, `@if_match` (the `ETag` of the version of the record the
-    /// approval is for) when the endpoint takes `If-Match`, every query parameter, then every body field, complete
-    /// (never cut).
+    /// approval is for) when the endpoint takes `If-Match`, or `@if_none_match` (`*`: the agent saw no record yet, the
+    /// command runs only if there is still none), every query parameter, then every body field, complete (never cut).
     pub fields: Vec<ApprovalField>,
 }
 
@@ -48,7 +48,7 @@ pub(crate) struct ApprovalDetails {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[schema(as = ApprovalField)]
 pub(crate) struct ApprovalField {
-    /// `@path`, `@if_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that
+    /// `@path`, `@if_match`, `@if_none_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that
     /// starts with `@`, `?` or `body.`, so it never passes for one of the others).
     #[schema(example = "bcc")]
     pub name: String,
@@ -108,8 +108,8 @@ impl BodySchema {
 pub(super) struct Shown<'a> {
     /// The full path, when the summary does not hold it.
     pub path: Option<&'a str>,
-    /// The version of the record (`ETag`) the approval is bound to.
-    pub version: Option<&'a str>,
+    /// What the approval is bound to: the version of the record, or that there is none yet.
+    pub seen: Option<&'a super::version::Seen>,
     /// The query, without `?`.
     pub query: Option<&'a str>,
 }
@@ -121,10 +121,9 @@ pub(super) fn build(
     body: &[u8],
 ) -> Result<ApprovalDetails, Error> {
     let mut fields: Vec<(String, Value)> = Vec::new();
-    for (name, value) in [("@path", shown.path), ("@if_match", shown.version)] {
-        if let Some(value) = value {
-            fields.push((name.to_owned(), Value::String(value.to_owned())));
-        }
+    let seen = shown.seen.map(super::version::Seen::field);
+    for (name, value) in shown.path.map(|path| ("@path", path)).into_iter().chain(seen) {
+        fields.push((name.to_owned(), Value::String(value.to_owned())));
     }
     // Tham số query là tham số đã khai của endpoint: che theo tên như trường đã khai.
     let named = BodySchema::default();
@@ -449,7 +448,8 @@ mod tests {
 
     #[test]
     fn duong_dan_dai_nam_trong_details() {
-        let shown = Shown { path: Some("/api/v1/x/long"), version: Some("\"17\""), query: None };
+        let seen = super::super::version::Seen::Version("\"17\"".to_owned());
+        let shown = Shown { path: Some("/api/v1/x/long"), seen: Some(&seen), query: None };
         let details = build(&BodySchema::default(), &shown, b"").unwrap();
         assert_eq!(
             pairs(&details),

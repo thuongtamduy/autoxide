@@ -315,6 +315,10 @@ pub(crate) struct SettingState {
     /// The value, for settings that are not secret and are set.
     value: Option<String>,
     updated_at: Option<Timestamp>,
+    /// Version of the stored value (it changes each time the setting is set): send it as it is in `If-Match` (MCP:
+    /// `version`) when removing the setting. `null`: this tenant has not set it.
+    #[schema(example = "\"1766570000000000\"")]
+    version: Option<String>,
     /// For a setting of a partner connection: the last time the connection was used (or tested
     /// with `POST /api/v1/kernel/settings/{name}/test`).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -365,8 +369,10 @@ fn state(setting: &TenantSetting, row: Option<&SettingRow>) -> SettingState {
         group: setting.group.map(str::to_owned),
         secret: setting.secret,
         is_set: row.is_some(),
-        value: row.filter(|_| !setting.secret).map(|row| row.value.clone()),
+        // Dòng đã niêm phong của setting nay khai thường: giá trị lưu là bản mã hoá, không đưa ra.
+        value: row.filter(|row| !setting.secret && !row.secret).map(|row| row.value.clone()),
         updated_at: row.map(|row| row.updated_at),
+        version: row.map(|row| crate::version::etag(row.updated_at)),
         last_used_at: None,
         last_error: None,
         problem: None,
@@ -587,6 +593,7 @@ impl SettingsService {
             is_set: true,
             value: (!setting.secret).then(|| value.to_owned()),
             updated_at: Some(now),
+            version: Some(crate::version::etag(now)),
             ..state(&setting, None)
         })
     }
@@ -623,18 +630,28 @@ impl SettingsService {
     }
 
     /// Removes setting `name` of tenant `tenant` (back to the shared configuration). Changes nothing if it is
-    /// absent.
+    /// absent. `expected`: the version read (`If-Match`).
     pub(crate) async fn delete(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         name: &str,
+        expected: Option<Timestamp>,
     ) -> Result<(), Error> {
         let setting = self.catalog.find(name)?;
         connection_step_up(&setting, principal)?;
         let name = setting.name;
         let transaction = tenant.db().begin_write().await?;
         let before = self.locked_row(&transaction, tenant, name).await?;
+        // Người gọi đã thấy một giá trị: giá trị đó đã đổi hay đã bị bỏ thì báo (kèm bản hiện tại, bí mật vẫn che).
+        if expected.is_some() && expected != before.as_ref().map(|row| row.updated_at) {
+            return Err(match &before {
+                Some(row) => {
+                    crate::version::changed_with(&state(&setting, Some(row)), row.updated_at)
+                }
+                None => crate::version::changed(),
+            });
+        }
         self.check_tenant_change(&transaction, tenant, &setting, None).await?;
         let deleted = transaction
             .delete::<SettingRow>()

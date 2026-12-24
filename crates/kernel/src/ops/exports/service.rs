@@ -31,7 +31,8 @@ pub(crate) const EXPORTS_MANAGE: Permission = Permission::new(
 pub(crate) const EXPORT_CREATED: EventInfo =
     EventInfo::of::<ExportCreated>("A bulk export was started (`export_id`, `exporter`).");
 pub(crate) const EXPORT_FINISHED: EventInfo = EventInfo::of::<ExportFinished>(
-    "A bulk export ended (`status` `succeeded` or `failed`, with the rows and bytes of its file).",
+    "A bulk export ended (`status` `succeeded` or `failed`, with the rows and bytes of its file; \
+     `requested_by`: the person who started it).",
 );
 pub(crate) const EXPORT_DOWNLOADED: EventInfo = EventInfo::of::<ExportDownloaded>(
     "The file of a bulk export was downloaded (`export_id`, `exporter`).",
@@ -71,6 +72,8 @@ pub(crate) struct ExportFinished {
     pub file_size: Option<i64>,
     /// Why the run failed, if it did.
     pub error_code: Option<String>,
+    /// The person who started it.
+    pub requested_by: Option<Uuid>,
 }
 
 impl Event for ExportFinished {

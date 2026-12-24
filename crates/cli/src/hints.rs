@@ -147,7 +147,7 @@ const FIXES: &[(&str, &str)] = &[
     ),
     (
         "mcp-parity",
-        "Add the MCP tool for the REST operation with the same permissions (name `<module>.<name>`, or a line in xtask/mcp-parity-pairs.txt when the names differ), or make the permissions equal; a deliberate gap goes in xtask/mcp-parity-allow.txt with a reason, and the file only shrinks.",
+        "Add the MCP tool for the REST operation with the same permissions (name `<module>.<name>`, or a line in xtask/mcp-parity-pairs.txt when the names differ), or make the permissions equal; a deliberate gap of these two goes in xtask/mcp-parity-allow.txt with a reason, and the file only shrinks. A tool missing `version` has no exception: add the input.",
     ),
     (
         "mcp-principal",
