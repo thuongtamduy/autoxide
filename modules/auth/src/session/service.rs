@@ -394,18 +394,18 @@ impl SessionService {
         self.login_proven(tenant, user_id, "email_link", user_agent, proof).await
     }
 
-    /// Người dùng `user_id` vừa đăng nhập bằng nhà cung cấp ngoài: danh tính `subject` ở nhà cung cấp `provider_id` đã
+    /// Người dùng `user_id` vừa đăng nhập bằng nhà cung cấp ngoài: danh tính `subject` của nơi phát `source` đã
     /// liên kết với tài khoản. Như [`login_with_link`](Self::login_with_link), và liên kết phải còn lúc cấp (lượt chờ mã
     /// hay phiên): đặt lại mật khẩu chen giữa (gỡ mọi liên kết) hay khoá tài khoản chen giữa thì không cấp.
     pub(crate) async fn login_with_identity(
         &self,
         tenant: &TenantContext,
         user_id: Uuid,
-        provider_id: Uuid,
+        source: crate::oidc::source::Source,
         subject: &str,
         user_agent: Option<&str>,
     ) -> Result<LoginOutcome, Error> {
-        let proof = Proof::Identity(provider_id, subject.to_owned());
+        let proof = Proof::Identity(source, subject.to_owned());
         self.login_proven(tenant, user_id, "oidc", user_agent, proof).await
     }
 

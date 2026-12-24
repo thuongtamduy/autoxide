@@ -363,3 +363,41 @@ async fn muon_dua_voi_rut_lai_va_xoa_tai_khoan() {
     .await
     .unwrap();
 }
+
+/// Bản ghi được đọc tiếp sau một lượt gộp khách (mượn mà còn dấu `lent_elsewhere`): đọc được file đang bị giữ lại hay không
+/// công khai, vẫn không giữ được file; chủ thôi công khai, hay tài khoản chủ bị xoá, thì hết đọc.
+#[tokio::test]
+async fn ban_ghi_doc_tiep_toi_khi_chu_rut_lai() {
+    use crate::entity::AttachmentRow;
+    TestDatabase::run(async |test| {
+        let fx = Fixture::new(test).await;
+        let mine = article("1");
+        let (file, gone) = (fx.public("cover", &[]).await, fx.upload("private", &[]).await);
+        borrow(&fx, &mine, file).await.unwrap();
+        fx.files.attach(&fx.tenant, &fx.ada, &mine, gone).await.unwrap();
+        let transaction = fx.tenant.db().begin_write().await.unwrap();
+        transaction
+            .update::<AttachmentRow>()
+            .set(AttachmentRow::BORROWED, Some(true))
+            .set(AttachmentRow::LENT_ELSEWHERE, Some(true))
+            .filter(AttachmentRow::RECORD.eq(mine.as_str().to_owned()))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        fx.hide(&mine, Which::Only(&[file])).await;
+        assert!(reads(&fx, &fx.tenant, &mine, file).await);
+        assert!(reads(&fx, &fx.tenant, &mine, gone).await);
+        let kept = owned_by(&fx.files, "blog")
+            .keep(&fx.tenant, Actor::system(), &mine, Which::All)
+            .await
+            .unwrap();
+        assert_eq!((kept.kept.len(), kept.borrowed.len()), (0, 2));
+        fx.files.unpublish(&fx.tenant, &fx.ada, file).await.unwrap();
+        assert!(!reads(&fx, &fx.tenant, &mine, file).await);
+        delete_account(&fx, fx.ada.user_id()).await;
+        assert!(!reads(&fx, &fx.tenant, &mine, gone).await);
+    })
+    .await
+    .unwrap();
+}

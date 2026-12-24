@@ -3374,6 +3374,8 @@ export type Data_ProviderResponse = {
     realm: Realm;
     /** Pages of the interface the provider may send the browser back to. */
     redirect_uris: string[];
+    /** Only in the answer to a change of `issuer` or `client_id`: how many account links were removed with it. */
+    removed_links?: number | null;
     /** Space-separated scopes asked for. */
     scopes: string;
     slug: string;
@@ -8955,6 +8957,8 @@ export type Page_ProviderResponse = {
     realm: Realm;
     /** Pages of the interface the provider may send the browser back to. */
     redirect_uris: string[];
+    /** Only in the answer to a change of `issuer` or `client_id`: how many account links were removed with it. */
+    removed_links?: number | null;
     /** Space-separated scopes asked for. */
     scopes: string;
     slug: string;
@@ -10216,7 +10220,10 @@ export type ProviderPatch = {
   allow_signup?: boolean | null;
   allowed_email_domains?: string[] | null;
   client_id?: string | null;
-  /** A new client secret (write-only). */
+  /**
+   * A new client secret (write-only). Required when `issuer` changes and a secret is stored; an empty string
+   * removes it (`oidc` public clients).
+   */
   client_secret?: string | null;
   default_org_id?: string | null;
   default_role_id?: string | null;
@@ -10298,6 +10305,8 @@ export type ProviderResponse = {
   realm: Realm;
   /** Pages of the interface the provider may send the browser back to. */
   redirect_uris: string[];
+  /** Only in the answer to a change of `issuer` or `client_id`: how many account links were removed with it. */
+  removed_links?: number | null;
   /** Space-separated scopes asked for. */
   scopes: string;
   slug: string;

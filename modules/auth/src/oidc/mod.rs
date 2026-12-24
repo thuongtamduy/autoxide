@@ -25,6 +25,9 @@ pub(crate) mod provider;
 mod provider_defaults;
 #[cfg(test)]
 mod registration_tests;
+pub(crate) mod source;
+#[cfg(test)]
+mod source_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -53,6 +56,7 @@ use uuid::Uuid;
 pub(crate) use self::client::OidcClient;
 use self::identity::{External, Identity};
 pub(crate) use self::provider::{Kind, Provider, ProviderService};
+use self::source::Source;
 use crate::events;
 use crate::session::{LoginOutcome, SessionService};
 use crate::user::{NewUser, UserService};
@@ -82,6 +86,8 @@ struct StateData {
     /// Lượt mở trước khi có trường này: vắng.
     #[serde(default)]
     browser: Option<String>,
+    /// Nơi phát danh tính lúc mở lượt: nhà cung cấp đổi sang nơi khác thì lượt hết hiệu lực.
+    source: Source,
 }
 
 /// Lượt vừa mở.
@@ -183,6 +189,7 @@ impl OidcService {
             redirect_uri: redirect_uri.to_owned(),
             link_user_id,
             browser: browser_secret.as_deref().map(autoxide_kernel::secret::sha256),
+            source: Source::of(&provider),
         };
         let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(data.verifier.as_bytes()));
         let plain = serde_json::to_string(&data).map_err(Error::internal)?;
@@ -231,7 +238,7 @@ impl OidcService {
         let user_id = self.resolve_user(&tenant, &provider, &external).await?;
         let outcome = self
             .sessions
-            .login_with_identity(&tenant, user_id, provider.id, &external.subject, user_agent)
+            .login_with_identity(&tenant, user_id, data.source, &external.subject, user_agent)
             .await?;
         Ok((tenant, outcome))
     }
@@ -255,7 +262,7 @@ impl OidcService {
         }
         let external = self.identify(&tenant, &provider, code, &data).await?;
         self.check_domain(&provider, &external)?;
-        let identity = match identity::find(&tenant, provider.id, &external.subject).await? {
+        let identity = match identity::find(&tenant, &data.source, &external.subject).await? {
             Some(found) if found.user_id == user_id => found,
             Some(_) => return Err(identity::taken()),
             None => {
@@ -389,6 +396,9 @@ impl OidcService {
         {
             return Err(state_invalid().with_reason("browser"));
         }
+        if data.source != Source::of(&provider) {
+            return Err(provider_changed());
+        }
         Ok((tenant, provider, data))
     }
 
@@ -425,8 +435,9 @@ impl OidcService {
         external: &External,
     ) -> Result<Uuid, Error> {
         self.check_domain(provider, external)?;
-        if let Some(found) = identity::find(tenant, provider.id, &external.subject).await? {
-            identity::touch(tenant, found.id, external).await?;
+        let source = Source::of(provider);
+        if let Some(found) = identity::find(tenant, &source, &external.subject).await? {
+            identity::touch(tenant, &source, found.id, external).await?;
             return Ok(found.user_id);
         }
         let realm = provider.realm();
@@ -501,6 +512,15 @@ impl OidcService {
                 transaction.rollback().await?;
                 return Err(error);
             }
+        }
+        let held = match session {
+            // Chủ tài khoản tự chọn nhà cung cấp: chỉ nơi phát danh tính phải còn đúng.
+            Some(_) => Source::of(provider).hold(&transaction).await.map(|_| ()),
+            None => source::hold_as_read(&transaction, provider).await,
+        };
+        if let Err(error) = held {
+            transaction.rollback().await?;
+            return Err(error);
         }
         let row = identity::insert(&transaction, tenant, user_id, provider.id, external).await?;
         self.record_link(&transaction, tenant, user_id, provider, &row, reason).await?;
@@ -631,6 +651,7 @@ impl OidcService {
         let transaction = tenant.db().begin_write().await?;
         // Nhà cung cấp đã xác minh email: tài khoản mới mang email đã xác minh.
         self.users.apply_verified_email(&transaction, user_id, email, now).await?;
+        source::hold_as_read(&transaction, provider).await?;
         let row = identity::insert(&transaction, tenant, user_id, provider.id, external).await?;
         if let Some(role) = provider.default_role_id {
             let org = provider
@@ -656,6 +677,11 @@ fn state_invalid() -> Error {
     )
 }
 
+/// Nhà cung cấp đổi nơi phát danh tính, bị tắt hay bị xoá trong lúc lượt đang dở.
+fn provider_changed() -> Error {
+    state_invalid().with_reason("provider_changed")
+}
+
 pub(crate) fn token_invalid(reason: &'static str) -> Error {
     Error::unauthenticated(
         "auth.oidc_token_invalid",
@@ -670,4 +696,19 @@ fn email_unverified() -> Error {
         "auth.oidc_email_unverified",
         "The sign-in provider has not verified your email, so it cannot be used to sign in.",
     )
+}
+
+#[cfg(test)]
+mod state_tests {
+    use super::*;
+
+    /// Lượt mở bởi bản cũ không nêu nơi phát danh tính: không đọc được, giao diện bắt đầu lại.
+    #[test]
+    fn luot_khong_neu_noi_phat_thi_khong_doc_duoc() {
+        let old = r#"{"nonce":"n","verifier":"v","redirect_uri":"https://x","link_user_id":null}"#;
+        assert!(serde_json::from_str::<StateData>(old).is_err());
+        let source = r#""source":{"provider_id":"01941f29-7c00-7000-8000-000000000000","issuer":null,"client_id":"c"}"#;
+        let new = old.replace("\"link_user_id\":null", source);
+        assert!(serde_json::from_str::<StateData>(&new).is_ok());
+    }
 }

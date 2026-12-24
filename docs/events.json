@@ -3029,6 +3029,15 @@
                       "null"
                     ]
                   },
+                  "removed_links": {
+                    "description": "Present only when `issuer` or `client_id` changed: how many account links to the provider were removed with\nthe change.",
+                    "format": "int64",
+                    "minimum": 0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
                   "secret_changed": {
                     "description": "Whether the client secret was replaced (never the secret itself).",
                     "type": "boolean"

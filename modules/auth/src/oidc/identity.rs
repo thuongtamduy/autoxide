@@ -3,12 +3,15 @@
 //! nhất — dữ liệu cá nhân: có trong bản xuất, xoá cùng tài khoản.
 
 use autoxide_kernel::db::{
-    Handle, InTenant, Queries as _, Record, TenantKey, TenantTx, is_unique_violation,
+    Cond, Handle, InTenant, Queries as _, Record, TenantKey, TenantTx, is_unique_violation,
 };
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
+
+use super::provider::ProviderRow;
+use super::source::Source;
 
 /// Một liên kết (`auth_identity`). Khoá chính (`tenant_id`, `id`).
 #[derive(Record, Clone, Debug, PartialEq, Eq)]
@@ -27,33 +30,37 @@ pub(crate) struct IdentityRow {
 
 pub(crate) type Identity = IdentityRow;
 
-/// Danh tính `subject` ở nhà cung cấp `provider_id` còn liên kết với người dùng `user_id`, đọc trong `transaction`.
+/// Liên kết tạo ở nơi phát `source`, chừng nào nhà cung cấp còn bật và vẫn là nơi phát đó.
+fn issued_by<H: Handle<Access = InTenant>>(handle: &H, source: &Source) -> Cond<IdentityRow> {
+    IdentityRow::PROVIDER_ID.in_sub(handle.sub(ProviderRow::ID).filter(source.unchanged()))
+}
+
+/// Danh tính `subject` của nơi phát `source` còn liên kết với người dùng `user_id`, đọc trong `transaction`.
 pub(crate) async fn linked_in(
     transaction: &TenantTx,
     user_id: Uuid,
-    provider_id: Uuid,
+    source: &Source,
     subject: &str,
 ) -> Result<bool, Error> {
     transaction
         .find::<IdentityRow>()
         .filter(IdentityRow::USER_ID.eq(user_id))
-        .filter(IdentityRow::PROVIDER_ID.eq(provider_id))
+        .filter(issued_by(transaction, source))
         .filter(IdentityRow::SUBJECT.eq(subject.to_owned()))
         .exists()
         .await
 }
 
-/// Danh tính `subject` ở nhà cung cấp `provider_id`.
+/// Danh tính `subject` của nơi phát `source`. Bản vừa commit: kết quả dẫn tới một lần ghi (đăng nhập, liên kết).
 pub(crate) async fn find(
     tenant: &TenantContext,
-    provider_id: Uuid,
+    source: &Source,
     subject: &str,
 ) -> Result<Option<Identity>, Error> {
-    tenant
-        .db()
-        .read()
+    let latest = tenant.db().read_latest();
+    latest
         .find::<IdentityRow>()
-        .filter(IdentityRow::PROVIDER_ID.eq(provider_id))
+        .filter(issued_by(&latest, source))
         .filter(IdentityRow::SUBJECT.eq(subject.to_owned()))
         .one()
         .await
@@ -102,13 +109,12 @@ pub(crate) async fn needed_for_sso<H: Handle<Access = InTenant>>(
     handle: &H,
     user_id: Uuid,
 ) -> Result<bool, Error> {
-    use super::provider::ProviderRow;
     let linked: Vec<Uuid> =
         for_user_in(handle, user_id).await?.into_iter().map(|row| row.provider_id).collect();
     handle
         .find::<ProviderRow>()
         .filter(
-            autoxide_kernel::db::Cond::any()
+            Cond::any()
                 .with(ProviderRow::ID.is_in(linked))
                 .with(ProviderRow::CONFIGURED_BY.eq(Some(user_id))),
         )
@@ -153,9 +159,10 @@ pub(crate) async fn insert(
     }
 }
 
-/// Ghi lần đăng nhập và email mới nhất của danh tính `id`.
+/// Ghi lần đăng nhập và email mới nhất của danh tính `id`, do nơi phát `source` khai.
 pub(crate) async fn touch(
     tenant: &TenantContext,
+    source: &Source,
     id: Uuid,
     external: &External,
 ) -> Result<(), Error> {
@@ -166,6 +173,7 @@ pub(crate) async fn touch(
         .set(IdentityRow::EMAIL, external.email.clone())
         .set(IdentityRow::EMAIL_VERIFIED, external.email_verified)
         .filter(IdentityRow::ID.eq(id))
+        .filter(issued_by(&transaction, source))
         .exec()
         .await?;
     transaction.commit().await
@@ -192,18 +200,18 @@ pub(crate) async fn delete_for_user(transaction: &TenantTx, user_id: Uuid) -> Re
     Ok(())
 }
 
-/// Xoá mọi liên kết tới nhà cung cấp `provider_id` (xoá nhà cung cấp).
+/// Xoá mọi liên kết tới nhà cung cấp `provider_id` (xoá nhà cung cấp, hay đổi nơi phát danh tính của nó); trả số đã xoá.
 pub(crate) async fn delete_for_provider(
     transaction: &TenantTx,
     provider_id: Uuid,
-) -> Result<(), Error> {
+) -> Result<u64, Error> {
     transaction
         .delete::<IdentityRow>()
         .filter(IdentityRow::PROVIDER_ID.eq(provider_id))
         .exec()
-        .await?;
-    Ok(())
+        .await
 }
+
 pub(crate) fn taken() -> Error {
     Error::conflict(
         "auth.identity_taken",

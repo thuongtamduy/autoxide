@@ -1,14 +1,29 @@
 //! Vai "người cấu hình" của nhà cung cấp đăng nhập ngoài: nhà cung cấp chỉ tự gộp vào tài khoản có sẵn, hay trao role
 //! mặc định, trong giới hạn quyền LÂU DÀI hiện tại của người đã cấu hình nó.
 
-use autoxide_kernel::access::Realm;
-use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::access::{Principal, Realm};
+use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantContext;
 use uuid::Uuid;
 
 use super::OidcService;
 use super::provider::Provider;
+
+/// Khoá dòng người sắp thành người cấu hình (`principal`) tới hết `transaction`, trước dòng nhà cung cấp: khoá tài khoản hay đặt
+/// lại mật khẩu xong trước thì không lưu; xong sau thì thấy vai vừa ghi và bỏ nó (`forget_configurer_in`).
+pub(super) async fn lock_configurer(
+    transaction: &TenantTx,
+    principal: &Principal,
+) -> Result<(), Error> {
+    if !crate::session::lock_grant(transaction, principal.user_id(), None).await?
+        || (principal.session_id().is_some()
+            && !crate::session::session_live_in(transaction, principal).await?)
+    {
+        return Err(crate::token::session_ended());
+    }
+    Ok(())
+}
 
 impl OidcService {
     /// Người cấu hình nhà cung cấp `provider` có mọi permission của tài khoản `user` không. Người

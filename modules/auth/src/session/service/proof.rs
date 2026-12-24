@@ -37,9 +37,9 @@ pub(super) enum Proof {
     /// Người dùng vừa chứng minh ở một transaction trước (vd tiêu link đăng nhập), lúc đó mật khẩu là hash này (`None`:
     /// không có mật khẩu): chỉ cấp khi tài khoản còn hoạt động và mật khẩu chưa đổi.
     Unchanged(Option<String>),
-    /// Nhà cung cấp đăng nhập ngoài vừa xác nhận danh tính (`nhà cung cấp`, `subject`) đã liên kết với người dùng: chỉ cấp
-    /// khi tài khoản còn hoạt động và liên kết đó còn (đặt lại mật khẩu gỡ mọi liên kết).
-    Identity(Uuid, String),
+    /// Nhà cung cấp đăng nhập ngoài vừa xác nhận danh tính (nơi phát, `subject`) đã liên kết với người dùng: chỉ cấp khi tài
+    /// khoản còn hoạt động, liên kết đó còn (đặt lại mật khẩu gỡ mọi liên kết) và nhà cung cấp vẫn là nơi phát đó.
+    Identity(crate::oidc::source::Source, String),
 }
 
 impl Proof {
@@ -59,9 +59,9 @@ impl Proof {
                 lock_grant(transaction, user_id, None).await?
                     && crate::passkey::still_registered_in(transaction, *id, user_id).await?
             }
-            Proof::Identity(provider, subject) => {
+            Proof::Identity(source, subject) => {
                 lock_grant(transaction, user_id, None).await?
-                    && crate::oidc::identity::linked_in(transaction, user_id, *provider, subject)
+                    && crate::oidc::identity::linked_in(transaction, user_id, source, subject)
                         .await?
             }
         })

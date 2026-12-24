@@ -9175,6 +9175,15 @@
                 },
                 "type": "array"
               },
+              "removed_links": {
+                "description": "Only in the answer to a change of `issuer` or `client_id`: how many account links were removed with it.",
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "scopes": {
                 "description": "Space-separated scopes asked for.",
                 "type": "string",
@@ -25087,6 +25096,15 @@
                   },
                   "type": "array"
                 },
+                "removed_links": {
+                  "description": "Only in the answer to a change of `issuer` or `client_id`: how many account links were removed with it.",
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
                 "scopes": {
                   "description": "Space-separated scopes asked for.",
                   "type": "string",
@@ -28765,7 +28783,7 @@
             "x-autoxide-untrusted": true
           },
           "client_secret": {
-            "description": "A new client secret (write-only).",
+            "description": "A new client secret (write-only). Required when `issuer` changes and a secret is stored; an empty string\nremoves it (`oidc` public clients).",
             "type": [
               "string",
               "null"
@@ -29021,6 +29039,15 @@
               "x-autoxide-untrusted": true
             },
             "type": "array"
+          },
+          "removed_links": {
+            "description": "Only in the answer to a change of `issuer` or `client_id`: how many account links were removed with it.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "scopes": {
             "description": "Space-separated scopes asked for.",
@@ -42833,7 +42860,7 @@
                 }
               }
             },
-            "description": "The `state` is unknown, used, expired or not yours; code `auth.oidc_state_invalid`."
+            "description": "The `state` is unknown, used, expired or not yours, or the provider was changed meanwhile (`reason` `provider_changed`); code `auth.oidc_state_invalid`."
           },
           "401": {
             "content": {
@@ -47867,7 +47894,7 @@
         ]
       },
       "patch": {
-        "description": "Requires `auth.oidc.manage` and a signed-in session (not an API key). Fields left out stay as they are; `null` clears `issuer`,\n`allowed_email_domains`, `default_org_id` or `default_role_id`. `slug`, `kind` and `realm`\ncannot change.",
+        "description": "Requires `auth.oidc.manage` and a signed-in session (not an API key). Fields left out stay as they are; `null` clears `issuer`,\n`allowed_email_domains`, `default_org_id` or `default_role_id`. `slug`, `kind` and `realm`\ncannot change.\n\nAn account link is valid only with the `issuer` and `client_id` that created it. Changing either removes every\naccount link to the provider (`removed_links` in the answer) and ends sign-ins in progress: people are linked\nagain as at a first sign-in, and those who signed in only with it may have to reset their password by email (not\npossible for staff while `auth.sso_only` is on). To move without a gap, add a second provider first.",
         "operationId": "auth_update_oidc_provider",
         "parameters": [
           {
@@ -47925,7 +47952,7 @@
                 }
               }
             },
-            "description": "The changed provider."
+            "description": "The changed provider; `removed_links` when `issuer` or `client_id` changed."
           },
           "401": {
             "content": {
@@ -48163,7 +48190,7 @@
                 }
               }
             },
-            "description": "The `state` is unknown, used or expired, or `browser_secret` does not match (`reason` `browser`); code `auth.oidc_state_invalid`. Start again."
+            "description": "The `state` is unknown, used or expired, or `browser_secret` does not match (`reason` `browser`), or the provider was changed meanwhile (`reason` `provider_changed`); code `auth.oidc_state_invalid`. Start again."
           },
           "401": {
             "content": {

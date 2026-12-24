@@ -252,6 +252,19 @@ impl Site {
         quiet_split(&self.app, from, OrgId::from_uuid(unit), slug, placement).await;
     }
 
+    /// Lúc bản của khách `slug` vào thùng rác; `None`: còn sống.
+    async fn binned_at(&self, slug: &str, id: Uuid) -> Option<Timestamp> {
+        let tenant = self.tenant(slug).await;
+        let select = Query::select()
+            .column(Alias::new("deleted_at"))
+            .from(Alias::new("files_file"))
+            .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+            .and_where(Expr::col(Alias::new("id")).eq(id))
+            .to_owned();
+        let row = tenant.database().write().query_one(&select).await.unwrap().unwrap();
+        row.try_get("", "deleted_at").unwrap()
+    }
+
     /// Khách `a` xoá hẳn bản của mình.
     async fn destroy(&self, id: Uuid) {
         for path in [format!("/api/v1/files/{id}"), format!("/api/v1/files/trash/{id}")] {

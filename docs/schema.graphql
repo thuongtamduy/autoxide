@@ -7084,6 +7084,11 @@ type Mutation {
 	`allowed_email_domains`, `default_org_id` or `default_role_id`. `slug`, `kind` and `realm`
 	cannot change.
 	
+	An account link is valid only with the `issuer` and `client_id` that created it. Changing either removes every
+	account link to the provider (`removed_links` in the answer) and ends sign-ins in progress: people are linked
+	again as at a first sign-in, and those who signed in only with it may have to reset their password by email (not
+	possible for staff while `auth.sso_only` is on). To move without a gap, add a second provider first.
+	
 	REST: `PATCH /api/v1/auth/oidc-providers/{id}`. Permission: `auth.oidc.manage`.
 	"""
 	auth_update_oidc_provider(
@@ -12036,7 +12041,8 @@ input ProviderPatchInput {
 	allowed_email_domains: [String]
 	client_id: String
 	"""
-	A new client secret (write-only).
+	A new client secret (write-only). Required when `issuer` changes and a secret is stored; an empty string
+	removes it (`oidc` public clients).
 	"""
 	client_secret: String
 	default_org_id: ID
@@ -12161,6 +12167,10 @@ type ProviderResponse {
 	Pages of the interface the provider may send the browser back to.
 	"""
 	redirect_uris: [String]
+	"""
+	Only in the answer to a change of `issuer` or `client_id`: how many account links were removed with it.
+	"""
+	removed_links: Int64
 	"""
 	Space-separated scopes asked for.
 	"""

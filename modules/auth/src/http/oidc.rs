@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use super::HttpState;
 use super::session::{MfaChallengeResponse, TokenResponse};
-use crate::oidc::provider::{NewProvider, Provider, ProviderChanges};
+use crate::oidc::provider::{NewProvider, Provider, ProviderChanges, UpdatedProvider};
 use crate::oidc::{LinkedIdentity, Started};
 use crate::permissions::{OIDC_MANAGE, OIDC_READ};
 use crate::session::LoginOutcome;
@@ -203,6 +203,16 @@ pub(crate) struct ProviderResponse {
     enabled: bool,
     created_at: Timestamp,
     updated_at: Timestamp,
+    /// Only in the answer to a change of `issuer` or `client_id`: how many account links were removed with it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    removed_links: Option<u64>,
+}
+
+impl From<UpdatedProvider> for ProviderResponse {
+    fn from(updated: UpdatedProvider) -> Self {
+        let removed_links = updated.removed_links;
+        ProviderResponse { removed_links, ..updated.provider.into() }
+    }
 }
 
 impl From<Provider> for ProviderResponse {
@@ -225,6 +235,7 @@ impl From<Provider> for ProviderResponse {
             enabled: row.enabled,
             created_at: row.created_at,
             updated_at: row.updated_at,
+            removed_links: None,
         }
     }
 }
@@ -300,7 +311,8 @@ pub(crate) struct ProviderPatch {
     #[schema(value_type = Option<String>, nullable)]
     issuer: Option<Option<String>>,
     client_id: Option<String>,
-    /// A new client secret (write-only).
+    /// A new client secret (write-only). Required when `issuer` changes and a secret is stored; an empty string
+    /// removes it (`oidc` public clients).
     #[schema(write_only)]
     client_secret: Option<String>,
     scopes: Option<String>,
@@ -434,7 +446,7 @@ async fn start_oidc(
     responses(
         (status = 200, description = "Signed in.", body = Data<TokenResponse>),
         (status = 202, description = "A code is needed; continue with `POST /api/v1/auth/login/mfa`.", body = Data<MfaChallengeResponse>),
-        (status = 400, description = "The `state` is unknown, used or expired, or `browser_secret` does not match (`reason` `browser`); code `auth.oidc_state_invalid`. Start again.", body = Problem),
+        (status = 400, description = "The `state` is unknown, used or expired, or `browser_secret` does not match (`reason` `browser`), or the provider was changed meanwhile (`reason` `provider_changed`); code `auth.oidc_state_invalid`. Start again.", body = Problem),
         (status = 401, description = "The provider's answer is not valid (signature, issuer, audience, expiry, nonce, a `sub` longer than 255 or an email longer than 254 bytes); code `auth.oidc_token_invalid`, `reason` says which.", body = Problem),
         (status = 403, description = "The provider has not verified the email (code `auth.oidc_email_unverified`), its domain is not allowed (code `auth.oidc_email_domain_not_allowed`), nobody may create an account this way (code `auth.oidc_signup_closed`), the tenant is read-only and a new account would be created or an existing account linked (code `tenant_read_only`), the provider gives new accounts a role that the person who configured it cannot give now (code `auth.oidc_default_role_unavailable`; an administrator saves the provider again), the account is disabled (code `auth.user_disabled`), or it must sign in with its passkey (code `auth.passkey_required`, see `POST /api/v1/auth/login`).", body = Problem),
         (status = 404, description = "Outside sign-in is off (code `auth.oidc_disabled`), or no enabled provider has this slug (code `auth.oidc_provider_not_found`).", body = Problem),
@@ -548,7 +560,7 @@ async fn start_identity_link(
     request_body = CallbackRequest,
     responses(
         (status = 201, description = "Linked; you can now sign in with this provider.", body = Data<IdentityResponse>),
-        (status = 400, description = "The `state` is unknown, used, expired or not yours; code `auth.oidc_state_invalid`.", body = Problem),
+        (status = 400, description = "The `state` is unknown, used, expired or not yours, or the provider was changed meanwhile (`reason` `provider_changed`); code `auth.oidc_state_invalid`.", body = Problem),
         (status = 401, description = "Not signed in, or the provider's answer is not valid (code `auth.oidc_token_invalid`).", body = Problem),
         (status = 403, description = "Called with an API key (code `auth.session_required`), the email domain is not allowed (code `auth.oidc_email_domain_not_allowed`), the account is disabled (code `auth.user_disabled`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`).", body = Problem),
         (status = 404, description = "Outside sign-in is off (code `auth.oidc_disabled`), or no enabled provider has this slug (code `auth.oidc_provider_not_found`).", body = Problem),
@@ -700,6 +712,11 @@ async fn get_oidc_provider(
 /// Requires `auth.oidc.manage` and a signed-in session (not an API key). Fields left out stay as they are; `null` clears `issuer`,
 /// `allowed_email_domains`, `default_org_id` or `default_role_id`. `slug`, `kind` and `realm`
 /// cannot change.
+///
+/// An account link is valid only with the `issuer` and `client_id` that created it. Changing either removes every
+/// account link to the provider (`removed_links` in the answer) and ends sign-ins in progress: people are linked
+/// again as at a first sign-in, and those who signed in only with it may have to reset their password by email (not
+/// possible for staff while `auth.sso_only` is on). To move without a gap, add a second provider first.
 #[endpoint(
     patch,
     path = "/oidc-providers/{id}",
@@ -708,7 +725,7 @@ async fn get_oidc_provider(
     params(("id" = Uuid, Path, description = "Id of the provider.")),
     request_body = ProviderPatch,
     responses(
-        (status = 200, description = "The changed provider.", body = Data<ProviderResponse>),
+        (status = 200, description = "The changed provider; `removed_links` when `issuer` or `client_id` changed.", body = Data<ProviderResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.oidc.manage` (code `permission_denied`), the request used an API key (code `auth.session_required`), you entered this tenant through a delegation or support access (code `auth.home_account_required`), or the default role has permissions you do not have as widely as it would cover (code `auth.role_beyond_you`; `errors` names `default_role_id`).", body = Problem),
         (status = 404, description = "No provider has this id; code `auth.oidc_provider_not_found`.", body = Problem),

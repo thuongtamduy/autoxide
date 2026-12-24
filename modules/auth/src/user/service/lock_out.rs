@@ -103,10 +103,10 @@ impl UserService {
             crate::passkey::remove_all_in(transaction, tenant, outbox, actor, id, false).await?;
         }
         crate::api_key::revoke_all_in(transaction, tenant, outbox, actor, id).await?;
-        // Liên kết nhà cung cấp ngoài kẻ chiếm đã gắn: gỡ như đặt lại mật khẩu kiểu `Recovery`.
-        self.forget_identities(transaction, tenant, actor, id).await?;
         revoke_durable_grants_in(transaction, tenant, &self.outbox, actor, id, "locked_out")
             .await?;
+        // Liên kết nhà cung cấp ngoài kẻ chiếm đã gắn: gỡ như đặt lại mật khẩu kiểu `Recovery`.
+        self.forget_identities(transaction, tenant, actor, id).await?;
         // Số điện thoại kẻ chiếm đã gắn (và xác minh bằng máy của nó): không để SMS của tài khoản tiếp tục tới nó.
         crate::phone::remove_in(transaction, tenant, outbox, actor, id, "locked_out").await?;
         // Danh tính kẻ chiếm có thể đã gắn là của nó, không phải của chủ: chủ xác thực lại.
