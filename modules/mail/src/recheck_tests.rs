@@ -2,10 +2,12 @@
 //! module commit, dù thư đang chờ ở bước nào; chỉ chạm thư của đúng module và đúng khách; đua với lúc gửi thì mỗi thư
 //! hoặc đi đúng một lần, hoặc không đi.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use autoxide_files::api::{FileInfo, Files, OpenedFile, PublicFile};
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::Error;
@@ -13,9 +15,8 @@ use autoxide_kernel::mail::{Mail, MailRate, MailRecheck, Mailer};
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::time::Duration;
+use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::db::SqlQueries as _;
-use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{FakeMailer, TestApp, TestAppBuilder, TestDatabase, all_tenants};
 use serde_json::json;
 use uuid::Uuid;
@@ -72,8 +73,11 @@ impl autoxide_kernel::migration::Migration for Tables {
 #[derive(Default)]
 struct Answers {
     asked: Mutex<Vec<(String, bool)>>,
-    /// Người nhận từ chối ngay SAU khi module trả lời câu đầu tiên về thư của họ (đua sát nút, tất định).
-    refuse_right_after: AtomicBool,
+    /// Khác 0: người nhận từ chối (commit) ngay SAU khi module trả lời "còn muốn" lần thứ mấy về thư của họ (đua sát nút,
+    /// tất định).
+    refuse_after: AtomicUsize,
+    /// Lời từ chối mà bên từ chối đã thấy commit xong.
+    committed: Mutex<HashSet<Uuid>>,
     broken: AtomicBool,
 }
 
@@ -91,6 +95,7 @@ impl MailRecheck for Answers {
             return Err(Error::internal("cannot tell"));
         }
         let id: Uuid = dedupe_key.strip_prefix("news.issue:").unwrap().parse().unwrap();
+        let committed = self.committed.lock().unwrap().contains(&id);
         let refused: Vec<(Uuid,)> = tenant
             .db()
             .read_latest()
@@ -99,8 +104,9 @@ impl MailRecheck for Answers {
             .all()
             .await?;
         let wanted = refused.is_empty();
+        assert!(!(committed && wanted), "a committed refusal is always seen");
         self.asked.lock().unwrap().push((dedupe_key.to_owned(), wanted));
-        if wanted && self.refuse_right_after.load(Ordering::SeqCst) {
+        if wanted && self.asked(dedupe_key).len() == self.refuse_after.load(Ordering::SeqCst) {
             refuse(tenant, id).await?;
         }
         Ok(wanted)
@@ -239,8 +245,9 @@ async fn tu_choi_cung_transaction_chi_cham_dung_thu() {
         seen.sort();
         assert_eq!(seen, ["sent", "sent", "sent", "withdrawn", "withdrawn", "withdrawn"]);
         assert_eq!(statuses(&b).await, ["sent"]);
-        // `news` chỉ bị hỏi về thư cần hỏi lại của chính nó, mỗi thư một lần.
-        assert_eq!(answers.asked.lock().unwrap().len(), 5);
+        // `news` chỉ bị hỏi về thư cần hỏi lại của chính nó: một lần khi "không", hai lần khi thư đi (trước hạn mức, trước
+        // lúc trao cho máy chủ thư).
+        assert_eq!(answers.asked.lock().unwrap().len(), 2 + 2 * 3);
         // Gửi lại cùng khoá sau khi đã rút: vẫn là thư cũ.
         mailer.send(&a, issue("refused@example.com", ids[0])).await.unwrap();
         drain(&app).await;
@@ -334,10 +341,10 @@ async fn thu_cho_thu_lai_bi_tu_choi_va_khong_hoi_duoc() {
         app.clock().advance(Duration::from_mins(1));
         drain(&app).await;
         assert_eq!(statuses(&a).await, ["withdrawn"]);
-        assert_eq!(answers.asked(&key(id)), [true, false]);
+        assert_eq!(answers.asked(&key(id)), [true, true, false]);
         app.clock().advance(Duration::from_hours(2));
         drain(&app).await;
-        assert_eq!(answers.asked(&key(id)).len(), 2, "a withdrawn mail is done");
+        assert_eq!(answers.asked(&key(id)).len(), 3, "a withdrawn mail is done");
     })
     .await
     .unwrap();
@@ -360,6 +367,9 @@ async fn module_da_tat_thi_thu_o_lai_hang() {
         mailer.send(&a, issue("ada@example.com", id)).await.unwrap();
         let ordinary = Mail::new("bob@example.com", "Hi", "x").dedupe_key("news.receipt:1");
         mailer.send(&a, ordinary).await.unwrap();
+        let transaction = a.db().begin_write().await.unwrap();
+        mailer.send_in(&transaction, &a, issue("eve@example.com", Uuid::now_v7())).await.unwrap();
+        transaction.commit().await.unwrap();
 
         // Tiến trình khác, `news` không chạy, trên cùng database.
         let (modules, _database) = crate::rate_tests::restart(
@@ -371,37 +381,36 @@ async fn module_da_tat_thi_thu_o_lai_hang() {
         while worker.run_once().await.unwrap() > 0 {}
         assert_eq!(outbox.sent_to("bob@example.com"), 1);
         assert_eq!(outbox.sent_to("ada@example.com"), 0);
-        let errors: Vec<(Option<String>,)> = all_tenants(app.database())
+        // Hoãn, không tốn lần thử nào.
+        let held: Vec<(i32,)> = all_tenants(app.database())
             .read_latest()
-            .sql("SELECT last_error FROM mail_jobs WHERE completed_at IS NULL AND failed_at IS NULL AND kind = 'mail.send'")
+            .sql("SELECT attempts FROM mail_jobs WHERE completed_at IS NULL AND kind = 'mail.send'")
             .all()
             .await
             .unwrap();
-        assert_eq!(errors.len(), 1);
-        let error = errors[0].0.as_deref().unwrap();
-        assert!(error.contains("`news`") || error.contains("mail.recheck_unavailable"), "{error}");
+        assert_eq!(held, [(0,), (0,)]);
         // Module chạy lại: thư đi.
-        app.clock().advance(Duration::from_mins(5));
+        app.clock().advance(Duration::from_hours(2));
         drain(&app).await;
         assert_eq!(outbox.sent_to("ada@example.com"), 1);
+        assert_eq!(outbox.sent_to("eve@example.com"), 1);
     })
     .await
     .unwrap();
 }
 
-/// Từ chối ngay sau câu trả lời "còn muốn": thư đang trên đường vẫn đi, đúng một lần. Có đính kèm thì đọc file xong hỏi
-/// lại, nên lời từ chối trong lúc đọc vẫn kịp.
+/// Từ chối commit sau câu hỏi đầu (thư đang lấy lượt, đang đọc đính kèm): vẫn kịp. Từ chối commit sau câu hỏi cuối: thư đang
+/// được trao cho máy chủ thư, vẫn đi, đúng một lần.
 #[tokio::test]
 async fn tu_choi_sat_nut() {
     TestDatabase::run(async |test| {
         let outbox = Outbox::new();
         let answers = Arc::new(Answers::default());
-        answers.refuse_right_after.store(true, Ordering::SeqCst);
+        answers.refuse_after.store(1, Ordering::SeqCst);
         let app = builder(test, &outbox)
-            .setting("AUTOXIDE_FILES_DIR", outbox.0.join("files").to_str().unwrap())
             .user_in("a", "ada", 0xada, &["files.upload"])
             .publish_users()
-            .module(autoxide_files::module())
+            .provide::<dyn Files>(Arc::new(AnyFile))
             .module(News(answers.clone()))
             .build()
             .await
@@ -410,48 +419,66 @@ async fn tu_choi_sat_nut() {
         let mailer = app.api::<dyn Mailer>().unwrap();
         let (plain, attached) = (Uuid::now_v7(), Uuid::now_v7());
         mailer.send(&a, issue("plain@example.com", plain)).await.unwrap();
-        let file = upload(&app, "ada").await;
+        let file = Uuid::now_v7();
         let ada =
             Principal::new(Uuid::from_u128(0xada), ["files.upload".to_owned()]).in_tenant(a.id());
         let mail = issue("attached@example.com", attached).attach(file).on_behalf_of(&ada);
         mailer.send(&a, mail).await.unwrap();
         drain(&app).await;
-        assert_eq!(outbox.sent_to("plain@example.com"), 1);
-        assert_eq!(answers.asked(&key(plain)), [true]);
+        assert_eq!(outbox.sent_to("plain@example.com"), 0);
+        assert_eq!(answers.asked(&key(plain)), [true, false]);
         assert_eq!(outbox.sent_to("attached@example.com"), 0);
         assert_eq!(answers.asked(&key(attached)), [true, false]);
-        assert_eq!(statuses(&a).await, ["sent", "withdrawn"]);
+        assert_eq!(statuses(&a).await, ["withdrawn", "withdrawn"]);
+
+        answers.refuse_after.store(2, Ordering::SeqCst);
+        let leaving = Uuid::now_v7();
+        mailer.send(&a, issue("leaving@example.com", leaving)).await.unwrap();
+        drain(&app).await;
+        assert_eq!(outbox.sent_to("leaving@example.com"), 1);
+        assert_eq!(answers.asked(&key(leaving)), [true, true]);
     })
     .await
     .unwrap();
 }
 
-async fn upload(app: &TestApp, token: &str) -> Uuid {
-    let content = b"terms".to_vec();
-    let start = json!({"name": "terms.txt", "content_type": "text/plain", "size": content.len()});
-    let answer = app.post("/api/v1/files/uploads").token(token).json(start).send().await.unwrap();
-    assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.text());
-    let id = answer.json()["data"]["id"].as_str().unwrap().to_owned();
-    let parts = app.get(&format!("/api/v1/files/uploads/{id}/parts")).token(token);
-    let parts = parts.send().await.unwrap().json();
-    let url = parts["data"][0]["target"]["url"].as_str().unwrap().to_owned();
-    let sent = app.put(&url).bytes(content).send().await.unwrap();
-    assert_eq!(sent.status_code(), StatusCode::OK, "{}", sent.text());
-    let done = app.post(&format!("/api/v1/files/uploads/{id}/complete")).token(token);
-    let done = done.send().await.unwrap();
-    assert_eq!(done.status_code(), StatusCode::OK, "{}", done.text());
-    done.json()["data"]["file"]["id"].as_str().unwrap().parse().unwrap()
+/// Kho file giả: mọi ID là một file nhỏ ai cũng xem được.
+struct AnyFile;
+
+#[autoxide_kernel::async_trait]
+impl Files for AnyFile {
+    async fn find(&self, _: &TenantContext, _: &Principal, id: Uuid) -> Result<FileInfo, Error> {
+        Ok(FileInfo::new(id, "terms.txt", "text/plain", 5, "", Timestamp::now()))
+    }
+
+    async fn open(
+        &self,
+        tenant: &TenantContext,
+        caller: &Principal,
+        id: Uuid,
+    ) -> Result<OpenedFile, Error> {
+        let content = Box::pin(futures_util::stream::iter([Ok("terms".into())]));
+        Ok(OpenedFile::new(self.find(tenant, caller, id).await?, content))
+    }
+
+    async fn public_files(
+        &self,
+        _: &TenantContext,
+        _: &[Uuid],
+    ) -> Result<std::collections::HashMap<Uuid, PublicFile>, Error> {
+        Ok(std::collections::HashMap::new())
+    }
 }
 
-/// Bốn worker gửi trong lúc người nhận từ chối: mỗi thư đi đúng một lần hoặc không đi, thư chỉ đi khi câu trả lời là "còn
-/// muốn", và thư đã từ chối trước khi worker chạy thì không bao giờ đi.
+/// Bốn worker gửi trong lúc người nhận từ chối: mỗi thư đi đúng một lần hoặc không đi, thư chỉ đi khi câu trả lời cuối là
+/// "còn muốn", và thư đã từ chối trước khi worker chạy thì không bao giờ đi.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn tu_choi_dua_voi_nhieu_worker() {
     TestDatabase::run(async |test| {
         let outbox = Outbox::new();
         let answers = Arc::new(Answers::default());
         let app = builder(test, &outbox)
-            .setting("AUTOXIDE_MAIL_TENANT_PER_MINUTE", "0")
+            .setting("AUTOXIDE_MAIL_TENANT_PER_MINUTE", "1000")
             .module(News(answers.clone()))
             .build()
             .await
@@ -469,6 +496,7 @@ async fn tu_choi_dua_voi_nhieu_worker() {
         let refusing = async {
             for id in &ids[8..16] {
                 refuse(&a, *id).await.unwrap();
+                answers.committed.lock().unwrap().insert(*id);
             }
         };
         let (one, two, three, four, ()) = tokio::join!(

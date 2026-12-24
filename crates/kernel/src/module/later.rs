@@ -87,8 +87,11 @@ impl<T: ?Sized> Later<T> {
 //
 // `Weak` như `Later`: bên giữ (vd `mail`) và bên đóng góp giữ lẫn nhau thì không bên nào được giải phóng.
 pub struct LaterContributions<T: ?Sized> {
-    slot: Arc<OnceLock<Vec<(&'static str, Weak<T>)>>>,
+    slot: Arc<OnceLock<Named<T>>>,
 }
+
+/// Each contributing module with its contribution.
+type Named<T> = Vec<(&'static str, Weak<T>)>;
 
 impl<T: ?Sized> Clone for LaterContributions<T> {
     fn clone(&self) -> Self {

@@ -337,16 +337,16 @@ impl Sender {
                 return Ok(());
             }
         };
-        // Đọc đính kèm có thể mất nhiều giây: hỏi lại lần nữa, để lời từ chối trong lúc đó vẫn kịp. Không đính kèm thì từ câu
-        // trả lời trên tới đây chỉ là vài mili giây, không đáng thêm một lần đọc cho mỗi thư.
-        if !mail.attachments.is_empty() && self.withdrawn(job, tenant, &mail).await? {
-            return Ok(());
-        }
         // `Message-ID` mang khách gửi (như token trong link): phản hồi của nhà cung cấp về thư này, qua máy chủ SMTP chung
         // của mọi khách, gán được về đúng khách và đúng thư (`bounces/feedback.rs`).
         let token =
             mail.message_id.map(|id| autoxide_kernel::tenancy::link_token(tenant, &id.to_string()));
         let message = compose(&mail, token, (route.from, route.envelope_from), to, rcpt, loaded)?;
+        // Hỏi lại lần nữa, sát lúc trao thư: lấy lượt ghi vào database (trên SQLite có thể chờ đúng transaction đang ghi lời từ
+        // chối), đọc đính kèm có thể mất nhiều giây — lời từ chối commit trong lúc đó vẫn phải kịp.
+        if self.withdrawn(job, tenant, &mail).await? {
+            return Ok(());
+        }
         // Ghi lần dùng của kết nối SMTP: người quản trị thấy lỗi cuối mà không đọc log. Thư riêng tư không ghi: giờ dùng
         // cuối của kết nối đổi ngay sau một yêu cầu qua API công khai thì lộ người nhận như một dòng nhật ký.
         let delivered = route.transport.deliver(message).await;

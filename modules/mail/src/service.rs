@@ -279,7 +279,6 @@ impl MailService {
     /// Phần kiểm được từ chính lá thư, không hỏi database: địa chỉ, header, giới hạn số người nhận / số file, người gửi
     /// khi có đính kèm.
     fn well_formed(&self, mail: &Mail) -> Result<Checked, Error> {
-        self.rechecks.answerable(mail)?;
         let mut problems = Vec::new();
         if !mailbox_ok(&mail.to) {
             problems.push(not_an_address("to".to_owned()));
@@ -370,6 +369,7 @@ impl MailService {
 #[autoxide_kernel::async_trait]
 impl crate::api::MailCheck for MailService {
     async fn check(&self, tenant: &TenantContext, mail: &Mail) -> Result<(), Error> {
+        self.rechecks.answerable(mail)?;
         self.checked(tenant, mail).await.map(|_| ())
     }
 }
@@ -377,6 +377,7 @@ impl crate::api::MailCheck for MailService {
 #[autoxide_kernel::async_trait]
 impl Mailer for MailService {
     async fn send(&self, tenant: &TenantContext, mail: Mail) -> Result<(), Error> {
+        self.rechecks.answerable(&mail)?;
         self.queue(tenant, mail, None).await
     }
 
@@ -389,6 +390,9 @@ impl Mailer for MailService {
         tenant: &TenantContext,
         mail: Mail,
     ) -> Result<(), Error> {
+        // Chỉ kiểm ở đây, không kiểm lại trong job `mail.accept`: module bị tắt trong lúc job chờ thì thư vào hàng như
+        // thường và được giữ ở lúc gửi.
+        self.rechecks.answerable(&mail)?;
         self.well_formed(&mail)?;
         let job = crate::accept::AcceptMail::new(mail)?;
         // Không đính kèm thì chỉ còn lỗi tạm: thử lại lâu như `mail.send`, hết lượt là mất thư. Có đính kèm thì lỗi có thể

@@ -17,7 +17,6 @@
   "mail.mail.test.subject": "Thư thử",
   "mail.mail.test.text": "Đây là thư thử, gửi theo yêu cầu của quản trị viên để kiểm thư có tới nơi không. Nếu bạn nhận được, thư đang hoạt động. Nếu bạn không chờ thư này, cứ bỏ qua.",
   "mail.message_not_found": "Không có thư `{id}` trong nhật ký.",
-  "mail.recheck_unavailable": "Thư này chỉ được gửi khi module `{module}` xác nhận còn cần gửi, mà module đó đang không chạy.",
   "mail.sender_missing": "Khách này gửi thư qua máy chủ SMTP riêng (`mail.connection.smtp.url`) nhưng chưa có người gửi: đặt `mail.connection.smtp.from` là một địa chỉ máy chủ đó cho phép gửi.",
   "mail.smtp_unreachable": "Không dùng được máy chủ SMTP: {reason}.",
   "mail.test_throttled": "Đã gửi quá nhiều thư thử; thử lại sau {seconds} giây.",

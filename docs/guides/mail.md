@@ -33,8 +33,8 @@ complaints back.
   `mail_rate_limited_total`.
 - **Mail no longer wanted:** a module can have its mail checked again right before it is sent (`Mail::recheck`), e.g. a
   newsletter to someone who unsubscribed while it waited. Not wanted: never sent, status `withdrawn`, no event, no use of
-  the sending limit. While that module is turned off or cannot answer, the mail stays queued and is retried (job error
-  `mail.recheck_unavailable`). Metric: `mail_withdrawn_total`.
+  the sending limit. While that module is turned off, the mail is held and asked about every hour, without using up attempts;
+  a module that fails to answer uses up an attempt, like any temporary error. Metric: `mail_withdrawn_total`.
 - **Account mail has its own budget:** mail a module marks `MailPriority::Account` (email verification, password reset,
   sign-in link) counts against `AUTOXIDE_MAIL_ACCOUNT_PER_MINUTE` / `_PER_HOUR` instead, so a big batch of other mail
   does not hold it back past the expiry of its link. Within each budget the queue is FIFO.

@@ -207,7 +207,7 @@ async fn long_chains_follow_the_order_of_the_runs() {
             found.sort();
             assert_eq!(found, ["a", "c", "d", "e"], "{frozen}");
         }
-        // Hai đường tới C: thẳng từ B (1), và vòng qua A (4). C tách D (2) sau đường sớm: D được theo dù đường muộn hiện ra
+        // Hai đường tới C: thẳng từ B (1), và vòng qua A (7). C tách D (5) sau đường sớm: D được theo dù đường muộn hiện ra
         // trước; C tách E (0) trước cả hai: không.
         clear().await;
         ran(&app, "split", id("b"), id("a"), 1, true).await;
