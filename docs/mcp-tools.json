@@ -21895,6 +21895,18 @@
           "ModuleSchedule": {
             "description": "A recurring job.",
             "properties": {
+              "daily_at": {
+                "description": "Local time (`HH:MM`, in `time_zone`) of a schedule that runs once a day; absent for one that runs every\n`every_seconds`.",
+                "example": "00:00",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "each_tenant": {
+                "description": "Each active tenant gets its own job; otherwise one job covers a whole database.",
+                "type": "boolean"
+              },
               "every_seconds": {
                 "description": "Seconds between two runs.",
                 "format": "int64",
@@ -21907,6 +21919,14 @@
               },
               "name": {
                 "type": "string"
+              },
+              "time_zone": {
+                "description": "IANA time zone of `daily_at`.",
+                "example": "Asia/Ho_Chi_Minh",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -26504,6 +26524,18 @@
           "ModuleSchedule": {
             "description": "A recurring job.",
             "properties": {
+              "daily_at": {
+                "description": "Local time (`HH:MM`, in `time_zone`) of a schedule that runs once a day; absent for one that runs every\n`every_seconds`.",
+                "example": "00:00",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "each_tenant": {
+                "description": "Each active tenant gets its own job; otherwise one job covers a whole database.",
+                "type": "boolean"
+              },
               "every_seconds": {
                 "description": "Seconds between two runs.",
                 "format": "int64",
@@ -26516,6 +26548,14 @@
               },
               "name": {
                 "type": "string"
+              },
+              "time_zone": {
+                "description": "IANA time zone of `daily_at`.",
+                "example": "Asia/Ho_Chi_Minh",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
