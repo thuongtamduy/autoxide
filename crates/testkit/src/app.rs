@@ -32,7 +32,8 @@
 //!
 //! Custom domains: `.domain("a", "shop-a.test")` attaches a verified domain to tenant `a`;
 //! `app.get(…).host("shop-a.test")` sends a request to that domain. The app never queries real DNS:
-//! the TXT record is set on `app.dns()` ([`FakeDns`]).
+//! the TXT record is set on `app.dns()` ([`FakeDns`]). `.domain_on("a", "north.shop-a.test", org)` attaches the domain
+//! to one organization unit. Tenants' plans: `.plans(&FakePlans)`; event delivery: `app.deliver_events()`.
 
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
@@ -49,7 +50,7 @@ use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::OpenApiDocument;
 use autoxide_kernel::module::{Module, StartContext};
-use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::unstable::module::Modules;
 use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use axum::Router;
@@ -59,6 +60,7 @@ use crate::TestDatabase;
 use crate::dns::FakeDns;
 
 mod builder;
+mod probes;
 mod relocation;
 mod request;
 mod users;
@@ -143,8 +145,8 @@ pub struct TestAppBuilder<'a> {
     placements: Vec<String>,
     /// Tenant users: (slug, token, caller).
     tenant_users: Vec<(String, String, Principal)>,
-    /// Verified domains of tenants: (slug, domain).
-    domains: Vec<(String, String)>,
+    /// Verified domains of tenants: (slug, domain, organization unit it is attached to).
+    domains: Vec<(String, String, Option<OrgId>)>,
     /// Migrate on an empty database instead of copying the template database ([`TestAppBuilder::empty_database`]).
     empty_database: bool,
     /// Build without the layer enforcing `x-permissions` ([`TestAppBuilder::without_permission_gate`]).

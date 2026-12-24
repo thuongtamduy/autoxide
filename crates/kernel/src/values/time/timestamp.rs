@@ -13,6 +13,9 @@ use super::{Date, DateTime, Duration, ParseError, Precision, Zone};
 
 /// An instant (UTC). Replaces `chrono::DateTime<Utc>` / `sea_orm::prelude::DateTimeUtc`.
 ///
+/// Range: [`MIN`](Self::MIN) to [`MAX`](Self::MAX). Every value built in the program is in it, so it can be written to a
+/// column and read back on SQLite and Postgres: the constructors return `None` outside the range.
+///
 /// - JSON: an RFC 3339 UTC string (`"2026-11-21T10:00:00.123456Z"`); accepts any offset (`+07:00`).
 /// - Database column: `schema::timestamp_with_time_zone` — the storage form `chrono` wrote (see `time.rs`).
 /// - Values created in the program ([`Timestamp::now`], `From<jiff::Timestamp>`) have microsecond precision,
@@ -27,10 +30,18 @@ pub struct Timestamp(jiff::Timestamp);
 impl Timestamp {
     /// 1970-01-01T00:00:00Z.
     pub const UNIX_EPOCH: Timestamp = Timestamp(jiff::Timestamp::UNIX_EPOCH);
-    /// The earliest representable instant (year −9999).
-    pub const MIN: Timestamp = Timestamp(jiff::Timestamp::MIN);
-    /// The latest representable instant (year 9999).
-    pub const MAX: Timestamp = Timestamp(jiff::Timestamp::MAX);
+    /// The earliest instant: 0001-01-01T00:00:00Z (Postgres has no year 0).
+    pub const MIN: Timestamp = Timestamp(jiff::Timestamp::constant(-62_135_596_800, 0));
+    /// The latest instant: 9999-12-30T22:00:00.999999Z (the last microsecond `jiff` holds).
+    //
+    // Phần nano sau micro giây cuối bị bỏ: Postgres làm tròn nó lên giây kế, ra ngoài khoảng `jiff` đọc được.
+    pub const MAX: Timestamp = Timestamp(jiff::Timestamp::constant(253_402_207_200, 999_999_000));
+
+    /// `None` outside [`MIN`](Self::MIN)…[`MAX`](Self::MAX).
+    pub(super) fn checked(inner: jiff::Timestamp) -> Option<Self> {
+        let at = Timestamp(inner);
+        (Timestamp::MIN..=Timestamp::MAX).contains(&at).then_some(at)
+    }
 
     /// Now, truncated to microseconds. The one source of the current time for the kernel and modules: in tests it
     /// reads the test's clock (`autoxide_testkit::TestDatabase::clock`), so a rule that depends on time is tested by
@@ -44,9 +55,9 @@ impl Timestamp {
         Timestamp(inner)
     }
 
-    /// From microseconds since 1970-01-01T00:00:00Z. `None` when outside the range `jiff` can represent (year ±9999).
+    /// From microseconds since 1970-01-01T00:00:00Z. `None` outside [`MIN`](Self::MIN)…[`MAX`](Self::MAX).
     pub fn from_unix_micros(micros: i64) -> Option<Self> {
-        jiff::Timestamp::from_microsecond(micros).ok().map(Timestamp)
+        jiff::Timestamp::from_microsecond(micros).ok().and_then(Timestamp::checked)
     }
 
     /// Adds `months` months in the UTC calendar, keeping the time of day; a day that does not exist in the
@@ -55,7 +66,7 @@ impl Timestamp {
     pub fn checked_add_months(self, months: i32) -> Option<Self> {
         let civil = jiff::tz::Offset::UTC.to_datetime(self.0);
         let later = civil.checked_add(jiff::Span::new().try_months(months).ok()?).ok()?;
-        jiff::tz::Offset::UTC.to_timestamp(later).ok().map(Timestamp)
+        jiff::tz::Offset::UTC.to_timestamp(later).ok().and_then(Timestamp::checked)
     }
 
     /// An instant from the UTC calendar (`2026-11-21 10:00:00`). `None` when the date and time do not exist.
@@ -68,14 +79,14 @@ impl Timestamp {
         second: i8,
     ) -> Option<Self> {
         let civil = jiff::civil::DateTime::new(year, month, day, hour, minute, second, 0).ok()?;
-        jiff::tz::Offset::UTC.to_timestamp(civil).ok().map(Timestamp)
+        jiff::tz::Offset::UTC.to_timestamp(civil).ok().and_then(Timestamp::checked)
     }
 
     /// From seconds and nanoseconds since 1970-01-01T00:00:00Z, keeping the precision unchanged (e.g. the
     /// instant inside a UUIDv7).
     pub fn from_unix(seconds: i64, nanos: u32) -> Option<Self> {
         let nanos = i32::try_from(nanos).ok()?;
-        jiff::Timestamp::new(seconds, nanos).ok().map(Timestamp)
+        jiff::Timestamp::new(seconds, nanos).ok().and_then(Timestamp::checked)
     }
 
     /// Parses RFC 3339 exactly like `chrono::DateTime::parse_from_rfc3339`: `YYYY-MM-DDTHH:MM:SS[.f]` then
@@ -90,7 +101,7 @@ impl Timestamp {
 
     /// From seconds since 1970-01-01T00:00:00Z.
     pub fn from_unix_seconds(seconds: i64) -> Option<Self> {
-        jiff::Timestamp::from_second(seconds).ok().map(Timestamp)
+        jiff::Timestamp::from_second(seconds).ok().and_then(Timestamp::checked)
     }
 
     /// Nanoseconds since 1970-01-01T00:00:00Z, exactly (no truncation): for a cursor that must compare equal to the
@@ -99,9 +110,14 @@ impl Timestamp {
         self.0.as_nanosecond()
     }
 
-    /// From nanoseconds since 1970-01-01T00:00:00Z, keeping them all. `None` outside the range `jiff` can represent.
+    /// From nanoseconds since 1970-01-01T00:00:00Z, keeping them all. `None` before [`MIN`](Self::MIN) or past what
+    /// `jiff` can represent.
+    //
+    // Cursor do client gửi lại: năm trước 1 thì Postgres không đọc được. Biên trên KHÔNG kẹp ở `MAX`: dòng SQLite cũ
+    // có thể mang nano giây quá `MAX`, và cursor phải bằng đúng giá trị đã lưu.
     pub(crate) fn from_unix_nanos(nanos: i128) -> Option<Self> {
-        jiff::Timestamp::from_nanosecond(nanos).ok().map(Timestamp)
+        let at = Timestamp(jiff::Timestamp::from_nanosecond(nanos).ok()?);
+        (at >= Timestamp::MIN).then_some(at)
     }
 
     /// Microseconds since 1970-01-01T00:00:00Z (the smaller part is truncated).
@@ -114,16 +130,16 @@ impl Timestamp {
         floor_div(self.0, 1_000_000_000)
     }
 
-    /// Adds a span; `None` when the result leaves the representable range (years ±9999).
+    /// Adds a span; `None` when the result leaves the range [`MIN`](Self::MIN)…[`MAX`](Self::MAX).
     //
     // `impl Into<Duration>`: chỗ gọi cũ còn truyền `jiff::SignedDuration` vẫn biên dịch (đường cũ).
     pub fn checked_add(self, duration: impl Into<Duration>) -> Option<Self> {
-        self.0.checked_add(duration.into().to_jiff()).ok().map(Timestamp)
+        self.0.checked_add(duration.into().to_jiff()).ok().and_then(Timestamp::checked)
     }
 
-    /// Subtracts a span; `None` when the result leaves the representable range (years ±9999).
+    /// Subtracts a span; `None` when the result leaves the range [`MIN`](Self::MIN)…[`MAX`](Self::MAX).
     pub fn checked_sub(self, duration: impl Into<Duration>) -> Option<Self> {
-        self.0.checked_sub(duration.into().to_jiff()).ok().map(Timestamp)
+        self.0.checked_sub(duration.into().to_jiff()).ok().and_then(Timestamp::checked)
     }
 
     /// `self - earlier` as a [`Duration`], negative when `earlier` is later; below a microsecond is truncated.
@@ -201,7 +217,7 @@ impl Timestamp {
 
     /// From milliseconds since 1970-01-01T00:00:00Z.
     pub fn from_unix_millis(millis: i64) -> Option<Self> {
-        jiff::Timestamp::from_millisecond(millis).ok().map(Timestamp)
+        jiff::Timestamp::from_millisecond(millis).ok().and_then(Timestamp::checked)
     }
 
     /// Milliseconds since 1970-01-01T00:00:00Z (the smaller part is truncated).
@@ -223,9 +239,9 @@ impl Default for Timestamp {
 }
 
 impl From<jiff::Timestamp> for Timestamp {
-    /// Truncates to microseconds (Postgres precision) — see the type's documentation.
+    /// Truncates to microseconds (Postgres precision) and clamps to [`Timestamp::MIN`]…[`Timestamp::MAX`].
     fn from(value: jiff::Timestamp) -> Self {
-        Timestamp(value).truncate(Unit::Microsecond)
+        Timestamp(value).truncate(Unit::Microsecond).clamp(Timestamp::MIN, Timestamp::MAX)
     }
 }
 
@@ -235,18 +251,18 @@ impl From<Timestamp> for jiff::Timestamp {
     }
 }
 
-// Cộng / trừ bằng toán tử như `chrono` (`now + Duration::hours(1)`). Tràn (năm ±9999) thì kẹp về `MIN` / `MAX`
+// Cộng / trừ bằng toán tử như `chrono` (`now + Duration::hours(1)`). Ra ngoài `MIN`…`MAX` thì kẹp về `MIN` / `MAX`
 // như toán tử với `Duration` của kernel — không dừng chương trình (luật cấm panic); cần biết có tràn thì dùng
 // `checked_add`.
 impl Add<SignedDuration> for Timestamp {
     type Output = Timestamp;
 
     fn add(self, duration: SignedDuration) -> Timestamp {
-        match self.0.checked_add(duration) {
-            Ok(at) => Timestamp(at),
-            Err(_) if duration.is_negative() => Timestamp::MIN,
-            Err(_) => Timestamp::MAX,
-        }
+        self.checked_add(duration).unwrap_or(if duration.is_negative() {
+            Timestamp::MIN
+        } else {
+            Timestamp::MAX
+        })
     }
 }
 
@@ -254,11 +270,11 @@ impl Sub<SignedDuration> for Timestamp {
     type Output = Timestamp;
 
     fn sub(self, duration: SignedDuration) -> Timestamp {
-        match self.0.checked_sub(duration) {
-            Ok(at) => Timestamp(at),
-            Err(_) if duration.is_negative() => Timestamp::MAX,
-            Err(_) => Timestamp::MIN,
-        }
+        self.checked_sub(duration).unwrap_or(if duration.is_negative() {
+            Timestamp::MAX
+        } else {
+            Timestamp::MIN
+        })
     }
 }
 
@@ -293,9 +309,8 @@ impl FromStr for Timestamp {
     /// compared and paged the same on both databases, and equals what is read back.
     fn from_str(input: &str) -> Result<Self, ParseError> {
         format::parse_timestamp(input)
-            // 0001-01-01T00:00:00Z (giây thứ −62 135 596 800 tính từ 1970). So cả phần lẻ: `as_second` cắt về 0 nên
-            // `0000-12-31T23:59:59.5Z` sẽ lọt.
-            .filter(|at| jiff::Timestamp::new(-62_135_596_800, 0).is_ok_and(|first| *at >= first))
+            // So TRƯỚC khi đổi: `From` kẹp về `MIN`, còn đầu vào trước năm 1 phải bị từ chối.
+            .filter(|at| *at >= Timestamp::MIN.0)
             .map(Timestamp::from)
             .ok_or_else(|| {
                 ParseError::new(input, "an RFC 3339 date-time with offset, year 0001 to 9999")

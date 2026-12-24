@@ -200,6 +200,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `remove`, `revoke`, `sign_in`, `end_session`), `TestApp::users`, `TestAppBuilder::publish_users` — module ở repo riêng
   thử `PrincipalSnapshot::recheck` mà không bật `unstable`. Người giả chỉ có phiên đăng nhập khi test gọi `sign_in`.
   `FakeUsers::authenticator` ở lại `unstable` vì trả trait thử nghiệm của kernel.
+- **Đồ thử cho tên miền, gói, event, sổ dữ liệu cá nhân là ổn định** (24/12/2026, do AI chọn, theo yêu cầu của repo module):
+  `TestAppBuilder::{domain_on, plans}`, `FakePlans`, `TestApp::{deliver_events, personal_data_modules,
+  subject_data_modules}` — module ở repo riêng không phải cài `OrgNodes` / `Entitlements` hay bật `unstable`.
+  `domain_on` ghi thẳng nút vào dòng tên miền, không hỏi cây tổ chức (nút của test chỉ tạo được sau khi app dựng xong).
+  `FakePlans` chỉ đổi đọc / ghi theo khách, không giới hạn hạn mức.
 - **Gửi thư và link trong thư là ổn định** (22/12/2026, do AI chọn, theo yêu cầu của module ở repo riêng):
   `mail::{Mailer, Mail, MailPriority, MailTemplate, Rendered, DELIVERY_FAILED}`, `public_url::PublicUrl`,
   `tenancy::{link_token, split_link_token, OptionalTenant, TenantDirectory, LinkTenants, SiteLinks}`, `FakeMailer` của
@@ -328,6 +333,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ### Thời gian
 - **Kiểu của kernel.** `autoxide_kernel::time::{Timestamp, Date}` (bọc `jiff` 1.0, múi giờ IANA nhúng binary); module
   không khai `jiff` / `chrono`. JSON RFC 3339 đuôi `Z`.
+- **Giá trị nào dựng được thì cả hai database giữ được** (24/12/2026, do AI chọn): `Date` từ 0001-01-01 tới 9999-12-31,
+  `Timestamp` từ `MIN` (0001-01-01) tới `MAX` (9999-12-30T22:00:00.999999Z); ngoài khoảng thì hàm dựng và phép tính trả
+  `None` / lỗi, phép chuyển từ kiểu `jiff` và toán tử `+` / `-` kẹp về biên. Chặn lúc dựng, không lúc ghi. Vì: Postgres
+  không có năm 0, làm tròn nano giây quá `MAX` ra ngoài khoảng đọc được; SQLite ghi năm âm rồi đọc lại lỗi.
 - **Múi giờ một cách**: tên IANA từ cài đặt `organizations.timezone` của nút (kế thừa theo cây, mặc định UTC); module
   không giữ độ lệch UTC hay múi giờ riêng; giờ mùa hè qua `TimeZone` của kernel. Thời điểm lưu UTC (chủ dự án).
 - **Một nguồn giờ: `Timestamp::now()`**, không hàm `now()` riêng trong kernel / module. Nó đọc đồng hồ gắn vào task

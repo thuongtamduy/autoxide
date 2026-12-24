@@ -41,10 +41,9 @@ const DATE: &str = "date";
 
 /// 2000-01-01T00:00:00Z — the epoch of Postgres's binary time type — in Unix seconds.
 const POSTGRES_EPOCH_UNIX_SECONDS: i64 = 946_684_800;
-/// 2000-01-01 in days since 1970-01-01.
-const POSTGRES_EPOCH_UNIX_DAYS: i64 = 10_957;
+/// The epoch of Postgres's binary date type.
+const POSTGRES_EPOCH: jiff::civil::Date = jiff::civil::Date::constant(2000, 1, 1);
 const MICROS_PER_SECOND: i64 = 1_000_000;
-const SECONDS_PER_DAY: i64 = 86_400;
 
 fn enum_value(type_name: &'static str, text: Option<String>) -> Value {
     let type_name = EnumTypeName::from(type_name);
@@ -91,7 +90,7 @@ impl Timestamp {
 impl Date {
     /// The date in a `Value` created by [`Date`] (`None`: NULL or not a date).
     pub(crate) fn from_sql_value(value: &Value) -> Option<Date> {
-        enum_text(value, DATE).and_then(format::parse_date).map(Date::from)
+        enum_text(value, DATE).and_then(format::parse_date).and_then(Date::from_civil)
     }
 }
 
@@ -114,6 +113,7 @@ impl ValueType for Timestamp {
         text_of(&value, TIMESTAMPTZ)
             .and_then(|text| format::parse_lenient_timestamp(&text))
             .map(Timestamp::exact)
+            .filter(|at| *at >= Timestamp::MIN)
             .ok_or(ValueTypeErr)
     }
 
@@ -242,7 +242,7 @@ impl ValueType for Date {
     fn try_from(value: Value) -> Result<Self, ValueTypeErr> {
         text_of(&value, DATE)
             .and_then(|text| format::parse_date(&text))
-            .map(Date::from)
+            .and_then(Date::from_civil)
             .ok_or(ValueTypeErr)
     }
 
@@ -287,19 +287,20 @@ impl Type<Postgres> for Date {
 impl<'r> Decode<'r, Postgres> for Date {
     fn decode(value: PgValueRef<'r>) -> Result<Self, BoxDynError> {
         match value.format() {
+            // Số ngày tính từ 2000-01-01, cộng trên lịch: đi qua mốc thời gian của `jiff` thì mất 31/12/9999.
             PgValueFormat::Binary => {
                 let days = i64::from(<i32 as Decode<Postgres>>::decode(value)?);
-                let unix_seconds = (POSTGRES_EPOCH_UNIX_DAYS + days) * SECONDS_PER_DAY;
-                jiff::Timestamp::from_second(unix_seconds)
-                    .map(|timestamp| {
-                        Date::from(timestamp.to_zoned_datetime(jiff::tz::TimeZone::UTC).date())
-                    })
-                    .map_err(|_| format!("date out of range: {days}").into())
+                jiff::Span::new()
+                    .try_days(days)
+                    .ok()
+                    .and_then(|span| POSTGRES_EPOCH.checked_add(span).ok())
+                    .and_then(Date::from_civil)
+                    .ok_or_else(|| format!("date out of range: {days}").into())
             }
             PgValueFormat::Text => {
                 let text = value.as_str()?;
                 format::parse_date(text)
-                    .map(Date::from)
+                    .and_then(Date::from_civil)
                     .ok_or_else(|| format!("invalid date: {text}").into())
             }
         }
@@ -320,7 +321,7 @@ impl<'r> Decode<'r, Sqlite> for Date {
     fn decode(value: SqliteValueRef<'r>) -> Result<Self, BoxDynError> {
         let text = <&str as Decode<Sqlite>>::decode(value)?;
         format::parse_date(text)
-            .map(Date::from)
+            .and_then(Date::from_civil)
             .ok_or_else(|| format!("invalid date: {text}").into())
     }
 }
