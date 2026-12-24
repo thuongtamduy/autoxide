@@ -7,12 +7,23 @@ use std::sync::Arc;
 
 use crate::http::Routes;
 
+use crate::event::catch_ups::CatchUps;
 use crate::event::{Dispatcher, EventCatalog, Subscription};
 use crate::i18n::Translations;
+use crate::job::catch_up::CatchUp;
+use crate::job::each_tenant::{EACH_TENANT, EachTenant};
+use crate::job::worker::Gate;
 use crate::job::{JobHandler, Sweeps, Worker};
 use crate::migration::{MigrationError, Migrator, ModuleMigrations};
 
-use super::{ModuleError, Modules};
+use super::{Loaded, ModuleError, Modules};
+
+/// `(module, job kind)` of the modules among `modules` that named one in `Manifest::after_missed_events`.
+fn named_catch_ups(modules: &[Loaded]) -> impl Iterator<Item = (&'static str, &'static str)> + '_ {
+    modules
+        .iter()
+        .filter_map(|module| Some((module.name(), module.manifest().after_missed_events?)))
+}
 
 impl Modules {
     /// Deprecated endpoints of every module: `(module name, declaration)`. Does not include deprecated tools
@@ -235,6 +246,8 @@ impl Modules {
         let mut problems = Vec::new();
         // Sổ lý do xuyên khách theo module: job chỉ quét mọi khách với lý do chính module của nó khai.
         let mut sweeps = HashMap::new();
+        // Loại job đối chiếu của từng module (`Manifest::after_missed_events`): bên chạy được bọc lại ở dưới.
+        let mut catch_ups: Vec<(&'static str, &'static str)> = Vec::new();
         for module in &self.modules {
             let name = module.name();
             sweeps.insert(name, Sweeps::declared(name, module.manifest().cross_tenant));
@@ -272,6 +285,22 @@ impl Modules {
                 }
                 schedules.push(schedule);
             }
+            if let Some(kind) = module.manifest().after_missed_events {
+                if crate::job::module_of(kind) != Some(name) || !handlers.contains_key(kind) {
+                    problems.push(format!(
+                        "module `{name}` names job kind `{kind}` for missed events; it must be a job kind of \
+                         `{name}` with a handler"
+                    ));
+                }
+                // Job đối chiếu chạy lúc gói còn chỉ đọc thì chạy trước khi module được nhận event trở lại.
+                if while_read_only.contains(kind) {
+                    problems.push(format!(
+                        "job kind `{kind}`, named by module `{name}` for missed events, must not be \
+                         `allowed_while_read_only`: it runs once the module is on again"
+                    ));
+                }
+                catch_ups.push((name, kind));
+            }
         }
         // Module tắt (chế độ "nghỉ"): chỉ job dọn theo hạn nó đăng ký trong `dormant`, với lịch của chính job đó.
         let mut dormant = Vec::new();
@@ -289,6 +318,15 @@ impl Modules {
             }
             let kinds: BTreeSet<&'static str> =
                 registrations.iter().map(|job| job.kind()).collect();
+            // Job dọn theo hạn chạy cả khi module tắt: job đối chiếu mà chạy lúc đó thì bật lại không còn gì chờ.
+            if let Some(kind) = module.manifest().after_missed_events
+                && kinds.contains(kind)
+            {
+                problems.push(format!(
+                    "turned-off module `{name}` registers the job kind `{kind}`, which it names for missed events, as \
+                     a retention job; use another kind"
+                ));
+            }
             dormant.push((name, kinds.iter().copied().collect::<Vec<_>>()));
             for registration in registrations {
                 if let Some(limit) = registration.time_limit() {
@@ -326,17 +364,34 @@ impl Modules {
             if !names.insert(schedule.name) {
                 problems.push(format!("schedule `{}` is declared twice", schedule.name));
             }
+            problems.extend(schedule.problems());
         }
         if !problems.is_empty() {
             return Err(ModuleError(problems.join("; ")));
         }
+        let gate = Gate {
+            entitlements: self.entitlements.clone(),
+            delay: None,
+            while_read_only: Arc::new(while_read_only),
+            dormant: Arc::new(dormant.iter().map(|(name, _)| *name).collect()),
+        };
+        for (module, kind) in catch_ups {
+            if let Some(inner) = handlers.remove(kind) {
+                handlers.insert(kind, Arc::new(CatchUp { inner, module }));
+            }
+        }
+        let each_tenant = EachTenant {
+            schedules: schedules.iter().filter(|one| one.is_for_each_tenant()).cloned().collect(),
+            registry: databases.clone(),
+            gate: gate.clone(),
+        };
+        handlers.insert(EACH_TENANT, Arc::new(each_tenant));
         Ok(Worker::new(databases, modules, handlers, schedules, concurrency)
             .with_sync(crate::sync::logs(&self.modules, self.sync_keep), self.sync_keep)
             .with_timeouts(timeouts)
-            .with_while_read_only(while_read_only)
             .with_sweeps(sweeps)
             .with_dormant(dormant)
-            .with_entitlements(self.entitlements.clone()))
+            .with_gate(gate))
     }
 
     /// The backlog gauge updater: the job tables and event tables of every module, on every
@@ -423,7 +478,11 @@ impl Modules {
             )
             .with_recipient_events(
                 self.events.for_recipient().into_iter().map(|(_, event)| event.name()),
-            ))
+            )
+            .with_catch_ups(CatchUps {
+                running: named_catch_ups(&self.modules).collect(),
+                off: named_catch_ups(&self.dormant).collect(),
+            }))
     }
 
     /// Each module's checks with the module name, in registration order (`autoxide doctor`). Call

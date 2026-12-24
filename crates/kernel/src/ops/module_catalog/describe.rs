@@ -113,10 +113,16 @@ impl ModuleInfo {
                 .manifest()
                 .schedules
                 .into_iter()
-                .map(|schedule| ModuleSchedule {
-                    name: schedule.name.to_owned(),
-                    kind: schedule.kind.to_owned(),
-                    every_seconds: schedule.every.as_secs(),
+                .map(|schedule| {
+                    let (daily_at, time_zone) = schedule.local_time().unzip();
+                    ModuleSchedule {
+                        name: schedule.name.to_owned(),
+                        kind: schedule.kind.to_owned(),
+                        every_seconds: schedule.every.as_secs(),
+                        daily_at,
+                        time_zone,
+                        each_tenant: schedule.is_for_each_tenant(),
+                    }
                 })
                 .collect(),
             tools: module

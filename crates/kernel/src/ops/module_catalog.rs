@@ -310,6 +310,18 @@ pub(crate) struct ModuleSchedule {
     kind: String,
     /// Seconds between two runs.
     every_seconds: u64,
+    /// Local time (`HH:MM`, in `time_zone`) of a schedule that runs once a day; absent for one that runs every
+    /// `every_seconds`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(example = "00:00")]
+    daily_at: Option<String>,
+    /// IANA time zone of `daily_at`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(example = "Asia/Ho_Chi_Minh")]
+    time_zone: Option<String>,
+    /// Each active tenant gets its own job; otherwise one job covers a whole database.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    each_tenant: bool,
 }
 
 /// An MCP tool.

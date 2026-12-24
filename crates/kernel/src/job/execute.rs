@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
+use super::each_tenant::runner_key;
 use super::worker::Gate;
 use super::{ClaimedJob, JobContext, JobHandler, Sweeps, table_name};
 use crate::database::Database;
@@ -182,7 +183,7 @@ async fn failed_for_good(
         }
     };
     let moving = tenant.as_ref().is_some_and(|tenant| tenant.status() == TenantStatus::Moving);
-    if let Some((kind, handler)) = ending.handlers.get_key_value(job.kind.as_str())
+    if let Some((kind, handler)) = ending.handlers.get_key_value(runner_key(job))
         && let Ok(payload) = serde_json::from_str(&job.payload)
     {
         let context = JobContext::claimed(
@@ -293,13 +294,13 @@ pub(super) async fn run_job(
             return left_over(database, table, worker, &job, message).await;
         }
         let module = crate::job::module_of(&job.kind).unwrap_or_default();
-        if gate.blocks(module, &job.kind, tenant).await? {
+        if gate.blocks(module, &job.kind, tenant.id()).await? {
             metrics::counter!("entitlement_denials_total", "kind" => "job").increment(1);
             let delay = gate.delay.unwrap_or(BLOCKED_DELAY);
             return put_back_after(database, table, worker, &job, delay).await;
         }
     }
-    let outcome = match (handlers.get_key_value(job.kind.as_str()), tenant) {
+    let outcome = match (handlers.get_key_value(runner_key(&job)), tenant) {
         (None, _) => Err(format!("no handler is registered for job kind `{}`", job.kind)),
         (_, Err(error)) => Err(format!("tenant `{}`: {error}", job.tenant)),
         (Some((kind, handler)), Ok(tenant)) => match serde_json::from_str(&job.payload) {
@@ -328,7 +329,7 @@ pub(super) async fn run_job(
                         .await;
                 }
                 let short = std::cmp::max(held.saturating_sub(Duration::from_secs(30)), held / 2);
-                let limit = timeouts.get(job.kind.as_str()).copied().unwrap_or(short);
+                let limit = timeouts.get(runner_key(&job)).copied().unwrap_or(short);
                 // Handler panic: ghi như một lần lỗi (thử lại, rồi vào dead-letter queue) thay
                 // vì để job nằm đó tới hết hạn giữ rồi chạy lại mãi.
                 // Span của job mang khách: mọi log trong lúc chạy tra được theo khách.

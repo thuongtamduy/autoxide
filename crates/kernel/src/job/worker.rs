@@ -4,16 +4,16 @@
 //! Multiple databases: each round goes through every assigned database
 //! (`DatabaseRegistry::databases`, filtered by `AUTOXIDE_WORKER_PLACEMENTS`); a placement whose own database
 //! fails is skipped for a while and the others go on. Schedules run once per
-//! database, with [`NO_TENANT`]. **Fair round sharing**: within one database x module, tenants that have due
-//! jobs split the free slots evenly (at least one per tenant, the starting point rotating between rounds);
-//! leftover slots go to the earliest-due jobs of any tenant.
+//! database, with [`NO_TENANT`], or once per tenant (`job/each_tenant.rs`). **Fair round sharing**: within one
+//! database x module, tenants that have due jobs split the free slots evenly (at least one per tenant, the starting
+//! point rotating between rounds); leftover slots go to the earliest-due jobs of any tenant.
 
 use crate::time::Timestamp;
 use futures_util::FutureExt as _;
 use jiff::SignedDuration;
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -107,24 +107,28 @@ pub(crate) struct Gate {
     /// Postpone a blocked job by this much (the attempt is not counted).
     pub delay: Option<SignedDuration>,
     /// Job kinds that run while the tenant's plan is read-only (`JobRegistration::allowed_while_read_only`).
-    pub while_read_only: Arc<std::collections::HashSet<&'static str>>,
+    pub while_read_only: Arc<HashSet<&'static str>>,
+    /// Turned-off modules: no plan includes them, and only their retention jobs are claimed, which no plan holds back.
+    pub dormant: Arc<HashSet<&'static str>>,
 }
 
 impl Gate {
     /// Whether a job of kind `kind` of module `module` for tenant `tenant` is blocked by the plan: the module is not
     /// enabled for the tenant, or the tenant is read-only because of its subscription and the kind is not marked to run
-    /// then. A module that is `always_enabled` is never blocked.
+    /// then. A module that is `always_enabled`, or turned off (its retention jobs), is never blocked.
     pub(super) async fn blocks(
         &self,
         module: &str,
         kind: &str,
-        tenant: &crate::tenancy::TenantContext,
+        tenant: TenantId,
     ) -> Result<bool, Error> {
-        if !self.entitlements.is_enforced() || self.entitlements.catalog().is_always_enabled(module)
+        if !self.entitlements.is_enforced()
+            || self.entitlements.catalog().is_always_enabled(module)
+            || self.dormant.contains(module)
         {
             return Ok(false);
         }
-        let snapshot = self.entitlements.snapshot(tenant.id()).await?;
+        let snapshot = self.entitlements.snapshot(tenant).await?;
         Ok(!snapshot.has_module(module)
             || (snapshot.access == crate::entitlement::TenantAccess::ReadOnly
                 && !self.while_read_only.contains(kind)))
@@ -238,15 +242,6 @@ impl Worker {
         self
     }
 
-    /// Job kinds that also run while the tenant's plan is read-only. Called by `Modules::worker`.
-    pub(crate) fn with_while_read_only(
-        mut self,
-        kinds: std::collections::HashSet<&'static str>,
-    ) -> Self {
-        self.gate.while_read_only = Arc::new(kinds);
-        self
-    }
-
     /// How long a claimed job is held (default 5 minutes). Only for testing lease renewal with a short lease;
     /// the program does not change it.
     #[doc(hidden)]
@@ -255,12 +250,9 @@ impl Worker {
         self
     }
 
-    /// Postpones jobs of modules that the tenant's plan lacks. Called by `Modules::worker`.
-    pub(crate) fn with_entitlements(
-        mut self,
-        entitlements: crate::entitlement::EntitlementsHandle,
-    ) -> Self {
-        self.gate.entitlements = entitlements;
+    /// Postpones jobs that the tenant's plan holds back, per `gate`. Called by `Modules::worker`.
+    pub(crate) fn with_gate(mut self, gate: Gate) -> Self {
+        self.gate = gate;
         self
     }
 

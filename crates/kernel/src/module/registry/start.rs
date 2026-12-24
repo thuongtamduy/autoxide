@@ -297,6 +297,15 @@ impl Modules {
                 .collect();
             policies.add_dormant(module.name(), kinds);
         }
+        // Job mỗi khách của lịch, và job đối chiếu sau khi module tắt: kernel xếp nên kernel biết chúng đi theo thế nào.
+        for module in every() {
+            let manifest = module.manifest();
+            let each_tenant = manifest.schedules.iter().filter(|one| one.is_for_each_tenant());
+            policies.add_kernel_jobs(
+                each_tenant.map(|schedule| schedule.kind),
+                manifest.after_missed_events,
+            );
+        }
         let dormant = crate::module::dormant::migrators(&self.dormant, &self.keys, registry)?;
         // Hook trước khi xoá khách: của module bật (đóng góp trong `start`) rồi của module tắt.
         let mut erase_hooks = self.per_module::<dyn crate::tenancy::BeforeTenantErased>()?;

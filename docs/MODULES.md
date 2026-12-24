@@ -162,7 +162,8 @@ the module is used, so while off it still:
   addresses, inbox rows), `mail` (bounce records), `webhooks` (delivery history).
 
 While off it does not: run other retention clean-up; give tenants created meanwhile its starting data; receive events
-published meanwhile later.
+published meanwhile later. A module may instead run a job for each tenant that had events meanwhile, once it is on again
+([module guide](MODULE_GUIDE.md#events-missed-while-the-module-was-off)).
 
 Safeguards:
 

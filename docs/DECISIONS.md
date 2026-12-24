@@ -429,6 +429,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   so `occurred_at` (hay phiên bản trong payload) với thứ đã lưu, bỏ cái cũ hơn; doc `Subscription`,
   `StartContext::subscribe`.
   Vì: giữ thứ tự thì một bên nhận lỗi chặn mọi event sau của nó, ngược với "giao từng bên nhận độc lập".
+- **Event lỡ lúc module tắt không giao bù; module tự đối chiếu.** Module khai `Manifest::after_missed_events(<loại job>)`;
+  bộ phát xếp một job loại đó cho khách, cùng transaction với lúc đánh dấu event đã giao mà thiếu module (máy chủ tắt
+  module, gói không có module, gói chỉ đọc). Job tự nằm chờ tới khi module bật lại; mỗi khách tối đa một job chờ.
+  Vì: giao bù phải giữ outbox theo module tắt lâu nhất và vẫn sai khi event đã dọn; đối chiếu theo trạng thái hiện tại thì
+  đúng dù tắt bao lâu, không thêm bảng, và hạn giữ outbox không đổi.
+  Giới hạn: không cho biết đã lỡ event nào; module tắt ở máy chủ không `start` nên không biết nó nghe gì — event nào của
+  khách cũng tính; lần cài đầu tiên không tính là bật lại.
 - **Trường băm** `EventInfo::hashed(&["after.email"])`: trường payload (đường dẫn chấm) mà bên lưu lâu (audit) chỉ giữ
   dạng băm; xuất `hashed` trong `docs/events.json`. Danh mục từ chối đường dẫn sai cú pháp, trùng, hay không có trong
   schema payload (`EventInfo::of`); `api-diff` cảnh báo khi bỏ một trường khỏi `hashed`. Bên nhận ngắn hạn (webhook,
@@ -637,6 +644,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   khác của cùng khoá (khoá làm bằng HMAC theo khoá gốc cũ) cũng tính là đã có, đọc ngay trước lần chèn — xoay khoá gốc
   không làm việc đã xếp bị xếp lại, khi khoá cũ còn cấu hình. Giới hạn: không nguyên tử với một lần xếp đồng thời ghi
   bí danh làm khoá chính (chỉ khi các máy chạy khoá gốc khác nhau, lúc khởi động lại lần lượt).
+- **Lịch theo giờ địa phương và theo khách** (`Schedule::daily`, `for_each_tenant`): không có biểu thức cron, chỉ "mỗi N
+  giây" và "mỗi ngày lúc HH:MM ở múi giờ". Khoá của lượt ngày là ngày địa phương, nên đổi giờ mùa hè không làm trùng hay
+  bỏ lượt. Lỡ nhiều lượt thì chạy bù lượt gần nhất, một lần.
+  Job theo khách do MỘT job ở database điều khiển xếp, đi hết sổ khách theo trang 200, dù khách ở placement nào.
+  Vì: chia theo placement thì khách dời giữa lượt có thể không trang nào thấy; đi một sổ thì mỗi khách được thấy đúng một
+  lần. Khách tạo sau lúc lượt bắt đầu chờ lượt sau.
 - **Vai tiến trình** `AUTOXIDE_PROCESS_ROLE`: `all` (mặc định), `api`, `worker`.
 - **Tắt máy**: quá hạn `AUTOXIDE_HTTP_SHUTDOWN_SECONDS` thì job dừng và về hàng đợi ngay (vẫn tính lượt). Thời gian chờ
   của orchestrator (`terminationGracePeriodSeconds`, `stop_grace_period`) phải ≥ rút + `AUTOXIDE_HTTP_SHUTDOWN_SECONDS`

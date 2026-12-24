@@ -355,6 +355,22 @@ impl Policies {
         self.job_kinds.extend(kinds);
     }
 
+    /// The kinds of the jobs the kernel queues for a module: one per tenant and turn of a schedule
+    /// (`Schedule::for_each_tenant`), which stays on a split and goes on a merge unless the module says otherwise, and the
+    /// one that catches up with missed events (`Manifest::after_missed_events`), which both tenants of a split need.
+    pub(crate) fn add_kernel_jobs(
+        &mut self,
+        each_tenant: impl IntoIterator<Item = &'static str>,
+        after_missed_events: Option<&'static str>,
+    ) {
+        for kind in each_tenant {
+            self.jobs.entry(kind).or_insert(JobPolicy::Stay);
+        }
+        if let Some(kind) = after_missed_events {
+            self.jobs.insert(kind, JobPolicy::Both);
+        }
+    }
+
     /// The job kinds nobody says anything about.
     pub(super) fn undeclared_jobs(&self) -> impl Iterator<Item = &'static str> {
         self.job_kinds.iter().copied().filter(|kind| !self.jobs.contains_key(kind))
