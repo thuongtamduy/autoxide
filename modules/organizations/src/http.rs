@@ -33,6 +33,7 @@ pub(crate) fn routes(service: Arc<OrgService>) -> Routes {
         change_unit_status,
         list_unit_types,
         create_unit_type,
+        get_unit_type,
         update_unit_type,
         delete_unit_type,
     ]
@@ -74,6 +75,10 @@ pub(crate) struct UnitResponse {
     address: Option<autoxide_address::api::Address>,
     created_at: Timestamp,
     updated_at: Timestamp,
+    /// Version of the unit (it changes with every edit): the `ETag` of the REST responses. Send it back as `version` of
+    /// the MCP tool `update_unit`.
+    #[schema(example = "1796112000000000")]
+    version: String,
 }
 
 /// One step of the path from the root to a unit (for a breadcrumb such as "Company › Branch › Department").
@@ -111,6 +116,7 @@ impl From<UnitRow> for UnitResponse {
             address: crate::service::stored_address(row.address.as_deref()),
             created_at: row.created_at,
             updated_at: row.updated_at,
+            version: crate::version::text(row.updated_at),
         }
     }
 }
@@ -125,6 +131,10 @@ pub(crate) struct UnitTypeResponse {
     description: String,
     created_at: Timestamp,
     updated_at: Timestamp,
+    /// Version of the unit type (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`
+    /// of the MCP tools that change or delete the type.
+    #[schema(example = "1796112000000000")]
+    version: String,
 }
 
 impl From<UnitTypeRow> for UnitTypeResponse {
@@ -135,6 +145,7 @@ impl From<UnitTypeRow> for UnitTypeResponse {
             description: row.description,
             created_at: row.created_at,
             updated_at: row.updated_at,
+            version: crate::version::text(row.updated_at),
         }
     }
 }
@@ -468,7 +479,7 @@ pub(crate) async fn unit_ancestors_page(
     responses(
         (status = 200, description = "The unit after the move.", body = Data<UnitResponse>),
         (status = 401, description = "Not signed in, or the move changes the inherited value of a setting that needs a recent sign-in (`step_up_required`); see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission (`permission_denied`), the new parent is outside your scope (`org_out_of_scope`), a unit is not active (`org_frozen`), the move would widen your own access (`organizations.move_widens_access`), or it changes such a setting with an API key or OAuth client (`step_up_not_delegable`) or from an automation rule (`step_up_not_automatable`).", body = Problem),
+        (status = 403, description = "Missing permission (`permission_denied`), the new parent is outside your scope (`org_out_of_scope`), a unit is not active (`org_frozen`), the move would widen your own access, or that of the person behind an API key or app (`organizations.move_widens_access`; `organizations.move_needs_session` when it cannot tell), or it changes such a setting with an API key or OAuth client (`step_up_not_delegable`) or from an automation rule (`step_up_not_automatable`).", body = Problem),
         (status = 404, description = "No such unit in your scope (`organizations.unit_not_found`), or the new parent does not exist (`org_not_found`).", body = Problem),
         (status = 409, description = "The root cannot move; code `org_root_immutable`.", body = Problem),
         (status = 422, description = "The new parent is the unit itself or below it (`org_cycle`), the tree would be too deep (`org_depth_exceeded`), or the values the moved branch would inherit break a rule between settings (`validation_failed`, as when saving them).", body = Problem),
@@ -486,10 +497,10 @@ async fn move_unit(
     Ok(Data { data: row.into() })
 }
 
-/// Approve, suspend, archive or reactivate an organization unit.
+/// Approve, reject, suspend, archive or reactivate an organization unit.
 ///
-/// Requires `organizations.units.manage` covering the unit. Allowed: `pending → active`,
-/// `active ↔ suspended`, `active` or `suspended → archived`, `archived → active`. While a unit is
+/// Requires `organizations.units.manage` covering the unit. Allowed: `pending → active` (approve),
+/// `pending → archived` (reject; give the `reason`), `active ↔ suspended`, `active` or `suspended → archived`, `archived → active`. While a unit is
 /// not active, nothing can be written to it or to any unit below it. A unit is archived only once
 /// every child unit is archived (or moved away), and reactivated only under a parent that is not archived.
 #[endpoint(
@@ -577,6 +588,33 @@ async fn create_unit_type(
     Ok(Created::new(format!("/organizations/unit-types/{}", row.code), row.into()))
 }
 
+/// Get a unit type.
+///
+/// Requires `organizations.units.read` (any scope).
+#[endpoint(
+    get,
+    path = "/unit-types/{code}",
+    permission = "organizations.units.read",
+    operation_id = "get_unit_type",
+    params(("code" = String, Path, description = "Code of the unit type.")),
+    responses(
+        (status = 200, description = "The unit type.", body = Data<UnitTypeResponse>, headers(("ETag" = String, description = "Version of the record: send it back in `If-Match` when changing it."))),
+        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
+        (status = 403, description = "Missing permission `organizations.units.read`; code `permission_denied`.", body = Problem),
+        (status = 404, description = "No such unit type; code `organizations.unit_type_not_found`.", body = Problem),
+    )
+)]
+async fn get_unit_type(
+    State(service): State<Arc<OrgService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Path(code): Path<String>,
+) -> Result<Tagged<UnitTypeResponse>, Error> {
+    principal.may_attempt(&UNITS_READ)?;
+    let row = service.get_type(&tenant, &principal, &code).await?;
+    Ok(Tagged { version: row.updated_at, data: row.into() })
+}
+
 /// Rename a unit type or change its description.
 ///
 /// Requires `organizations.types.manage`.
@@ -585,13 +623,14 @@ async fn create_unit_type(
     path = "/unit-types/{code}",
     permission = "organizations.types.manage",
     operation_id = "update_unit_type",
-    params(("code" = String, Path, description = "Code of the unit type.")),
+    params(("code" = String, Path, description = "Code of the unit type."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.")),
     request_body = UpdateUnitTypeRequest,
     responses(
-        (status = 200, description = "The unit type after the change.", body = Data<UnitTypeResponse>),
+        (status = 200, description = "The unit type after the change.", body = Data<UnitTypeResponse>, headers(("ETag" = String, description = "Version of the record: send it back in `If-Match` when changing it."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `organizations.types.manage`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No such unit type; code `organizations.unit_type_not_found`.", body = Problem),
+        (status = 412, description = "`If-Match` does not match: the record changed since you read it. Get it again and retry; code `precondition_failed`.", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
 )]
@@ -600,12 +639,15 @@ async fn update_unit_type(
     tenant: TenantContext,
     principal: Principal,
     Path(code): Path<String>,
+    if_match: IfMatch,
     ValidJson(input): ValidJson<UpdateUnitTypeRequest>,
-) -> Result<Data<UnitTypeResponse>, Error> {
+) -> Result<Tagged<UnitTypeResponse>, Error> {
     principal.require(&TYPES_MANAGE)?;
-    let row =
-        service.update_type(&tenant, &principal, &code, input.name, input.description).await?;
-    Ok(Data { data: row.into() })
+    let expected = if_match.expected()?;
+    let row = service
+        .update_type(&tenant, &principal, &code, input.name, input.description, expected)
+        .await?;
+    Ok(Tagged { version: row.updated_at, data: row.into() })
 }
 
 /// Delete a unit type.
@@ -619,13 +661,14 @@ async fn update_unit_type(
     permission = "organizations.types.manage",
     approval = "agent",
     operation_id = "delete_unit_type",
-    params(("code" = String, Path, description = "Code of the unit type.")),
+    params(("code" = String, Path, description = "Code of the unit type."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the record is deleted only if nobody changed it since; otherwise `412`.")),
     responses(
         (status = 204, description = "Deleted."),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `organizations.types.manage`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No such unit type; code `organizations.unit_type_not_found`.", body = Problem),
         (status = 409, description = "Units still use this type, so it stays (`organizations.unit_type_in_use`), or it is the type of the root (`organizations.unit_type_reserved`).", body = Problem),
+        (status = 412, description = "`If-Match` does not match: the record changed since you read it. Get it again and retry; code `precondition_failed`.", body = Problem),
     )
 )]
 async fn delete_unit_type(
@@ -633,8 +676,9 @@ async fn delete_unit_type(
     tenant: TenantContext,
     principal: Principal,
     Path(code): Path<String>,
+    if_match: IfMatch,
 ) -> Result<NoContent, Error> {
     principal.require(&TYPES_MANAGE)?;
-    service.delete_type(&tenant, &principal, &code).await?;
+    service.delete_type(&tenant, &principal, &code, if_match.expected()?).await?;
     Ok(NoContent)
 }

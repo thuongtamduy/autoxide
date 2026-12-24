@@ -217,9 +217,11 @@ async fn tool_mcp_xac_nhan_thay_dia_chi() {
         let refused = agent.call_tool(tool(name, input.clone())).await.unwrap();
         let refused = refused.structured_content.unwrap();
         assert_eq!(refused["code"], "approval_required", "{refused}");
+        let (_, read) = rest(&app, "GET", &format!("/requests/{request}"), "dpo", None).await;
         let answer = app
             .post(&format!("/api/v1/privacy/requests/{request}/contact/confirm"))
             .token("robot")
+            .header("If-Match", &format!("\"{}\"", read["data"]["version"].as_str().unwrap()))
             .header("Idempotency-Key", &Uuid::now_v7().to_string())
             .json(json!({"reason": "Called the parent back."}))
             .send()

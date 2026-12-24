@@ -155,6 +155,7 @@ async fn chinh_chu_gui_nhan_su_xu_ly_gia_han_dong() {
             [
                 "privacy.request_submitted",
                 "privacy.request_updated",
+                "privacy.request_assigned",
                 "privacy.request_updated",
                 "privacy.request_outcome",
                 "privacy.request_data_exported",
@@ -235,6 +236,7 @@ async fn xoa_tai_khoan_dong_yeu_cau() {
             Outbox::standalone("privacy", crate::events::all()),
             crate::rules::Rules::vietnam().unwrap(),
             crate::service::KernelParts {
+                resources: Default::default(),
                 export: app.modules().personal_data(),
                 processors: Default::default(),
                 retention: Default::default(),
@@ -420,6 +422,7 @@ async fn xoa_tai_khoan_huy_yeu_cau_khac() {
             Outbox::standalone("privacy", crate::events::all()),
             crate::rules::Rules::vietnam().unwrap(),
             crate::service::KernelParts {
+                resources: Default::default(),
                 export: app.modules().personal_data(),
                 processors: Default::default(),
                 retention: Default::default(),
@@ -435,6 +438,35 @@ async fn xoa_tai_khoan_huy_yeu_cau_khac() {
         let (_, listed) = rest(&app, "GET", "/requests?status=cancelled", "dpo", None).await;
         assert_eq!(listed["data"][0]["kind"], "rectify");
         assert_eq!(listed["data"][0]["details"], "");
+    })
+    .await
+    .unwrap();
+}
+
+/// Bản cho chủ thể (đường `/me/…`, và đường nhân sự khi người gọi chỉ giữ quyền đọc ở một nhánh) không nêu nhân sự nào.
+#[tokio::test]
+async fn chu_the_khong_thay_id_nhan_su() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let body = json!({"kind": "delete", "details": "Delete part of it."});
+        let (_, made) = rest(&app, "POST", "/me/requests", "branch", Some(body)).await;
+        let id = made["data"]["id"].as_str().unwrap().to_owned();
+        let dpo = Uuid::from_u128(super::DPO).to_string();
+        let assign = json!({"assignee_id": dpo});
+        rest(&app, "PATCH", &format!("/requests/{id}"), "dpo", Some(assign)).await;
+        let close = json!({"outcome": "completed", "resolution": "Done."});
+        let (status, closed) =
+            rest(&app, "POST", &format!("/requests/{id}/close"), "dpo", Some(close)).await;
+        assert_eq!(status, StatusCode::OK, "{closed}");
+        assert_eq!(closed["data"]["evidence"]["confirmed"]["by"], dpo, "{closed}");
+        for uri in [format!("/me/requests/{id}"), format!("/requests/{id}")] {
+            let (status, own) = rest(&app, "GET", &uri, "branch", None).await;
+            assert_eq!(status, StatusCode::OK, "{own}");
+            assert!(own["data"]["evidence"]["confirmed"]["checked_at"].is_string(), "{own}");
+            assert!(!own.to_string().contains(&dpo), "{uri}: {own}");
+        }
+        let (_, staff) = rest(&app, "GET", &format!("/requests/{id}"), "dpo", None).await;
+        assert_eq!(staff["data"]["assignee_id"], dpo, "{staff}");
     })
     .await
     .unwrap();

@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 
+use autoxide_auth::api::{Accounts, NewAccount};
 use autoxide_kernel::access::{ActorKind, Principal};
 use autoxide_testkit::http::Method;
 use autoxide_testkit::{TestApp, TestDatabase};
@@ -81,15 +82,31 @@ pub(crate) async fn run_task(test: &TestDatabase, task: &Task, brain: &Brain<'_>
 
 /// App với mọi module của binary, token `agent` (loại `Agent`, đúng permission của việc) và `admin`.
 async fn build(test: &TestDatabase, task: &Task, brain: &Brain<'_>) -> Result<TestApp, String> {
-    let agent = Principal::new(Uuid::from_u128(1), task.permissions.clone())
-        .via_api_key(Uuid::from_u128(9))
-        .with_actor_kind(ActorKind::Agent);
+    let agent = |owner: Uuid| {
+        Principal::new(owner, task.permissions.clone())
+            .via_api_key(Uuid::from_u128(9))
+            .with_actor_kind(ActorKind::Agent)
+    };
     let admin: Vec<&str> = brain.admin_permissions.iter().map(String::as_str).collect();
-    let mut builder = TestApp::builder(test).principal(AGENT, agent).user(ADMIN, 2, &admin);
+    let mut builder =
+        TestApp::builder(test).principal(AGENT, agent(Uuid::from_u128(1))).user(ADMIN, 2, &admin);
     for module in crate::modules::all() {
         builder = builder.boxed_module(module);
     }
-    builder.build().await.map_err(|error| error.to_string())
+    let app = builder.build().await.map_err(|error| error.to_string())?;
+    // Dời nút tổ chức hỏi module tài khoản về người đứng sau key: việc đó cần chủ key là một tài khoản thật. Việc khác thì
+    // không tạo, để không lệch phép đếm người dùng của chúng.
+    if !task.permissions.iter().any(|name| name == "organizations.units.write") {
+        return Ok(app);
+    }
+    let accounts = app.api::<dyn Accounts>().ok_or("no account module")?;
+    let account = NewAccount::new("agent-owner@example.com", "Agent owner");
+    let owner = accounts
+        .create(&app.default_tenant(), account)
+        .await
+        .map_err(|error| format!("create the owner of the agent's key: {error}"))?;
+    app.users().set(AGENT, agent(owner.id));
+    Ok(app)
 }
 
 /// Gửi một request của phần dựng sẵn / phần kiểm bằng token quản trị, kiểm mã và điều kiện, lưu kết quả.

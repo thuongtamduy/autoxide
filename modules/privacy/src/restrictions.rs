@@ -154,13 +154,14 @@ pub(crate) async fn record_resumed(
 impl PrivacyService {
     /// Gỡ yêu cầu hạn chế / phản đối đã hoàn tất `id`, lý do `reason`: trạng thái `lifted`, event
     /// `privacy.processing_resumed`. Cần `privacy.requests.manage` ở nút gốc. Đã gỡ: trả nguyên yêu cầu (gọi lại an
-    /// toàn).
+    /// toàn), bất kể `expected` (`If-Match`).
     pub(crate) async fn lift_restriction(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
         reason: String,
+        expected: Option<Timestamp>,
     ) -> Result<Request, Error> {
         staff(principal, &REQUESTS_MANAGE)?;
         let mut problems: Vec<FieldError> = Vec::new();
@@ -185,6 +186,7 @@ impl PrivacyService {
         if before.status == LIFTED {
             return Ok(before);
         }
+        crate::version::require(before.updated_at, expected)?;
         // Tài khoản của chủ thể đã bị xoá (dữ liệu tự do của họ đã dọn): không còn gì để tiếp tục xử lý, và không ghi
         // lại lý do tự do sau khi đã dọn.
         if before.subject_deleted_at.is_some() {

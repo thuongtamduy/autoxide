@@ -47,6 +47,18 @@ pub(crate) struct BreachRule {
     pub basis: String,
 }
 
+/// How long the proof kept with a person's consents stays once their data is erased.
+#[derive(Debug, Clone, Deserialize, Serialize, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ConsentRule {
+    /// Years, from the erasure, the name of the parent or guardian who consented and the evidence recorded by staff are
+    /// kept to prove the consent; then only the bare entry of the history stays.
+    #[schema(example = 3)]
+    pub proof_years_after_erasure: i64,
+    /// The legal basis (Vietnamese citation).
+    pub basis: String,
+}
+
 /// Mọi loại hồ sơ theo luật của bên kiểm soát.
 pub(crate) const DOSSIER_KINDS: [&str; 3] =
     ["processing_activities", "processing_impact", "transfer_impact"];
@@ -176,6 +188,7 @@ pub(crate) struct RuleVersion {
     /// Deadlines by request kind.
     pub requests: BTreeMap<String, RequestRule>,
     pub breach: BreachRule,
+    pub consents: ConsentRule,
     pub reminders: Reminders,
     /// Who must consent for a child.
     pub children: ChildrenRule,
@@ -275,6 +288,16 @@ impl Rules {
         u32::try_from(years * 366).unwrap_or(u32::MAX)
     }
 
+    /// Số ngày giữ bằng chứng đồng ý sau khi người đó bị xoá: như [`Self::breach_keep_days`], số năm dài nhất.
+    fn consent_proof_days(&self) -> u32 {
+        let years = std::iter::once(&self.oldest)
+            .chain(self.later.iter().map(|(_, version)| version))
+            .map(|version| version.consents.proof_years_after_erasure)
+            .max()
+            .unwrap_or(self.oldest.consents.proof_years_after_erasure);
+        u32::try_from(years * 366).unwrap_or(u32::MAX)
+    }
+
     /// Phiên bản có ngày hiệu lực `effective_from` (`YYYY-MM-DD`), nếu có.
     pub(crate) fn version(&self, effective_from: &str) -> Option<&RuleVersion> {
         std::iter::once(&self.oldest)
@@ -336,13 +359,14 @@ fn check(version: &RuleVersion) -> Result<(), Error> {
         breach.authority_hours,
         breach.special_data_subjects_hours,
         breach.keep_years_after_closed,
+        version.consents.proof_years_after_erasure,
         reminders.request_hours_before,
         reminders.breach_hours_before,
         reminders.dossier_hours_before,
     ];
     if numbers.iter().any(|number| !(1..=10_000).contains(number)) {
         return Err(Error::internal(format!(
-            "privacy rules {}: breach and reminder numbers must be positive",
+            "privacy rules {}: breach, consent and reminder numbers must be positive",
             version.effective_from
         )));
     }
@@ -392,6 +416,12 @@ pub(crate) fn add_months(at: Timestamp, months: i32) -> Timestamp {
 /// (module không khởi động được): 5 năm.
 pub(crate) fn breach_keep_days() -> u32 {
     Rules::vietnam().map_or(5 * 366, |rules| rules.breach_keep_days())
+}
+
+/// Số ngày giữ bằng chứng đồng ý sau khi người đó bị xoá: cho hạn lưu khai trong manifest và cho việc xoá, kể cả khi
+/// module đang tắt (không có service). Bảng hỏng (module không khởi động được): 3 năm.
+pub(crate) fn consent_proof_days() -> u32 {
+    Rules::vietnam().map_or(3 * 366, |rules| rules.consent_proof_days())
 }
 
 /// Căn cứ "đồng ý": mục đích dựa trên nó mới cần sổ đồng ý.

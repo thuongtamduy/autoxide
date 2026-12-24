@@ -65,6 +65,9 @@ pub(crate) struct UpdateUnitInput {
     address: Option<autoxide_address::api::AddressInput>,
     /// `true` removes the address; not together with `address`.
     remove_address: Option<bool>,
+    /// The `version` of the unit you read. When given, the change is made only if nobody changed the unit since
+    /// (otherwise `precondition_failed`). Omit to overwrite without checking.
+    version: Option<String>,
 }
 
 /// Where to move a unit.
@@ -83,7 +86,7 @@ pub(crate) struct MoveUnitInput {
 pub(crate) struct UnitStatusInput {
     /// Id of the unit.
     id: Uuid,
-    /// `active`, `suspended` or `archived`.
+    /// `active`, `suspended` or `archived` (which rejects a pending unit).
     status: String,
     /// Why, up to 500 characters.
     reason: Option<String>,
@@ -160,10 +163,13 @@ fn units(service: &Arc<OrgService>) -> Vec<Tool> {
         Tool::new(
             "update_unit",
             "Rename an organization unit, change its internal code, its unit type (the new type \
-             must exist; the unit then counts against the new type's limit) or its postal address.",
+             must exist; the unit then counts against the new type's limit) or its postal address. Send the \
+             `version` you read so that you do not overwrite a change someone else made since \
+             (`precondition_failed`).",
             move |tenant: TenantContext, principal: Principal, input: UpdateUnitInput| {
                 let service = update.clone();
                 async move {
+                    let expected = crate::version::expected(input.version.as_deref())?;
                     let changes = UnitChanges {
                         name: input.name,
                         code: input
@@ -173,7 +179,8 @@ fn units(service: &Arc<OrgService>) -> Vec<Tool> {
                         address: input.address,
                         remove_address: input.remove_address.unwrap_or(false),
                     };
-                    let row = service.update(&tenant, &principal, input.id, changes, None).await?;
+                    let row =
+                        service.update(&tenant, &principal, input.id, changes, expected).await?;
                     Ok::<_, Error>(UnitResponse::from(row))
                 }
             },
@@ -196,7 +203,8 @@ fn units(service: &Arc<OrgService>) -> Vec<Tool> {
         .requires(UNITS_WRITE),
         Tool::new(
             "change_unit_status",
-            "Approve, suspend, archive or reactivate an organization unit. While a unit is not \
+            "Approve, reject (`archived` on a pending unit, with a `reason`), suspend, archive or \
+             reactivate an organization unit. While a unit is not \
              active, nothing can be written to it or to the units below it.",
             move |tenant: TenantContext, principal: Principal, input: UnitStatusInput| {
                 let service = status.clone();

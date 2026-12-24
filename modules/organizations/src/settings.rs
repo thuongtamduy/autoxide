@@ -4,7 +4,7 @@
 //! tổ tiên (gồm chính nó) có đặt; không nút nào đặt → mặc định của cài đặt.
 
 use autoxide_kernel::access::{OrgTarget, Principal};
-use autoxide_kernel::db::{Queries, TenantKey, TenantTx};
+use autoxide_kernel::db::{AcceptedBy, Executor, Queries, Tenant, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
@@ -19,7 +19,7 @@ use crate::api::EffectiveSetting;
 use crate::entity::Setting;
 use crate::events::{self, SettingValue};
 use crate::permissions::{SETTINGS_WRITE, UNITS_READ};
-use crate::service::OrgService;
+use crate::service::{OrgService, visible};
 
 /// Múi giờ IANA của nút (giờ mở cửa, báo cáo theo ngày, nhắc lịch).
 pub(crate) const TIMEZONE: OrgSetting = OrgSetting::new(
@@ -81,6 +81,14 @@ fn language(value: &Value) -> Result<Value, String> {
         .ok_or_else(|| "must be `en` or `vi`".to_owned())
 }
 
+/// Cài đặt ở một nút, kèm phiên bản của giá trị nút tự đặt.
+#[derive(Debug, Clone)]
+pub(crate) struct UnitSetting {
+    pub effective: EffectiveSetting,
+    /// `None`: nút không tự đặt (kế thừa hay mặc định), không có dòng nào để sửa có điều kiện.
+    pub version: Option<Timestamp>,
+}
+
 impl OrgService {
     /// Giá trị hiệu lực của mọi cài đặt ở nút `unit_id` (cần `organizations.units.read` phủ nút).
     pub(crate) async fn effective_settings(
@@ -92,6 +100,51 @@ impl OrgService {
         principal.may_attempt(&UNITS_READ)?;
         self.get(tenant, principal, unit_id).await?;
         self.resolve_settings(tenant, OrgId::from_uuid(unit_id), None).await
+    }
+
+    /// Cài đặt `key` ở nút `unit_id` kèm phiên bản giá trị nút tự đặt (cần `organizations.units.read` phủ nút). Đọc bản mới
+    /// nhất, không qua cache: phiên bản và giá trị phải cùng một lúc đọc, kẻo người gọi ghi đè giá trị họ chưa thấy.
+    pub(crate) async fn unit_setting(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        unit_id: Uuid,
+        key: &str,
+    ) -> Result<UnitSetting, Error> {
+        principal.may_attempt(&UNITS_READ)?;
+        self.ensure_root_cached(tenant).await?;
+        let latest = tenant.db().read_latest();
+        visible(&latest, principal, unit_id).await?;
+        self.setting_at(&latest, tenant, unit_id, key).await
+    }
+
+    /// Cài đặt `key` ở nút `unit_id` như `handle` (transaction vừa ghi, hay handle đọc bản mới nhất) thấy.
+    async fn setting_at<H>(
+        &self,
+        handle: &H,
+        tenant: &TenantContext,
+        unit_id: Uuid,
+        key: &str,
+    ) -> Result<UnitSetting, Error>
+    where
+        H: Queries + Executor,
+        Tenant: AcceptedBy<H::Access>,
+    {
+        let declared = self.catalog.get(key).copied().ok_or_else(|| setting_unknown(key))?;
+        let rows = handle.find::<Setting>().all().await?;
+        // Giá trị còn nằm dưới khoá cũ của cài đặt đổi tên vẫn là giá trị nút tự đặt.
+        let own = |name: &str| rows.iter().find(|row| row.org_id == unit_id && row.key == name);
+        let version =
+            own(key).or_else(|| declared.old_key().and_then(own)).map(|row| row.updated_at);
+        let values = crate::settings_rename::effective(rows, &self.catalog);
+        let found = self
+            .setting_system()?
+            .effective_in(handle, tenant, OrgId::from_uuid(unit_id), key, &values)
+            .await?
+            .ok_or_else(|| setting_unknown(key))?;
+        let effective =
+            EffectiveSetting::new(found.key, found.value, found.source, found.inherited);
+        Ok(UnitSetting { effective, version })
     }
 
     /// Giá trị hiệu lực (một cài đặt `only`, hay mọi cài đặt) ở nút `org`, qua hệ cài đặt của kernel (cache theo
@@ -109,11 +162,8 @@ impl OrgService {
         };
         Ok(found
             .into_iter()
-            .map(|effective| EffectiveSetting {
-                key: effective.key,
-                value: effective.value,
-                source_unit_id: effective.source,
-                inherited: effective.inherited,
+            .map(|found| {
+                EffectiveSetting::new(found.key, found.value, found.source, found.inherited)
             })
             .collect())
     }
@@ -218,8 +268,9 @@ impl OrgService {
     }
 
     /// Đặt cài đặt `key` của nút `unit_id` thành `value` (cần `organizations.settings.write` phủ
-    /// nút, cộng permission module canh cài đặt đó nếu có — `OrgSetting::guarded_by`; nút phải hoạt động). Trả giá
-    /// trị hiệu lực mới.
+    /// nút, cộng permission module canh cài đặt đó nếu có — `OrgSetting::guarded_by`; nút phải hoạt động). `expected`:
+    /// phiên bản giá trị nút tự đặt mà người gọi đã đọc (`If-Match`); nút không tự đặt thì không phiên bản nào khớp. Trả
+    /// giá trị hiệu lực mới, đọc ngay trong transaction (đọc lại sau khi ghi có thể gặp bản sao trễ).
     pub(crate) async fn set_setting(
         &self,
         tenant: &TenantContext,
@@ -227,7 +278,8 @@ impl OrgService {
         unit_id: Uuid,
         key: &str,
         value: Option<Value>,
-    ) -> Result<EffectiveSetting, Error> {
+        expected: Option<Timestamp>,
+    ) -> Result<UnitSetting, Error> {
         principal.may_attempt(&SETTINGS_WRITE)?;
         let declared = self.catalog.get(key).copied().ok_or_else(|| setting_unknown(key))?;
         // Cài đặt nới một kiểm soát (vd bỏ "người thứ hai duyệt"): phiên vừa xác nhận lại (step-up), luật tự động không
@@ -246,9 +298,10 @@ impl OrgService {
             }
             None => None,
         };
-        self.get(tenant, principal, unit_id).await?;
+        self.ensure_root_cached(tenant).await?;
         let org = OrgId::from_uuid(unit_id);
         let transaction = tenant.db().begin_write().await?;
+        visible(&transaction, principal, unit_id).await?;
         principal.require_write_at(&transaction, &SETTINGS_WRITE, OrgTarget::unowned(org)).await?;
         if let Some(guard) = declared.guard() {
             principal.require_write_at(&transaction, guard, OrgTarget::unowned(org)).await?;
@@ -272,6 +325,7 @@ impl OrgService {
             .filter(Setting::KEY.eq(key.to_owned()))
             .one()
             .await?;
+        let mut version = before.as_ref().map(|row| row.updated_at);
         // Cài đặt đổi tên: giá trị còn nằm dưới khoá cũ ở nút này (job chưa chuyển) là giá trị đang hiệu lực. Đặt hay xoá
         // giá trị mới thì bỏ luôn dòng cũ, kẻo nó hiện lại (và job ghi hẳn lại) sau khi người dùng đã đổi / xoá.
         let mut old_value = None;
@@ -282,6 +336,7 @@ impl OrgService {
                 .filter(Setting::KEY.eq(old_key.to_owned()))
                 .one()
                 .await?;
+            version = version.or(old.as_ref().map(|row| row.updated_at));
             old_value = old
                 .and_then(|row| serde_json::from_str::<Value>(&row.value).ok())
                 .and_then(|value| declared.convert_old(&value));
@@ -291,6 +346,10 @@ impl OrgService {
                 .filter(Setting::KEY.eq(old_key.to_owned()))
                 .exec()
                 .await?;
+        }
+        // Khoá cài đặt của khách đang giữ nên phiên bản vừa đọc còn đúng tới lúc ghi.
+        if expected.is_some() && expected != version {
+            return Err(autoxide_kernel::version::changed());
         }
         match &checked {
             Some(value) => {
@@ -339,10 +398,10 @@ impl OrgService {
                 &events::SettingChanged(change),
             )
             .await?;
+        let after = self.setting_at(&transaction, tenant, unit_id, key).await?;
         transaction.commit().await?;
         system.changed(tenant.id());
-        let effective = self.resolve_settings(tenant, org, Some(key)).await?;
-        effective.into_iter().next().ok_or_else(|| setting_unknown(key))
+        Ok(after)
     }
 }
 
@@ -364,7 +423,7 @@ async fn stored<H: Queries>(
     catalog: &autoxide_kernel::unstable::tenancy::OrgSettingCatalog,
 ) -> Result<Vec<StoredOrgSetting>, Error>
 where
-    autoxide_kernel::db::Tenant: autoxide_kernel::db::AcceptedBy<H::Access>,
+    Tenant: AcceptedBy<H::Access>,
 {
     let rows = handle.find::<Setting>().all().await?;
     Ok(crate::settings_rename::effective(rows, catalog))

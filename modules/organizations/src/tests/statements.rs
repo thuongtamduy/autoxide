@@ -1,8 +1,8 @@
 //! Số câu SQL của lệnh tạo nút, và kiểm "ghi được" của lệnh tạo / dời khi đã giữ khoá cây.
 //!
 //! Lệnh đổi cây khoá độc quyền dòng gốc trước (`OrgTree::lock`), rồi kiểm ghi bằng `require_write_at_unlocked`: không
-//! khoá chia sẻ lại dòng gốc và nhánh. `kernel_org_units` chỉ còn được đọc ba lần khi tạo nút: khoá gốc, đọc nhánh cha
-//! (cờ ghi được), khoá gốc + đọc cha khi thêm (`OrgTree::insert`). Nhánh đóng băng vẫn bị từ chối như trước.
+//! khoá chia sẻ lại dòng gốc và nhánh. `kernel_org_units` được đọc bốn lần khi tạo nút: kiểm quyền trước khi giữ hạn mức
+//! (cờ ghi được của nhánh cha), khoá gốc, kiểm lại nhánh cha, khoá gốc + đọc cha khi thêm (`OrgTree::insert`). Nhánh đóng băng vẫn bị từ chối như trước.
 
 use super::*;
 
@@ -15,7 +15,7 @@ fn reads_tree(statements: &[String]) -> usize {
 }
 
 #[tokio::test]
-async fn tao_nut_doc_cay_ba_lan() {
+async fn tao_nut_doc_cay_bon_lan() {
     TestDatabase::run(async |test| {
         let app = build(test, |builder| builder).await;
         let tree = tree(&app).await;
@@ -25,10 +25,10 @@ async fn tao_nut_doc_cay_ba_lan() {
             .await;
         let answer = answer.unwrap();
         assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.json());
-        // Trước: 4 lần (khoá gốc, khoá chia sẻ lại gốc, đọc nhánh, khoá gốc + đọc cha), 11 câu.
-        assert_eq!(reads_tree(&statements), 3, "{statements:#?}");
-        // Gốc đã biết là có (nhớ sau lần hỏi đầu) nên khỏi query kiểm gốc: 9 câu, trước là 10.
-        assert_eq!(statements.len(), 9, "{statements:#?}");
+        assert_eq!(reads_tree(&statements), 4, "{statements:#?}");
+        // Hai câu đầu (nhánh cha ghi được, loại nút có thật) chạy trước khi giữ hạn mức: người không được tạo không chiếm
+        // chỗ. Gốc đã biết là có (nhớ sau lần hỏi đầu) nên khỏi query kiểm gốc.
+        assert_eq!(statements.len(), 11, "{statements:#?}");
     })
     .await
     .unwrap();

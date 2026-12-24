@@ -386,7 +386,7 @@ pub(super) async fn list_subject_consent_history(
     principal.require(&CONSENTS_READ)?;
     let request = PageRequest::try_from(query)?;
     let page = service.consent_history(&tenant, &principal, id, &request).await?;
-    Ok(page.map(ConsentRecordResponse::from))
+    Ok(page.map(|record| ConsentRecordResponse::for_reader(&principal, record)))
 }
 
 /// Record a consent or withdrawal of a data subject, or of a child's parent or guardian.

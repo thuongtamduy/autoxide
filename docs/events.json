@@ -86,6 +86,42 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "A check found the hash chain of the tenant's audit log broken: an entry was changed, removed or inserted outside the server. Recorded when it is first found, and again only when an earlier entry breaks too or the chain breaks after a check found it intact. See `GET /api/v1/audit/verification`.",
+      "hashed": [],
+      "module": "audit",
+      "name": "audit.chain_broken",
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `audit.chain_broken`: only where and when; the reason is in the result of the check.",
+        "properties": {
+          "broken_sequence": {
+            "description": "Position in the chain of the first entry that does not match.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "checked_at": {
+            "description": "When the check that found it finished.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "checked_at"
+        ],
+        "title": "ChainBroken",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "Someone exported the audit log (`GET /api/v1/audit/export`): the filters, the file format and the number of entries; the actor is who exported it.",
       "hashed": [],
       "module": "audit",
@@ -12378,7 +12414,7 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "An organization unit was approved, suspended, archived or reactivated.",
+      "description": "An organization unit was approved, rejected (`before.status` `pending`, `after.status` `archived`), suspended, archived or reactivated.",
       "hashed": [],
       "module": "organizations",
       "name": "organizations.unit_status_changed",
@@ -14240,6 +14276,79 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "A data subject request was assigned to a staff member, or to another one: tell `assignee_id`.",
+      "hashed": [],
+      "module": "privacy",
+      "name": "privacy.request_assigned",
+      "payload": {
+        "$defs": {
+          "Assignment": {
+            "description": "Who a data subject request was assigned to. Carries no free text and nothing about the data subject.",
+            "properties": {
+              "assignee_id": {
+                "description": "The staff member now handling it (possibly the one who made the change: compare with the actor).",
+                "format": "uuid",
+                "type": "string"
+              },
+              "due_at": {
+                "description": "Deadline to carry it out, extension included.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "kind": {
+                "description": "See `kind` of `POST /api/v1/privacy/me/requests`.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "previous_assignee_id": {
+                "description": "Who handled it before; `null`: nobody.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "request_id": {
+                "description": "The request (`GET /api/v1/privacy/requests/{id}`).",
+                "format": "uuid",
+                "type": "string"
+              },
+              "respond_by": {
+                "description": "Deadline for the first answer.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "responded_at": {
+                "description": "When the first answer was sent; `null`: still to send.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "request_id",
+              "kind",
+              "assignee_id",
+              "respond_by",
+              "due_at"
+            ],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/Assignment",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "RequestAssigned"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "A data subject request was made with an email address that is not the subject's own address on record (a parent or guardian, staff recording it). Carries no address and no token: the mailing module gets both from `ContactConfirmations` and asks the owner to confirm; until then no outcome is mailed there.",
       "hashed": [],
       "module": "privacy",
@@ -15367,7 +15476,7 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A data subject without an account was erased: their identifier, birth date and current consents are gone; the consent history stays under the bare id. `modules`: the other modules that erased what they held about them first; `null` when staff left them out.",
+      "description": "A data subject without an account was erased: their identifier, birth date and current consents are gone; the consent history stays under the bare id, with the proof of consents given kept for a limited time (`privacy.consent_proof`). `modules`: the other modules that erased what they held about them first; `null` when staff left them out.",
       "hashed": [],
       "module": "privacy",
       "name": "privacy.subject_erased",

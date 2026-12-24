@@ -19,6 +19,10 @@ async fn setup(test: &TestDatabase) -> (TestApp, crate::recorder::Recorder) {
     let app = TestApp::builder(test)
         .user("auditor", 0, &["audit.read"])
         .user("nobody", 0, &[])
+        .module(crate::declared_events::Declared(
+            "auth",
+            &["auth.user_updated", "auth.role_created"],
+        ))
         .module(crate::module())
         .build()
         .await
@@ -268,6 +272,70 @@ impl autoxide_kernel::module::Module for Shop {
                 .personal(SHOP_PERSONAL),
         ])
     }
+}
+
+/// Event không module nào khai (module đã tắt hay đã gỡ): không biết payload có dữ liệu cá nhân hay không, nên dòng vẫn
+/// hiện (tên event, người làm, bản ghi) mà không kèm nội dung — ở danh sách, chi tiết, file xuất và tool MCP.
+#[tokio::test]
+async fn event_khong_ai_khai_thi_che_noi_dung() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .user("auditor", 0, &["audit.read", "shop.read_personal"])
+            .module(Shop)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let recorder = app_recorder(&app);
+        let actor = Uuid::now_v7();
+        let mut ids = Vec::new();
+        for name in ["shop.item_viewed", "shop.item_retired", "gone.person_added"] {
+            let (module, _) = name.split_once('.').unwrap();
+            let delivered = Delivered::new(
+                app.default_tenant(),
+                module,
+                name.to_owned(),
+                json!({"before": {"v": "ada@example.com"}, "after": {"v": "ada@example.com"}, "note": "ada@example.com"}),
+            )
+            .actor(Actor::user(actor))
+            .subject(Some("gone.person:1".to_owned()))
+            .occurred_at(Timestamp::now());
+            recorder.handle(&delivered).await.unwrap();
+            ids.push(delivered.id);
+        }
+
+        let (status, page) = get(&app, "/api/v1/audit?order=asc", "auditor").await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        assert_eq!(page["data"][0]["after"]["v"], "ada@example.com", "event có khai: {page}");
+        for index in [1, 2] {
+            let line = &page["data"][index];
+            assert_eq!(line["actor_user_id"], json!(actor), "{line}");
+            assert_eq!(line["subject"], "gone.person:1", "{line}");
+            assert!(!line.to_string().contains("ada@example.com"), "{line}");
+            let (_, one) = get(&app, &format!("/api/v1/audit/{}", ids[index]), "auditor").await;
+            assert_eq!(one["data"]["action"], line["action"], "{one}");
+            assert!(!one.to_string().contains("ada@example.com"), "{one}");
+        }
+        for format in ["ndjson", "csv"] {
+            let uri = format!("/api/v1/audit/export?format={format}");
+            let file = app.get(&uri).token("auditor").send().await.unwrap();
+            let file = String::from_utf8(file.body().to_vec()).unwrap();
+            let lines: Vec<&str> = file.lines().filter(|line| line.contains("gone.person:1")).collect();
+            assert_eq!(lines.len(), 3, "{file}");
+            assert!(lines[0].contains("ada@example.com"), "{file}");
+            assert!(lines[1..].iter().all(|line| !line.contains("ada@example.com")), "{file}");
+        }
+        let client = app.mcp("auditor").await.unwrap();
+        let arguments = json!({"id": ids[2]});
+        let answer =
+            client.call_tool(autoxide_testkit::tool("audit.get_entry", arguments)).await.unwrap();
+        client.cancel().await.unwrap();
+        let entry = answer.structured_content.unwrap();
+        assert_eq!(entry["data"]["action"], "gone.person_added", "{entry}");
+        assert!(!entry.to_string().contains("ada@example.com"), "{entry}");
+    })
+    .await
+    .unwrap();
 }
 
 /// hoạt động gần đây chỉ có event khai câu hoạt động, chỉ cho người có permission

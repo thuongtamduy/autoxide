@@ -1152,12 +1152,16 @@ class ConnectionWebhook(TypedDict):
 
 
 class ConsentRecordResponse(TypedDict):
-    """One entry of the consent history. Entries are never changed or removed."""
+    """One entry of the consent history. Entries are never removed, nor changed while the person's data is kept: once it is
+    erased, `guardian_name` and `evidence` are cleared after the period of `consents` in `GET /api/v1/privacy/rules` (for a
+    withdrawal, at once).
+    """
 
     #: Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail).
     channel: str
 
-    #: Proof attached by staff (a document number, a call recording id).
+    #: Proof attached by staff (a document number, a call recording id). `null` for `party: guardian` in what the
+    #: person themselves reads (their own history, their data export): it is about how someone else was identified.
     evidence: NotRequired[str | None]
 
     #: `true`: consent given; `false`: refused or withdrawn.
@@ -1181,7 +1185,7 @@ class ConsentRecordResponse(TypedDict):
 
     recorded_at: str
 
-    #: Who recorded it: the person, or a staff member on their behalf.
+    #: Who recorded it: the person, or a staff member on their behalf (`null` in what the person themselves reads).
     recorded_by: NotRequired[str | None]
 
     user_id: str
@@ -1203,6 +1207,17 @@ class ConsentRequest(TypedDict):
     #: The notice version the person read. Consent must be given to the version in use
     #: (`notice.version` of the purpose), otherwise `privacy.notice_outdated`.
     notice_version: int
+
+
+class ConsentRule(TypedDict):
+    """How long the proof kept with a person's consents stays once their data is erased."""
+
+    #: The legal basis (Vietnamese citation).
+    basis: str
+
+    #: Years, from the erasure, the name of the parent or guardian who consented and the evidence recorded by staff are
+    #: kept to prove the consent; then only the bare entry of the history stays.
+    proof_years_after_erasure: int
 
 
 class ConsentStateResponse(TypedDict):
@@ -1317,6 +1332,10 @@ class ControllerResponse(TypedDict):
 
     #: Who made the last change.
     updated_by: NotRequired[str | None]
+
+    #: Version of the profile (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`
+    #: of the MCP tool `set_controller_profile`.
+    version: str
 
 
 class CreateApiKeyRequestRecordsItem(TypedDict):
@@ -2725,11 +2744,11 @@ class Data_UnitResponse(TypedDict):
     data: UnitResponse
 
 
-class Data_UnitSettingResponse(TypedDict):
+class Data_UnitSettingRecord(TypedDict):
     """Envelope of a single result."""
 
-    #: The value of a setting at a unit.
-    data: UnitSettingResponse
+    #: The value of one setting at a unit, with the version of the unit's own value.
+    data: UnitSettingRecord
 
 
 class Data_UnitTypeResponse(TypedDict):
@@ -3142,6 +3161,10 @@ class DossierResponse(TypedDict):
     created_at: str
 
     created_by: NotRequired[str | None]
+
+    #: Changes with every edit of this record (not `version`, the number of the dossier version): the `ETag` of the REST
+    #: responses. Send it back as `version` of the MCP tools that change, complete or delete it.
+    etag: str
 
     finalized_at: NotRequired[str | None]
 
@@ -3760,6 +3783,10 @@ class GroupResponse(TypedDict):
     name: str
 
     updated_at: str
+
+    #: Version of the group (it changes with every edit, its units included): the `ETag` of the REST responses. Send it
+    #: back as `version` of the MCP tools that change or delete the group.
+    version: str
 
 
 class GuardianInput(TypedDict):
@@ -6956,6 +6983,10 @@ class PurposeResponse(TypedDict):
 
     description: str
 
+    #: Changes with every edit of the purpose or its notice (not the notice version): the `ETag` of the REST responses.
+    #: Send it back as `version` of the MCP tools `update_purpose` and `publish_purpose_notice`.
+    etag: str
+
     id: str
 
     #: The notice in use was published by a tenant that was merged into this one: publish your own notice version
@@ -7390,6 +7421,8 @@ class RequestOriginResponse(TypedDict):
 class RequestResponse(TypedDict):
     """A data subject request and its legal deadlines."""
 
+    #: The staff member handling it. Like every other staff id here, always `null` on your own requests
+    #: (`/api/v1/privacy/me/requests`).
     assignee_id: NotRequired[str | None]
 
     #: `self` when the subject sent it signed in, `link` when sent through a request link without an account;
@@ -7488,6 +7521,10 @@ class RequestResponse(TypedDict):
 
     #: The data subject.
     user_id: str
+
+    #: Version of the request (it changes with every edit): the `ETag` of the REST responses for staff. Send it back as
+    #: `version` of the MCP tools that change the request.
+    version: str
 
 
 class RequestRule(TypedDict):
@@ -7728,6 +7765,8 @@ class RuleVersion(TypedDict):
 
     #: Who must consent for a child.
     children: ChildrenRule
+
+    consents: ConsentRule
 
     #: What each dossier kind (`processing_activities`, `processing_impact`, `transfer_impact`) must contain.
     dossiers: dict[str, DossierRule]
@@ -8336,7 +8375,8 @@ class SubjectExport(TypedDict):
     #: (`skip_modules`).
     modules: NotRequired[dict[str, Any] | None]
 
-    #: The requests they made about their data, oldest first.
+    #: The requests they made about their data, oldest first. Each lists in `left_out` what it does not show because it is
+    #: about somebody else (an address another person left, how a guardian was identified).
     requests: list[dict[str, Any]]
 
     #: The subject asked for. `consents` and `requests` also cover another registration of the same person, left by a
@@ -9281,6 +9321,30 @@ class UnitResponse(TypedDict):
 
     updated_at: str
 
+    #: Version of the unit (it changes with every edit): the `ETag` of the REST responses. Send it back as `version` of
+    #: the MCP tool `update_unit`.
+    version: str
+
+
+class UnitSettingRecord(TypedDict):
+    """The value of one setting at a unit, with the version of the unit's own value."""
+
+    #: `true` when the value comes from a unit above or the default, not from this unit.
+    inherited: bool
+
+    #: Key of the setting.
+    key: str
+
+    #: The unit that set this value (this unit or one above it); `null`: the default.
+    source_unit_id: NotRequired[str | None]
+
+    #: The value in force; `null` when nothing sets it and it has no default.
+    value: NotRequired[Any]
+
+    #: Version of the value this unit sets itself: the `ETag` of the REST responses. Send it back as `version` of the
+    #: MCP tools that set or clear the setting; `null` while the unit inherits.
+    version: NotRequired[str | None]
+
 
 class UnitSettingResponse(TypedDict):
     """The value of a setting at a unit."""
@@ -9323,6 +9387,10 @@ class UnitTypeResponse(TypedDict):
     name: str
 
     updated_at: str
+
+    #: Version of the unit type (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`
+    #: of the MCP tools that change or delete the type.
+    version: str
 
 
 class UpdateBreachBody(TypedDict):

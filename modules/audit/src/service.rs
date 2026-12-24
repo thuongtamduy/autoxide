@@ -47,8 +47,8 @@ pub(crate) struct AuditService {
     translations: autoxide_kernel::i18n::Translations,
     /// Khoá chuỗi và nơi lưu checkpoint, để kiểm chuỗi qua API (`None` ở test dựng service tay).
     pub(crate) chain: Option<ChainAccess>,
-    /// Nơi ghi event của module (lần xuất audit log); `None` ở test dựng service tay.
-    outbox: Option<autoxide_kernel::event::Outbox>,
+    /// Nơi ghi event của module (lần xuất audit log, chuỗi hỏng); `None` ở test dựng service tay.
+    pub(crate) outbox: Option<autoxide_kernel::event::Outbox>,
     /// Hàng đợi job của module (kiểm chuỗi chạy thành job); `None` ở test dựng service tay.
     pub(crate) jobs: Option<autoxide_kernel::job::JobQueue>,
 }
@@ -440,7 +440,7 @@ impl AuditService {
     /// Dòng audit cho người xem `principal`: event khai payload mang dữ liệu cá nhân (`EventInfo::personal`) mà người
     /// xem không có quyền đọc không che của module đó TẠI NÚT của dòng → bỏ `before` / `after` và phần còn lại của
     /// payload trong `details` (giá trị chứa email…; tên event, người làm, bản ghi và `access` — đường người làm vào
-    /// khách — vẫn còn). Có quyền mà phiên cần xác nhận lại: lỗi `step_up_required`.
+    /// khách — vẫn còn). Event không có trong danh mục thì luôn bỏ như vậy. Có quyền mà phiên cần xác nhận lại: lỗi `step_up_required`.
     /// `answers` nhớ câu trả lời theo (permission, nút) trong một trang.
     async fn shown(
         &self,
@@ -455,12 +455,12 @@ impl AuditService {
             row.client_ip = None;
             row.client_port = None;
         }
-        let personal = self
-            .events
-            .iter()
-            .find(|event| event.name() == row.action)
-            .and_then(|event| event.personal_permission());
-        let Some(permission) = personal else { return Ok(row) };
+        // Event không có trong danh mục (module của nó đang tắt, hay bản sau đã bỏ event): không còn biết payload có dữ
+        // liệu cá nhân không, nên che như không được xem.
+        let Some(event) = self.events.iter().find(|event| event.name() == row.action) else {
+            return Ok(without_payload(row));
+        };
+        let Some(permission) = event.personal_permission() else { return Ok(row) };
         let org = row.org_id;
         let sees = match answers.get(&(permission.name(), org)) {
             Some(answer) => *answer,
@@ -471,12 +471,7 @@ impl AuditService {
                 answer
             }
         };
-        if !sees {
-            row.before = None;
-            row.after = None;
-            row.details = access_only(row.details.as_deref());
-        }
-        Ok(row)
+        Ok(if sees { row } else { without_payload(row) })
     }
 
     // Giá trị lọc lạ báo lỗi (gom một lần), không trả danh sách rỗng như thể không có gì.
@@ -556,6 +551,14 @@ impl AuditService {
         let mut shown = self.shown_all(tenant, principal, vec![row]).await?;
         shown.pop().ok_or_else(|| Error::internal("audit entry lost while masking"))
     }
+}
+
+/// Dòng `row` bỏ payload của event: còn tên event, người làm, bản ghi và `access`.
+fn without_payload(mut row: AuditEntry) -> AuditEntry {
+    row.before = None;
+    row.after = None;
+    row.details = access_only(row.details.as_deref());
+    row
 }
 
 /// Phần `details` còn cho người không được đọc dữ liệu cá nhân của dòng: chỉ `access` (bộ ghi thêm: đường vào khách và

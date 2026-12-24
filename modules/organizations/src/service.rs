@@ -15,7 +15,7 @@
 //! người gọi tự nêu (cha của nút mới, cha mới khi dời) ngoài phạm vi thì 403 `org_out_of_scope`.
 
 use autoxide_kernel::access::{OrgTarget, Principal};
-use autoxide_kernel::db::{Col, Queries, TenantKey, is_unique_violation};
+use autoxide_kernel::db::{Col, Executor, Queries, TenantKey, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::pagination::{Page, PageRequest};
@@ -108,6 +108,8 @@ pub(crate) struct OrgService {
     pub(crate) settings: Option<autoxide_kernel::unstable::tenancy::SettingSystem>,
     /// Kiểm địa chỉ của nút (module `address`); `None`: app không có module đó, nút không nhận địa chỉ.
     pub(crate) addresses: Option<std::sync::Arc<dyn autoxide_address::api::AdministrativeUnits>>,
+    /// Tra quyền đầy đủ của một người, để API key hẹp quyền không dời được nút mà chính người đó không được dời.
+    pub(crate) recheck: Option<autoxide_kernel::access::Recheck>,
     /// Khách đã biết chắc có nút gốc. Gốc không bao giờ bị xoá nên chỉ cần hỏi database một lần mỗi
     /// khách mỗi lần chạy; mọi lượt list/get sau đó khỏi tốn thêm một query. Cố ý không giới hạn cỡ: mỗi khách
     /// chỉ thêm một UUID (16 byte), nên tập lớn dần theo số khách chứ không theo lưu lượng.
@@ -127,6 +129,7 @@ impl OrgService {
             entitlements: Default::default(),
             settings: None,
             addresses: None,
+            recheck: None,
             rooted: Default::default(),
         }
     }
@@ -166,7 +169,7 @@ impl OrgService {
     }
 
     /// Dùng ở đường đọc: gốc đã biết là có thì khỏi query; còn lại như `ensure_root`.
-    async fn ensure_root_cached(&self, tenant: &TenantContext) -> Result<(), Error> {
+    pub(crate) async fn ensure_root_cached(&self, tenant: &TenantContext) -> Result<(), Error> {
         let root = root_of(tenant.id()).as_uuid();
         if self.rooted.lock().is_ok_and(|set| set.contains(&root)) {
             return Ok(());
@@ -264,10 +267,7 @@ impl OrgService {
         id: Uuid,
     ) -> Result<UnitRow, Error> {
         self.ensure_root_cached(tenant).await?;
-        let read = tenant.db().read();
-        let row = find(&read, id).await?;
-        hidden(principal.require_at(&read, &UNITS_READ, at(id)).await, id)?;
-        Ok(row)
+        visible(&tenant.db().read(), principal, id).await
     }
 
     /// Các nút trên `id`, gần nhất trước, gồm gốc.
@@ -301,13 +301,26 @@ impl OrgService {
         principal: &Principal,
         input: NewUnit,
     ) -> Result<UnitRow, Error> {
+        let (address, problems) = self.check_address(input.address.clone(), false).await?;
+        let checked =
+            check_unit(Some(&input.name), Some(input.code.as_deref()), None, address, problems)?;
+        self.ensure_root_cached(tenant).await?;
+        // Kiểm quyền và loại nút TRƯỚC khi giữ chỗ: người không được tạo không chiếm chỗ của người khác, và lỗi hạn mức
+        // không che lỗi quyền (cũng không cho họ biết khách đã hết chỗ). Không khoá, trên bản mới nhất; transaction ghi
+        // kiểm lại dưới khoá.
+        let latest = tenant.db().read_latest();
+        principal.require_write_at_unlocked(&latest, &UNITS_WRITE, at(input.parent_id)).await?;
+        if input.unit_type == ROOT_TYPE {
+            return Err(Error::validation(vec![root_type_reserved()]));
+        }
+        find_type(&latest, &input.unit_type).await?;
         // Hạn mức số nút: giữ chỗ TRƯỚC transaction của module, lỗi thì trả lại. Giữ cả
         // chỗ chung lẫn chỗ theo loại nút (`organizations.units.<loại>`).
         let id = OrgId::from_uuid(Uuid::now_v7());
         let reference = quota::slot_reference(id.as_uuid(), None);
         let unit_type = input.unit_type.clone();
         self.hold(tenant, &unit_type, &reference).await?;
-        let created = self.insert_unit(tenant, principal, input, id).await;
+        let created = self.insert_unit(tenant, principal, input, checked, id).await;
         let settled = match &created {
             Ok(_) => self.keep(tenant, &unit_type, &reference).await,
             Err(_) => self.give_back(tenant, &unit_type, &reference).await,
@@ -321,14 +334,11 @@ impl OrgService {
         tenant: &TenantContext,
         principal: &Principal,
         input: NewUnit,
+        checked: CheckedUnit,
         id: OrgId,
     ) -> Result<UnitRow, Error> {
-        let (address, problems) = self.check_address(input.address, false).await?;
-        let checked =
-            check_unit(Some(&input.name), Some(input.code.as_deref()), None, address, problems)?;
         let name = checked.name.unwrap_or_default();
         let code = checked.code.flatten();
-        self.ensure_root_cached(tenant).await?;
         let parent = OrgId::from_uuid(input.parent_id);
         let transaction = tenant.db().begin_write().await?;
         OrgTree::lock(&transaction, tenant.id()).await?;
@@ -337,9 +347,6 @@ impl OrgService {
         principal
             .require_write_at_unlocked(&transaction, &UNITS_WRITE, at(input.parent_id))
             .await?;
-        if input.unit_type == ROOT_TYPE {
-            return Err(Error::validation(vec![root_type_reserved()]));
-        }
         find_type(&transaction, &input.unit_type).await?;
         let approved =
             principal.require_at(&transaction, &UNITS_MANAGE, at(input.parent_id)).await.is_ok();
@@ -519,6 +526,8 @@ impl OrgService {
         id: Uuid,
         parent_id: Uuid,
     ) -> Result<UnitRow, Error> {
+        // Ngoài transaction: hỏi module tài khoản, không giữ khoá cây trong lúc đó.
+        let person = widening::person_behind(self.recheck.as_ref(), tenant, principal).await?;
         let transaction = tenant.db().begin_write().await?;
         OrgTree::lock(&transaction, tenant.id()).await?;
         let before = find(&transaction, id).await?;
@@ -527,7 +536,9 @@ impl OrgService {
         principal.require_write_at_unlocked(&transaction, &UNITS_WRITE, at(id)).await?;
         principal.require_write_at_unlocked(&transaction, &UNITS_WRITE, at(parent_id)).await?;
         let (unit, parent) = (OrgId::from_uuid(id), OrgId::from_uuid(parent_id));
-        widening::require_no_widening(&transaction, tenant, principal, unit, parent).await?;
+        for whose in [Some(principal), person.as_ref()].into_iter().flatten() {
+            widening::require_no_widening(&transaction, tenant, whose, unit, parent).await?;
+        }
         // Dời nhánh đổi giá trị kế thừa của cài đặt nới kiểm soát (`needs_step_up`, vd "người thứ hai duyệt"): chỉ khi
         // giá trị thật sự đổi thì dời cũng đòi phiên vừa xác nhận lại (API key không làm được), như đặt thẳng giá trị;
         // dời không chạm cài đặt nào như vậy thì key, agent vẫn dời được.
@@ -600,7 +611,8 @@ impl OrgService {
 }
 
 /// Tìm toàn văn trong danh sách nút: theo từ / đầu từ của tên và mã, xếp theo mức khớp, trang keyset.
-const UNIT_SEARCH: TextSearch<UnitRow> = TextSearch::new(UnitRow::SEARCH_TEXT, UnitRow::ID);
+pub(crate) const UNIT_SEARCH: TextSearch<UnitRow> =
+    TextSearch::new(UnitRow::SEARCH_TEXT, UnitRow::ID);
 
 /// Dạng tìm của một nút: tên và mã (người dùng hay gõ mã cửa hàng).
 fn unit_search_text(name: &str, code: Option<&str>) -> String {
@@ -628,6 +640,20 @@ where
     autoxide_kernel::db::Tenant: autoxide_kernel::db::AcceptedBy<H::Access>,
 {
     handle.find::<UnitRow>().filter(UnitRow::ID.eq(id)).one().await?.ok_or_else(|| not_found(id))
+}
+
+/// Nút `id` như `handle` thấy; ngoài phạm vi đọc thì báo như không có.
+pub(crate) async fn visible<H: Queries + Executor>(
+    handle: &H,
+    principal: &Principal,
+    id: Uuid,
+) -> Result<UnitRow, Error>
+where
+    autoxide_kernel::db::Tenant: autoxide_kernel::db::AcceptedBy<H::Access>,
+{
+    let row = find(handle, id).await?;
+    hidden(principal.require_at(handle, &UNITS_READ, at(id)).await, id)?;
+    Ok(row)
 }
 
 async fn find_type<H: Queries>(handle: &H, code: &str) -> Result<UnitTypeRow, Error>

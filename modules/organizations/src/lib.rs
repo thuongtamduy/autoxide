@@ -11,7 +11,9 @@ mod bench_seed;
 mod config;
 mod entity;
 mod events;
+mod export;
 mod figures;
+mod find;
 mod groups;
 mod http;
 mod http_groups;
@@ -26,6 +28,7 @@ mod tools_groups;
 mod tools_settings;
 mod tools_types;
 mod unit_resource;
+mod version;
 
 #[cfg(test)]
 mod tests;
@@ -110,6 +113,7 @@ impl Module for OrganizationsModule {
         // Giá trị của cài đặt đổi tên chuyển sang khoá mới (`settings_rename.rs`).
         .schedules([settings_rename::schedule()])
         .events(events::all())
+        .exporters([export::UNITS_EXPORT])
         .translation("vi", include_str!("../locales/vi.json"))
     }
 
@@ -132,6 +136,7 @@ impl Module for OrganizationsModule {
         // Kiểm địa chỉ của nút nếu app có module `address` (đăng ký trước `organizations`); không có thì nút không nhận
         // địa chỉ.
         service.addresses = context.optional::<dyn autoxide_address::api::AdministrativeUnits>()?;
+        service.recheck = Some(context.recheck());
         context.usage_counter(&service::UNITS_LIMIT, Arc::new(service::UnitCounter))?;
         context.job(autoxide_kernel::job::JobRegistration::new(
             settings_rename::MOVE_JOB,
@@ -146,6 +151,11 @@ impl Module for OrganizationsModule {
         context.contribute::<dyn autoxide_kernel::figures::FigureSource>(Arc::new(
             figures::PendingUnits,
         ))?;
+        context.contribute::<dyn autoxide_kernel::find::FinderSource>(Arc::new(find::Units))?;
+        context.export_handler(
+            &export::UNITS_EXPORT,
+            Arc::new(export::UnitsExport(service.clone())),
+        )?;
         // Lệnh sinh dữ liệu đo: chỉ có khi bật cargo feature `bench-seed`.
         #[cfg(feature = "bench-seed")]
         context.task(bench_seed::task(context.kernel()?, service.clone(), config.max_depth))?;

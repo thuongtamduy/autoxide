@@ -6887,10 +6887,10 @@ class Operations:
         body: UnitStatusRequest,
         idempotency_key: str | None = None,
     ) -> UnitResponse:
-        """`POST /api/v1/organizations/units/{id}/status`: Approve, suspend, archive or reactivate an organization unit.
+        """`POST /api/v1/organizations/units/{id}/status`: Approve, reject, suspend, archive or reactivate an organization unit.
 
-        Requires `organizations.units.manage` covering the unit. Allowed: `pending → active`,
-        `active ↔ suspended`, `active` or `suspended → archived`, `archived → active`. While a unit is
+        Requires `organizations.units.manage` covering the unit. Allowed: `pending → active` (approve),
+        `pending → archived` (reject; give the `reason`), `active ↔ suspended`, `active` or `suspended → archived`, `archived → active`. While a unit is
         not active, nothing can be written to it or to any unit below it. A unit is archived only once
         every child unit is archived (or moved away), and reactivated only under a parent that is not archived.
         """
@@ -6904,8 +6904,9 @@ class Operations:
         id: str,
         key: str,
         *,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
-    ) -> UnitSettingResponse | dict[str, Any]:
+    ) -> UnitSettingRecord | dict[str, Any]:
         """`DELETE /api/v1/organizations/units/{id}/settings/{key}`: Clear a setting of an organization unit, so it inherits again.
 
         Requires `organizations.settings.write` covering the unit; the unit must be active. Clearing a
@@ -6914,8 +6915,8 @@ class Operations:
         An AI agent's call waits for a person's approval (202, see `x-approval`).
         """
         return cast(
-            'UnitSettingResponse | dict[str, Any]',
-            self._call('delete', '/api/v1/organizations/units/{id}/settings/{key}', path_params={'id': id, 'key': key}, headers={'Idempotency-Key': idempotency_key}),
+            'UnitSettingRecord | dict[str, Any]',
+            self._call('delete', '/api/v1/organizations/units/{id}/settings/{key}', path_params={'id': id, 'key': key}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}),
         )
 
     def organizations_create_unit(
@@ -6970,6 +6971,7 @@ class Operations:
         self,
         id: str,
         *,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> dict[str, Any] | None:
         """`DELETE /api/v1/organizations/groups/{id}`: Delete a unit group.
@@ -6981,13 +6983,14 @@ class Operations:
         """
         return cast(
             'dict[str, Any] | None',
-            self._call('delete', '/api/v1/organizations/groups/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+            self._call('delete', '/api/v1/organizations/groups/{id}', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}),
         )
 
     def organizations_delete_unit_type(
         self,
         code: str,
         *,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> dict[str, Any] | None:
         """`DELETE /api/v1/organizations/unit-types/{code}`: Delete a unit type.
@@ -6998,7 +7001,7 @@ class Operations:
         """
         return cast(
             'dict[str, Any] | None',
-            self._call('delete', '/api/v1/organizations/unit-types/{code}', path_params={'code': code}, headers={'Idempotency-Key': idempotency_key}),
+            self._call('delete', '/api/v1/organizations/unit-types/{code}', path_params={'code': code}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}),
         )
 
     def organizations_get_unit(
@@ -7027,6 +7030,21 @@ class Operations:
             self._call('get', '/api/v1/organizations/groups/{id}', path_params={'id': id}),
         )
 
+    def organizations_get_unit_setting(
+        self,
+        id: str,
+        key: str,
+    ) -> UnitSettingRecord:
+        """`GET /api/v1/organizations/units/{id}/settings/{key}`: Get one setting in force at an organization unit.
+
+        Requires `organizations.units.read` covering the unit. Unlike the list, it is read without a cache and carries the
+        version of the value the unit sets itself, for a conditional change.
+        """
+        return cast(
+            'UnitSettingRecord',
+            self._call('get', '/api/v1/organizations/units/{id}/settings/{key}', path_params={'id': id, 'key': key}),
+        )
+
     def organizations_get_unit_settings(
         self,
         id: str,
@@ -7045,6 +7063,19 @@ class Operations:
         return cast(
             'Page_UnitSettingResponse',
             self._call('get', '/api/v1/organizations/units/{id}/settings', path_params={'id': id}, query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
+    def organizations_get_unit_type(
+        self,
+        code: str,
+    ) -> UnitTypeResponse:
+        """`GET /api/v1/organizations/unit-types/{code}`: Get a unit type.
+
+        Requires `organizations.units.read` (any scope).
+        """
+        return cast(
+            'UnitTypeResponse',
+            self._call('get', '/api/v1/organizations/unit-types/{code}', path_params={'code': code}),
         )
 
     def organizations_list_org_settings(
@@ -7208,16 +7239,17 @@ class Operations:
         key: str,
         *,
         body: SettingValueRequest,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
-    ) -> UnitSettingResponse:
+    ) -> UnitSettingRecord:
         """`PUT /api/v1/organizations/units/{id}/settings/{key}`: Set a setting of an organization unit.
 
         Requires `organizations.settings.write` covering the unit; the unit must be active. Units
         below it follow, unless they set their own value.
         """
         return cast(
-            'UnitSettingResponse',
-            self._call('put', '/api/v1/organizations/units/{id}/settings/{key}', path_params={'id': id, 'key': key}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+            'UnitSettingRecord',
+            self._call('put', '/api/v1/organizations/units/{id}/settings/{key}', path_params={'id': id, 'key': key}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def organizations_update_unit(
@@ -7261,6 +7293,7 @@ class Operations:
         code: str,
         *,
         body: UpdateUnitTypeRequest,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> UnitTypeResponse:
         """`PUT /api/v1/organizations/unit-types/{code}`: Rename a unit type or change its description.
@@ -7269,7 +7302,7 @@ class Operations:
         """
         return cast(
             'UnitTypeResponse',
-            self._call('put', '/api/v1/organizations/unit-types/{code}', path_params={'code': code}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+            self._call('put', '/api/v1/organizations/unit-types/{code}', path_params={'code': code}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def privacy_close_privacy_request(
@@ -7277,6 +7310,7 @@ class Operations:
         id: str,
         *,
         body: CloseRequest,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> RequestResponse | dict[str, Any]:
         """`POST /api/v1/privacy/requests/{id}/close`: Close a request as completed or rejected.
@@ -7291,7 +7325,7 @@ class Operations:
         """
         return cast(
             'RequestResponse | dict[str, Any]',
-            self._call('post', '/api/v1/privacy/requests/{id}/close', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+            self._call('post', '/api/v1/privacy/requests/{id}/close', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def privacy_confirm_privacy_request_contact(
@@ -7299,6 +7333,7 @@ class Operations:
         id: str,
         *,
         body: ConfirmContactRequest,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> RequestResponse | dict[str, Any]:
         """`POST /api/v1/privacy/requests/{id}/contact/confirm`: Confirm the email address left with a request, for its owner.
@@ -7311,7 +7346,7 @@ class Operations:
         """
         return cast(
             'RequestResponse | dict[str, Any]',
-            self._call('post', '/api/v1/privacy/requests/{id}/contact/confirm', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+            self._call('post', '/api/v1/privacy/requests/{id}/contact/confirm', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def privacy_confirm_request_contact(
@@ -7369,6 +7404,7 @@ class Operations:
         self,
         id: str,
         *,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> dict[str, Any] | None:
         """`DELETE /api/v1/privacy/dossiers/{id}`: Discard a draft dossier.
@@ -7379,7 +7415,7 @@ class Operations:
         """
         return cast(
             'dict[str, Any] | None',
-            self._call('delete', '/api/v1/privacy/dossiers/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+            self._call('delete', '/api/v1/privacy/dossiers/{id}', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}),
         )
 
     def privacy_erase_subject(
@@ -7458,6 +7494,7 @@ class Operations:
         id: str,
         *,
         body: ExtendRequest,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> RequestResponse:
         """`POST /api/v1/privacy/requests/{id}/extend`: Extend the deadline of a request, once.
@@ -7466,13 +7503,14 @@ class Operations:
         """
         return cast(
             'RequestResponse',
-            self._call('post', '/api/v1/privacy/requests/{id}/extend', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+            self._call('post', '/api/v1/privacy/requests/{id}/extend', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def privacy_finalize_dossier(
         self,
         id: str,
         *,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> DossierResponse | dict[str, Any]:
         """`POST /api/v1/privacy/dossiers/{id}/finalize`: Complete a draft dossier.
@@ -7483,7 +7521,7 @@ class Operations:
         """
         return cast(
             'DossierResponse | dict[str, Any]',
-            self._call('post', '/api/v1/privacy/dossiers/{id}/finalize', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+            self._call('post', '/api/v1/privacy/dossiers/{id}/finalize', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}),
         )
 
     def privacy_get_breach(
@@ -7664,6 +7702,7 @@ class Operations:
         id: str,
         *,
         body: LiftRequest,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> RequestResponse | dict[str, Any]:
         """`POST /api/v1/privacy/requests/{id}/lift`: Lift a completed restriction or objection.
@@ -7675,7 +7714,7 @@ class Operations:
         """
         return cast(
             'RequestResponse | dict[str, Any]',
-            self._call('post', '/api/v1/privacy/requests/{id}/lift', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+            self._call('post', '/api/v1/privacy/requests/{id}/lift', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def privacy_list_breaches(
@@ -7931,6 +7970,7 @@ class Operations:
         id: str,
         *,
         body: NoticeRequest,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> PurposeResponse | dict[str, Any]:
         """`POST /api/v1/privacy/purposes/{id}/notices`: Publish a new version of the notice of a purpose.
@@ -7943,7 +7983,7 @@ class Operations:
         """
         return cast(
             'PurposeResponse | dict[str, Any]',
-            self._call('post', '/api/v1/privacy/purposes/{id}/notices', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+            self._call('post', '/api/v1/privacy/purposes/{id}/notices', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def privacy_record_breach(
@@ -7985,6 +8025,7 @@ class Operations:
         id: str,
         *,
         body: DossierSubmissionRequest,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> DossierResponse | dict[str, Any]:
         """`POST /api/v1/privacy/dossiers/{id}/submission`: Record that a completed dossier was filed with the authority.
@@ -7995,7 +8036,7 @@ class Operations:
         """
         return cast(
             'DossierResponse | dict[str, Any]',
-            self._call('post', '/api/v1/privacy/dossiers/{id}/submission', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+            self._call('post', '/api/v1/privacy/dossiers/{id}/submission', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def privacy_record_privacy_request(
@@ -8254,6 +8295,7 @@ class Operations:
         id: str,
         *,
         body: UpdateDossierBody,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> DossierResponse:
         """`PATCH /api/v1/privacy/dossiers/{id}`: Edit a draft dossier.
@@ -8263,7 +8305,7 @@ class Operations:
         """
         return cast(
             'DossierResponse',
-            self._call('patch', '/api/v1/privacy/dossiers/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+            self._call('patch', '/api/v1/privacy/dossiers/{id}', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def privacy_update_privacy_request(
@@ -8271,6 +8313,7 @@ class Operations:
         id: str,
         *,
         body: UpdateRequestBody,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> RequestResponse:
         """`PATCH /api/v1/privacy/requests/{id}`: Assign a request, mark that third parties must act, or record the first answer.
@@ -8279,7 +8322,7 @@ class Operations:
         """
         return cast(
             'RequestResponse',
-            self._call('patch', '/api/v1/privacy/requests/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+            self._call('patch', '/api/v1/privacy/requests/{id}', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def privacy_update_purpose(
@@ -8287,6 +8330,7 @@ class Operations:
         id: str,
         *,
         body: UpdatePurposeRequest,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> PurposeResponse:
         """`PATCH /api/v1/privacy/purposes/{id}`: Rename, re-key, describe, or turn a purpose on or off.
@@ -8296,7 +8340,7 @@ class Operations:
         """
         return cast(
             'PurposeResponse',
-            self._call('patch', '/api/v1/privacy/purposes/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+            self._call('patch', '/api/v1/privacy/purposes/{id}', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def privacy_withdraw_consent_by_link(

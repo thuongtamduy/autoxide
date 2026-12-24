@@ -1,7 +1,8 @@
 //! Sổ đồng ý / rút đồng ý (Luật 91/2025/QH15 Điều 9, 10; Nghị định 356/2025/NĐ-CP Điều 6). Mục đích và thông báo ở
 //! `purposes.rs`; chủ thể không có tài khoản ở `subjects.rs`; trẻ em ở `children.rs`.
 //!
-//! Sổ đồng ý chỉ THÊM dòng (`privacy_consent`), không có lệnh sửa hay xoá dòng: lịch sử là bằng chứng. Trạng thái hiện
+//! Sổ đồng ý chỉ THÊM dòng (`privacy_consent`), không có lệnh sửa hay xoá dòng: lịch sử là bằng chứng (phần kèm có hạn
+//! sau khi người đó bị xoá: `consent_proof.rs`). Trạng thái hiện
 //! tại (`privacy_consent_state`) cập nhật trong CÙNG transaction, để hỏi "còn đồng ý không" bằng một lần đọc.
 //!
 //! Hai bên có thể trả lời cho một chủ thể: chính người đó (`granted`) và cha, mẹ, người giám hộ (`guardian_granted`).
@@ -238,12 +239,35 @@ impl PrivacyService {
         one_of(&mut problems, "channel", &input.channel, &STAFF_CHANNELS);
         check_recorded(&mut problems, &input);
         invalid(problems)?;
+        self.require_someone(tenant, subject_id).await?;
         let transaction = tenant.db().begin_write().await?;
         let state = self
             .append(&transaction, tenant, Recorder::Principal(principal), subject_id, input)
             .await?;
         transaction.commit().await?;
         Ok(state)
+    }
+
+    /// `subject_id` là chủ thể đã đăng ký, hay một tài khoản còn đó. Tài khoản đã xoá thì 404: ghi thêm cho ID ấy là lưu tên
+    /// và giấy tờ không có hạn (`consent_proof.rs` đã chạy xong lúc xoá). App không có module tài khoản thì không hỏi được.
+    /// Chỉ hỏi cho nhân sự: module khác hay ghi đồng ý ngay sau khi tạo tài khoản, bản sao đọc trễ sẽ báo nhầm.
+    async fn require_someone(&self, tenant: &TenantContext, subject_id: Uuid) -> Result<(), Error> {
+        const ACCOUNT: &str = "auth.user";
+        if !self.resources.knows(ACCOUNT) {
+            return Ok(());
+        }
+        let registered = tenant
+            .db()
+            .read_latest()
+            .find::<crate::entity::Subject>()
+            .filter(crate::entity::Subject::SUBJECT_ID.eq(subject_id))
+            .exists()
+            .await?;
+        let id = subject_id.to_string();
+        if registered || self.resources.resolve(tenant, ACCOUNT, &id).await?.is_some() {
+            return Ok(());
+        }
+        Err(crate::subjects::subject_not_found(subject_id))
     }
 
     /// Module khác ghi thay (`SubjectConsents::record_subject_consent` của kernel): kênh rộng hơn nhân sự (form web của
@@ -389,6 +413,7 @@ impl PrivacyService {
             party: input.party.as_str().to_owned(),
             guardian_relation,
             guardian_name,
+            proof_until: None,
         };
         transaction.insert(record.clone()).exec().await?;
         let kind = subject.as_ref().map_or(crate::subjects::USER, |subject| subject.kind.as_str());
@@ -581,6 +606,18 @@ fn own_or(principal: &Principal, user_id: Uuid) -> Result<(), Error> {
     if principal.user_id() == user_id { Ok(()) } else { staff(principal, &CONSENTS_READ) }
 }
 
+/// Bằng chứng kèm một dòng sổ, cho chính chủ thể đọc. Dòng do cha mẹ / người giám hộ trả lời thay thì bằng chứng nói cách
+/// nhận ra người đó (giấy tờ của họ): dữ liệu của người khác, không đưa ra.
+pub(crate) fn own_evidence(record: &Consent) -> Option<&str> {
+    record.evidence.as_deref().filter(|_| record.party != "guardian")
+}
+
+/// Trường của một dòng sổ đã bỏ khỏi bản cho chủ thể.
+pub(crate) fn left_out(record: &Consent) -> Vec<&'static str> {
+    let hidden = record.evidence.is_some() && own_evidence(record).is_none();
+    if hidden { vec!["evidence"] } else { Vec::new() }
+}
+
 /// Sổ đồng ý của chủ thể, cho bản xuất dữ liệu cá nhân.
 pub(crate) async fn export(tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
     let read = tenant.db().read();
@@ -606,6 +643,8 @@ pub(crate) async fn export(tenant: &TenantContext, user_id: Uuid) -> Result<Valu
                 "guardian_name": record.guardian_name,
                 "notice_version": record.notice_version,
                 "channel": record.channel,
+                "evidence": own_evidence(record),
+                "left_out": left_out(record),
                 "recorded_at": record.recorded_at,
             })
         })

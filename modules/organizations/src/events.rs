@@ -18,7 +18,8 @@ pub(crate) const UNIT_MOVED: EventInfo = EventInfo::of::<UnitMoved>(
 )
 .about_unit();
 pub(crate) const UNIT_STATUS_CHANGED: EventInfo = EventInfo::of::<UnitStatusChanged>(
-    "An organization unit was approved, suspended, archived or reactivated.",
+    "An organization unit was approved, rejected (`before.status` `pending`, `after.status` `archived`), suspended, \
+     archived or reactivated.",
 )
 .about_unit();
 pub(crate) const SETTING_CHANGED: EventInfo = EventInfo::of::<SettingChanged>(

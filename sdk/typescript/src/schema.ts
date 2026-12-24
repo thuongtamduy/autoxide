@@ -926,11 +926,18 @@ export type ConnectionWebhook = {
   url?: string | null;
 };
 
-/** One entry of the consent history. Entries are never changed or removed. */
+/**
+ * One entry of the consent history. Entries are never removed, nor changed while the person's data is kept: once it is
+ * erased, `guardian_name` and `evidence` are cleared after the period of `consents` in `GET /api/v1/privacy/rules` (for a
+ * withdrawal, at once).
+ */
 export type ConsentRecordResponse = {
   /** Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail). */
   channel: string;
-  /** Proof attached by staff (a document number, a call recording id). */
+  /**
+   * Proof attached by staff (a document number, a call recording id). `null` for `party: guardian` in what the
+   * person themselves reads (their own history, their data export): it is about how someone else was identified.
+   */
   evidence?: string | null;
   /** `true`: consent given; `false`: refused or withdrawn. */
   granted: boolean;
@@ -947,7 +954,7 @@ export type ConsentRecordResponse = {
   party: string;
   purpose_id: string;
   recorded_at: string;
-  /** Who recorded it: the person, or a staff member on their behalf. */
+  /** Who recorded it: the person, or a staff member on their behalf (`null` in what the person themselves reads). */
   recorded_by?: string | null;
   user_id: string;
 };
@@ -968,6 +975,17 @@ export type ConsentRequest = {
    * (`notice.version` of the purpose), otherwise `privacy.notice_outdated`.
    */
   notice_version: number;
+};
+
+/** How long the proof kept with a person's consents stays once their data is erased. */
+export type ConsentRule = {
+  /** The legal basis (Vietnamese citation). */
+  basis: string;
+  /**
+   * Years, from the erasure, the name of the parent or guardian who consented and the evidence recorded by staff are
+   * kept to prove the consent; then only the bare entry of the history stays.
+   */
+  proof_years_after_erasure: number;
 };
 
 /** A person's latest answer to a purpose, and whether it counts now. */
@@ -1062,6 +1080,11 @@ export type ControllerResponse = {
   updated_at: string;
   /** Who made the last change. */
   updated_by?: string | null;
+  /**
+   * Version of the profile (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`
+   * of the MCP tool `set_controller_profile`.
+   */
+  version: string;
 };
 
 /** A key to create. */
@@ -1930,6 +1953,11 @@ export type Data_ControllerResponse = {
     updated_at: string;
     /** Who made the last change. */
     updated_by?: string | null;
+    /**
+     * Version of the profile (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`
+     * of the MCP tool `set_controller_profile`.
+     */
+    version: string;
   };
 };
 
@@ -2166,6 +2194,11 @@ export type Data_DossierResponse = {
     content: Record<string, unknown>;
     created_at: string;
     created_by?: string | null;
+    /**
+     * Changes with every edit of this record (not `version`, the number of the dossier version): the `ETag` of the REST
+     * responses. Send it back as `version` of the MCP tools that change, complete or delete it.
+     */
+    etag: string;
     finalized_at?: string | null;
     id: string;
     kind: string;
@@ -2455,6 +2488,11 @@ export type Data_GroupResponse = {
     member_count: number;
     name: string;
     updated_at: string;
+    /**
+     * Version of the group (it changes with every edit, its units included): the `ETag` of the REST responses. Send it
+     * back as `version` of the MCP tools that change or delete the group.
+     */
+    version: string;
   };
 };
 
@@ -3434,6 +3472,11 @@ export type Data_PurposeResponse = {
     consent_from_version: number;
     created_at: string;
     description: string;
+    /**
+     * Changes with every edit of the purpose or its notice (not the notice version): the `ETag` of the REST responses.
+     * Send it back as `version` of the MCP tools `update_purpose` and `publish_purpose_notice`.
+     */
+    etag: string;
     id: string;
     /**
      * The notice in use was published by a tenant that was merged into this one: publish your own notice version
@@ -3566,6 +3609,10 @@ export type Data_RelocationPlan = {
 export type Data_RequestResponse = {
   /** A data subject request and its legal deadlines. */
   data: {
+    /**
+     * The staff member handling it. Like every other staff id here, always `null` on your own requests
+     * (`/api/v1/privacy/me/requests`).
+     */
     assignee_id?: string | null;
     /**
      * `self` when the subject sent it signed in, `link` when sent through a request link without an account;
@@ -3647,6 +3694,11 @@ export type Data_RequestResponse = {
     updated_at: string;
     /** The data subject. */
     user_id: string;
+    /**
+     * Version of the request (it changes with every edit): the `ETag` of the REST responses for staff. Send it back as
+     * `version` of the MCP tools that change the request.
+     */
+    version: string;
   };
 };
 
@@ -3878,7 +3930,10 @@ export type Data_SubjectExport = {
      * (`skip_modules`).
      */
     modules?: Record<string, unknown> | null;
-    /** The requests they made about their data, oldest first. */
+    /**
+     * The requests they made about their data, oldest first. Each lists in `left_out` what it does not show because it is
+     * about somebody else (an address another person left, how a guardian was identified).
+     */
     requests: Record<string, unknown>[];
     /**
      * The subject asked for. `consents` and `requests` also cover another registration of the same person, left by a
@@ -4407,12 +4462,17 @@ export type Data_UnitResponse = {
     /** Code of the unit type (see `GET /api/v1/organizations/unit-types`); `tenant` for the root. */
     unit_type: string;
     updated_at: string;
+    /**
+     * Version of the unit (it changes with every edit): the `ETag` of the REST responses. Send it back as `version` of
+     * the MCP tool `update_unit`.
+     */
+    version: string;
   };
 };
 
 /** Envelope of a single result. */
-export type Data_UnitSettingResponse = {
-  /** The value of a setting at a unit. */
+export type Data_UnitSettingRecord = {
+  /** The value of one setting at a unit, with the version of the unit's own value. */
   data: {
     /** `true` when the value comes from a unit above or the default, not from this unit. */
     inherited: boolean;
@@ -4422,6 +4482,11 @@ export type Data_UnitSettingResponse = {
     source_unit_id?: string | null;
     /** The value in force; `null` when nothing sets it and it has no default. */
     value?: unknown;
+    /**
+     * Version of the value this unit sets itself: the `ETag` of the REST responses. Send it back as `version` of the
+     * MCP tools that set or clear the setting; `null` while the unit inherits.
+     */
+    version?: string | null;
   };
 };
 
@@ -4434,6 +4499,11 @@ export type Data_UnitTypeResponse = {
     description: string;
     name: string;
     updated_at: string;
+    /**
+     * Version of the unit type (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`
+     * of the MCP tools that change or delete the type.
+     */
+    version: string;
   };
 };
 
@@ -4991,6 +5061,11 @@ export type DossierResponse = {
   content: Record<string, unknown>;
   created_at: string;
   created_by?: string | null;
+  /**
+   * Changes with every edit of this record (not `version`, the number of the dossier version): the `ETag` of the REST
+   * responses. Send it back as `version` of the MCP tools that change, complete or delete it.
+   */
+  etag: string;
   finalized_at?: string | null;
   id: string;
   kind: string;
@@ -5502,6 +5577,11 @@ export type GroupResponse = {
   member_count: number;
   name: string;
   updated_at: string;
+  /**
+   * Version of the group (it changes with every edit, its units included): the `ETag` of the REST responses. Send it
+   * back as `version` of the MCP tools that change or delete the group.
+   */
+  version: string;
 };
 
 /** A parent or guardian answering on behalf of a child. */
@@ -7696,7 +7776,10 @@ export type Page_ConsentRecordResponse = {
   data: {
     /** Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail). */
     channel: string;
-    /** Proof attached by staff (a document number, a call recording id). */
+    /**
+     * Proof attached by staff (a document number, a call recording id). `null` for `party: guardian` in what the
+     * person themselves reads (their own history, their data export): it is about how someone else was identified.
+     */
     evidence?: string | null;
     /** `true`: consent given; `false`: refused or withdrawn. */
     granted: boolean;
@@ -7713,7 +7796,7 @@ export type Page_ConsentRecordResponse = {
     party: string;
     purpose_id: string;
     recorded_at: string;
-    /** Who recorded it: the person, or a staff member on their behalf. */
+    /** Who recorded it: the person, or a staff member on their behalf (`null` in what the person themselves reads). */
     recorded_by?: string | null;
     user_id: string;
   }[];
@@ -7873,6 +7956,11 @@ export type Page_DossierResponse = {
     content: Record<string, unknown>;
     created_at: string;
     created_by?: string | null;
+    /**
+     * Changes with every edit of this record (not `version`, the number of the dossier version): the `ETag` of the REST
+     * responses. Send it back as `version` of the MCP tools that change, complete or delete it.
+     */
+    etag: string;
     finalized_at?: string | null;
     id: string;
     kind: string;
@@ -8155,6 +8243,11 @@ export type Page_GroupResponse = {
     member_count: number;
     name: string;
     updated_at: string;
+    /**
+     * Version of the group (it changes with every edit, its units included): the `ETag` of the REST responses. Send it
+     * back as `version` of the MCP tools that change or delete the group.
+     */
+    version: string;
   }[];
   pagination: Pagination;
 };
@@ -9005,6 +9098,11 @@ export type Page_PurposeResponse = {
     consent_from_version: number;
     created_at: string;
     description: string;
+    /**
+     * Changes with every edit of the purpose or its notice (not the notice version): the `ETag` of the REST responses.
+     * Send it back as `version` of the MCP tools `update_purpose` and `publish_purpose_notice`.
+     */
+    etag: string;
     id: string;
     /**
      * The notice in use was published by a tenant that was merged into this one: publish your own notice version
@@ -9042,6 +9140,10 @@ export type Page_RecordType = {
 export type Page_RequestResponse = {
   /** The items of this page, in the requested order. */
   data: {
+    /**
+     * The staff member handling it. Like every other staff id here, always `null` on your own requests
+     * (`/api/v1/privacy/me/requests`).
+     */
     assignee_id?: string | null;
     /**
      * `self` when the subject sent it signed in, `link` when sent through a request link without an account;
@@ -9123,6 +9225,11 @@ export type Page_RequestResponse = {
     updated_at: string;
     /** The data subject. */
     user_id: string;
+    /**
+     * Version of the request (it changes with every edit): the `ETag` of the REST responses for staff. Send it back as
+     * `version` of the MCP tools that change the request.
+     */
+    version: string;
   }[];
   pagination: Pagination;
 };
@@ -9187,6 +9294,7 @@ export type Page_RuleVersion = {
     breach: BreachRule;
     /** Who must consent for a child. */
     children: ChildrenRule;
+    consents: ConsentRule;
     /** What each dossier kind (`processing_activities`, `processing_impact`, `transfer_impact`) must contain. */
     dossiers: {
       [key: string]: DossierRule;
@@ -9814,6 +9922,11 @@ export type Page_UnitResponse = {
     /** Code of the unit type (see `GET /api/v1/organizations/unit-types`); `tenant` for the root. */
     unit_type: string;
     updated_at: string;
+    /**
+     * Version of the unit (it changes with every edit): the `ETag` of the REST responses. Send it back as `version` of
+     * the MCP tool `update_unit`.
+     */
+    version: string;
   }[];
   pagination: Pagination;
 };
@@ -9843,6 +9956,11 @@ export type Page_UnitTypeResponse = {
     description: string;
     name: string;
     updated_at: string;
+    /**
+     * Version of the unit type (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`
+     * of the MCP tools that change or delete the type.
+     */
+    version: string;
   }[];
   pagination: Pagination;
 };
@@ -10409,6 +10527,11 @@ export type PurposeResponse = {
   consent_from_version: number;
   created_at: string;
   description: string;
+  /**
+   * Changes with every edit of the purpose or its notice (not the notice version): the `ETag` of the REST responses.
+   * Send it back as `version` of the MCP tools `update_purpose` and `publish_purpose_notice`.
+   */
+  etag: string;
   id: string;
   /**
    * The notice in use was published by a tenant that was merged into this one: publish your own notice version
@@ -10796,6 +10919,10 @@ export type RequestOriginResponse = {
 
 /** A data subject request and its legal deadlines. */
 export type RequestResponse = {
+  /**
+   * The staff member handling it. Like every other staff id here, always `null` on your own requests
+   * (`/api/v1/privacy/me/requests`).
+   */
   assignee_id?: string | null;
   /**
    * `self` when the subject sent it signed in, `link` when sent through a request link without an account;
@@ -10877,6 +11004,11 @@ export type RequestResponse = {
   updated_at: string;
   /** The data subject. */
   user_id: string;
+  /**
+   * Version of the request (it changes with every edit): the `ETag` of the REST responses for staff. Send it back as
+   * `version` of the MCP tools that change the request.
+   */
+  version: string;
 };
 
 /** The deadlines of one kind of data subject request. */
@@ -11115,6 +11247,7 @@ export type RuleVersion = {
   breach: BreachRule;
   /** Who must consent for a child. */
   children: ChildrenRule;
+  consents: ConsentRule;
   /** What each dossier kind (`processing_activities`, `processing_impact`, `transfer_impact`) must contain. */
   dossiers: {
     [key: string]: DossierRule;
@@ -11612,7 +11745,10 @@ export type SubjectExport = {
    * (`skip_modules`).
    */
   modules?: Record<string, unknown> | null;
-  /** The requests they made about their data, oldest first. */
+  /**
+   * The requests they made about their data, oldest first. Each lists in `left_out` what it does not show because it is
+   * about somebody else (an address another person left, how a guardian was identified).
+   */
   requests: Record<string, unknown>[];
   /**
    * The subject asked for. `consents` and `requests` also cover another registration of the same person, left by a
@@ -12426,6 +12562,28 @@ export type UnitResponse = {
   /** Code of the unit type (see `GET /api/v1/organizations/unit-types`); `tenant` for the root. */
   unit_type: string;
   updated_at: string;
+  /**
+   * Version of the unit (it changes with every edit): the `ETag` of the REST responses. Send it back as `version` of
+   * the MCP tool `update_unit`.
+   */
+  version: string;
+};
+
+/** The value of one setting at a unit, with the version of the unit's own value. */
+export type UnitSettingRecord = {
+  /** `true` when the value comes from a unit above or the default, not from this unit. */
+  inherited: boolean;
+  /** Key of the setting. */
+  key: string;
+  /** The unit that set this value (this unit or one above it); `null`: the default. */
+  source_unit_id?: string | null;
+  /** The value in force; `null` when nothing sets it and it has no default. */
+  value?: unknown;
+  /**
+   * Version of the value this unit sets itself: the `ETag` of the REST responses. Send it back as `version` of the
+   * MCP tools that set or clear the setting; `null` while the unit inherits.
+   */
+  version?: string | null;
 };
 
 /** The value of a setting at a unit. */
@@ -12457,6 +12615,11 @@ export type UnitTypeResponse = {
   description: string;
   name: string;
   updated_at: string;
+  /**
+   * Version of the unit type (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`
+   * of the MCP tools that change or delete the type.
+   */
+  version: string;
 };
 
 /** Changes to an open breach record; omitted fields stay as they are. */
@@ -18552,7 +18715,7 @@ export interface paths {
     };
     /** Delete a unit group. */
     delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         202: Record<string, unknown>;
         204: void;
@@ -18560,7 +18723,9 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        412: Problem;
         422: Problem;
+        428: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -18656,15 +18821,28 @@ export interface paths {
     };
   };
   "/api/v1/organizations/unit-types/{code}": {
+    /** Get a unit type. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { code: string }; };
+      responses: {
+        200: Data_UnitTypeResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
     /** Rename a unit type or change its description. */
     put: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { code: string }; };
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { code: string }; };
       requestBody: UpdateUnitTypeRequest;
       responses: {
         200: Data_UnitTypeResponse;
         401: Problem;
         403: Problem;
         404: Problem;
+        412: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -18672,7 +18850,7 @@ export interface paths {
     };
     /** Delete a unit type. */
     delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { code: string }; };
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { code: string }; };
       responses: {
         202: Record<string, unknown>;
         204: void;
@@ -18680,7 +18858,9 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        412: Problem;
         422: Problem;
+        428: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -18794,15 +18974,28 @@ export interface paths {
     };
   };
   "/api/v1/organizations/units/{id}/settings/{key}": {
-    /** Set a setting of an organization unit. */
-    put: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string; key: string }; };
-      requestBody: SettingValueRequest;
+    /** Get one setting in force at an organization unit. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string; key: string }; };
       responses: {
-        200: Data_UnitSettingResponse;
+        200: Data_UnitSettingRecord;
         401: Problem;
         403: Problem;
         404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Set a setting of an organization unit. */
+    put: {
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string; key: string }; };
+      requestBody: SettingValueRequest;
+      responses: {
+        200: Data_UnitSettingRecord;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        412: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -18810,15 +19003,17 @@ export interface paths {
     };
     /** Clear a setting of an organization unit, so it inherits again. */
     delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string; key: string }; };
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string; key: string }; };
       responses: {
-        200: Data_UnitSettingResponse;
+        200: Data_UnitSettingRecord;
         202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
         409: Problem;
+        412: Problem;
         422: Problem;
+        428: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -18826,7 +19021,7 @@ export interface paths {
     };
   };
   "/api/v1/organizations/units/{id}/status": {
-    /** Approve, suspend, archive or reactivate an organization unit. */
+    /** Approve, reject, suspend, archive or reactivate an organization unit. */
     post: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
       requestBody: UnitStatusRequest;
@@ -18985,7 +19180,7 @@ export interface paths {
     };
     /** Edit a draft dossier. */
     patch: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: UpdateDossierBody;
       responses: {
         200: Data_DossierResponse;
@@ -18993,6 +19188,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        412: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -19000,7 +19196,7 @@ export interface paths {
     };
     /** Discard a draft dossier. */
     delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         202: Record<string, unknown>;
         204: void;
@@ -19008,7 +19204,9 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        412: Problem;
         422: Problem;
+        428: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -19032,7 +19230,7 @@ export interface paths {
   "/api/v1/privacy/dossiers/{id}/finalize": {
     /** Complete a draft dossier. */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
       responses: {
         200: Data_DossierResponse;
         202: Record<string, unknown>;
@@ -19040,7 +19238,9 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        412: Problem;
         422: Problem;
+        428: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -19065,7 +19265,7 @@ export interface paths {
   "/api/v1/privacy/dossiers/{id}/submission": {
     /** Record that a completed dossier was filed with the authority. */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
       requestBody: DossierSubmissionRequest;
       responses: {
         200: Data_DossierResponse;
@@ -19074,7 +19274,9 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        412: Problem;
         422: Problem;
+        428: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -19244,7 +19446,7 @@ export interface paths {
     };
     /** Rename, re-key, describe, or turn a purpose on or off. */
     patch: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: UpdatePurposeRequest;
       responses: {
         200: Data_PurposeResponse;
@@ -19252,6 +19454,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        412: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -19274,7 +19477,7 @@ export interface paths {
     };
     /** Publish a new version of the notice of a purpose. */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
       requestBody: NoticeRequest;
       responses: {
         201: Data_PurposeResponse;
@@ -19283,7 +19486,9 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        412: Problem;
         422: Problem;
+        428: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -19363,7 +19568,7 @@ export interface paths {
     };
     /** Assign a request, mark that third parties must act, or record the first answer. */
     patch: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: UpdateRequestBody;
       responses: {
         200: Data_RequestResponse;
@@ -19371,6 +19576,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        412: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -19380,7 +19586,7 @@ export interface paths {
   "/api/v1/privacy/requests/{id}/close": {
     /** Close a request as completed or rejected. */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
       requestBody: CloseRequest;
       responses: {
         200: Data_RequestResponse;
@@ -19389,7 +19595,9 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        412: Problem;
         422: Problem;
+        428: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -19399,7 +19607,7 @@ export interface paths {
   "/api/v1/privacy/requests/{id}/contact/confirm": {
     /** Confirm the email address left with a request, for its owner. */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
       requestBody: ConfirmContactRequest;
       responses: {
         200: Data_RequestResponse;
@@ -19408,7 +19616,9 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        412: Problem;
         422: Problem;
+        428: Problem;
         429: Problem;
         503: Problem;
         default: Problem;
@@ -19436,7 +19646,7 @@ export interface paths {
   "/api/v1/privacy/requests/{id}/extend": {
     /** Extend the deadline of a request, once. */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
       requestBody: ExtendRequest;
       responses: {
         200: Data_RequestResponse;
@@ -19444,6 +19654,7 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        412: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -19453,7 +19664,7 @@ export interface paths {
   "/api/v1/privacy/requests/{id}/lift": {
     /** Lift a completed restriction or objection. */
     post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
       requestBody: LiftRequest;
       responses: {
         200: Data_RequestResponse;
@@ -19462,7 +19673,9 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        412: Problem;
         422: Problem;
+        428: Problem;
         429: Problem;
         503: Problem;
         default: Problem;

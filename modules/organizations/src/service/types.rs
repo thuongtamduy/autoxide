@@ -2,7 +2,7 @@
 //! Module con của `service` nên dùng được hàm và trường riêng tư của nó.
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::db::{Queries, TenantKey, is_unique_violation};
+use autoxide_kernel::db::{Queries, TenantKey, TenantTx, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::pagination::{Page, PageRequest};
@@ -16,6 +16,7 @@ use super::{
 use crate::entity::UnitType;
 use crate::events::{self, UnitTypeSnapshot};
 use crate::permissions::{TYPES_MANAGE, UNITS_READ};
+use crate::version;
 
 const TYPE_NAME_MAX: usize = 100;
 const DESCRIPTION_MAX: usize = 1000;
@@ -46,6 +47,18 @@ impl OrgService {
                 page,
             )
             .await
+    }
+
+    /// Loại nút `code` của khách. Cần `organizations.units.read` ở bất kỳ độ sâu nào.
+    pub(crate) async fn get_type(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        code: &str,
+    ) -> Result<UnitTypeRow, Error> {
+        principal.may_attempt(&UNITS_READ)?;
+        self.ensure_root_cached(tenant).await?;
+        find_type(&tenant.db().read(), code).await
     }
 
     pub(crate) async fn create_type(
@@ -88,6 +101,7 @@ impl OrgService {
         Ok(row)
     }
 
+    /// Đổi tên / mô tả. `expected`: `updated_at` người gọi đã đọc (`If-Match`).
     pub(crate) async fn update_type(
         &self,
         tenant: &TenantContext,
@@ -95,12 +109,14 @@ impl OrgService {
         code: &str,
         name: Option<String>,
         description: Option<String>,
+        expected: Option<Timestamp>,
     ) -> Result<UnitTypeRow, Error> {
         principal.require(&TYPES_MANAGE)?;
         let (name, description) = check_type(None, name.as_deref(), description.as_deref())?;
         self.ensure_root_cached(tenant).await?;
         let transaction = tenant.db().begin_write().await?;
-        let before = find_type(&transaction, code).await?;
+        let before = lock_type(&transaction, code).await?;
+        version::require(before.updated_at, expected)?;
         let mut update = transaction
             .update::<UnitType>()
             .set(UnitType::UPDATED_AT, Timestamp::now())
@@ -127,12 +143,13 @@ impl OrgService {
         Ok(after)
     }
 
-    /// Xoá loại nút `code`; loại đang dùng → 409 `organizations.unit_type_in_use`.
+    /// Xoá loại nút `code`; loại đang dùng → 409 `organizations.unit_type_in_use`. `expected`: như `update_type`.
     pub(crate) async fn delete_type(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         code: &str,
+        expected: Option<Timestamp>,
     ) -> Result<(), Error> {
         principal.require(&TYPES_MANAGE)?;
         if code == ROOT_TYPE {
@@ -147,7 +164,8 @@ impl OrgService {
         self.ensure_root_cached(tenant).await?;
         let transaction = tenant.db().begin_write().await?;
         OrgTree::lock(&transaction, tenant.id()).await?;
-        let before = find_type(&transaction, code).await?;
+        let before = lock_type(&transaction, code).await?;
+        version::require(before.updated_at, expected)?;
         let used = transaction
             .find::<UnitRow>()
             .filter(UnitRow::UNIT_TYPE.eq(code.to_owned()))
@@ -175,6 +193,17 @@ impl OrgService {
         transaction.commit().await?;
         Ok(())
     }
+}
+
+/// Loại nút `code`, dòng đã khoá tới hết transaction (kiểm phiên bản rồi mới ghi hay xoá).
+async fn lock_type(transaction: &TenantTx, code: &str) -> Result<UnitTypeRow, Error> {
+    transaction
+        .find::<UnitType>()
+        .filter(UnitType::CODE.eq(code.to_owned()))
+        .for_update()
+        .one()
+        .await?
+        .ok_or_else(|| type_not_found(code))
 }
 
 fn type_taken(code: &str) -> Error {

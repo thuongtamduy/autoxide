@@ -77,6 +77,10 @@ pub(crate) struct ControllerResponse {
     pub updated_by: Option<Uuid>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+    /// Version of the profile (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`
+    /// of the MCP tool `set_controller_profile`.
+    #[schema(example = "1796112000000000")]
+    pub version: String,
 }
 
 impl From<Controller> for ControllerResponse {
@@ -93,6 +97,7 @@ impl From<Controller> for ControllerResponse {
             updated_by: controller.updated_by,
             created_at: controller.created_at,
             updated_at: controller.updated_at,
+            version: crate::version::text(controller.updated_at),
         }
     }
 }
