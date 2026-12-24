@@ -392,8 +392,9 @@ class AppliedGuardrailsResponse(TypedDict):
 class ApprovalDetails(TypedDict):
     """What the command would do, for the person who decides."""
 
-    #: `@path` when the summary had to cut the path, every query parameter, then every body field, complete (never
-    #: cut).
+    #: `@path` when the summary had to cut or mask the path, `@if_match` (the `ETag` of the version of the record the
+    #: approval is for) when the endpoint takes `If-Match`, every query parameter, then every body field, complete
+    #: (never cut).
     fields: list[ApprovalField]
 
 
@@ -404,7 +405,8 @@ class ApprovalField(TypedDict):
     #: may see, read when shown (never stored). Absent when there are none.
     labels: NotRequired[dict[str, str]]
 
-    #: `@path`, a query parameter (`?force`), or a body field (`cc`).
+    #: `@path`, `@if_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that
+    #: starts with `@`, `?` or `body.`, so it never passes for one of the others).
     name: str
 
     #: The value as JSON (a text in quotes); invisible and direction-changing characters as `\uXXXX`. A secret reads
@@ -435,7 +437,7 @@ class ApprovalRequest(TypedDict):
     #: Any of these permissions may approve it.
     permissions: list[str]
 
-    #: Why it was rejected.
+    #: Why it was rejected; `null` again 30 days after the request expired.
     reason: NotRequired[str | None]
 
     #: The module's record the request is about (e.g. the id of the role activation), with `kind`.
@@ -444,10 +446,12 @@ class ApprovalRequest(TypedDict):
     #: The user whose agent key asked.
     requested_by: str
 
-    #: `pending`, `approved`, `rejected`, `expired` or `used` (approved, then run).
+    #: `pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when
+    #: it did).
     status: str
 
-    #: The command, e.g. `DELETE /api/v1/auth/roles/0190…`, or what a module asks.
+    #: The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;
+    #: the full path is in `details`), or what a module asks.
     summary: str
 
     #: Where to look at it and decide.

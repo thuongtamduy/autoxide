@@ -173,13 +173,39 @@ pub(super) async fn show_details(
     Ok(())
 }
 
+/// The pending requests the caller can decide right now: [`may_decide`], and reaching as far as who asked
+/// ([`covers_requester`]) — a branch manager's inbox does not show (or count) what another branch asks.
 pub(super) async fn decidable(
+    state: &ApprovalsState,
     tenant: &TenantContext,
     principal: &Principal,
 ) -> Result<Vec<ApprovalView>, Error> {
-    Ok(list_for(tenant, principal, Some("pending"))
-        .await?
-        .into_iter()
-        .filter(|approval| may_decide(principal, approval))
-        .collect())
+    let mut found = list_for(tenant, principal, Some("pending")).await?;
+    found.retain(|approval| may_decide(principal, approval));
+    // Người có mọi quyền phủ mọi agent: khỏi đọc phạm vi.
+    if found.is_empty() || principal.has_all_permissions() {
+        return Ok(found);
+    }
+    let requesters = requesters_of(tenant, found.iter().map(|approval| approval.id)).await?;
+    // Một agent lặp nhiều lệnh thì cùng phạm vi, cùng permission: mỗi cặp chỉ xét một lần.
+    let mut judged: std::collections::HashMap<(Option<String>, Vec<String>), bool> =
+        std::collections::HashMap::new();
+    let mut mine = Vec::with_capacity(found.len());
+    for approval in found {
+        let requester = requesters.get(&approval.id).cloned().flatten();
+        let key = (requester, approval.permissions.clone());
+        let covers = match judged.get(&key) {
+            Some(covers) => *covers,
+            None => {
+                let covers =
+                    covers_requester(state, tenant, principal, &approval, key.0.as_deref()).await?;
+                judged.insert(key, covers);
+                covers
+            }
+        };
+        if covers {
+            mine.push(approval);
+        }
+    }
+    Ok(mine)
 }

@@ -71,7 +71,10 @@ pub use moved_links::LinkTenants;
 pub use org_tree::{OrgTree, root_of};
 pub use relocate::{CombineRow, OnSplit, Relocation};
 pub use request_domain::RequestDomain;
-pub use settings::{SettingValue, SiteLinks, TenantSetting, TenantSettings, parsed_setting};
+pub use settings::{
+    ProposedSetting, SettingChanged, SettingGuard, SettingValue, SiteLinks, TenantSetting,
+    TenantSettings, parsed_setting,
+};
 
 // Phần thử nghiệm (mở ra ngoài ở `crate::unstable::tenancy`) và nội bộ (`crate::host::tenancy`, chỉ binary dùng);
 // ở đây chỉ những tên mã trong kernel gọi `tenancy::X`.

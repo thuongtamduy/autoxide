@@ -97,7 +97,8 @@ Create / use / revoke / rate limits: [`guides/api-keys.md`](guides/api-keys.md).
   `auth.api_keys.approve` calls `POST /all-api-keys/{id}/approve`; a key cannot approve.
 - `kind` `human` (default) / `service` / `agent`. An `x-approval: agent` endpoint answers an agent key 202 with an
   approval request ([flow](guides/mcp.md#commands-that-wait-for-a-person)). One approval = one run, valid 24 hours,
-  that credential only (409 `kernel.approval_invalid`), never reaching further than the agent did when it asked. MCP
+  that credential only (409 `kernel.approval_invalid`), never reaching further than the agent did when it asked, and,
+  where the endpoint takes `If-Match`, for that version of the record (412 `kernel.approval_outdated`). MCP
   tools marked so answer 403 `approval_required`: call REST.
 
 ### AI agents and MCP

@@ -2,7 +2,7 @@
 //! for every "many modules plug in an implementation" concept - [`TenantSeed`](crate::tenancy::TenantSeed),
 //! `SandboxCopy` (experimental), [`SwitchHook`](crate::tenancy::SwitchHook),
 //! [`PersonalData`](crate::privacy::PersonalData), [`SubjectData`](crate::privacy::SubjectData),
-//! [`DataProcessors`](crate::privacy::DataProcessors), `WorkSource`, `FinderSource`, `ConnectionProbe`.
+//! [`DataProcessors`](crate::privacy::DataProcessors), [`SettingGuard`](crate::tenancy::SettingGuard), `WorkSource`, `FinderSource`, `ConnectionProbe`.
 
 // Cài đặt: `contribute::<T>` là hàm generic, `T` biết lúc biên dịch. `Arc<T>` được xem như `dyn Any` rồi thử ép
 // về từng `Arc<dyn Trait>` của kernel (`downcast_ref` so `TypeId`, sai kiểu trả `None` — không có gì không an
@@ -29,6 +29,11 @@ impl StartContext<'_> {
                     return Some($registry.register(module, Arc::clone(api)));
                 }
             )+};
+        }
+        // Hệ cài đặt do module `kernel` (chạy đầu tiên) công bố, không phải trường của `StartContext`.
+        if let Some(guard) = api.downcast_ref::<Arc<dyn crate::tenancy::SettingGuard>>() {
+            let settings = self.apis.require::<crate::tenancy::SettingSystem>(module);
+            return Some(settings.and_then(|system| system.register(module, guard.clone())));
         }
         route! {
             dyn crate::privacy::PersonalData => self.personal_data;

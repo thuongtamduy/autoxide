@@ -258,6 +258,8 @@ impl OrgService {
         // không quyết theo giá trị cũ khi một lần lưu đang dở.
         let system = self.setting_system()?;
         system.lock(&transaction, tenant).await?;
+        // Bộ kiểm của module khai cài đặt (đọc dữ liệu của khách), như cài đặt cấp khách.
+        system.check_org_guards(&transaction, tenant, org, key, checked.as_ref()).await?;
         if system.has_rules(key) {
             let stored = stored(&transaction, &self.catalog).await?;
             system

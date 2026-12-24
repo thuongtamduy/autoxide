@@ -549,8 +549,9 @@ What the command would do, for the person who decides.
 """
 type ApprovalDetails {
 	"""
-	`@path` when the summary had to cut the path, every query parameter, then every body field, complete (never
-	cut).
+	`@path` when the summary had to cut or mask the path, `@if_match` (the `ETag` of the version of the record the
+	approval is for) when the endpoint takes `If-Match`, every query parameter, then every body field, complete
+	(never cut).
 	"""
 	fields: [ApprovalField]
 }
@@ -565,7 +566,8 @@ type ApprovalField {
 	"""
 	labels: JSON
 	"""
-	`@path`, a query parameter (`?force`), or a body field (`cc`).
+	`@path`, `@if_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that
+	starts with `@`, `?` or `body.`, so it never passes for one of the others).
 	"""
 	name: String
 	"""
@@ -595,7 +597,7 @@ type ApprovalRequest {
 	"""
 	permissions: [String]
 	"""
-	Why it was rejected.
+	Why it was rejected; `null` again 30 days after the request expired.
 	"""
 	reason: String
 	"""
@@ -607,11 +609,13 @@ type ApprovalRequest {
 	"""
 	requested_by: ID
 	"""
-	`pending`, `approved`, `rejected`, `expired` or `used` (approved, then run).
+	`pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when
+	it did).
 	"""
 	status: String
 	"""
-	The command, e.g. `DELETE /api/v1/auth/roles/0190…`, or what a module asks.
+	The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;
+	the full path is in `details`), or what a module asks.
 	"""
 	summary: String
 	"""
@@ -13986,7 +13990,7 @@ type Query {
 	"""
 	kernel_count_work(
 		"""
-		The organization unit chosen; omitted: the whole tenant.
+		The organization unit chosen; omitted: every unit where you may work.
 		"""
 		org_id: ID,
 		"""
@@ -15144,14 +15148,14 @@ type Query {
 	
 	Any signed-in user. Work that modules compute from their data (comments waiting for approval,
 	new form submissions, entries waiting for a review…) from the sources you have permission for
-	at `org_id`, most urgent first. Work disappears when the record is handled; there is no "done"
+	at `org_id` (omitted: in every unit you may work in), most urgent first. Work disappears when the record is handled; there is no "done"
 	to set. A source that is slow or failing is skipped and named in `incomplete`.
 	
 	REST: `GET /api/v1/kernel/work`.
 	"""
 	kernel_list_work(
 		"""
-		The organization unit chosen; omitted: the whole tenant.
+		The organization unit chosen; omitted: every unit where you may work.
 		"""
 		org_id: ID,
 		"""

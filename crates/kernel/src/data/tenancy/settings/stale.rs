@@ -86,7 +86,7 @@ impl StaleTenantSettings {
                     .filter(SettingRow::NAME.eq(setting.name.clone()))
                     .exec()
                     .await?;
-                let event = SettingChanged { name: setting.name.clone(), set: false };
+                let event = SettingChanged::pruned(&setting.name, setting.secret);
                 self.service
                     .outbox
                     .record(

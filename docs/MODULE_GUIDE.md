@@ -80,7 +80,7 @@ impl Module for NotesModule {
 - **Kernel handles**: `context.kernel::<H>()` — `Outbox`, `JobQueue`, `SyncLog`, `EntitlementsHandle`, `Trash`,
   `ControlPlane`, `DatabaseRegistry`, `unstable::privacy::PersonalDataExport`… (types that implement `KernelHandle`).
 - **Kernel extension points**: `context.contribute::<dyn Trait>(Arc::new(…))?` for `TenantSeed`, `SandboxCopy`,
-  `SwitchHook`, `RelocationCheck`, `PersonalData`, `SubjectData`, `DataProcessors`, `WorkSource`, `FinderSource`, `ConnectionProbe`. Always name the
+  `SwitchHook`, `RelocationCheck`, `PersonalData`, `SubjectData`, `DataProcessors`, `SettingGuard`, `WorkSource`, `FinderSource`, `ConnectionProbe`. Always name the
   trait: without `::<dyn Trait>` the concrete type is contributed, nobody reads it, and start fails.
 - The contract grows only by new `Manifest` and `StartContext` functions; a module written for an older release keeps
   compiling.
@@ -162,6 +162,36 @@ module code is the same either way. Classify every table:
 - **Settings per tenant**: `Manifest::tenant_settings` (`<module>.<key>`), read with
   `context.require::<dyn TenantSettings>()`; partner accounts go in `CONNECTION_GROUP`, stored encrypted
   ([provider adapters](guides/provider-adapters.md)).
+- **Check a new setting value against the tenant's data** ("the default section must exist"): contribute a
+  `tenancy::SettingGuard` for settings your module declares, per tenant or per unit. It runs on every save and removal
+  (REST, GraphQL, MCP, platform staff), sees the value about to be stored and the tenant's other settings, and its
+  error (422 / 409, your code) reaches the caller; nothing is stored.
+
+  ```rust
+  #[autoxide_kernel::async_trait]
+  impl SettingGuard for SectionExists {
+      fn settings(&self) -> Vec<&'static str> {
+          vec![DEFAULT_SECTION.name()]
+      }
+
+      async fn check(&self, transaction: &TenantTx, _: &TenantContext, proposed: &ProposedSetting<'_>) -> Result<(), Error> {
+          match proposed.text() {
+              Some(slug) if !section_exists(transaction, slug).await? => Err(unknown_section()),
+              _ => Ok(()), // `None`: the setting is being removed
+          }
+      }
+  }
+  // in `start`
+  context.contribute::<dyn SettingGuard>(Arc::new(SectionExists))?;
+  ```
+
+  It runs inside the write transaction: read only, no network call; the guards of one save get 2 seconds together
+  (then 503 `kernel.setting_check_timeout`). It cannot see a change made at the same moment or later: also refuse to
+  delete the section a setting names, or ignore a value that no longer fits when you read it. Values copied into a
+  sandbox, or changed because a unit moved, are not checked.
+- **React to a changed setting**: subscribe to `kernel.setting_changed` and read the payload as
+  `tenancy::SettingChanged` (`name`, `before`, `after`). A secret setting has `secret: true` and never a value. A
+  webhook receives the event only when its creator holds `kernel.settings.manage`.
 - **Files and keys**: `TenantStorage` (its own prefix), `SecretKey::derive_for(tenant, purpose)`.
 - **Leak test** (required): write in tenant A, read every `GET` and read-only MCP tool as tenant B:
 
@@ -451,7 +481,10 @@ and registered with `context.routes(…)`. A module declares only the tail; it i
   The handler checks first, before reading input: `principal.require(&NOTES_READ)?`. A public endpoint where
   signed-in callers see more takes `Option<Principal>`. `approval = "agent"` makes an AI agent's call wait for a
   person, who sees every field of the command ([`guides/mcp.md`](guides/mcp.md#commands-that-wait-for-a-person)):
-  mark a secret request field `#[schema(write_only)]` (or `format = Password`) so it is masked.
+  mark a secret request field `#[schema(write_only)]` (or `format = Password`) so it is masked. For a command on a
+  record people edit, take `if_match: IfMatch` and document the `If-Match` header: the kernel then makes the agent name
+  the version it read (428), shows it to the person and, when the record changed before the approved command ran, turns
+  your 412 into `kernel.approval_outdated` (nothing done, ask again).
 - **Docs**: a `///` summary, the permission, and a `description` for every response naming its error `code`s —
   English, for callers.
 - **Input**: JSON bodies with `ValidJson<T>`. A field the service checks is checked only there; the service collects
@@ -734,6 +767,10 @@ needed).
 - `Manifest::retention`: one `privacy::RetentionPolicy` per kind (`<module>.<kind>`, `DataCategory`,
   `Keep::Days(n)` / `UntilDeleted` / `Forever`, the setting that sets it; example: `modules/notes/src/lib.rs`). Check
   each period against the law.
+- **Commands of AI agents that wait for a person** need nothing from the module: the kernel keeps what they contain 30
+  days after the request expired, and exports and erases it by the email address, phone number or record id it names,
+  and by the id of a deleted user. In a request your module raises (`unstable::approvals::raise`), `reference` is an id
+  or a code, never a person; an email address or phone number in `summary` is masked when that person is erased.
 - **People without an account** (a form sender, a newsletter reader, a guest buyer) have the same rights. A module that
   keeps an email address, a phone number or a record of such a person:
   - stores the normalized form, `Subject::Email(typed).normalized()?`, in an indexed column (tenant, then the value);
@@ -882,9 +919,23 @@ Device batches go through `POST /api/v1/kernel/sync/batch` with no extra code. E
 ## What interfaces show
 
 All optional: `Manifest::navigation` (menu, English labels translated through `text:` keys); `WorkSource` (work
-inbox, keys `<source>:<record id>`); `FinderSource` (global search); `ConnectionProbe` + `ConnectionStatus::record`
+inbox, keys `<source>:<record id>`; [below](#work-inbox)); `FinderSource` (global search); `ConnectionProbe` + `ConnectionStatus::record`
 for partner connections (`<module>.connection.<kind>.<field>` settings); `description` in `Manifest::new` (one English
 sentence, shown in `/llms.txt` and the catalog).
+
+### Work inbox
+
+`GET /api/v1/kernel/work` without `org_id` asks every source whose permission the caller holds in *some* unit, so
+**the source filters rows itself**, in `count` and `items` alike: what the caller may see and what they asked about.
+
+```rust
+let mut rows = Cond::all().with(principal.scope(&REVIEW, Ticket::ORG_ID, None::<Col<Ticket, Uuid>>)?);
+if target.org != root_of(tenant.id()) {
+    rows = rows.with(OrgTree::subtree(tenant, &[target.org], Ticket::ORG_ID));
+}
+```
+
+Example with a branch leak test: `crates/kernel/tests/integration/work_inbox_units.rs`.
 
 ### Search
 

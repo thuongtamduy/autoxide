@@ -200,15 +200,15 @@ async fn setting_secret_khong_bao_gio_tra_ra() {
         assert_eq!(list["data"][1]["value"], "Xin chào");
         assert_eq!(list["data"][3]["is_set"], false);
 
-        // Database chỉ giữ bản mã hoá; event chỉ mang tên.
+        // Database chỉ giữ bản mã hoá.
         let stored =
             texts(&database, "SELECT value FROM kernel_tenant_settings ORDER BY name").await;
         assert!(stored[0].starts_with("sealed:v1:") && !stored[0].contains(secret), "{stored:?}");
         let events = texts(&database, "SELECT payload FROM kernel_events").await;
         assert_eq!(events.len(), 2);
-        assert!(
-            events.iter().all(|payload| !payload.contains(secret) && !payload.contains("Xin chào"))
-        );
+        // Bí mật không bao giờ vào event; giá trị thường thì có (module cần giá trị cũ và mới).
+        assert!(events.iter().all(|payload| !payload.contains(secret)));
+        assert!(events.iter().any(|payload| payload.contains("Xin chào")));
 
         // Cài đặt có kiểm (`demo.mode`) chỉ nhận giá trị module cho phép.
         let model = "/api/v1/kernel/settings/demo.mode";

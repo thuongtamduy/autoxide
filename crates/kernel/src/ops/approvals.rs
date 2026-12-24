@@ -12,6 +12,13 @@
 //! `Idempotency-Key`) with the header `Autoxide-Approval: <id>`; each approval lets the command run once,
 //! within the deadline (24 hours by default).
 //!
+//! An endpoint that takes `If-Match` makes the agent name the version of the record it read; the version is shown to
+//! the person and bound to the approval ([`version`]). If the record changed by the time the approved command runs, it
+//! does nothing and answers 412 `kernel.approval_outdated`: the agent reads the record and asks again.
+//!
+//! An approval is used up BEFORE the command runs: a server that dies in between may leave the command undone, never
+//! done twice; the agent asks again.
+//!
 //! The idempotency layer does not keep this `202` response (see [`Pending`]): resending the same key after
 //! approval runs the command for real. The corresponding MCP tool declares `Tool::requires_approval_for_agent`:
 //! an agent calling that tool is refused and pointed to the REST path to ask for approval (MCP cannot do what
@@ -47,17 +54,21 @@ mod command;
 mod decide;
 mod details;
 mod labels;
+mod mention;
+mod people;
 mod personal;
 mod raise;
 mod rest;
 #[cfg(test)]
 mod secret_fields;
 mod store;
+mod version;
 mod who;
 mod work;
 
 use decide::{approve, reject};
 use details::ApprovalDetails;
+pub(crate) use people::ApprovalSubjects;
 pub(crate) use personal::{CLEAN_APPROVALS, CleanApprovals, WithApprovals, retention_policy};
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub use raise::{NewApproval, decider, raise, withdraw};
@@ -79,7 +90,9 @@ pub const APPROVAL_HEADER: HeaderName = HeaderName::from_static("autoxide-approv
 /// Event: an approval request was approved or rejected (the agent learns the outcome without polling forever).
 pub(crate) const APPROVAL_DECIDED: EventInfo = EventInfo::of::<ApprovalDecided>(
     "A person approved or rejected a command an agent asked to run.",
-);
+)
+// Lý do là chữ tự do, có thể nêu người: audit giữ nhiều năm nên chỉ giữ mã băm; bản đọc được nằm ở yêu cầu (30 ngày).
+.hashed(&["reason"]);
 
 /// Payload of `kernel.approval_decided`. A module that raised a request ([`raise`]) subscribes to the event and acts
 /// on the requests of its own `kind`.
@@ -115,6 +128,17 @@ impl crate::event::Event for ApprovalDecided {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Pending(pub(crate) Uuid);
 
+/// Marker on a refusal of the gate itself: the command did not run, and the same request may well be accepted later
+/// (the approval was still waiting). The idempotency layer does not keep it.
+#[derive(Debug, Clone, Copy)]
+struct Refused;
+
+/// The gate answered `response` without running the command: the idempotency layer keeps nothing for its key.
+pub(crate) fn did_not_run(response: &Response) -> bool {
+    let extensions = response.extensions();
+    extensions.get::<Pending>().is_some() || extensions.get::<Refused>().is_some()
+}
+
 /// The approval request the header `Autoxide-Approval` names, if it is an id.
 fn named_in(headers: &axum::http::HeaderMap) -> Option<Uuid> {
     headers.get(&APPROVAL_HEADER)?.to_str().ok()?.trim().parse::<Uuid>().ok()
@@ -127,6 +151,8 @@ struct Command {
     /// Full path template, `/api/v1/<module>/…`.
     path: String,
     permissions: Vec<String>,
+    /// The endpoint takes `If-Match`: an agent must name the version of the record (see [`version`]).
+    versioned: bool,
     /// What the request schema says about the body's fields (secrets, declared names), for the details.
     schema: details::BodySchema,
 }
@@ -194,14 +220,14 @@ pub(crate) fn rules(module: &str, openapi: &mut OpenApi) -> Rules {
                     })
             };
             let permissions = names("x-permissions").unwrap_or_default();
-            let pointer = format!(
-                "/paths/{}/{}/requestBody/content",
+            let at = format!(
+                "/paths/{}/{}",
                 path.replace('~', "~0").replace('/', "~1"),
                 method.as_str().to_ascii_lowercase()
             );
             // Kiểu JSON có tham số (`application/json; charset=utf-8`) hay hậu tố `+json` vẫn là JSON.
             let schema = document
-                .pointer(&pointer)
+                .pointer(&format!("{at}/requestBody/content"))
                 .and_then(serde_json::Value::as_object)
                 .and_then(|content| {
                     content.iter().find_map(|(media, value)| {
@@ -213,6 +239,18 @@ pub(crate) fn rules(module: &str, openapi: &mut OpenApi) -> Rules {
                 })
                 .map(|schema| details::BodySchema::of(&document, schema))
                 .unwrap_or_default();
+            let versioned = document
+                .pointer(&format!("{at}/parameters"))
+                .and_then(serde_json::Value::as_array)
+                .into_iter()
+                .flatten()
+                .any(|parameter| {
+                    parameter.get("in").is_some_and(|place| place == "header")
+                        && parameter
+                            .get("name")
+                            .and_then(serde_json::Value::as_str)
+                            .is_some_and(|name| name.eq_ignore_ascii_case("if-match"))
+                });
             let response = utoipa::openapi::ResponseBuilder::new()
                 .description(
                     "Called by an AI agent (API key of kind `agent`): nothing was done yet. The \
@@ -249,6 +287,20 @@ pub(crate) fn rules(module: &str, openapi: &mut OpenApi) -> Rules {
                 )
                 .into()
             });
+            if versioned {
+                operation.responses.responses.entry("412".to_owned()).or_insert_with(|| {
+                    problem("The record changed since you read it (`precondition_failed`).").into()
+                });
+                operation.responses.responses.entry("428".to_owned()).or_insert_with(|| {
+                    problem(
+                        "Called by an AI agent without the version of the record in `If-Match` \
+                         (`kernel.approval_version_required`): a person approves the command for \
+                         that version. If the record changed by the time the approved command runs, \
+                         nothing is done: 412 `kernel.approval_outdated`, ask again.",
+                    )
+                    .into()
+                });
+            }
             operation.responses.responses.entry("422".to_owned()).or_insert_with(|| {
                 problem(
                     "Invalid values; see `errors`. Called by an AI agent: also when the command is too large \
@@ -267,6 +319,7 @@ pub(crate) fn rules(module: &str, openapi: &mut OpenApi) -> Rules {
                 method,
                 path: format!("{}/{module}{path}", crate::http::API_PREFIX),
                 permissions,
+                versioned,
                 schema,
             });
         }
@@ -286,7 +339,11 @@ pub(crate) async fn gate(rules: Arc<Rules>, request: Request, next: Next) -> Res
     };
     match checked(command, rules.catalog.as_ref(), request, next).await {
         Ok(response) => response,
-        Err(error) => error.into_response(),
+        Err(error) => {
+            let mut response = error.into_response();
+            response.extensions_mut().insert(Refused);
+            response
+        }
     }
 }
 
@@ -296,7 +353,7 @@ async fn checked(
     request: Request,
     next: Next,
 ) -> Result<Response, Error> {
-    let Command { permissions, schema, .. } = command;
+    let Command { permissions, schema, versioned, .. } = command;
     let (mut parts, body) = request.into_parts();
     // Không xác thực được thì để handler trả 401 như thường.
     let Ok(principal) = Principal::from_request_parts(&mut parts, &()).await else {
@@ -320,6 +377,7 @@ async fn checked(
         .unwrap_or(&parts.uri)
         .path_and_query()
         .map_or_else(|| parts.uri.path(), |path| path.as_str());
+    let version = version::of(&parts.headers, versioned)?;
     // Băm byte thô của thân (không qua `from_utf8_lossy`: hai thân khác byte không được ra cùng băm).
     // HMAC với khoá máy chủ (không phải SHA-256 trần): băm giữ trong database, mà thân có thể là mật khẩu
     // (`PUT /users/{id}/password`) — ai có bản backup cũng không đoán ngược được khi không có khoá.
@@ -331,6 +389,11 @@ async fn checked(
         let key = secret.derive("autoxide/approvals/command/v1").await?;
         let mut mac = <Hmac<sha2::Sha256> as KeyInit>::new_from_slice(&key)
             .map_err(|error| Error::internal(format!("hmac key: {error}")))?;
+        // Dòng phiên bản đứng TRƯỚC method (method không chứa `:`): không trùng được với thân của lệnh khác, và lệnh không gửi
+        // `If-Match` băm như bản trước (yêu cầu đang chờ lúc nâng cấp vẫn dùng được).
+        if let Some(version) = &version.hashed {
+            mac.update(format!("if-match: {version}\n").as_bytes());
+        }
         mac.update(format!("{}\n{target}\n", parts.method).as_bytes());
         mac.update(&bytes);
         base64::Engine::encode(
@@ -349,8 +412,10 @@ async fn checked(
             return Err(Error::conflict(
                 "kernel.approval_invalid",
                 "The `Autoxide-Approval` header names no approved request for exactly this \
-                 command (same method, address and body) by you: it may be pending, rejected, \
-                 expired, already used, or for another command.",
+                 command (same method, address, `If-Match` and body) by you: it may be pending, rejected, \
+                 expired, already used, or for another command. `GET \
+                 /api/v1/kernel/approvals` tells which. If it is used but you never got an answer, check \
+                 whether the command took effect; to ask again, send the command without this header.",
             ));
         };
         // Lệnh chạy trong phạm vi agent có LÚC XIN (người duyệt đã xét đúng phạm vi đó): chủ key được nới quyền trong
@@ -360,13 +425,20 @@ async fn checked(
             .await?
             .approved_by_person();
         parts.extensions.insert(crate::tenancy::request::Authenticated(bounded));
-        return Ok(next.run(Request::from_parts(parts, Body::from(bytes))).await);
+        let response = next.run(Request::from_parts(parts, Body::from(bytes))).await;
+        // Bản ghi đổi sau lúc xin: lượt duyệt là cho phiên bản cũ, nói rõ phải xin lại thay vì "gửi ETag mới".
+        if version.shown.is_some() && response.status() == StatusCode::PRECONDITION_FAILED {
+            let refused = response.extensions().get::<Arc<Error>>().map(Arc::as_ref);
+            return Ok(version::outdated(refused).into_response());
+        }
+        return Ok(response);
     }
     // Cùng credential gửi lại đúng lệnh này khi yêu cầu cũ còn chờ: trả lại chính yêu cầu đó (không tạo thêm).
     let asked = command::Asked {
         method: &parts.method,
         target,
         schema: &schema,
+        version: version.shown.as_deref(),
         body: &bytes,
         permissions: &permissions,
         hash: &hash,

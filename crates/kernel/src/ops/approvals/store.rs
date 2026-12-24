@@ -7,13 +7,15 @@ use super::*;
 #[schema(as = ApprovalRequest)]
 pub(crate) struct ApprovalView {
     pub id: Uuid,
-    /// The command, e.g. `DELETE /api/v1/auth/roles/0190…`, or what a module asks.
+    /// The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;
+    /// the full path is in `details`), or what a module asks.
     pub summary: String,
     /// What an AI agent's command would do: every query parameter and body field, read from exactly the bytes it
     /// must send again, secrets masked, never cut. Only in a single request (`GET /approvals/{id}`, MCP `get_approval`,
     /// the `202` and the decision's answer), and only to the credential that asked (or its owner in a session) and to
     /// people who may decide it, reaching as far as the agent; lists leave it out. `null` otherwise, for a module's
-    /// request, or once cleared (30 days after the request expired, or when the account that asked was deleted).
+    /// request, or once cleared (30 days after the request expired, or when the account that asked, or a person the
+    /// command names, was deleted).
     pub details: Option<ApprovalDetails>,
     /// What a module asks approval for, e.g. `auth.role_activation`; `null`: a command an AI agent asked to run.
     #[schema(example = json!(null))]
@@ -23,14 +25,15 @@ pub(crate) struct ApprovalView {
     /// The user whose agent key asked.
     pub requested_by: Uuid,
     pub api_key_id: Option<Uuid>,
-    /// `pending`, `approved`, `rejected`, `expired` or `used` (approved, then run).
+    /// `pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when
+    /// it did).
     #[schema(example = "pending")]
     pub status: String,
     /// Any of these permissions may approve it.
     pub permissions: Vec<String>,
     pub decided_by: Option<Uuid>,
     pub decided_at: Option<Timestamp>,
-    /// Why it was rejected.
+    /// Why it was rejected; `null` again 30 days after the request expired.
     pub reason: Option<String>,
     pub expires_at: Timestamp,
     pub created_at: Timestamp,
@@ -179,6 +182,21 @@ pub(super) async fn requester_of(
         Some(row) => row.try_get("", "requester")?,
         None => None,
     })
+}
+
+/// [`requester_of`] for several requests at once.
+pub(super) async fn requesters_of(
+    tenant: &TenantContext,
+    ids: impl Iterator<Item = Uuid>,
+) -> Result<std::collections::HashMap<Uuid, Option<String>>, Error> {
+    let select = SqlQuery::select()
+        .columns(["id", "requester"].map(Alias::new))
+        .from(Alias::new(TABLE))
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+        .and_where(Expr::col(Alias::new("id")).is_in(ids))
+        .to_owned();
+    let rows = tenant.database().read().query_all(&select).await?;
+    rows.iter().map(|row| Ok((row.try_get("", "id")?, row.try_get("", "requester")?))).collect()
 }
 
 pub(super) fn not_found(id: Uuid) -> Error {

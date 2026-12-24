@@ -978,6 +978,23 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `details` 30 ngày sau hạn (`RetentionPolicy` `kernel.approval_details`); có trong bản xuất của người xin
   (`approval_requests`); tài khoản người xin bị xoá thì xoá `details` và cho lệnh đang chờ hết hạn.
   Giới hạn: ID (role, file…) chưa được tra ra tên cho người duyệt.
+- **Dữ liệu cá nhân trong yêu cầu duyệt tìm bằng cách so chữ** (`ops/approvals/mention.rs`): email, số điện thoại (mọi
+  cách viết, cả dạng nội địa `0…`), ID bản ghi / người dùng, ở mọi trường. Xoá theo người (`SubjectData` của kernel,
+  `USER_DELETED`): xoá cả `details`, che trong `summary` / `reason`, lệnh chưa chạy (chờ hay đã duyệt) hết hạn; ai duyệt,
+  lúc nào, lệnh gì còn lại. Email / số điện thoại trong đường dẫn không vào `summary` (chỉ ở `@path` của `details`).
+  Lý do từ chối cùng hạn lưu 30 ngày. Căn cứ: Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 Điều 4 khoản 1.
+  Bản xuất: lệnh còn nêu người khác (email, số, UUID) thì chỉ đưa phần nêu người đó, liệt kê trường đã bỏ. Audit chỉ giữ mã
+  băm của lý do từ chối (`EventInfo::hashed`).
+  Vì: `details` chép mọi trường kể cả map tự do, chờ module khai trường nào là dữ liệu cá nhân thì sót; không biết
+  trường nào nói về người đó nên xoá cả, và lệnh không xem được nữa thì không được chạy.
+  Giới hạn: chỉ có tên người thì không tìm ra (cả khi tìm lẫn khi bỏ người khác khỏi bản xuất), số nội địa thiếu số 0 đầu; email của người dùng (kernel chỉ biết ID) chờ hạn lưu.
+- **Lượt duyệt gắn với phiên bản bản ghi:** endpoint khai header `If-Match` thì agent phải nêu một `ETag` (thiếu hay `*`
+  → 428 `kernel.approval_version_required`), vào băm lệnh và hiện ở `@if_match`; chạy mà handler trả 412 thì thành
+  `kernel.approval_outdated`. Endpoint không khai header thì không đòi, header thừa vẫn băm nhưng không hiện (khỏi tưởng
+  là đã gắn). Vì: lệnh chờ tới 24 giờ, bản ghi đổi thì người duyệt xem một bản mà lệnh ghi lên bản khác.
+- **Một lượt duyệt chạy nhiều nhất một lần:** đánh `used` TRƯỚC khi handler chạy, transaction riêng. Tiến trình chết ở
+  giữa thì lệnh có thể chưa chạy, agent xin lại. Vì: kernel không biết handler đã commit chưa; chạy sót thì xin lại
+  được, chạy hai lần thì không gỡ được. Lời từ chối của chính lớp duyệt không giữ theo `Idempotency-Key`.
 - **Agent không tự duyệt;** lệnh không cần permission do chính chủ agent duyệt.
 - **Người duyệt phải với tới ít nhất bằng agent lúc xin:** giữ MỌI permission của lệnh mà agent giữ, mỗi cái phủ mọi
   grant của agent (`access::covered`, `ops/approvals/who.rs`); thiếu → 403 `kernel.approval_out_of_scope`.
@@ -2424,10 +2441,17 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Một hệ cài đặt `SettingSystem`, hai phạm vi, mỗi khoá một phạm vi**: cấp khách (kỹ thuật, đối tác, link, có secret)
   và theo cây (chính sách theo cửa hàng, kế thừa nút gần nhất). Biến môi trường là mặc định; giá trị lưu mà sai thì dùng
   giá trị chung. Module đọc `SettingSystem`, không phụ thuộc `organizations`.
-- **Kiểm cài đặt cấp khách bằng dữ liệu của khách** (`SettingSystem::guard`, trait `SettingGuard`): module đăng ký trong
-  `start`; chạy ở mọi đường đặt / gỡ (REST, nhân sự nền tảng, MCP), sau quyền và step-up, trong transaction ghi sau khoá
-  cài đặt của khách; lỗi của module tới người gọi nguyên vẹn. Vì: giá trị đúng dạng vẫn có thể nguy hiểm cho khách
-  này lúc này (`auth.sso_only` khi chưa có tài khoản khẩn cấp). Module vẫn tự kiểm chiều ngược (gỡ thứ cài đặt cần).
+- **Kiểm cài đặt bằng dữ liệu của khách** (trait ổn định `tenancy::SettingGuard`, module `contribute` trong `start` cho cài
+  đặt của CHÍNH nó, cấp khách hay theo nút): chạy ở mọi đường đặt / gỡ (REST, GraphQL, nhân sự nền tảng, MCP, cài đặt theo nút),
+  sau quyền và step-up, trong transaction ghi sau khoá cài đặt của khách; thấy giá trị sắp lưu và cài đặt khác của
+  khách; lỗi của module tới người gọi nguyên vẹn. Cả nhóm bộ kiểm của một lần lưu có 2 giây, quá thì 503 và không lưu.
+  Vì: giá trị đúng dạng vẫn có thể sai cho khách này lúc này (chuyên mục mặc định không tồn tại, `auth.sso_only` khi chưa có tài
+  khoản khẩn cấp). Kiểm trong transaction để hai lần lưu không cùng lọt; có hạn vì trên SQLite nó giữ chỗ ghi duy nhất.
+  Giới hạn: không chặn dữ liệu đổi cùng lúc hay về sau — module tự kiểm chiều ngược (gỡ thứ cài đặt cần) hay bỏ qua giá trị
+  không còn hợp lúc đọc. Không chạy khi chép sang sandbox, tách / gộp khách, khôi phục, dời nút.
+- **`kernel.setting_changed` mang giá trị cũ và mới**, trừ cài đặt bí mật: khai bí mật bây giờ HAY dòng cũ đã niêm phong thì
+  không mang bên nào; cài đặt không ai khai nữa (`prune`) cũng không mang. Mọi lần lưu giữ khoá cài đặt của khách nên
+  `before` là đúng giá trị bị thay. Webhook nhận event chỉ khi người tạo có `kernel.settings.manage` (`EventInfo::personal`).
 - **Hạn mức số nút giữ chỗ theo từng lần tính** (`organizations`): tạo nút dùng mã `organizations.unit:<id>`, bỏ lưu
   trữ / đổi loại mỗi lần một mã mới `organizations.unit:<id>:<slot>`; dòng nút nhớ mã đang tính (`quota_slot` chung,
   `type_slot` theo loại), lưu trữ / đổi loại trả đúng mã đọc trong transaction đã khoá.
@@ -2534,6 +2558,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ### Khung quản trị và mặt tiền (chủ dự án)
 - **Menu:** mục hiện khi module bật cho khách và người dùng có permission ở nút đang chọn; thiếu tính năng gói thì vẫn
   hiện kèm nhãn khoá. Module khai mục menu, kernel không viết cứng phân hệ.
+- **Hộp việc chỉ hiện yêu cầu duyệt mà người xem quyết được** (phủ phạm vi agent, như lúc quyết), không hiện của nhánh khác.
+- **Hộp việc không nêu `org_id`:** hỏi mọi nguồn mà người gọi có quyền theo đơn vị ở ĐÂU ĐÓ (như tìm kiếm chung), nguồn tự lọc
+  dòng theo phạm vi của họ. Vì: đòi quyền ở nút gốc thì người chỉ làm ở một nhánh không bao giờ thấy việc của mình.
 - **Hộp việc** tính từ dữ liệu module, không có "Đã xử lý", vì đánh dấu tay làm lệch dữ liệu thật.
 - **Website** là mặt tiền bán hàng của một khách; không có endpoint gom dạng JSON không kiểu.
 - **Điện thoại:** `NavItem` khai `mobile` (`Primary` / `Secondary` / `Hidden`); `GET /api/v1/kernel/navigation?device=mobile` giữ tối đa 5
@@ -2576,8 +2603,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `mail.connection.smtp.from` thì thư `failed` ngay (`mail.sender_missing`, ghi trạng thái kết nối, nút thử kết nối báo),
   không mượn `AUTOXIDE_MAIL_FROM`. Vì: tên miền người vận hành qua máy chủ của khách hỏng SPF / DMARC (thử lại tới hết
   lượt) và là thư mạo tên miền người vận hành.
-  Giới hạn: kiểm lúc gửi, không lúc lưu — bộ kiểm cài đặt của kernel (`TenantSetting::checked`) chỉ thấy một giá trị;
-  chặn lúc lưu (422) cần kernel kiểm chéo hai cài đặt.
+  Giới hạn: kiểm lúc gửi, không lúc lưu (hai cài đặt đặt lần lượt; chặn lúc lưu làm được bằng `SettingGuard`).
 - **Envelope sender:** thư qua SMTP chung dùng `AUTOXIDE_MAIL_RETURN_PATH` làm `MAIL FROM` (không đặt: địa chỉ của
   `AUTOXIDE_MAIL_FROM`); qua SMTP của khách là địa chỉ `From` của khách. Không VERP: thư báo dội (RFC 3464) trích
   `Message-ID`, đã mang khách và thư (mục "Phản hồi dội / khiếu nại gán theo `Message-ID`").

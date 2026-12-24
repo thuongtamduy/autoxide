@@ -175,6 +175,12 @@ async fn agent_doi_quyen_nguoi_khac_phai_cho_duyet() {
                 "DELETE" => app.request(Method::DELETE, &path),
                 _ => app.post(&path),
             };
+            // Sửa role nhận `If-Match`: agent phải nêu phiên bản mà người duyệt sẽ xem.
+            let request = if path.contains("/roles/") {
+                request.header("If-Match", "\"1\"")
+            } else {
+                request
+            };
             let answer = request
                 .token("robot")
                 .header("Idempotency-Key", &Uuid::now_v7().to_string())

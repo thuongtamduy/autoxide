@@ -403,8 +403,9 @@ async fn settle(
         let outcome = keep(settings, tenant, id, save_by, unknown_result()).await;
         return (response, outcome);
     }
-    // Lệnh chờ người duyệt: không giữ 202, để agent gửi lại cùng key khi được duyệt.
-    let pending = response.extensions().get::<crate::ops::approvals::Pending>().is_some();
+    // Lệnh chờ người duyệt: không giữ 202, để agent gửi lại cùng key khi được duyệt. Lớp duyệt từ chối (chưa ai duyệt, đã
+    // dùng rồi…) cũng vậy: lệnh chưa chạy, giữ lại thì lần gửi sau khi được duyệt vẫn nhận lời từ chối cũ.
+    let pending = crate::ops::approvals::did_not_run(&response);
     // Mọi lỗi mang chính `Error` trong extensions: lời từ chối vì trạng thái sẽ qua (`tenant_read_only`…) không giữ, dù
     // lớp gói trả hay handler tự kiểm (`TenantDirectory::ensure_writable`) trả.
     let retry_later = response.extensions().get::<RetryLater>().is_some()

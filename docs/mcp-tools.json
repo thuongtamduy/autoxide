@@ -18808,7 +18808,7 @@
         "maxProperties": 1000,
         "properties": {
           "org_id": {
-            "description": "The organization unit chosen; omitted: the whole tenant.",
+            "description": "The organization unit chosen; omitted: every unit where you may work.",
             "format": "uuid",
             "type": [
               "string",
@@ -19902,7 +19902,7 @@
             "description": "What the command would do, for the person who decides.",
             "properties": {
               "fields": {
-                "description": "`@path` when the summary had to cut the path, every query parameter, then every body field, complete (never\ncut).",
+                "description": "`@path` when the summary had to cut or mask the path, `@if_match` (the `ETag` of the version of the record the\napproval is for) when the endpoint takes `If-Match`, every query parameter, then every body field, complete\n(never cut).",
                 "items": {
                   "$ref": "#/$defs/ApprovalField"
                 },
@@ -19931,7 +19931,7 @@
                 "type": "object"
               },
               "name": {
-                "description": "`@path`, a query parameter (`?force`), or a body field (`cc`).",
+                "description": "`@path`, `@if_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that\nstarts with `@`, `?` or `body.`, so it never passes for one of the others).",
                 "example": "bcc",
                 "type": "string"
               },
@@ -19981,7 +19981,7 @@
                 "oneOf": [
                   {
                     "$ref": "#/$defs/ApprovalDetails",
-                    "description": "What an AI agent's command would do: every query parameter and body field, read from exactly the bytes it\nmust send again, secrets masked, never cut. Only in a single request (`GET /approvals/{id}`, MCP `get_approval`,\nthe `202` and the decision's answer), and only to the credential that asked (or its owner in a session) and to\npeople who may decide it, reaching as far as the agent; lists leave it out. `null` otherwise, for a module's\nrequest, or once cleared (30 days after the request expired, or when the account that asked was deleted)."
+                    "description": "What an AI agent's command would do: every query parameter and body field, read from exactly the bytes it\nmust send again, secrets masked, never cut. Only in a single request (`GET /approvals/{id}`, MCP `get_approval`,\nthe `202` and the decision's answer), and only to the credential that asked (or its owner in a session) and to\npeople who may decide it, reaching as far as the agent; lists leave it out. `null` otherwise, for a module's\nrequest, or once cleared (30 days after the request expired, or when the account that asked, or a person the\ncommand names, was deleted)."
                   },
                   {
                     "type": "null"
@@ -20012,7 +20012,7 @@
                 "type": "array"
               },
               "reason": {
-                "description": "Why it was rejected.",
+                "description": "Why it was rejected; `null` again 30 days after the request expired.",
                 "type": [
                   "string",
                   "null"
@@ -20031,12 +20031,12 @@
                 "type": "string"
               },
               "status": {
-                "description": "`pending`, `approved`, `rejected`, `expired` or `used` (approved, then run).",
+                "description": "`pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when\nit did).",
                 "example": "pending",
                 "type": "string"
               },
               "summary": {
-                "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…`, or what a module asks.",
+                "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;\nthe full path is in `details`), or what a module asks.",
                 "type": "string"
               },
               "url": {
@@ -20945,7 +20945,7 @@
             "description": "What the command would do, for the person who decides.",
             "properties": {
               "fields": {
-                "description": "`@path` when the summary had to cut the path, every query parameter, then every body field, complete (never\ncut).",
+                "description": "`@path` when the summary had to cut or mask the path, `@if_match` (the `ETag` of the version of the record the\napproval is for) when the endpoint takes `If-Match`, every query parameter, then every body field, complete\n(never cut).",
                 "items": {
                   "$ref": "#/$defs/ApprovalField"
                 },
@@ -20974,7 +20974,7 @@
                 "type": "object"
               },
               "name": {
-                "description": "`@path`, a query parameter (`?force`), or a body field (`cc`).",
+                "description": "`@path`, `@if_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that\nstarts with `@`, `?` or `body.`, so it never passes for one of the others).",
                 "example": "bcc",
                 "type": "string"
               },
@@ -21024,7 +21024,7 @@
                 "oneOf": [
                   {
                     "$ref": "#/$defs/ApprovalDetails",
-                    "description": "What an AI agent's command would do: every query parameter and body field, read from exactly the bytes it\nmust send again, secrets masked, never cut. Only in a single request (`GET /approvals/{id}`, MCP `get_approval`,\nthe `202` and the decision's answer), and only to the credential that asked (or its owner in a session) and to\npeople who may decide it, reaching as far as the agent; lists leave it out. `null` otherwise, for a module's\nrequest, or once cleared (30 days after the request expired, or when the account that asked was deleted)."
+                    "description": "What an AI agent's command would do: every query parameter and body field, read from exactly the bytes it\nmust send again, secrets masked, never cut. Only in a single request (`GET /approvals/{id}`, MCP `get_approval`,\nthe `202` and the decision's answer), and only to the credential that asked (or its owner in a session) and to\npeople who may decide it, reaching as far as the agent; lists leave it out. `null` otherwise, for a module's\nrequest, or once cleared (30 days after the request expired, or when the account that asked, or a person the\ncommand names, was deleted)."
                   },
                   {
                     "type": "null"
@@ -21055,7 +21055,7 @@
                 "type": "array"
               },
               "reason": {
-                "description": "Why it was rejected.",
+                "description": "Why it was rejected; `null` again 30 days after the request expired.",
                 "type": [
                   "string",
                   "null"
@@ -21074,12 +21074,12 @@
                 "type": "string"
               },
               "status": {
-                "description": "`pending`, `approved`, `rejected`, `expired` or `used` (approved, then run).",
+                "description": "`pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when\nit did).",
                 "example": "pending",
                 "type": "string"
               },
               "summary": {
-                "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…`, or what a module asks.",
+                "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;\nthe full path is in `details`), or what a module asks.",
                 "type": "string"
               },
               "url": {
@@ -24034,7 +24034,7 @@
             "description": "What the command would do, for the person who decides.",
             "properties": {
               "fields": {
-                "description": "`@path` when the summary had to cut the path, every query parameter, then every body field, complete (never\ncut).",
+                "description": "`@path` when the summary had to cut or mask the path, `@if_match` (the `ETag` of the version of the record the\napproval is for) when the endpoint takes `If-Match`, every query parameter, then every body field, complete\n(never cut).",
                 "items": {
                   "$ref": "#/$defs/ApprovalField"
                 },
@@ -24063,7 +24063,7 @@
                 "type": "object"
               },
               "name": {
-                "description": "`@path`, a query parameter (`?force`), or a body field (`cc`).",
+                "description": "`@path`, `@if_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that\nstarts with `@`, `?` or `body.`, so it never passes for one of the others).",
                 "example": "bcc",
                 "type": "string"
               },
@@ -24111,7 +24111,7 @@
                 "oneOf": [
                   {
                     "$ref": "#/$defs/ApprovalDetails",
-                    "description": "What an AI agent's command would do: every query parameter and body field, read from exactly the bytes it\nmust send again, secrets masked, never cut. Only in a single request (`GET /approvals/{id}`, MCP `get_approval`,\nthe `202` and the decision's answer), and only to the credential that asked (or its owner in a session) and to\npeople who may decide it, reaching as far as the agent; lists leave it out. `null` otherwise, for a module's\nrequest, or once cleared (30 days after the request expired, or when the account that asked was deleted)."
+                    "description": "What an AI agent's command would do: every query parameter and body field, read from exactly the bytes it\nmust send again, secrets masked, never cut. Only in a single request (`GET /approvals/{id}`, MCP `get_approval`,\nthe `202` and the decision's answer), and only to the credential that asked (or its owner in a session) and to\npeople who may decide it, reaching as far as the agent; lists leave it out. `null` otherwise, for a module's\nrequest, or once cleared (30 days after the request expired, or when the account that asked, or a person the\ncommand names, was deleted)."
                   },
                   {
                     "type": "null"
@@ -24142,7 +24142,7 @@
                 "type": "array"
               },
               "reason": {
-                "description": "Why it was rejected.",
+                "description": "Why it was rejected; `null` again 30 days after the request expired.",
                 "type": [
                   "string",
                   "null"
@@ -24161,12 +24161,12 @@
                 "type": "string"
               },
               "status": {
-                "description": "`pending`, `approved`, `rejected`, `expired` or `used` (approved, then run).",
+                "description": "`pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when\nit did).",
                 "example": "pending",
                 "type": "string"
               },
               "summary": {
-                "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…`, or what a module asks.",
+                "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;\nthe full path is in `details`), or what a module asks.",
                 "type": "string"
               },
               "url": {
@@ -29398,7 +29398,7 @@
             ]
           },
           "org_id": {
-            "description": "The organization unit chosen; omitted: the whole tenant.",
+            "description": "The organization unit chosen; omitted: every unit where you may work.",
             "format": "uuid",
             "type": [
               "string",
