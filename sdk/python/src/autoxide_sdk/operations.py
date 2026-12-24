@@ -3374,7 +3374,7 @@ class Operations:
 
         `configured_by` is the person who answers for `issuer` and `client_id`. When that is not you, renaming the provider,
         replacing its secret, turning `allow_signup` off or turning the provider off keeps them; any other change needs
-        `confirm_source: true`, which makes it you; so does setting both `issuer` and `client_id` to new values.
+        `confirm_source: true`, which makes it you; so does changing `issuer` or `client_id` while sending both.
         """
         return cast(
             'ProviderResponse',

@@ -10297,7 +10297,7 @@ export type ProviderPatch = {
   client_secret?: string | null;
   /**
    * `true`: you checked the stored `issuer` and `client_id` and answer for them from now on (needs `If-Match`). Setting
-   * both `issuer` and `client_id` (Google: `client_id`) to something else makes you answer for the new ones without it.
+   * a new `issuer` or `client_id` while sending both (Google: `client_id`) makes you answer for them without it.
    */
   confirm_source?: boolean;
   default_org_id?: string | null;

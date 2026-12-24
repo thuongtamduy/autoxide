@@ -28889,7 +28889,7 @@
             "x-autoxide-untrusted": true
           },
           "confirm_source": {
-            "description": "`true`: you checked the stored `issuer` and `client_id` and answer for them from now on (needs `If-Match`). Setting\nboth `issuer` and `client_id` (Google: `client_id`) to something else makes you answer for the new ones without it.",
+            "description": "`true`: you checked the stored `issuer` and `client_id` and answer for them from now on (needs `If-Match`). Setting\na new `issuer` or `client_id` while sending both (Google: `client_id`) makes you answer for them without it.",
             "type": "boolean"
           },
           "default_org_id": {
@@ -48173,7 +48173,7 @@
         ]
       },
       "patch": {
-        "description": "Requires `auth.oidc.manage` and a signed-in session (not an API key). Fields left out stay as they are; `null` clears `issuer`,\n`allowed_email_domains`, `default_org_id` or `default_role_id`. `slug`, `kind` and `realm`\ncannot change.\n\nAn account link is valid only with the `issuer` and `client_id` that created it. Changing either removes every\naccount link to the provider (`removed_links` in the answer) and ends sign-ins in progress: people are linked\nagain as at a first sign-in, and those who signed in only with it may have to reset their password by email (not\npossible for staff while `auth.sso_only` is on). To move without a gap, add a second provider first.\n\n`configured_by` is the person who answers for `issuer` and `client_id`. When that is not you, renaming the provider,\nreplacing its secret, turning `allow_signup` off or turning the provider off keeps them; any other change needs\n`confirm_source: true`, which makes it you; so does setting both `issuer` and `client_id` to new values.",
+        "description": "Requires `auth.oidc.manage` and a signed-in session (not an API key). Fields left out stay as they are; `null` clears `issuer`,\n`allowed_email_domains`, `default_org_id` or `default_role_id`. `slug`, `kind` and `realm`\ncannot change.\n\nAn account link is valid only with the `issuer` and `client_id` that created it. Changing either removes every\naccount link to the provider (`removed_links` in the answer) and ends sign-ins in progress: people are linked\nagain as at a first sign-in, and those who signed in only with it may have to reset their password by email (not\npossible for staff while `auth.sso_only` is on). To move without a gap, add a second provider first.\n\n`configured_by` is the person who answers for `issuer` and `client_id`. When that is not you, renaming the provider,\nreplacing its secret, turning `allow_signup` off or turning the provider off keeps them; any other change needs\n`confirm_source: true`, which makes it you; so does changing `issuer` or `client_id` while sending both.",
         "operationId": "auth_update_oidc_provider",
         "parameters": [
           {

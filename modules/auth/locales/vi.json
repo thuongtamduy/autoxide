@@ -14,7 +14,7 @@
   "auth.email_taken": "Đã có người dùng với email `{email}`. Hãy dùng email khác, hoặc đăng nhập bằng email này.",
   "auth.guardrail_not_a_child": "Chỉ khách ở trên `{tenant}` trong cây khách hàng mới đặt được rào cho nó, và phải từ tài khoản của chính khách đó (không phải khi đang làm việc ở khách khác).",
   "auth.guardrail_not_found": "Khách này chưa đặt rào nào cho khách `{tenant}`.",
-  "auth.identity_last_method": "Không gỡ được: đây là cách đăng nhập cuối cùng của bạn. Hãy đặt mật khẩu hoặc thêm passkey trước.",
+  "auth.identity_last_method": "Không gỡ được: đây là cách đăng nhập cuối cùng của bạn. Hãy đặt mật khẩu hoặc thêm passkey trước, hoặc liên kết một nhà cung cấp khác.",
   "auth.identity_not_found": "Bạn không có liên kết đăng nhập mang id `{id}`.",
   "auth.identity_taken": "Danh tính đăng nhập này đã liên kết với tài khoản khác. Hãy gỡ ở tài khoản đó trước.",
   "auth.invalid_api_key": "API key không tồn tại hoặc đã bị thu hồi. Hãy kiểm tra đã gửi đủ cả key, hoặc tạo key mới.",

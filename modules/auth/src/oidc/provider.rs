@@ -211,6 +211,16 @@ impl ProviderService {
             .ok_or_else(|| not_found_slug(slug))
     }
 
+    /// Nhà cung cấp `id`, bản vừa commit; `None`: không còn.
+    pub(super) async fn latest(
+        &self,
+        tenant: &TenantContext,
+        id: Uuid,
+    ) -> Result<Option<Provider>, Error> {
+        let latest = tenant.db().read_latest();
+        latest.find::<ProviderRow>().filter(ProviderRow::ID.eq(id)).one().await
+    }
+
     /// `client_secret` đã giải mã.
     pub(crate) async fn secret(
         &self,
@@ -562,9 +572,8 @@ fn source_unconfirmed() -> FieldError {
 
 /// Bỏ "người cấu hình" (`configured_by = NULL`) của mọi nhà cung cấp do người `user_id` cấu hình,
 /// trong `connection` (transaction khoá tài khoản), mỗi nhà cung cấp một event
-/// `auth.oidc_provider_updated`. Sức mạnh tự liên kết danh tính ngoài vào tài khoản có sẵn đo bằng
-/// quyền HIỆN TẠI của người cấu hình: tài khoản bị khoá (hay được trao quyền cao sau này) mà vẫn là
-/// người cấu hình thì nhà cung cấp kẻ tấn công dựng sẵn gộp được vào tài khoản quyền cao. Từ đó tới khi có người quản lý
+/// `auth.oidc_provider_updated`. Vai này đo bằng quyền HIỆN TẠI của người đó, nên hết cùng lúc tài khoản bị khoá hay được
+/// lấy lại, không trở về khi tài khoản mở lại. Từ đó tới khi có người quản lý
 /// xác nhận nơi phát (`confirm_source`): không tự liên kết, và liên kết tự gộp chỉ mở tài khoản không có quyền nào; liên
 /// kết chủ tài khoản tự gắn vẫn đăng nhập được.
 pub(crate) async fn forget_configurer_in(

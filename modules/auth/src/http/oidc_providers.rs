@@ -183,7 +183,7 @@ pub(crate) struct ProviderPatch {
     default_role_id: Option<Option<Uuid>>,
     enabled: Option<bool>,
     /// `true`: you checked the stored `issuer` and `client_id` and answer for them from now on (needs `If-Match`). Setting
-    /// both `issuer` and `client_id` (Google: `client_id`) to something else makes you answer for the new ones without it.
+    /// a new `issuer` or `client_id` while sending both (Google: `client_id`) makes you answer for them without it.
     #[serde(default)]
     confirm_source: bool,
 }
@@ -329,7 +329,7 @@ async fn get_oidc_provider(
 ///
 /// `configured_by` is the person who answers for `issuer` and `client_id`. When that is not you, renaming the provider,
 /// replacing its secret, turning `allow_signup` off or turning the provider off keeps them; any other change needs
-/// `confirm_source: true`, which makes it you; so does setting both `issuer` and `client_id` to new values.
+/// `confirm_source: true`, which makes it you; so does changing `issuer` or `client_id` while sending both.
 #[endpoint(
     patch,
     path = "/oidc-providers/{id}",

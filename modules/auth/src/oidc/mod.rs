@@ -318,6 +318,10 @@ impl OidcService {
         use crate::user::entity::UserRow;
 
         let closed = self.closed_links(tenant, user_id).await?;
+        let only_providers = match self.users.get_latest(tenant, user_id).await? {
+            Some(user) => self.users.tenant_policy().sso_only_for(tenant, &user).await?,
+            None => false,
+        };
         let transaction = tenant.db().begin_write().await?;
         let Some(account) = transaction
             .find::<UserRow>()
@@ -341,12 +345,14 @@ impl OidcService {
             .await?;
         let another =
             linked.iter().any(|identity| identity.id != id && !closed.contains(&identity.id));
-        if account.password_hash.is_none() && !has_passkey && !another {
+        // Khách chỉ cho vào bằng nhà cung cấp (`auth.sso_only`): mật khẩu, passkey không mở được phiên.
+        let otherwise = !only_providers && (account.password_hash.is_some() || has_passkey);
+        if !otherwise && !another {
             transaction.rollback().await?;
             return Err(Error::conflict(
                 "auth.identity_last_method",
                 "This is your last way to sign in, so it cannot be removed. Set a password or \
-                 add a passkey first.",
+                 add a passkey first, or link another provider.",
             ));
         }
         if !identity::delete_one(&transaction, user_id, id).await? {
@@ -363,7 +369,8 @@ impl OidcService {
         Ok(())
     }
 
-    /// Liên kết của `user_id` hiện không mở được tài khoản ([`Self::require_opens`]): không tính là một cách đăng nhập.
+    /// Liên kết của `user_id` hiện không mở được tài khoản (nhà cung cấp không còn hay đang tắt, hay [`Self::require_opens`]
+    /// từ chối): không tính là một cách đăng nhập.
     async fn closed_links(
         &self,
         tenant: &TenantContext,
@@ -375,15 +382,9 @@ impl OidcService {
         };
         let mut closed = Vec::new();
         for link in identity::for_user_in(&latest, user_id).await? {
-            if link.by_owner {
-                continue;
-            }
-            let provider = latest
-                .find::<provider::ProviderRow>()
-                .filter(provider::ProviderRow::ID.eq(link.provider_id))
-                .one()
-                .await?;
-            let opens = match provider {
+            let provider = self.providers.latest(tenant, link.provider_id).await?;
+            let opens = match provider.filter(|provider| provider.enabled) {
+                Some(_) if link.by_owner => true,
                 Some(provider) => self.configurer_covers(tenant, &provider, &user).await?,
                 None => false,
             };
@@ -471,6 +472,10 @@ impl OidcService {
         provider: &Provider,
         external: &External,
     ) -> Result<Uuid, Error> {
+        // `provider` đọc trước các lượt gọi mạng tới nơi phát: người bảo lãnh, tên miền hay trạng thái bật có thể vừa đổi.
+        if self.providers.latest(tenant, provider.id).await?.as_ref() != Some(provider) {
+            return Err(provider_changed());
+        }
         self.check_domain(provider, external)?;
         let source = Source::of(provider);
         if let Some(found) = identity::find(tenant, &source, &external.subject).await? {
@@ -501,7 +506,9 @@ impl OidcService {
                 // Tự liên kết là ghi dữ liệu của khách (liên kết mới): khách chỉ đọc thì không, như tạo tài khoản bên
                 // dưới. Đăng nhập bằng liên kết đã có vẫn được.
                 self.tenants.ensure_writable(tenant).await?;
-                self.link_by_email(tenant, &user, provider, external).await?;
+                let linked = self.link_by_email(tenant, &user, provider, external).await?;
+                // Role của tài khoản hay quyền của người bảo lãnh có thể vừa đổi giữa lần xét trên và lúc ghi liên kết.
+                self.require_opens(tenant, provider, &linked).await?;
                 Ok(user.id)
             }
             None => {

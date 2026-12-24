@@ -375,7 +375,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.guardrail_not_a_child"></a>`auth.guardrail_not_a_child` | [403](#status-403) | Only a tenant above `{tenant}` in the tenant tree can set its guardrail, from its own account (not while working in another tenant). |
 | <a id="auth.guardrail_not_found"></a>`auth.guardrail_not_found` | [404](#status-404) | This tenant has set no guardrail for the tenant `{tenant}`. |
 | <a id="auth.home_account_required"></a>`auth.home_account_required` | [403](#status-403) | Only a staff account of this tenant can do this; you entered it through a delegation or support access. Sign in with an account of this tenant. |
-| <a id="auth.identity_last_method"></a>`auth.identity_last_method` | [409](#status-409) | This is your last way to sign in, so it cannot be removed. Set a password or add a passkey first. |
+| <a id="auth.identity_last_method"></a>`auth.identity_last_method` | [409](#status-409) | This is your last way to sign in, so it cannot be removed. Set a password or add a passkey first, or link another provider. |
 | <a id="auth.identity_not_found"></a>`auth.identity_not_found` | [404](#status-404) | You have no sign-in link with id `{id}`. |
 | <a id="auth.identity_self_verification"></a>`auth.identity_self_verification` | [403](#status-403) | You cannot verify your own identity. Ask another member of staff to check your documents. |
 | <a id="auth.identity_taken"></a>`auth.identity_taken` | [409](#status-409) | This sign-in is already linked to another account. Remove it there first. |
