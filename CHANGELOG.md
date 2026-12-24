@@ -29,6 +29,17 @@ release may contain breaking changes, which are always listed under **Changed** 
   every `WorkSource` first: it is now also asked for people who hold its permission at some units only, so one that
   does not filter its rows by the caller's reach shows them the work of other units.
 
+### Breaking (Rust)
+
+What `cargo semver-checks` finds in the paths that were public before. The moves and new signatures of the unstable tier
+are under **Changed** and **Removed**.
+
+- `autoxide-files` — auto trait no longer implemented (`auto_trait_impl_removed`): `api::RecordFiles` is no longer
+  `UnwindSafe` and `RefUnwindSafe`. It stays `Send` and `Sync`; only code that carries one across
+  `std::panic::catch_unwind` has to wrap it in `AssertUnwindSafe`.
+- `autoxide-notifications` — inherent method #[must_use] added (`inherent_method_must_use_added`): the builder
+  functions of `api::NotificationKind` and `api::Notification`. Code that drops their result gets a warning.
+
 ### Added
 
 - Bulk export: a module declares an exporter (`Manifest::exporters`, `StartContext::export_handler`,
