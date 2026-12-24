@@ -3,9 +3,9 @@
 //! giữ nguyên; lùi về 0.0.8 rồi nâng lại cho cùng kết quả. Cả SQLite và Postgres.
 
 use autoxide_kernel::database::Database;
+use autoxide_kernel::search::fold;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::db::SqlQueries as _;
-use autoxide_kernel::unstable::search::fold;
 use autoxide_testkit::{TestDatabase, all_tenants};
 use uuid::Uuid;
 

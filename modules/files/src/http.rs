@@ -10,12 +10,12 @@ use autoxide_kernel::http::NoStore;
 use autoxide_kernel::http::{
     Headers, NoContent, Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
 };
+use autoxide_kernel::http::{IsHead, StreamedDownload};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::tenancy::{OptionalTenant, TenantDirectory};
-use autoxide_kernel::unstable::http::{IsHead, StreamedDownload};
 use autoxide_kernel::version::{IfMatch, Tagged};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;

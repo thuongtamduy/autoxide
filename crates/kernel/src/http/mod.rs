@@ -81,6 +81,7 @@ pub(crate) mod output;
 mod permission_gate;
 mod problem;
 mod query_gate;
+mod range;
 mod rate_limit;
 pub(crate) mod rate_limit_headers;
 mod rate_limit_store;
@@ -94,6 +95,7 @@ pub(crate) mod security_headers;
 #[cfg_attr(not(feature = "host"), allow(dead_code))]
 pub(crate) mod server;
 pub(crate) mod stream;
+mod streamed;
 mod sync;
 pub(crate) mod tenant_rate_limit;
 mod timeout;
@@ -139,9 +141,11 @@ pub(crate) use openapi::untranslated_text;
 pub(crate) use openapi::{DOCS_PATH, OPENAPI_PATH};
 pub use output::{Download, NoContent, NoStore, PublicCache, Queued, Redirect};
 pub(crate) use problem::StandardErrorBody;
+pub use range::{RangeRequest, RequestedRange};
 pub(crate) use request_id::REQUEST_ID_HEADER;
 pub use schema::Schema;
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use security_headers::API_CSP;
+pub use streamed::{IsHead, StreamedDownload};
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use webhook::Webhook;

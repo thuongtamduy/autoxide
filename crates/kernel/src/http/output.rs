@@ -1,5 +1,5 @@
 //! Responses besides the envelopes of [`response`](crate::response): [`NoContent`], [`Redirect`], [`Download`],
-//! [`PublicCache`] and the [`NoStore`] wrapper. A file sent as a stream is [`StreamedDownload`](super::upload::StreamedDownload).
+//! [`PublicCache`] and the [`NoStore`] wrapper. A file sent as a stream is [`StreamedDownload`](super::StreamedDownload).
 
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};

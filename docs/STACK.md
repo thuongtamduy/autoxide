@@ -128,7 +128,7 @@ Rust không có sẵn HTTP server, async runtime hay driver database trong thư 
 | Cache build CI | `sccache` (chỉ job build tests: nhanh hơn 37% khi đổi một crate lá; lint không dùng vì chậm hơn); Docker: `cargo-chef` 0.1.78 tách lớp thư viện ngoài để cache giữ được |
 | Luật repo | `cargo xtask check`; module ở repo riêng: `cargo autoxide new` / `check` (`crates/cli`); `cargo xtask publish-check` (đóng gói thử, chưa đăng crates.io) |
 | Phụ thuộc | `cargo-deny` (`deny.toml`, trong gate); hằng đêm `audit.yml`: cargo-deny, Trivy 0.76.2 (image, đỏ khi HIGH / CRITICAL có bản sửa), `npm audit --audit-level=high` |
-| Hợp đồng Rust | `cargo-semver-checks` 0.51.0 (`cargo xtask semver`: kernel, testkit, `autoxide`, `autoxide-files`; job CI, không trong gate; từ 1.0 chặn) |
+| Hợp đồng Rust | `cargo-semver-checks` 0.51.0 (`cargo xtask semver`: kernel, testkit, `autoxide`, `autoxide-files`, `autoxide-notifications`; job CI, không trong gate; từ 1.0 chặn) |
 | Secret | `gitleaks` (`.gitleaks.toml`, trong gate) |
 | Workflow CI | `zizmor` 1.32.0 (`.github/zizmor.yml`) + `actionlint` 1.7.12, job CI `workflows`, không trong gate |
 | Ký phát hành | Sigstore keyless: `actions/attest`, cosign 3.1.4 (`sigstore/cosign-installer` 4.1.4) (`docs/VERIFYING.md`); provenance `*.intoto.jsonl` là bundle của `actions/attest` (Scorecard Signed-Releases) |

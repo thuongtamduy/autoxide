@@ -424,6 +424,8 @@ that fills the existing rows: `plan.data(Fill)` after the `add_column`, where `F
    }
    ```
 
+   A step that adds rows (one price span per product) calls `db.insert_many(rows)`; each row carries the `tenant_id` of
+   the row it comes from.
 3. Compute the values from the row only, so a step that runs again gives the same result.
 4. Test it with `TestDatabase::run_upgrade` (rows written in the released shape, the upgrade, a rollback and the
    upgrade again), on both databases.
@@ -476,7 +478,23 @@ and registered with `context.routes(…)`. A module declares only the tail; it i
   to the service, which answers `version::changed()` (412) when no row matched. `If-None-Match` → 304 needs no code.
   The tool of the same update takes `version` (`IfMatch::from_value`), and the response carries it
   (`modules/notes`: `NoteResponse::version`, `update_note`).
-- **Files**: `Storage::get_range` for byte ranges; `Storage::keys_with_prefix("<name>/")` (`modules/files`).
+- **Sending a file**: `Download` for content already in memory (an export of a few rows). A larger file, or one whose
+  size a user decides, is a `StreamedDownload`, never held in memory: take `range: RangeRequest` as an input of the
+  handler and answer the `Range` of a client that resumes an interrupted download:
+
+  ```rust
+  let opened = attachments.open(&tenant, &record, file_id).await?; // autoxide_files::api::Attachments
+  let info = opened.info;
+  Ok(StreamedDownload::new(opened.content, info.content_type, info.name)
+      .etag(format!("\"{}\"", info.sha256))
+      .cache_control("private, no-store")
+      .resumable(range, info.size)) // 200, 206 or 416, with Content-Length and Accept-Ranges
+  ```
+
+  Declare 200, 206 and 416 (code `range_not_satisfiable`) in `responses`. `IsHead` tells a `HEAD` from a `GET` when the
+  handler counts downloads; a resumed download is several requests, so count on something else than requests when each
+  one is paid for. A list turned into a CSV: build the `ByteStream` page by page.
+- **Files the module stores itself**: `Storage::get_range` for byte ranges; `Storage::keys_with_prefix("<name>/")` (`modules/files`).
 - **Breaking change**: a new endpoint, the old one in `Manifest::deprecations`. `cargo xtask api-diff` reports
   breaks (refuses them from `1.x`).
 
@@ -677,6 +695,21 @@ must come down, detaching is not enough: a public file stays open at its address
   not the one that shows it again.
 - This server refuses the file at once; a CDN and signed download addresses take a little longer. Limits and the rest of
   the rules: the documentation of `RecordFiles` ([modules/files/src/api.rs](../modules/files/src/api.rs)).
+
+**Telling people** (`autoxide_notifications::api`, stable). Declare each kind in `start` with `Notifier::declare`, then call
+`notify` from a job or an event receiver, never inside your write transaction. `Recipient::Holders` reaches everyone who
+holds a permission at a unit; `Recipient::HoldersAcross` sends one message per person about several units
+([NOTIFICATIONS](NOTIFICATIONS.md#one-message-about-several-units)). Take `dyn Notifier` as used-if-present (above). Tests
+use `api::testing::FakeNotifier`: `autoxide-notifications` with `features = ["testing"]` in `[dev-dependencies]`.
+
+```rust
+const WAITING: NotificationKind = NotificationKind::new(
+    Category::Transactional,
+    &[Channel::InApp, Channel::Email],
+    NotificationTemplate::new("shop.orders_waiting", "Orders wait", "{waiting} orders wait for you.", "{waiting} orders wait"),
+)
+.server_only();
+```
 
 **Only verified accounts may do it** (publish a post, a comment). Ask the account module through the kernel, right
 before the write; the phone number itself is never given:
@@ -889,12 +922,12 @@ sentence, shown in `/llms.txt` and the catalog).
 
 ### Search
 
-The sample (`modules/notes`) stores `title_folded = fold(&title)` (`autoxide_kernel::unstable::search::fold`:
+The sample (`modules/notes`) stores `title_folded = fold(&title)` (`autoxide_kernel::search::fold`:
 lowercase, no diacritics) with every title and filters its `q` box with
 `Note::TITLE_FOLDED.contains_verbatim(&fold(q))`: a `LIKE '%…%'` where `%`, `_` and `\` in `q` match literally, case and
 diacritics are ignored, and both databases give the same rows (the kernel never lowercases in SQL: SQLite folds only
 ASCII, Postgres follows its locale). Adding such a column to a table with rows needs a migration
-[data step](#data-steps) that fills it (example: `modules/auth/src/migration/m0012_user_name_search.rs`). The scan cannot use an index. That is fine for a small table, so keep it. For a table that can grow large, use full-text search instead (`autoxide_kernel::unstable::search`):
+[data step](#data-steps) that fills it (example: `modules/auth/src/migration/m0012_user_name_search.rs`). The scan cannot use an index. That is fine for a small table, so keep it. For a table that can grow large, use full-text search instead (`autoxide_kernel::search`):
 word search on an indexed key column, ranked, keyset pages, same rows on both databases. Measurements:
 [BENCHMARKS.md](BENCHMARKS.md#list-full-text-search-searchtextsearch).
 
@@ -904,6 +937,18 @@ Full-text steps:
 2. Migration: `create_text_index(plan, "<table>", "search_text")` after the table; `drop_text_index` in `down`.
 3. `const SEARCH: TextSearch<Row> = TextSearch::new(Row::SEARCH_TEXT, Row::ID);` then
    `SEARCH.page(select, q.as_deref(), &page).await`.
+4. A list the caller sorts by something else (price, date), a count or an export takes the same search as a condition:
+
+   ```rust
+   let read = tenant.db().read();
+   let matching = SEARCH.matches(&read, q.as_deref()).await?;
+   let select = read.find::<Row>().filter(Row::ACTIVE.eq(true)).filter(matching);
+   select.page_by(Row::PRICE, |row| row.price, Row::ID, &page).await
+   ```
+
+   The rows are those of `page`, without its ranking. Pass the condition to `Find::filter`, alone or in `Cond::all()`,
+   so that a rare word goes through the index; in `Cond::any()` or negated it still matches the right rows but SQLite
+   checks each row. Keep the index of the sort column (`tenant_id`, column, `id`): a common word walks that one.
 
 Every typed word must start a word of the row (`da lat` finds `Đà Lạt`); results are ranked in tiers then by id, so
 pages stay keyset and `count=true` works. Searches never cross tenants. Describe these rules on `q` in OpenAPI.
@@ -1103,9 +1148,10 @@ name. What differs:
 ## Stability of the module contract
 
 A module builds on the **module contract**: the part of `autoxide-kernel` and `autoxide-testkit` listed in
-[COMPATIBILITY.md](COMPATIBILITY.md#rust-api-for-modules), `autoxide::Autoxide`, and `autoxide_files::api` for a
-module that reads uploaded files, attaches files to its records or shows public files (depend on `autoxide-files` from
-git at the same tag). Other public kernel items and the Rust `api` of other modules are not part of it. The policy (breaks while `0.x`, SemVer from `1.x`, `#[non_exhaustive]`
+[COMPATIBILITY.md](COMPATIBILITY.md#rust-api-for-modules), `autoxide::Autoxide`, `autoxide_files::api` for a
+module that reads uploaded files, attaches files to its records or shows public files, and `autoxide_notifications::api`
+for one that notifies people (depend on `autoxide-files`, `autoxide-notifications` from git at the same tag; their own code
+turns on the kernel feature `unstable` for the whole build, yours still does not need it and must not use it). Other public kernel items and the Rust `api` of other modules are not part of it. The policy (breaks while `0.x`, SemVer from `1.x`, `#[non_exhaustive]`
 types, deprecation) is in [COMPATIBILITY.md](COMPATIBILITY.md).
 
 | Libraries | A module… |
@@ -1128,7 +1174,6 @@ release. A module without them needs no `unstable` feature in `[dependencies]`.
 | Sharing a record with people and groups | `unstable::access` (`Shares`, `ShareTarget`, `ShareKind`, `ShareRelation`) | `permissions.rs`, `service.rs` |
 | [Plans: limits](#plans-features-and-limits) | `unstable::entitlement` (`Limit`, `EntitlementsHandle`, `UsageCounter`) | `service.rs` |
 | Feature flags | `unstable::flags` (`Flag`, `FeatureFlags`) | `service.rs` |
-| [Search](#search) without accents | `unstable::search::fold` | `listing.rs`, `service.rs`, `migration/m0001_create_note.rs` (`title_folded`) |
 | Bulk import | `unstable::imports` | `import.rs` |
 
 Its tests reach further into the experimental tier than a module's tests need to: `unstable::tenancy::DEFAULT_TENANT`,

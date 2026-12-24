@@ -32,6 +32,7 @@ use autoxide_kernel::pagination::PageRequest;
 use autoxide_kernel::privacy::PersonalData;
 use autoxide_kernel::public_url::PublicUrl;
 use autoxide_kernel::response::Data;
+use autoxide_kernel::search::normalize;
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::{
     OptionalTenant, SiteLinks, TenantContext, TenantDirectory, link_token, split_link_token,
@@ -54,7 +55,6 @@ use autoxide_kernel::unstable::migration::Migrator;
 use autoxide_kernel::unstable::module::{Modules, navigation::Navigation};
 use autoxide_kernel::unstable::push::{MobilePushSender, WebPushSender};
 use autoxide_kernel::unstable::resource::ResourceResolver;
-use autoxide_kernel::unstable::search::normalize;
 use autoxide_kernel::unstable::sms::SmsSender;
 use autoxide_kernel::unstable::storage::Storage;
 use autoxide_kernel::unstable::sync::SyncLog;

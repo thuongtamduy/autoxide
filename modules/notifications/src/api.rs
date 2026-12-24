@@ -10,19 +10,29 @@
 //! unsubscribe link or advertising label, so a module that sends advertising needs its own channel that meets
 //! the anti-spam rules (Decree 91/2020/ND-CP).
 
-use autoxide_kernel::error::Error;
+use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::http::Schema;
+pub use autoxide_kernel::template::Variable;
 use autoxide_kernel::tenancy::TenantId;
-pub use autoxide_kernel::unstable::template::Variable;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-/// Fake notification sender for other modules' tests (feature `testing`).
+// Tài liệu ở đầu file `testing.rs`: thêm `///` ở đây thì link trong đó được dò từ `api`, thành link hỏng.
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 mod units;
 pub use units::{HolderUnits, MAX_UNITS, UnitShare};
+
+// Nội dung tin của người với tới đúng các đơn vị `reached`, cho job gửi (`crate::group_units`).
+pub(super) fn units_content(
+    to: &HolderUnits,
+    reached: &[Uuid],
+    params: &Value,
+    link: Option<&str>,
+) -> Option<(Value, Option<String>)> {
+    to.content_for(reached, params, link)
+}
 
 /// Group of a notification kind: decides whether preferences apply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Schema)]
@@ -79,7 +89,8 @@ pub enum Reason {
 }
 
 impl Reason {
-    pub const ALL: [Reason; 7] = [
+    /// Every reason.
+    pub const ALL: &'static [Reason] = &[
         Reason::Security,
         Reason::Activity,
         Reason::Assigned,
@@ -102,7 +113,7 @@ impl Reason {
     }
 
     pub fn parse(raw: &str) -> Option<Self> {
-        Reason::ALL.into_iter().find(|reason| reason.as_str() == raw)
+        Reason::ALL.iter().copied().find(|reason| reason.as_str() == raw)
     }
 }
 
@@ -125,8 +136,9 @@ pub enum Channel {
 }
 
 impl Channel {
-    pub const ALL: [Channel; 5] =
-        [Channel::Email, Channel::Sms, Channel::WebPush, Channel::InApp, Channel::MobilePush];
+    /// Every channel.
+    pub const ALL: &'static [Channel] =
+        &[Channel::Email, Channel::Sms, Channel::WebPush, Channel::InApp, Channel::MobilePush];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -139,7 +151,7 @@ impl Channel {
     }
 
     pub fn parse(raw: &str) -> Option<Self> {
-        Channel::ALL.into_iter().find(|channel| channel.as_str() == raw)
+        Channel::ALL.iter().copied().find(|channel| channel.as_str() == raw)
     }
 }
 
@@ -225,6 +237,7 @@ impl NotificationKind {
     /// `kind`. Use it for any kind whose text speaks for the system ("your password was changed"), so a holder of
     /// `notifications.send` cannot send that text with their own link. Every [`Category::Security`] kind is
     /// server-only without calling this.
+    #[must_use]
     pub const fn server_only(mut self) -> Self {
         self.server_only = true;
         self
@@ -242,18 +255,21 @@ impl NotificationKind {
     /// withdrawal, a purpose the tenant has not declared or turned off, a raw email address or phone number (no
     /// account to hold a consent), or no `privacy` module on the server. Only for [`Category::Transactional`]
     /// kinds: declaring it on a security kind is an error.
+    #[must_use]
     pub const fn requires_consent(mut self, purpose: &'static str) -> Self {
         self.consent = Some(purpose);
         self
     }
 
     /// Declares the variable schema for tenant-authored templates, e.g. `Variable::required("link", "…")`.
+    #[must_use]
     pub const fn variables(mut self, variables: &'static [Variable]) -> Self {
         self.variables = variables;
         self
     }
 
     /// Sample data (JSON object) for preview and test sends.
+    #[must_use]
     pub const fn sample(mut self, sample: &'static str) -> Self {
         self.sample = Some(sample);
         self
@@ -372,16 +388,17 @@ pub struct Notification {
     /// Key of the declared kind (`orders.order_shipped`).
     pub kind: String,
     pub recipient: Recipient,
-    /// Values to fill into the template (`{"code": "DH001"}`) — display text only, no sensitive data.
+    /// Values to fill into the template (`{"code": "DH001"}`): a JSON object (or `null`) of at most 10 000 bytes —
+    /// display text only, no sensitive data.
     pub params: Value,
     /// Link opened on click (a page of the UI): a clean path starting with `/` (joined with the site address in email,
-    /// digest, SMS and push), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`; anything else is rejected. Only the
+    /// digest, SMS and push), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`; anything else is rejected. At most 2 000 characters. Only the
     /// path is checked (ASCII, no `.`/`..` segments, no `%25`, `%2f`, `%5c`, `%80`+); the query is passed through, so
     /// the UI must not redirect on a query parameter without its own check.
     pub link: Option<String>,
     /// Language (`vi`, `en`); `None`: the user's preferred language, English if none.
     pub locale: Option<String>,
-    /// Required, unique within the kind and the recipient: calling again with the same kind, recipient and key does
+    /// Required (1 to 160 bytes), unique within the kind and the recipient: calling again with the same kind, recipient and key does
     /// not create a second message (e.g. the ID of the event that caused it); the same key with another kind or
     /// another recipient (for [`Recipient::Holders`]: another group) is a new notification. For
     /// [`Recipient::HoldersAcross`] the recipient is the permission or `members` with its options, **not** the units: a
@@ -411,19 +428,51 @@ impl Notification {
     }
 
     /// Sets why the recipient gets it, e.g. `Reason::Assigned`.
+    #[must_use]
     pub fn reason(mut self, reason: Reason) -> Self {
         self.reason = Some(reason);
         self
     }
 
+    #[must_use]
     pub fn link(mut self, link: impl Into<String>) -> Self {
         self.link = Some(link.into());
         self
     }
 
+    #[must_use]
     pub fn locale(mut self, locale: impl Into<String>) -> Self {
         self.locale = Some(locale.into());
         self
+    }
+
+    // Lỗi giá trị kiểm được mà không cần cấu hình máy chủ (link thì cần): module thật và bản giả dùng chung.
+    pub(super) fn problems(&self) -> Vec<FieldError> {
+        let mut problems = Vec::new();
+        if self.dedupe_key.trim().is_empty() || self.dedupe_key.len() > 160 {
+            problems.push(FieldError::new("dedupe_key", "length", "must be 1 to 160 bytes"));
+        }
+        // `~…`: khoá máy chủ tự dựng (tin từng người của lần gửi theo nhóm), người gọi không được đặt.
+        if self.dedupe_key.starts_with('~') {
+            problems.push(FieldError::new(
+                "dedupe_key",
+                "reserved",
+                "must not start with `~` (kept for keys the server makes)",
+            ));
+        }
+        if let Recipient::HoldersAcross(to) = &self.recipient {
+            problems.extend(to.problems(&self.params));
+        }
+        if !(self.params.is_object() || self.params.is_null())
+            || self.params.to_string().len() > units::MAX_PARAMS_BYTES
+        {
+            problems.push(FieldError::new(
+                "params",
+                "invalid",
+                "must be an object of at most 10000 bytes",
+            ));
+        }
+        problems
     }
 }
 
@@ -469,6 +518,13 @@ pub struct Skipped {
     pub reason: SkipReason,
 }
 
+impl Skipped {
+    /// `channel` not used because of `reason` (for a `Notifier` of your own in a test).
+    pub fn new(channel: Channel, reason: SkipReason) -> Self {
+        Skipped { channel, reason }
+    }
+}
+
 /// What `notify` did.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[schema(as = NotificationOutcome)]
@@ -480,7 +536,8 @@ pub struct Outcome {
     pub skipped: Vec<Skipped>,
 }
 
-/// Sends a notification.
+/// Sends a notification. The `notifications` module publishes `dyn Notifier`; tests use `testing::FakeNotifier`. A function
+/// added later has a default body, so an implementation of your own keeps compiling.
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
 #[autoxide_kernel::async_trait]

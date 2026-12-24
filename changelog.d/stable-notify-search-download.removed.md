@@ -1,0 +1,1 @@
+- Rust API for modules (unstable): `search::exact_key` and `search::text_index_name`, which nothing used.

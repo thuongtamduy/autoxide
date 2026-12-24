@@ -8,7 +8,7 @@ use autoxide_kernel::db::MigrationDb;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::migration::DataStep;
 use autoxide_kernel::migration::prelude::*;
-use autoxide_kernel::unstable::search::{create_text_index, drop_text_index, word_key};
+use autoxide_kernel::search::{create_text_index, drop_text_index, word_key};
 use uuid::Uuid;
 
 /// Dòng đọc mỗi lượt khi tính `search_text` cho file đã có.

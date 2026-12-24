@@ -187,7 +187,7 @@ async fn bang_that_khop_danh_muc_2025() {
     let units = crate::import::parse(units).unwrap();
     // Chỉ chữ và số: nguồn viết `Ea H’leo` (nháy cong) ở danh mục, `Ea H'Leo` (nháy thẳng) ở bảng đổi.
     let fold = |name: &str| {
-        autoxide_kernel::unstable::search::fold(name)
+        autoxide_kernel::search::fold(name)
             .chars()
             .filter(|c| c.is_alphanumeric())
             .collect::<String>()

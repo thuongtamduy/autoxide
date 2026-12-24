@@ -250,7 +250,7 @@ impl FileService {
             sha256,
             created_at: created,
             updated_at: created,
-            search_text: autoxide_kernel::unstable::search::word_key(&upload.name),
+            search_text: autoxide_kernel::search::word_key(&upload.name),
             scan_status: self.initial_scan_status(),
             scan_threat: None,
             scanned_at: None,

@@ -8,12 +8,12 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{
     Headers, NoContent, NoStore, Path, PublicCache, Query, Routes, Schema, State, endpoint,
 };
+use autoxide_kernel::http::{IsHead, StreamedDownload};
 use autoxide_kernel::mcp::Tool;
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::http::{IsHead, StreamedDownload};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 

@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use autoxide_kernel::db::{Expr, Queries as _, TenantKey, TenantTx, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::unstable::search::TextSearch;
+use autoxide_kernel::search::TextSearch;
 use autoxide_kernel::unstable::tokens::OneTimeTokens;
 use uuid::Uuid;
 
@@ -695,13 +695,13 @@ fn check_locale(raw: &str) -> Result<String, FieldError> {
 /// Email và tên ở dạng tìm theo từ (`search::word_key`: viết thường, bỏ dấu, tách từ), lưu ở
 /// `auth_user.search_text`, có chỉ mục "chứa" của kernel: "dat" tìm ra "Đạt".
 pub(crate) fn search_text(email: &str, name: &str) -> String {
-    autoxide_kernel::unstable::search::word_key(&format!("{email} {name}"))
+    autoxide_kernel::search::word_key(&format!("{email} {name}"))
 }
 
 /// Tên ở dạng so khi tìm theo tên (`search::fold`: viết thường, bỏ dấu), lưu ở `auth_user.name_folded`: "ưu" và "uu"
 /// cùng tìm ra "Ưu", trên cả hai database.
 pub(crate) fn name_folded(name: &str) -> String {
-    autoxide_kernel::unstable::search::fold(name)
+    autoxide_kernel::search::fold(name)
 }
 
 /// Tìm toàn văn trong danh sách người dùng: theo từ / đầu từ, xếp theo mức khớp, trang keyset.

@@ -7,22 +7,22 @@
 //!   the rows whose column contains it as a substring.
 //! - Postgres: a GIN index with `gin_trgm_ops` (extension `pg_trgm`), which serves `LIKE '%…%'` itself.
 //!
-//! Neither planner can tell common text from rare (SQLite built with STAT4 + QPSG always prefers the B-tree
-//! index; Postgres estimates ~10 rows for any `LIKE '%…%'`), and the wrong choice costs both ways: the index for
-//! common text reads every match (and a trigram index rechecks every candidate), the usual plan for rare text
-//! scans the whole tenant. So [`TextIndex::narrow`] decides itself, on the caller's own rows only: it checks the
-//! first [`SAMPLE_ROWS`] rows of the caller's scope in primary key order (cheap, the B-tree serves it). Text found
-//! there [`COMMON_IN_SAMPLE`] times or more is common: the usual plan fills a page early, and on Postgres the
-//! condition is written so the GIN index cannot be picked. Otherwise the search goes through the index. The
-//! choice depends only on the caller's rows; the index itself is shared by every tenant of the database, so
-//! reading it costs in proportion to all matching rows, as any shared index does.
+//! Postgres chooses between that index and the list's own index by itself: the statistics of a short word-key column
+//! ([`word_key`](crate::search::word_key)) estimate `LIKE '% word%'` well (measured on 50k rows: every search ≤ 2 ms).
+//! SQLite cannot tell common text from rare (built with STAT4 + QPSG it always prefers the B-tree index), and the
+//! wrong choice costs both ways: the index for common text reads every match, the usual plan for rare text scans the
+//! whole tenant. So [`TextIndex::rare_matches`] decides itself, on the caller's own rows only: it checks the first
+//! [`SAMPLE_ROWS`] rows of the caller's scope in primary key order (cheap, the B-tree serves it). Text found there
+//! [`COMMON_IN_SAMPLE`] times or more is common: the usual plan fills a page early. Otherwise the search goes through
+//! the index. The choice depends only on the caller's rows; the index itself is shared by every tenant of the database,
+//! so reading it costs in proportion to all matching rows, as any shared index does.
 //!
-//! The search still decides with its own "contains" conditions (`Col::contains_verbatim`): the index only narrows
-//! the rows to check, so both databases return exactly the same rows, with or without the index. Text
-//! shorter than three characters cannot use a trigram index on either database: those searches scan as before.
+//! The search still decides with its own "contains" conditions ([`contains`]): the index only narrows the rows to
+//! check, so both databases return exactly the same rows, with or without the index. Text shorter than three
+//! characters cannot use a trigram index on either database: those searches scan as before.
 
 use sea_orm::sea_query::{
-    Alias, Asterisk, Condition, Expr, ExprTrait as _, Func, LikeExpr, Order, Query, SelectStatement,
+    Alias, Condition, Expr, ExprTrait as _, Func, LikeExpr, Order, Query, SelectStatement,
 };
 use sea_orm::{ConnectionTrait as _, DatabaseConnection, DbBackend, DbErr};
 
@@ -73,30 +73,18 @@ pub(crate) trait TextIndex: Send + Sync {
     /// Records the steps that remove what [`create`](Self::create) made (migration `down`).
     fn drop(&self, plan: &mut Plan, target: TextColumn);
 
-    /// Prepares `query` (a select over `target.table`) for a search of the rows whose column contains `key`
-    /// (already in the column's stored form). `scope` is the caller's tenant (and kind) condition on the same
-    /// table: the choice of plan depends only on the caller's own rows, never on other tenants'. Returns `true`
-    /// when the caller should add `column LIKE '%key%'` to its conditions, because the index serves that
-    /// condition itself. Either way the caller's own `LIKE` conditions decide; nothing changes when no index
-    /// helps (a key shorter than three characters, a small tenant, or text so common that the usual plan fills a
-    /// page sooner).
-    async fn narrow(
+    /// The `rowid`s of the rows whose column may contain `key` (in the column's stored form), for a query to start
+    /// from ([`Find::filter`](crate::db::Find::filter) joins them in), when that beats the usual plan. `scope` is the
+    /// caller's tenant condition on the same table: the choice depends only on the caller's own rows, never on other
+    /// tenants'. `None`: run the usual plan (a key shorter than three characters, a small tenant, text so common that
+    /// a page fills early, or a database whose planner uses the index by itself).
+    async fn rare_matches(
         &self,
         connection: &DatabaseConnection,
-        query: &mut SelectStatement,
         target: TextColumn,
         key: &str,
         scope: Condition,
-    ) -> Result<bool, DbErr>;
-
-    /// `column LIKE '%key%' ESCAPE '\'` (`key` in the column's stored form), in the form that lets the index serve
-    /// it when `indexed` is the answer [`narrow`](Self::narrow) gave, or keeps the planner off the index otherwise.
-    fn contains(&self, target: TextColumn, key: &str, indexed: bool) -> Expr;
-
-    /// Whether the planner chooses well by itself for a short word-key column ([`TextSearch`]
-    /// (crate::search::TextSearch)): then the search writes plain `column LIKE` conditions and skips
-    /// [`narrow`](Self::narrow) (and its sample query).
-    fn planner_handles_word_keys(&self) -> bool;
+    ) -> Result<Option<SelectStatement>, DbErr>;
 }
 
 /// The implementation for `backend`.
@@ -120,13 +108,8 @@ const SAMPLE_ROWS: u64 = 1000;
 /// about `20 × SAMPLE_ROWS / COMMON_IN_SAMPLE` rows.
 const COMMON_IN_SAMPLE: i64 = 5;
 
-/// The same for Postgres, lower: a trigram index is lossy (a phrase of common syllables gives tens of thousands
-/// of candidates to recheck for a few hundred real matches), an FTS5 phrase is not. Measured on 100k rows:
-/// a phrase in 0.3% of rows took 32 ms the usual way, 86 ms through the index.
-const TRIGRAM_COMMON_IN_SAMPLE: i64 = 2;
-
-/// Share of the sample from which a word counts as very common. When every word of the text is that common, an
-/// index still has to read (trigram: recheck) a large share of the rows, more than the usual plan.
+/// Share of the sample from which a word counts as very common. When every word of the text is that common, the
+/// index still has to read a large share of the rows, more than the usual plan.
 const WORD_COMMON_IN_SAMPLE: i64 = 250;
 
 /// Most words of the text checked one by one in the sample.
@@ -134,7 +117,7 @@ const SAMPLE_WORDS: usize = 8;
 
 /// Whether the usual plan is better for `key`, judged on the caller's rows: `scope` has fewer than
 /// [`SAMPLE_ROWS`] rows (a small tenant scans them cheaply), or its first [`SAMPLE_ROWS`] rows contain `key`
-/// `threshold` times or more (common text: a page fills early), or every word of `key`
+/// [`COMMON_IN_SAMPLE`] times or more (common text: a page fills early), or every word of `key`
 /// [`WORD_COMMON_IN_SAMPLE`] times or more (an index would read most rows anyway). One query; the `LIKE`s run on
 /// the sampled rows only, so no index serves them.
 async fn common(
@@ -142,7 +125,6 @@ async fn common(
     target: TextColumn,
     key: &str,
     scope: Condition,
-    threshold: i64,
 ) -> Result<bool, DbErr> {
     let sample = Query::select()
         .column((Alias::new(target.table), Alias::new(target.column)))
@@ -178,7 +160,7 @@ async fn common(
         return Ok(true);
     }
     let found = row.try_get_by_index::<i64>(0)?;
-    if found >= threshold {
+    if found >= COMMON_IN_SAMPLE {
         return Ok(true);
     }
     let mut rarest = i64::MAX;
@@ -229,49 +211,21 @@ impl TextIndex for Fts5 {
         plan.sql(format!("DROP TABLE IF EXISTS \"{fts}\""));
     }
 
-    async fn narrow(
+    async fn rare_matches(
         &self,
         connection: &DatabaseConnection,
-        query: &mut SelectStatement,
         target: TextColumn,
         key: &str,
         scope: Condition,
-    ) -> Result<bool, DbErr> {
+    ) -> Result<Option<SelectStatement>, DbErr> {
         let Some(matches) = fts_matches(target, key) else {
-            return Ok(false);
+            return Ok(None);
         };
-        // Chữ phổ biến trong chính dữ liệu của khách: đường thường đủ trang sớm, không đụng chỉ mục.
-        if common(connection, target, key, scope.clone(), COMMON_IN_SAMPLE).await? {
-            return Ok(false);
-        }
-        // Không đếm dòng khớp trong bảng FTS5: bảng chung mọi khách, nên số đếm (và việc chọn đường theo nó) sẽ do
-        // dữ liệu khách khác quyết. Chọn đường chỉ theo mẫu của chính khách ở trên; đọc chỉ mục thì tốn theo số dòng
-        // khớp, như mọi index dùng chung.
-        let table = target.table;
-        // Bộ lập kế hoạch của SQLite (build với STAT4 + QPSG) không đoán được số dòng khớp FTS5 và luôn chọn đi theo
-        // index (tenant_id, kind): `CROSS JOIN` buộc thứ tự — dòng khớp chỉ mục trước, rồi tra bảng theo `rowid`.
-        // Bảng con mang đúng tên bảng gốc nên mọi điều kiện còn lại của `query` (khách, loại, phạm vi, `LIKE`)
-        // giữ nguyên. Bảng con cũng lọc theo `scope` (khách, loại): chốt chặn khách của lớp `db` đòi mỗi lần dùng bảng
-        // cấp khách mang bộ lọc khách riêng.
-        let rows = Query::select()
-            .column((Alias::new(table), Asterisk))
-            .from_subquery(matches, Alias::new("m"))
-            .cross_join(Alias::new(table))
-            .and_where(Expr::cust(format!("\"{table}\".rowid = \"m\".\"rowid\"")))
-            .cond_where(scope)
-            .to_owned();
-        query.from_clear().from_subquery(rows, Alias::new(table));
-        // Cột không có index trên SQLite (chỉ mục là bảng FTS5 riêng): thêm `LIKE` chỉ tốn thêm.
-        Ok(false)
-    }
-
-    fn contains(&self, target: TextColumn, key: &str, _indexed: bool) -> Expr {
-        contains(target, key)
-    }
-
-    // SQLite chỉ dùng chỉ mục FTS5 khi câu nối nó vào: luôn phải qua `narrow`.
-    fn planner_handles_word_keys(&self) -> bool {
-        false
+        // Chữ phổ biến trong chính dữ liệu của khách: đường thường đủ trang sớm, không đụng chỉ mục. Không đếm dòng
+        // khớp trong bảng FTS5: bảng chung mọi khách, nên số đếm (và việc chọn đường theo nó) sẽ do dữ liệu khách khác
+        // quyết. Đọc chỉ mục thì tốn theo số dòng khớp, như mọi index dùng chung.
+        let common = common(connection, target, key, scope).await?;
+        Ok((!common).then_some(matches))
     }
 }
 
@@ -361,55 +315,22 @@ impl TextIndex for Trigram {
         plan.sql(format!("DROP INDEX IF EXISTS \"{}\"", target.index_name()));
     }
 
-    async fn narrow(
+    // Index GIN phục vụ thẳng điều kiện `LIKE` trên cột, và thống kê của cột khoá từ ngắn (vài từ) cho Postgres ước đúng:
+    // từ phổ biến đi index của danh sách và dừng sớm, từ hiếm đi GIN.
+    async fn rare_matches(
         &self,
-        connection: &DatabaseConnection,
-        _query: &mut SelectStatement,
-        target: TextColumn,
-        key: &str,
-        scope: Condition,
-    ) -> Result<bool, DbErr> {
-        // Index GIN phục vụ thẳng `LIKE '%…%'` trên cột, nhưng Postgres đoán số dòng của mẫu này rất sai (đo: chuỗi
-        // 2 ký tự hay cụm chữ phổ biến, ước 10 dòng, thật 58 000 ứng viên): tự quyết theo mẫu dòng của chính khách.
-        if !long_enough(key)
-            || common(connection, target, key, scope, TRIGRAM_COMMON_IN_SAMPLE).await?
-        {
-            return Ok(false);
-        }
-        // Không có index (thiếu `pg_trgm` lúc migrate): giữ kế hoạch cũ.
-        let statement = crate::database::statement(
-            connection.get_database_backend(),
-            "SELECT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = current_schema() \
-             AND indexname = $1) AS flag",
-            [target.index_name().into()],
-        );
-        Ok(match connection.query_one_raw(statement).await? {
-            Some(row) => row.try_get::<bool>("", "flag")?,
-            None => false,
-        })
-    }
-
-    fn contains(&self, target: TextColumn, key: &str, indexed: bool) -> Expr {
-        if indexed {
-            return contains(target, key);
-        }
-        // `cột || ''` là biểu thức, không phải cột có index: Postgres không thể chọn GIN cho điều kiện này (nó
-        // chọn GIN cả với chữ phổ biến vì ước sai, đo: 32 → 135 ms).
-        let pattern = format!("%{}%", crate::search::escape_like(key));
-        Expr::cust(format!("(\"{}\".\"{}\" || '')", target.table, target.column))
-            .like(LikeExpr::new(pattern).escape('\\'))
-    }
-
-    // Cột khoá từ ngắn (vài từ): thống kê của cột cho Postgres ước đúng `LIKE '% từ%'` (đo 50k dòng: từ phổ biến đi
-    // khoá chính ngược và dừng sớm, từ hiếm đi GIN, mọi câu ≤ 2 ms). Dạng `(cột || '')` làm mất thống kê: Postgres ước
-    // vài dòng, quét cả bảng rồi sắp (8–15 ms). Cột toàn văn dài thì khác (ước sai, xem `narrow`).
-    fn planner_handles_word_keys(&self) -> bool {
-        true
+        _connection: &DatabaseConnection,
+        _target: TextColumn,
+        _key: &str,
+        _scope: Condition,
+    ) -> Result<Option<SelectStatement>, DbErr> {
+        Ok(None)
     }
 }
 
-/// `column LIKE '%key%' ESCAPE '\'`: the condition the Postgres GIN index serves.
-fn contains(target: TextColumn, key: &str) -> Expr {
+/// `column LIKE '%key%' ESCAPE '\'`: the condition the Postgres GIN index serves (`key` in the
+/// column's stored form).
+pub(crate) fn contains(target: TextColumn, key: &str) -> Expr {
     let pattern = format!("%{}%", crate::search::escape_like(key));
     Expr::col((Alias::new(target.table), Alias::new(target.column)))
         .like(LikeExpr::new(pattern).escape('\\'))
@@ -460,15 +381,6 @@ mod tests {
         assert_eq!(
             query.to_string(PostgresQueryBuilder),
             r#"SELECT 1 WHERE "t"."f" LIKE E'%50\\%\\_a%' ESCAPE E'\\'"#
-        );
-        // Đường thường: biểu thức, không phải cột — GIN không được chọn.
-        let query = Query::select()
-            .expr(Expr::val(1))
-            .and_where(Trigram.contains(TARGET, "abc", false))
-            .to_owned();
-        assert_eq!(
-            query.to_string(PostgresQueryBuilder),
-            r#"SELECT 1 WHERE (("t"."f" || '')) LIKE '%abc%' ESCAPE E'\\'"#
         );
     }
 }

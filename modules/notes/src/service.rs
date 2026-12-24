@@ -24,9 +24,9 @@ use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Timestamp;
 // Nâng cao, hạng thử nghiệm (feature `unstable`): chia sẻ, cờ tính năng, tìm kiếm bỏ dấu, đồng bộ ngoại tuyến, hạn mức
 // theo gói (docs/MODULE_GUIDE.md, "Experimental parts of the sample").
+use autoxide_kernel::search::fold;
 use autoxide_kernel::unstable::access::{ShareTarget, Shares};
 use autoxide_kernel::unstable::flags::{FeatureFlags, Flag};
-use autoxide_kernel::unstable::search::fold;
 use autoxide_kernel::unstable::sync::{SyncLog, SyncResource};
 use serde_json::{Value, json};
 use uuid::Uuid;

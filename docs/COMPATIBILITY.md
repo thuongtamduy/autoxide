@@ -29,7 +29,7 @@ unchanged.
 | ---- | ---- | ------- |
 | **Stable** | Of the core and official modules ([`docs/MODULES.md`](MODULES.md)): REST `/api/v1` and `docs/openapi.json` (extensions, generated SDKs), error codes, MCP tools, events and webhooks, the CLI (`docs/cli.json`), backup and export files, migrations that never break a running installation, [stable settings](#configuration), the [stable Rust API for modules](#rust-api-for-modules) | Breaks only in a major release |
 | **Experimental** | Experimental modules (none ships with the core today), operations, tools and events marked experimental, GraphQL | May change in a minor release; every change in the changelog |
-| **Unstable** | The rest of the kernel and test kit (`autoxide_kernel::unstable::…`), the Rust `api` of every module but `files`, advanced settings | May change in a minor release; user-visible changes in the changelog |
+| **Unstable** | The rest of the kernel and test kit (`autoxide_kernel::unstable::…`), the Rust `api` of every module but `files` and `notifications`, advanced settings | May change in a minor release; user-visible changes in the changelog |
 | **Internal** | `autoxide-host`, database tables, log lines, text for people | None |
 
 ## What is a stable contract
@@ -196,7 +196,8 @@ The backup directory of `autoxide backup` (and the scheduled backup job), and a 
 
 For modules in their own repository ([guide](MODULE_GUIDE.md#a-module-in-its-own-repository)) the contract is a **small** part of the
 public Rust API — what a module needs to declare itself, serve endpoints, store data and react to events (what
-`examples/external-module` uses), plus the `files` module's Rust `api` for modules that work with uploaded files:
+`examples/external-module` uses), plus the Rust `api` of the `files` module (for modules that work with uploaded files) and of the `notifications` module
+(for modules that notify people):
 
 | Path | Stable items |
 | ---- | ------------ |
@@ -208,7 +209,9 @@ public Rust API — what a module needs to declare itself, serve endpoints, stor
 | `autoxide_kernel::migration` | `Migration`, `Plan`, `Table`, `Alter`, `Index`, `ForeignKey`, `DataStep`, `schema`, `ModuleMigrations`, `HelperTable`, `helper_tables`, `drop_helper_tables`, data upgrades (`DataUpgrade`, `UpgradeContext`) |
 | `autoxide_kernel::pagination` | `Page`, `Pagination`, `PageQuery`, `NaturalOrderPageQuery`, `SortChoicePageQuery`, `PageRequest`, `Order`, `MAX_LIMIT`, `page_of` (a list not in the database) |
 | `autoxide_kernel::response` | `Data`, `Created`, `Accepted`, `AcceptedAt`, `Problem`, `ProblemField` |
-| `autoxide_kernel::http` | `#[endpoint]`, `routes!`, `Routes`, `Endpoint`, `Deprecation`, `OpenApiDocument`, the derives `Schema`, `Params`, `Validate`, `ValidJson`, the extractors (`Path`, `Query`, `Body`, `State`, `Headers`, `ClientInfo`) and response types (`NoContent`, `Download`, `Redirect`, `Queued`) |
+| `autoxide_kernel::http` | `#[endpoint]`, `routes!`, `Routes`, `Endpoint`, `Deprecation`, `OpenApiDocument`, the derives `Schema`, `Params`, `Validate`, `ValidJson`, the extractors (`Path`, `Query`, `Body`, `State`, `Headers`, `ClientInfo`) and response types (`NoContent`, `Download`, `StreamedDownload` with `RangeRequest`, `RequestedRange` and `IsHead`, `Redirect`, `Queued`) |
+| `autoxide_kernel::search` | `fold`, `normalize`, `word_key` (what they return for a text is part of the promise: modules store it), `TextSearch` (`page`, `matches`), `TextQuery`, `create_text_index`, `drop_text_index` |
+| `autoxide_kernel::template` | `Variable` (a variable a tenant-written template may use) |
 | `autoxide_kernel::event` | `Outbox`, `Event`, `EventInfo`, `Subscription`, `EventHandler`, `Delivered` |
 | `autoxide_kernel::job` | `JobQueue`, `EnqueueOptions`, `Job`, `JobRegistration`, `JobHandler`, `JobContext`, `Schedule` |
 | `autoxide_kernel::mcp` | declaring tools, prompts and resources (`Tool`, `Prompt…`, `McpResource`, `NoInput`, `PageInput`, `Deleted`) |
@@ -225,12 +228,14 @@ public Rust API — what a module needs to declare itself, serve endpoints, stor
 | `autoxide_testkit` | `TestDatabase`, `TestApp`, the request builders, the MCP client (`mcp::McpClient` and its request / result types), the fake users (`FakeUsers`), the fakes of stable contracts (`FakeTenantSettings`, `FakeMailer`, `FakeAccountVerification`), the test-only handles `all_tenants` and `control_plane`, the module checks (`leak_check`, `branch_leak_check`, `cursor_leak_check`, `schema_snapshot`, `schema_ownership_violations`, `schema_tenancy_violations`, `relocation_violations`, `module_openapi`, `check_openapi_snapshot`), `TEST_DATABASE_URL` |
 | `autoxide` | `Autoxide` |
 | `autoxide_files` | `module`; in `api`: `Files` (`find`, `open`, `public_files`), `FileInfo`, `OpenedFile`, `PublicFile`, `PublicThumbnail`, `Attachments` (`attach`, `detach`, `list`, `open`), `RecordKey`, `RecordFiles` (`new`, `dormant`, `withdraw`, `hide`, `show`) with `Which`, `Stopped`, `Shown`, `Scanner`, `ScanVerdict`, `ScanError` |
+| `autoxide_notifications` | `module`; in `api`: `Notifier` (`declare`, `notify`), `NotificationKind`, `NotificationTemplate`, `Variable`, `Category`, `Channel`, `Notification`, `Reason`, `Recipient`, `HolderGroup`, `HolderUnits` with `UnitShare` and `MAX_UNITS`, `Outcome`, `Skipped`, `SkipReason`; with the feature `testing` (dev-dependency only): `testing::FakeNotifier` |
 
 The table is the promise, whatever path an item has today. Everything else public in `autoxide-kernel` and
 `autoxide-testkit` is **unstable** (see [Contract tiers](#contract-tiers-of-the-rust-api)). The Rust `api` of a module
 crate (core and official included) is not a contract — use a module through its REST API, MCP tools and events — with
-one exception: `autoxide_files::api` (above), which business modules in other repositories call to read uploaded files,
-attach files to their records, get the public addresses of files and stop the files on their records from being public.
+two exceptions (above), which business modules in other repositories call: `autoxide_files::api`, to read uploaded files,
+attach files to their records, get the public addresses of files and stop the files on their records from being public;
+and `autoxide_notifications::api`, to notify people.
 The list is [`xtask/stable-surface.txt`](../xtask/stable-surface.txt), enforced by `cargo xtask stable-signatures`: a
 new `pub` item outside it fails the gate; signatures are checked for listed items.
 
@@ -241,7 +246,8 @@ Rules ([Cargo's SemVer guide](https://doc.rust-lang.org/cargo/reference/semver.h
 - Before removal an item is `#[deprecated]`, naming the replacement, for at least one minor release.
 - New module features arrive as new `Manifest` builder functions or `StartContext` registration functions
   ([Declaring a module](MODULE_GUIDE.md#declaring-a-module)), so existing modules compile unchanged.
-- `cargo-semver-checks` compares `autoxide-kernel`, `autoxide-testkit` and `autoxide` with the previous release on every
+- `cargo-semver-checks` compares `autoxide-kernel`, `autoxide-testkit`, `autoxide`, `autoxide-files` and
+  `autoxide-notifications` with the previous release on every
   pull request touching them and every release pull request; a break in the listed paths fails it (an item outside the
   list is outside the promise). It runs with default features, so the unstable tier is outside its report.
 - A new major version of a third-party library does **not** force a major Autoxide release or module changes. Modules
@@ -276,11 +282,11 @@ The unstable tier holds:
   ([Tenant isolation](#tenant-isolation-in-the-rust-api));
 - `unstable::module` (registry `Modules`, client-configuration sections, `navigation`); `unstable::config` (the
   kernel's `Config`, `ConfigSource`, configuration errors and value types such as `IpRange`);
-- shared services not yet settled, each whole path moved (e.g. `autoxide_kernel::unstable::search`): `accounts`,
-  `storage`, `provider`, `resource`, `entitlement`, `search`, `tokens`, `net`,
+- shared services not yet settled, each whole path moved (e.g. `autoxide_kernel::unstable::accounts`): `accounts`,
+  `storage`, `provider`, `resource`, `entitlement`, `tokens`, `net`,
   `ip_hash`, `idempotency`, `upload`, `task`, `doctor`, `tls`, and value helpers `template`, `email`, `phone`;
 - registries and helpers only the binary or a few foundation modules use: `unstable::privacy` (`PersonalDataExport`,
-  `RetentionCatalog`), `unstable::telemetry::propagate`, `unstable::graphql::GraphqlSetup`, `unstable::response`
+  `RetentionCatalog`), `unstable::search` (recognising a text index in a schema), `unstable::telemetry::propagate`, `unstable::graphql::GraphqlSetup`, `unstable::response`
   (`WithStatus`, `problem_type`), `unstable::db::is_transient`, `unstable::pagination::text_key_cursor` (with
   `PageRequest::text_key_after`: lists ordered by an aggregate);
 - the non-stable parts of `antispam` and `throttle`: `unstable::antispam` (building a `SpamGuard` by hand, issuing a
@@ -387,7 +393,8 @@ May change in any release, including a patch release that fixes a bug:
   releases; every change in the changelog, manual data steps in the upgrade notes.
 - Anything else marked experimental: operations with `"x-stability": "experimental"`, MCP tools with
   `"stability": "experimental"`, features documented as experimental.
-- The unstable and internal Rust tiers, and the Rust `api` of every module crate but `autoxide_files::api`.
+- The unstable and internal Rust tiers, and the Rust `api` of every module crate but `autoxide_files::api` and
+  `autoxide_notifications::api`.
 - **Advanced settings** (not in the [stable list](#configuration)).
 - **GraphQL** (`/api/v1/graphql`): projects REST, but field names and limits may change in a minor release; use REST
   for the promise.

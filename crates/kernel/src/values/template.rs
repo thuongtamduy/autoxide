@@ -19,6 +19,7 @@
 //!
 //! The kernel only builds text and knows no document or order concepts: the data comes from modules.
 
+use crate::template::Variable;
 use crate::time::Date;
 use std::collections::BTreeSet;
 use std::io::Write;
@@ -59,28 +60,6 @@ pub enum Output {
     Html,
     /// Plain-text output (text mail, SMS): no escaping.
     Text,
-}
-
-/// A template variable that may be used: a dotted path (`document.number`, `lines`), required or not.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct Variable {
-    /// Path: `recipient.name`. Declaring a parent node (`document`) allows all of its child properties.
-    pub path: &'static str,
-    /// The template must use this variable (e.g. the password-reset link of a mail).
-    pub required: bool,
-    /// Meaning, in English, for the template author (the API returns it with the schema).
-    pub description: &'static str,
-}
-
-impl Variable {
-    pub const fn optional(path: &'static str, description: &'static str) -> Self {
-        Variable { path, required: false, description }
-    }
-
-    pub const fn required(path: &'static str, description: &'static str) -> Self {
-        Variable { path, required: true, description }
-    }
 }
 
 /// Variable contract of a template kind: the variables a template may use.

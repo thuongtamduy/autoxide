@@ -23,6 +23,10 @@ pub struct Cond<R> {
     // `(a OR id IN (khoá))` AND thêm vào điều kiện, giữ riêng để `Find::page` chạy hai nhánh, mỗi nhánh đi theo
     // index của nó (`Cond::either`). Mọi chỗ khác dựng `(a OR id IN (khoá))` như thường (`render`).
     split: Option<Box<Split<R>>>,
+    // Điều kiện này đã kéo theo "dòng nằm trong các `rowid` này của bảng `R`" (dòng khớp chỉ mục "chứa" trên SQLite,
+    // `TextSearch::matches`): `Find::filter` đi từ đó thay vì quét. Chỉ là gợi ý — bỏ đi thì kết quả y nguyên — nên chỉ
+    // đi theo trong nhóm AND, mọi chỗ khác (`any`, `!`, câu con, UPDATE / DELETE) lặng lẽ bỏ.
+    pub(crate) matching_rows: Option<Box<sea_query::SelectStatement>>,
     // Nhóm AND chưa phủ định (`Cond::all()`): thêm một điều kiện vào nhóm là AND, nên gợi ý tách đi theo được.
     conjunction: bool,
     _marker: PhantomData<fn() -> R>,
@@ -97,6 +101,7 @@ impl<R> Clone for Cond<R> {
             later: self.later.clone(),
             subs: self.subs.clone(),
             split: self.split.clone(),
+            matching_rows: self.matching_rows.clone(),
             conjunction: self.conjunction,
             _marker: PhantomData,
         }
@@ -114,6 +119,7 @@ impl<R> Cond<R> {
             later: Vec::new(),
             subs: Vec::new(),
             split: None,
+            matching_rows: None,
             conjunction: false,
             _marker: PhantomData,
         }
@@ -122,6 +128,16 @@ impl<R> Cond<R> {
     /// Every condition added must hold; with none added, every row matches.
     pub fn all() -> Self {
         Cond { conjunction: true, ..Cond::from_condition(sea_query::Condition::all()) }
+    }
+
+    // Gắn gợi ý `matching_rows` vào một nhóm AND (`Cond::all()`) mà điều kiện đã kéo theo nó.
+    pub(crate) fn starting_from(
+        mut self,
+        matches: Option<Box<sea_query::SelectStatement>>,
+    ) -> Self {
+        debug_assert!(self.conjunction, "gợi ý chỉ có nghĩa trong nhóm AND");
+        self.matching_rows = matches;
+        self
     }
 
     // `a OR id IN (keys)`, mà `Find::page` được chạy thành hai câu có LIMIT ghép bằng `UNION ALL` thay vì một câu có
@@ -173,7 +189,12 @@ impl<R> Cond<R> {
 
     /// Adds `other` to the group (as AND under [`all`](Self::all), as OR under [`any`](Self::any)).
     #[must_use]
-    pub fn with(self, other: Cond<R>) -> Self {
+    pub fn with(mut self, mut other: Cond<R>) -> Self {
+        // `x AND y` kéo theo dòng khớp của `x` lẫn của `y`: giữ một; nhóm OR thì không kéo theo gì.
+        let matches = other.matching_rows.take();
+        if self.conjunction && self.matching_rows.is_none() {
+            self.matching_rows = matches;
+        }
         // Gợi ý tách của `other` chỉ đi theo vào nhóm AND chưa có gợi ý: `x AND (a OR b)` vẫn là "x, rồi a hoặc b".
         // Vào nhóm OR, hay khi nhóm đã có một gợi ý, nó thành `(a OR b)` thường.
         if other.split.is_some() && self.conjunction && self.split.is_none() {
@@ -235,7 +256,7 @@ impl<R> std::ops::Not for Cond<R> {
         // Phủ định cả `a OR b` của gợi ý tách; nhóm đã phủ định không còn là nhóm AND (thêm vào là thêm trong NOT).
         let flat = self.flatten();
         if flat.later.is_empty() {
-            return Cond { base: flat.base.not(), conjunction: false, ..flat };
+            return Cond { base: flat.base.not(), matching_rows: None, conjunction: false, ..flat };
         }
         // Phủ định cả nhóm, kể cả phần chờ: một nhóm rỗng bị phủ định, thành viên duy nhất là nhóm cũ.
         Cond {
@@ -243,6 +264,7 @@ impl<R> std::ops::Not for Cond<R> {
             later: vec![Later::Nested(flat.base, flat.later)],
             subs: flat.subs,
             split: None,
+            matching_rows: None,
             conjunction: false,
             _marker: PhantomData,
         }

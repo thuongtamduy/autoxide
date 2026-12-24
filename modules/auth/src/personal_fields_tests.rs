@@ -169,12 +169,7 @@ async fn migration_dien_name_folded_theo_lo() {
         let rows = tenant.db().read().find::<crate::user::entity::UserRow>().all().await.unwrap();
         assert!(rows.len() >= 1_203, "{}", rows.len());
         for row in rows.into_iter().filter(|row| row.email.starts_with("bench-user-")) {
-            assert_eq!(
-                row.name_folded,
-                autoxide_kernel::unstable::search::fold(&row.name),
-                "{}",
-                row.name
-            );
+            assert_eq!(row.name_folded, autoxide_kernel::search::fold(&row.name), "{}", row.name);
             assert!(row.name_folded.starts_with("dang uu "), "{}", row.name_folded);
         }
     })

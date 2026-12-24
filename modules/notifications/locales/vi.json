@@ -9,7 +9,7 @@
   "field:is only used on the `email` channel": "chỉ dùng cho kênh `email`",
   "field:is required unless `members` is true (send to every member of the unit)": "bắt buộc trừ khi `members` là true (gửi tới mọi thành viên của đơn vị)",
   "field:is sent by the server itself when the event happens; it cannot be sent by hand": "do máy chủ tự gửi khi việc xảy ra; không gửi tay được",
-  "field:must be 1 to 160 characters": "phải dài 1 đến 160 ký tự",
+  "field:must be 1 to 160 bytes": "phải dài 1 đến 160 byte",
   "field:must be 1 to 200 characters": "phải dài 1 đến 200 ký tự",
   "field:must be 1 to 4096 characters": "phải dài 1 đến 4096 ký tự",
   "field:must be 1 to 5000 characters": "phải dài 1 đến 5000 ký tự",

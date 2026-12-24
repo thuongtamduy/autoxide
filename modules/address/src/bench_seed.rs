@@ -23,8 +23,8 @@ use std::sync::Arc;
 
 use autoxide_kernel::db::{ControlPlane, Queries as _, Record};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::search::fold;
 use autoxide_kernel::time::{Duration, Timestamp};
-use autoxide_kernel::unstable::search::fold;
 use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskRun};
 use autoxide_testkit::bench_seed::{self, Pseudo, ROWS_PER_TRANSACTION, SeedArgs};
 
