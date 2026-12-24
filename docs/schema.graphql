@@ -4971,6 +4971,15 @@ A recurring job.
 """
 type ModuleSchedule {
 	"""
+	Local time (`HH:MM`, in `time_zone`) of a schedule that runs once a day; absent for one that runs every
+	`every_seconds`.
+	"""
+	daily_at: String
+	"""
+	Each active tenant gets its own job; otherwise one job covers a whole database.
+	"""
+	each_tenant: Boolean
+	"""
 	Seconds between two runs.
 	"""
 	every_seconds: Int64
@@ -4979,6 +4988,10 @@ type ModuleSchedule {
 	"""
 	kind: String
 	name: String
+	"""
+	IANA time zone of `daily_at`.
+	"""
+	time_zone: String
 }
 
 """

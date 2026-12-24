@@ -21,7 +21,10 @@ pub(crate) async fn installed<C: ConnectionTrait>(
 }
 
 /// Whether table `table` exists, reading only the catalog (works for users without DDL permission).
-async fn has_table<C: ConnectionTrait>(connection: &C, table: &str) -> Result<bool, DbErr> {
+pub(crate) async fn has_table<C: ConnectionTrait>(
+    connection: &C,
+    table: &str,
+) -> Result<bool, DbErr> {
     let backend = connection.get_database_backend();
     let mut query = Query::select();
     query.expr_as(Expr::cust("COUNT(*) > 0"), Alias::new("has_table"));

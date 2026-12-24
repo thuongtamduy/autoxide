@@ -142,7 +142,8 @@ module code is the same either way. Classify every table:
   customer's `TenantContext` (handlers get it as an extractor next to `Principal`; events in `event.tenant`; jobs in
   `JobContext::tenant`) and queries through `tenant.db()`, which filters every tenant record — the module never names
   `tenant_id` in a filter, and an insert for another tenant is refused. `api` trait methods take `&TenantContext`.
-- Enqueue jobs with `JobQueue::enqueue(…, tenant, …)` in the change's transaction; a sweep of every tenant uses
+- Enqueue jobs with `JobQueue::enqueue(…, tenant, …)` in the change's transaction; recurring work of each tenant is a
+  schedule [`for_each_tenant`](#schedules); a sweep of every tenant in one job uses
   `enqueue_database` and `job.sweep_all_tenants(&REASON)?`, `REASON` a `CrossTenant` declared in
   `Manifest::cross_tenant`.
 - Anything else that crosses tenants goes through `TenantDirectory` (unstable tier) with a reason declared in
@@ -870,7 +871,7 @@ anyway because a person is entitled to it at any time. One mark, `allowed_while_
 | --- | --- |
 | `Routes::allowed_while_read_only` | writes answer `403 tenant_read_only` (an operator's read-only blocks them in every module) |
 | `JobRegistration::allowed_while_read_only` | the tenant's jobs wait until the plan is active again |
-| `Subscription::allowed_while_read_only` | the event is skipped for good, not delivered later |
+| `Subscription::allowed_while_read_only` | the event is skipped for good, not delivered later ([catching up](#events-missed-while-the-module-was-off)) |
 | `Tool::allowed_while_read_only` | an MCP tool that writes answers `tenant_read_only`, like the route |
 
 - Use it only for: withdrawing consent or unsubscribing, erasing or taking down on request (and the staff route, job or
@@ -901,8 +902,8 @@ Device batches go through `POST /api/v1/kernel/sync/batch` with no extra code. E
 
 - **Settings**: `Setting` read in `configure`; prefix `AUTOXIDE_<NAME>_` in this repository, your own prefix
   (`ACME_…`) elsewhere.
-- **Jobs**: handlers with `context.job`, recurring ones in `Manifest::schedules`, enqueue with `JobQueue`. Handlers
-  are retried, so they must be safe to run twice.
+- **Jobs**: handlers with `context.job`, recurring ones in `Manifest::schedules` ([schedules](#schedules)), enqueue with
+  `JobQueue`. Handlers are retried, so they must be safe to run twice.
 - **Client configuration** (`context.client_config`, `ClientSection`): shown without sign-in at
   `GET /api/v1/kernel/client-config` — never a secret.
 - **Doctor checks** (`context.check`): read-only probes for what an installer can get wrong (`modules/files/src/doctor.rs`).
@@ -918,6 +919,55 @@ Device batches go through `POST /api/v1/kernel/sync/batch` with no extra code. E
   revoked) or `actor_revoked` (account deleted or locked, sign-in session ended). Treat those three as final (do not
   retry). `Rights::Standing` is for a standing reach (a webhook) that must not stop out of a membership's hours.
 - **Current time**: always `Timestamp::now()` — it is what tests move (see [Tests](#tests)).
+
+### Schedules
+
+```rust
+.schedules([
+    // Every hour, one job per database: `JobContext::tenant` is `None`.
+    Schedule::new("shop.clean", CLEAN, Duration::from_secs(3600)),
+    // Each day at midnight in Vietnam, one job for EACH tenant: `JobContext::tenant` is that tenant.
+    Schedule::daily("shop.close_day", CLOSE_DAY, "00:00", "Asia/Ho_Chi_Minh")
+        .for_each_tenant()
+        .spread_over(Duration::from_secs(1800)), // optional: the runs start over half an hour, not all at once
+])
+```
+
+- One job per turn (and tenant), however many servers run. `daily` has exactly one turn per local date, daylight saving
+  time included.
+- A turn missed while no server ran is made up for once, the latest only; a tenant's job of an earlier turn that never
+  ran does not run any more. Write the job to do everything due by now
+  ("close every day still open"), not one day's share. The first start with a new schedule also runs its current turn.
+- `for_each_tenant` queues every active tenant created before the turn started; one created during a turn starts with the
+  next. A tenant that is moving, in maintenance or being provisioned gets its job when it is active again, if the turn has
+  not ended. A suspended tenant, or one whose plan lacks the module or is read-only, is skipped for the turn.
+- Use `for_each_tenant` instead of a whole-database job that opens tenants one by one: no `CrossTenant` reason is needed,
+  and one failing tenant is retried alone. Each turn leaves one finished job row per tenant for 7 days: prefer daily turns
+  to frequent ones when tenants are many.
+- Turning an existing whole-database schedule into one `for_each_tenant`: give it a new job kind (servers of the previous
+  version still run beside the new ones during a rolling upgrade).
+- On a split a waiting job stays with the source tenant, on a merge it goes to the receiving one; declare the kind in
+  `Manifest::relocation` only to change that.
+
+### Events missed while the module was off
+
+A module that is off for a tenant (turned off on the server, not in the plan, held read-only by the plan) gets no events,
+and they are not delivered later. A module that keeps a copy of other modules' state through events names a job that
+compares its copy with the current state:
+
+```rust
+Manifest::new("engage", "…").after_missed_events(RECONCILE) // a kind registered with `context.job`
+```
+
+- Promised: if at least one event was not handed to the module, the job runs for that tenant once the module is on
+  again, however long it was off. The changes behind the missed events are visible to it.
+- Not promised: which events were missed or how many; the job works from the current state, read through the other modules'
+  traits. New events arrive meanwhile as usual, so compare `occurred_at` as always.
+- The kind is neither `allowed_while_read_only` nor a retention job of `dormant`: it would run while the module is off.
+- The job has a `null` payload and `JobContext::tenant`. It may run when nothing relevant happened. After a plan includes
+  the module again it starts within `AUTOXIDE_JOBS_BLOCKED_DELAY_SECONDS` (an hour by default).
+- The first installation of a module is not a return: fill initial state with a `TenantSeed` or a task.
+- The same kind can also be on a `for_each_tenant` schedule (a nightly check of the copy).
 
 ## What interfaces show
 

@@ -14,8 +14,10 @@ use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, OnConflict, Ord
 use uuid::Uuid;
 
 use super::Delivered;
+use super::catch_ups::Owed;
 use crate::database::Database;
 use crate::error::Error;
+use crate::tenancy::TenantId;
 
 /// The table name.
 pub(crate) const TABLE: &str = "kernel_event_deliveries";
@@ -64,16 +66,47 @@ pub(super) struct Retry {
 }
 
 /// Ends the fan-out of `event` (row of `events_table`): records a retry row for each subscriber in `missed` and
-/// marks the event delivered, in ONE transaction - never "delivered" without the retries.
+/// marks the event delivered, in ONE transaction - never "delivered" without the retries. `owed`: the modules that were
+/// off, with the job each gets to catch up, queued in the same transaction.
+///
+/// A module whose job table was removed since the pass looked is left out: its absence never fails the delivery.
 pub(super) async fn finish_fan_out(
     database: &Database,
     events_table: &Alias,
     module: &str,
     event: &Delivered,
     missed: &[(&'static str, Missed)],
+    owed: &[Owed],
+) -> Result<(), Error> {
+    let finished = try_finish(database, events_table, module, event, missed, owed).await;
+    match finished {
+        Err(error) => match fewer(database, owed).await? {
+            Some(left) => try_finish(database, events_table, module, event, missed, &left).await,
+            None => Err(error),
+        },
+        Ok(()) => Ok(()),
+    }
+}
+
+/// Those of `owed` whose job table still exists, when one was removed meanwhile: the write that failed can go without it.
+async fn fewer(database: &Database, owed: &[Owed]) -> Result<Option<Vec<Owed>>, Error> {
+    if owed.is_empty() {
+        return Ok(None);
+    }
+    let left = super::catch_ups::installed(database, owed).await?;
+    Ok((left.len() < owed.len()).then_some(left))
+}
+
+async fn try_finish(
+    database: &Database,
+    events_table: &Alias,
+    module: &str,
+    event: &Delivered,
+    missed: &[(&'static str, Missed)],
+    owed: &[Owed],
 ) -> Result<(), Error> {
     let now = Timestamp::now();
-    if missed.is_empty() {
+    if missed.is_empty() && owed.is_empty() {
         // Mọi bên đã nhận: một `UPDATE` như trước, không mở transaction.
         database.write().execute(&mark_delivered(events_table, event.id, now)).await?;
         metrics::counter!("events_delivered_total").increment(1);
@@ -141,6 +174,9 @@ pub(super) async fn finish_fan_out(
             );
         transaction.execute(&insert).await?;
     }
+    for (module, kind) in owed {
+        crate::job::catch_up::queue(&transaction, module, kind, event.tenant.id()).await?;
+    }
     transaction.execute(&mark_delivered(events_table, event.id, now)).await?;
     transaction.commit().await?;
     metrics::counter!("events_delivered_total").increment(1);
@@ -189,15 +225,45 @@ pub(super) fn table() -> Alias {
     Alias::new(TABLE)
 }
 
-/// Marks retry `id` delivered (or skipped: nothing left to deliver).
-pub(super) async fn mark_done(database: &Database, id: Uuid) -> Result<(), Error> {
+/// Marks retry `id`, of an event of `tenant`, delivered (or skipped: nothing left to deliver), and queues the catch-up
+/// jobs `owed` in the same transaction (see [`finish_fan_out`] for a job table removed meanwhile).
+pub(super) async fn mark_done(
+    database: &Database,
+    id: Uuid,
+    tenant: TenantId,
+    owed: &[Owed],
+) -> Result<(), Error> {
+    match try_done(database, id, tenant, owed).await {
+        Err(error) => match fewer(database, owed).await? {
+            Some(left) => try_done(database, id, tenant, &left).await,
+            None => Err(error),
+        },
+        Ok(()) => Ok(()),
+    }
+}
+
+async fn try_done(
+    database: &Database,
+    id: Uuid,
+    tenant: TenantId,
+    owed: &[Owed],
+) -> Result<(), Error> {
     let mut update = Query::update();
     update
         .table(table())
         .value(Alias::new("delivered_at"), Timestamp::now())
         .value(Alias::new("claimed_until"), Option::<Timestamp>::None)
         .and_where(Expr::col(Alias::new("id")).eq(id));
-    database.write().execute(&update).await?;
+    if owed.is_empty() {
+        database.write().execute(&update).await?;
+        return Ok(());
+    }
+    let transaction = database.begin_write().await?;
+    for (module, kind) in owed {
+        crate::job::catch_up::queue(&transaction, module, kind, tenant).await?;
+    }
+    transaction.execute(&update).await?;
+    transaction.commit().await?;
     Ok(())
 }
 

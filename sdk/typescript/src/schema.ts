@@ -6249,11 +6249,20 @@ export type ModuleResource = {
 
 /** A recurring job. */
 export type ModuleSchedule = {
+  /**
+   * Local time (`HH:MM`, in `time_zone`) of a schedule that runs once a day; absent for one that runs every
+   * `every_seconds`.
+   */
+  daily_at?: string | null;
+  /** Each active tenant gets its own job; otherwise one job covers a whole database. */
+  each_tenant?: boolean;
   /** Seconds between two runs. */
   every_seconds: number;
   /** The job kind it enqueues. */
   kind: string;
   name: string;
+  /** IANA time zone of `daily_at`. */
+  time_zone?: string | null;
 };
 
 /** An MCP tool. */

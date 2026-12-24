@@ -75,6 +75,7 @@ pub struct Manifest {
     pub(crate) events: Vec<EventInfo>,
     pub(crate) resource_events: Vec<crate::resource::ResourceEvent>,
     pub(crate) schedules: Vec<crate::job::Schedule>,
+    pub(crate) after_missed_events: Option<&'static str>,
     pub(crate) deprecations: Vec<crate::http::Deprecation>,
     pub(crate) graphql: Vec<crate::graphql::Relation>,
     pub(crate) translations: Vec<(&'static str, &'static str)>,
@@ -120,6 +121,7 @@ impl Manifest {
             events: Vec::new(),
             resource_events: Vec::new(),
             schedules: Vec::new(),
+            after_missed_events: None,
             deprecations: Vec::new(),
             graphql: Vec::new(),
             translations: Vec::new(),
@@ -474,9 +476,37 @@ impl Manifest {
     }
 
     /// Periodic schedules: each puts a job of a kind the module runs (registered at start with
-    /// [`StartContext::job`](super::StartContext::job)) on the queue after every interval.
+    /// [`StartContext::job`](super::StartContext::job)) on the queue each turn, for the whole database or for each
+    /// tenant ([`Schedule`](crate::job::Schedule)).
     pub fn schedules(mut self, schedules: impl IntoIterator<Item = crate::job::Schedule>) -> Self {
         self.schedules.extend(schedules);
+        self
+    }
+
+    /// The job kind (`<module>.<action>`, registered at start with [`StartContext::job`](super::StartContext::job)) that
+    /// brings the module back in line after events it was not handed: the kernel queues one job of it, with a `null`
+    /// payload, for each tenant concerned. For a module that keeps a copy of other modules' state through events.
+    ///
+    /// A module gets no event while it is off for a tenant — turned off on the server (`AUTOXIDE_MODULES`), not in the
+    /// tenant's plan, or held read-only by it — and the events are not delivered later.
+    ///
+    /// **Promised**: when at least one event was not handed to the module for that reason, the job runs for that tenant
+    /// once the module is on again (at least once, like every job), however long it was off. It starts after the changes
+    /// behind those events were committed, so reading the current state through the other modules' traits (as of now:
+    /// `read_latest()` in the module's own tables) covers them. The job comes soon after a server starts with the
+    /// module, and within `AUTOXIDE_JOBS_BLOCKED_DELAY_SECONDS` (an hour by default) after a plan includes it again.
+    ///
+    /// **Not promised**: which events were missed, how many, or the states in between (the outbox deletes them on its
+    /// usual schedule); that events recorded from now on wait for the job to finish (compare `occurred_at`, as every
+    /// receiver does). The job may also come when nothing the module subscribes to happened: while it is turned off on
+    /// the server, any event of the tenant counts. The first installation of the module on a database is not a return,
+    /// and a delivery that failed for good is in the dead-letter queue instead.
+    ///
+    /// When a tenant is split, a waiting job goes to both tenants; on a merge, to the receiving one. Say nothing about the
+    /// kind in [`relocation`](Self::relocation). The kind is neither `allowed_while_read_only` nor a retention job of the
+    /// module's dormant part: it would run while the module is off.
+    pub fn after_missed_events(mut self, kind: &'static str) -> Self {
+        self.after_missed_events = Some(kind);
         self
     }
 

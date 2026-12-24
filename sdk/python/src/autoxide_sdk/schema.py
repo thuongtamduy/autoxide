@@ -4841,6 +4841,13 @@ class ModuleResource(TypedDict):
 class ModuleSchedule(TypedDict):
     """A recurring job."""
 
+    #: Local time (`HH:MM`, in `time_zone`) of a schedule that runs once a day; absent for one that runs every
+    #: `every_seconds`.
+    daily_at: NotRequired[str | None]
+
+    #: Each active tenant gets its own job; otherwise one job covers a whole database.
+    each_tenant: NotRequired[bool]
+
     #: Seconds between two runs.
     every_seconds: int
 
@@ -4848,6 +4855,9 @@ class ModuleSchedule(TypedDict):
     kind: str
 
     name: str
+
+    #: IANA time zone of `daily_at`.
+    time_zone: NotRequired[str | None]
 
 
 class ModuleTool(TypedDict):
