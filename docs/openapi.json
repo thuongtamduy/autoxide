@@ -59096,7 +59096,7 @@
     },
     "/api/v1/files/trash/{id}": {
       "delete": {
-        "description": "Its content is deleted too and the storage quota freed; it cannot be restored afterwards.\nRequires `files.upload` for your own files, `files.manage` for anyone's. A file that is not\nin the trash answers 404: delete it first. An AI agent's call waits for a person's approval\n(202).",
+        "description": "Its content is deleted too and the storage quota freed; it cannot be restored afterwards. A copy a module holds as\nevidence (a reported picture) stays, for that module only, until its date.\nRequires `files.upload` for your own files, `files.manage` for anyone's. A file that is not\nin the trash answers 404: delete it first. An AI agent's call waits for a person's approval\n(202).",
         "operationId": "files_purge_file",
         "parameters": [
           {
@@ -59187,7 +59187,7 @@
                 }
               }
             },
-            "description": "The file is quarantined (a virus was found) and only `files.manage` can delete it; code `files.quarantined`."
+            "description": "A record of a module must keep the file; code `files.file_kept`. Or the file is quarantined (a virus was found) and only `files.manage` can delete it; code `files.quarantined`."
           },
           "422": {
             "content": {
@@ -60080,7 +60080,7 @@
                 }
               }
             },
-            "description": "The file is quarantined (a virus was found) and only `files.manage` can delete it; code `files.quarantined`."
+            "description": "A record of a module must keep the file, whoever asks; code `files.file_kept`, and the message names the kind of the record. Or the file is quarantined (a virus was found) and only `files.manage` can delete it; code `files.quarantined`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

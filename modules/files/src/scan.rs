@@ -212,6 +212,7 @@ impl FileService {
             transaction.rollback().await?;
             return Ok(());
         }
+        crate::evidence::record_scan(&transaction, file.id, status).await?;
         if let Some(threat) = threat {
             // Cách ly: link chia sẻ của file chết cùng lúc.
             self.close_public_access_of(&transaction, file.id).await?;
@@ -244,7 +245,7 @@ impl FileService {
         reason: &str,
     ) -> Result<(), Error> {
         let transaction = tenant.db().begin_write().await?;
-        transaction
+        let failed = transaction
             .update::<FileRow>()
             .with_deleted()
             .set(FileRow::SCAN_STATUS, SCAN_FAILED.to_owned())
@@ -256,6 +257,9 @@ impl FileService {
             .filter(FileRow::SCAN_ID.eq(Some(scan_id)))
             .exec()
             .await?;
+        if failed > 0 {
+            crate::evidence::record_scan(&transaction, id, SCAN_FAILED).await?;
+        }
         transaction.commit().await
     }
 
@@ -440,8 +444,12 @@ fn threat_name(name: &str) -> String {
 
 /// File `file` có được tải xuống không: chỉ `clean` (đã quét sạch) và `unscanned` (không có máy quét lúc tải lên).
 pub(crate) fn ensure_downloadable(file: &FileRow) -> Result<(), Error> {
-    let id = file.id;
-    match file.scan_status.as_str() {
+    ensure_cleared(file.id, &file.scan_status)
+}
+
+/// Như [`ensure_downloadable`], cho nội dung mang kết quả quét `status` của file `id`.
+pub(crate) fn ensure_cleared(id: Uuid, status: &str) -> Result<(), Error> {
+    match status {
         SCAN_CLEAN | SCAN_UNSCANNED => Ok(()),
         SCAN_INFECTED => Err(Error::conflict(
             "files.infected",

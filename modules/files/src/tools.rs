@@ -268,7 +268,8 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
         Tool::new(
             "delete_file",
             "Move a file to the trash; restore it with `restore_file` until the daily purge deletes it for good \
-             (30 days by default). Same access as `get_file`.",
+             (30 days by default). Refused with `files.file_kept` while a record must keep the file. Same access as \
+             `get_file`.",
             move |tenant: TenantContext, principal: Principal, input: FileId| {
                 let service = delete.clone();
                 async move {

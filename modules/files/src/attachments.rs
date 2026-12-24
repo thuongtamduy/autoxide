@@ -4,6 +4,10 @@
 //!   bước kiểm đó cho `list` / `open` / `detach`. Riêng `attach` còn đòi người gọi được xem file theo luật của
 //!   `files` (chủ file có `files.upload`, hay `files.manage`): không ai lấy được file của người khác bằng cách gắn nó
 //!   vào bản ghi mình sửa được rồi đọc qua bản ghi.
+//! - Không xem được file nhưng file ĐANG công khai: gắn được, liên kết là MƯỢN (`AttachmentRow::is_borrowed`) nên không
+//!   thêm quyền gì trên file của người khác: đọc qua bản ghi chỉ khi file còn công khai (`AttachmentRow::reads`); chủ vẫn
+//!   xoá, thôi công khai được; bản ghi bị ẩn hay xoá không đóng file (`takedown.rs`); không đánh dấu phải giữ được (`keep.rs`). Đổi lại, file còn
+//!   công khai lúc tài khoản người tải bị xoá thì ở lại với bản ghi. Người xem được file gắn lại thì hết mượn.
 //! - Route của `files` giữ luật cũ: `GET /files?attached_to=…` chỉ lọc trong số file người gọi vốn xem được. Biết
 //!   khoá bản ghi không mở thêm quyền nào.
 //! - File vào thùng rác: liên kết giữ nguyên nhưng file biến khỏi `list` / `open` (đọc mặc định bỏ dòng đã xoá);
@@ -13,6 +17,7 @@
 //!   tải lên. File mà người tải lên đã bị xoá tài khoản ([`NO_OWNER`]) và không còn gắn bản ghi nào thì vào thùng rác (không ai còn "là chủ" để dọn nó), theo hạn giữ thường.
 
 use autoxide_kernel::time::Timestamp;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
@@ -29,7 +34,9 @@ use crate::entity::{AttachmentRow, FileRow, NO_OWNER};
 use crate::events;
 use crate::range::RangeRequest;
 use crate::service::{FileService, details, file_not_found, info};
-use crate::takedown::{Cause, Writing, settle};
+use crate::takedown::{
+    Cause, Writing, after_loss, hidden_snapshot, hold_from, links_of, set_withheld, settle,
+};
 
 impl FileService {
     /// Gắn file `file_id` vào `record` (xem đầu file). Gắn lại: không lỗi, không event.
@@ -50,10 +57,13 @@ impl FileService {
             .for_update()
             .one()
             .await?;
-        // Luật xem của `files`: không gắn được file mình không xem được.
-        let file = match crate::service::visible(principal, locked, file_id) {
-            Ok(file) => file,
-            Err(error) => {
+        // Luật xem của `files`: không gắn được file mình không xem được, trừ file ai cũng tải được — chỉ là mượn. Lỗi vẫn là
+        // lỗi của luật xem: không lộ file riêng tư có tồn tại.
+        let public = locked.clone().filter(crate::public::served_publicly);
+        let (file, borrowed) = match (crate::service::visible(principal, locked, file_id), public) {
+            (Ok(file), _) => (file, false),
+            (Err(_), Some(file)) => (file, true),
+            (Err(error), None) => {
                 transaction.rollback().await?;
                 return Err(error);
             }
@@ -67,6 +77,9 @@ impl FileService {
             file_id,
             created_at,
             hidden: None,
+            kept: None,
+            borrowed: borrowed.then_some(true),
+            lent_elsewhere: None,
         };
         let inserted = transaction
             .insert(row)
@@ -83,7 +96,21 @@ impl FileService {
             self.outbox
                 .record(&transaction, tenant, actor, events::file_subject(file_id), &event)
                 .await?;
-            tracing::info!(file_id = %file_id, record = %record, "file attached");
+            tracing::info!(file_id = %file_id, record = %record, borrowed, "file attached");
+        } else if !borrowed {
+            // Đã gắn từ trước, có thể chỉ là mượn: người này xem được file nên từ nay là gắn thật. Cố ý để nguyên
+            // `lent_elsewhere`: ở khách mới sau lượt tách, người này xem được BẢN CHÉP của khách mình, không vì thế mà có quyền
+            // trên file gốc của người tải lên ở khách cũ. Xoá dấu đó thì gộp về bản ghi giữ được file gốc: người tải lên không
+            // xoá, không rút lại được, và file họ đã bỏ vào thùng rác bị khôi phục. Muốn gắn thật vào file gốc thì gắn lại sau
+            // khi gộp, bởi người xem được nó ở đó.
+            transaction
+                .update::<AttachmentRow>()
+                .set(AttachmentRow::BORROWED, None)
+                .filter(AttachmentRow::RECORD.eq(record.as_str().to_owned()))
+                .filter(AttachmentRow::FILE_ID.eq(file_id))
+                .filter(AttachmentRow::BORROWED.is_not_null())
+                .exec()
+                .await?;
         }
         transaction.commit().await?;
         Ok(info(&file))
@@ -118,10 +145,17 @@ impl FileService {
         page: &PageRequest,
     ) -> Result<Page<FileInfo>, Error> {
         let read = tenant.db().read();
-        let linked = read
-            .sub(AttachmentRow::FILE_ID)
-            .filter(AttachmentRow::RECORD.eq(record.as_str().to_owned()));
-        let files = read.find::<FileRow>().filter(FileRow::ID.in_sub(linked));
+        let linked = || {
+            read.sub(AttachmentRow::FILE_ID)
+                .filter(AttachmentRow::RECORD.eq(record.as_str().to_owned()))
+        };
+        // Cùng luật với `AttachmentRow::reads`, viết bằng SQL: file mượn chỉ hiện khi còn công khai.
+        let own = linked().filter(AttachmentRow::BORROWED.is_null());
+        let open = Cond::all()
+            .with(FileRow::PUBLISHED_AT.is_not_null())
+            .with(FileRow::WITHHELD_AT.is_null());
+        let readable = Cond::any().with(FileRow::ID.in_sub(own)).with(open);
+        let files = read.find::<FileRow>().filter(FileRow::ID.in_sub(linked())).filter(readable);
         Ok(files.page(FileRow::ID, page).await?.map(|file| info(&file)))
     }
 
@@ -134,14 +168,16 @@ impl FileService {
     ) -> Result<OpenedFile, Error> {
         // `read_latest()`: vừa gỡ liên kết (hay vừa cách ly file) thì không còn mở được, kể cả khi bản sao đọc trễ.
         let read = tenant.db().read_latest();
-        let linked = read
+        let link = read
             .find::<AttachmentRow>()
             .filter(AttachmentRow::RECORD.eq(record.as_str().to_owned()))
             .filter(AttachmentRow::FILE_ID.eq(file_id))
-            .exists()
+            .one()
             .await?;
         let file = read.find::<FileRow>().filter(FileRow::ID.eq(file_id)).one().await?;
-        let file = file.filter(|_| linked).ok_or_else(|| file_not_found(file_id))?;
+        let file = file
+            .filter(|file| link.is_some_and(|link| link.reads(file)))
+            .ok_or_else(|| file_not_found(file_id))?;
         let whole = RangeRequest::default();
         let download = self.serve(tenant, file, None, &whole, |_| false).await?;
         let download = download.ok_or_else(|| file_not_found(file_id))?;
@@ -209,10 +245,10 @@ pub(crate) async fn unlink(
     Ok(rows)
 }
 
-/// File không còn chủ ([`NO_OWNER`]) trong `ids` mà không còn gắn bản ghi nào: đưa vào thùng rác (người làm là hệ
-/// thống), thu hồi link chia sẻ của nó — trong cùng `transaction` gỡ liên kết, nên không bao giờ còn lại một file không
-/// chủ, không bản ghi nào giữ (tiến trình chết giữa hai bước thì cả hai không xảy ra). Khoá file theo ID tăng dần.
-/// `outbox`: ghi event `files.file_deleted`; `None` khi module tắt (chế độ nghỉ không ghi event).
+/// Các file không còn chủ ([`NO_OWNER`]) trong `ids`, sau khi mất chủ hay mất vài liên kết: đưa về đúng luật
+/// ([`settle_unowned`]), trong cùng `transaction` — nên không bao giờ còn lại một file không chủ, không bản ghi nào giữ (tiến
+/// trình chết giữa hai bước thì cả hai không xảy ra). Khoá file theo ID tăng dần. `outbox`: ghi event; `None` khi module tắt
+/// (chế độ nghỉ không ghi event).
 pub(crate) async fn trash_unowned(
     transaction: &TenantTx,
     tenant: &TenantContext,
@@ -230,25 +266,70 @@ pub(crate) async fn trash_unowned(
         .for_update()
         .all()
         .await?;
+    let links = links_of(transaction, ids).await?;
+    let writing = Writing { transaction, tenant, outbox, actor: Actor::system() };
     for file in files {
-        let held = transaction
-            .find::<AttachmentRow>()
-            .filter(AttachmentRow::FILE_ID.eq(file.id))
-            .exists()
-            .await?;
-        if held {
-            continue;
+        let links = links.get(&file.id).cloned().unwrap_or_default();
+        match settle_unowned(transaction, &file, links).await? {
+            Unowned::Held => {}
+            Unowned::Hidden(record) => {
+                let event = events::FileHidden(hidden_snapshot(file.id, &record, true));
+                writing.record(file.id, &event).await?;
+            }
+            Unowned::Trashed => {
+                let event = events::FileDeleted(Change::deleted(details(&file)));
+                writing.record(file.id, &event).await?;
+                tracing::info!(file_id = %file.id, "file of a deleted account no record holds moved to the trash");
+            }
         }
-        transaction.trash::<FileRow>(None).filter(FileRow::ID.eq(file.id)).exec().await?;
-        crate::share::close_public_access(transaction, file.id).await?;
-        if let Some(outbox) = outbox {
-            let event = events::FileDeleted(Change::deleted(details(&file)));
-            let subject = events::file_subject(file.id);
-            outbox.record(transaction, tenant, Actor::system(), subject, &event).await?;
-        }
-        tracing::info!(file_id = %file.id, "file of a deleted account no record holds moved to the trash");
     }
     Ok(())
+}
+
+/// Kết quả của [`settle_unowned`].
+pub(crate) enum Unowned {
+    /// Còn bản ghi giữ nó, không có gì phải báo.
+    Held,
+    /// Các bản ghi vừa được giao file đều đang ẩn (một trong số đó): file bị giữ lại.
+    Hidden(String),
+    /// Vào thùng rác, mọi đường công khai đã đóng.
+    Trashed,
+}
+
+/// Luật của một file không còn chủ (dòng đã khoá, còn sống) mà còn các liên kết `links`:
+///
+/// - còn bản ghi được giao file: để nguyên;
+/// - chỉ còn bản ghi mượn, file đang để công khai: chúng thành được giao (hết mượn); mọi bản ghi ấy đang ẩn thì file bị giữ
+///   lại, vì trước đó nó mở chỉ do là của người khác;
+/// - không còn bản ghi nào, hay chỉ còn bản ghi mượn mà file đã thôi công khai: vào thùng rác theo hạn giữ thường, thu hồi
+///   link chia sẻ. Không ai còn "là chủ" để dọn nó, và liên kết mượn không cho khôi phục.
+pub(crate) async fn settle_unowned(
+    transaction: &TenantTx,
+    file: &FileRow,
+    mut links: Vec<AttachmentRow>,
+) -> Result<Unowned, Error> {
+    if links.iter().any(|link| !link.is_borrowed()) {
+        return Ok(Unowned::Held);
+    }
+    if links.is_empty() || file.published_at.is_none() {
+        transaction.trash::<FileRow>(None).filter(FileRow::ID.eq(file.id)).exec().await?;
+        crate::share::close_public_access(transaction, file.id).await?;
+        return Ok(Unowned::Trashed);
+    }
+    transaction
+        .update::<AttachmentRow>()
+        .set(AttachmentRow::BORROWED, None)
+        .filter(AttachmentRow::FILE_ID.eq(file.id))
+        .exec()
+        .await?;
+    links.iter_mut().for_each(|link| link.borrowed = None);
+    let Some(hidden) = after_loss(file, &links, &[]).withhold.map(|link| link.record.clone())
+    else {
+        return Ok(Unowned::Held);
+    };
+    let from = hold_from(&HashMap::from([(file.id, links)]));
+    set_withheld(transaction, &[file.id], Some(from)).await?;
+    Ok(Unowned::Hidden(hidden))
 }
 
 /// Điều kiện "liên kết tới bản ghi mang chính ID người dùng `user_id`" (`auth.user:<id>`, `hr.employee:<id>`…).
@@ -270,7 +351,7 @@ pub(crate) async fn drop_links(transaction: &TenantTx, ids: &[Uuid]) -> Result<(
     Ok(())
 }
 
-fn snapshot(record: &str, file_id: Uuid) -> events::AttachmentSnapshot {
+pub(crate) fn snapshot(record: &str, file_id: Uuid) -> events::AttachmentSnapshot {
     events::AttachmentSnapshot { file_id, record: record.to_owned() }
 }
 
@@ -349,8 +430,12 @@ impl EventHandler for RecordRemoved {
 
 #[cfg(test)]
 #[path = "attachments_tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(test)]
 #[path = "attachments_race_tests.rs"]
 mod race_tests;
+
+#[cfg(test)]
+#[path = "attachments_borrowed_tests.rs"]
+mod borrowed_tests;

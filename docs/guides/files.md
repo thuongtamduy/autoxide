@@ -120,6 +120,10 @@ curl -sS "$API$DOWNLOAD"
 # expect: 200
 ```
 
+## Delete
+
+`DELETE /api/v1/files/{id}` moves a file to the trash (`POST …/restore` brings it back), `DELETE /api/v1/files/trash/{id}` deletes it for good. `409 files.file_kept`: a record of another module needs the file (a sold download, an accounting document) and nobody can delete it, `files.manage` included, until that record lets it go; the message names the kind of the record. A module may hold its own copy of a file as evidence (a reported picture): the file is deleted as usual, and only that module reads the copy until its date.
+
 ## List, filter and rename
 
 `GET /api/v1/files` lists your files (with `files.manage`, everyone's in the tenant), newest first, paged by cursor. Every filter given must match:
@@ -169,6 +173,7 @@ Made in the background for downloadable JPEG, PNG, WebP and still GIF images, si
 | 403 | `files.upload_link_invalid`, `files.upload_link_expired` | Fresh addresses: `GET /api/v1/files/uploads/{id}/parts` |
 | 403 | `files.download_link_invalid`, `files.download_link_expired` | Fresh address: `GET /api/v1/files/{id}/download-url` |
 | 409 | `files.file_withheld` | Wait until the record holding the file is shown again |
+| 409 | `files.file_kept` | Do not retry: a record needs the file; end that need first, in the module the message names |
 | 409 | `files.upload_incomplete` | Send the missing part(s), complete again |
 | 409 | `files.upload_expired`, `files.upload_failed` | Start a new upload |
 | 409 | `files.upload_completing`, `files.upload_completed` | Poll the upload, or use its file |

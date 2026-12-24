@@ -82,11 +82,12 @@ impl Policies {
                     named.extend(used_by.iter().copied());
                 }
                 TablePolicy::ByRecord { column } => named.push((*table, *column)),
-                TablePolicy::HeldBy { by_table, by_column } => {
+                TablePolicy::HeldBy { by_table, by_column, lent } => {
                     if !tables.is_uuid_column(table, "id") {
                         missing.insert(format!("{table}.id"));
                     }
                     named.push((*by_table, *by_column));
+                    named.extend(lent.map(|lent| (*by_table, lent)));
                 }
                 TablePolicy::FollowParent { parent_table, column, parent_column }
                 | TablePolicy::FollowLeaving { parent_table, column, parent_column } => {

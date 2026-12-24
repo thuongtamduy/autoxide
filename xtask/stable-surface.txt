@@ -439,6 +439,9 @@ autoxide_files::api::RecordFiles
 autoxide_files::api::Which
 autoxide_files::api::Stopped
 autoxide_files::api::Shown
+autoxide_files::api::Kept
+autoxide_files::api::Held
+autoxide_files::api::Evidence
 autoxide_files::api::Scanner
 autoxide_files::api::ScanVerdict
 autoxide_files::api::ScanError

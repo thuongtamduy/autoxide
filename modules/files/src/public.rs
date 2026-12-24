@@ -295,7 +295,7 @@ pub(crate) fn address_token(tenant: TenantId, id: Uuid) -> String {
 
 /// File `file` có đang được phục vụ ở địa chỉ công khai không: đã đánh dấu, không trong thùng rác, không bị giữ lại vì bản ghi đang
 /// ẩn (`takedown.rs`), và tải được.
-fn served_publicly(file: &FileRecord) -> bool {
+pub(crate) fn served_publicly(file: &FileRecord) -> bool {
     file.published_at.is_some()
         && file.deleted_at.is_none()
         && file.withheld_at.is_none()

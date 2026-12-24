@@ -2918,8 +2918,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   SHA-256 của token (256 bit ngẫu nhiên, không cần Argon2). Link sai / khách khác 404 như nhau.
 - **Gắn file vào bản ghi của module khác** (`api::Attachments`, bảng `files_attachments`, khoá bản ghi
   `<module>.<loại>:<id>` như sổ đối tượng): module chủ bản ghi kiểm quyền của người gọi trên bản ghi rồi mới gọi
-  `list` / `open` / `detach`; `attach` còn đòi người gọi xem được file theo luật của `files`, để không ai lấy file của
-  người khác bằng cách gắn vào bản ghi mình sửa được. Route của `files` giữ luật cũ (`?attached_to=` chỉ lọc trong file
+  `list` / `open` / `detach`; `attach` còn đòi người gọi xem được file theo luật của `files` (hay file đang công khai, xem
+  "Mượn file đang công khai" dưới), để không ai lấy file của người khác bằng cách gắn vào bản ghi mình sửa được. Route của `files` giữ luật cũ (`?attached_to=` chỉ lọc trong file
   người gọi vốn xem được): biết khoá bản ghi không mở quyền nào.
   Vì sao không để `files` gọi ngược "người này xem được bản ghi không": `contributions` chỉ thấy module đăng ký TRƯỚC
   (`files` đăng ký trước module nghiệp vụ), còn kiểm quyền bản ghi của kernel (`records`) chỉ xét `<module>.read` toàn
@@ -3011,6 +3011,50 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   một database được (`taken`). File chỉ nêu ở cột của module mà không gắn (`Attachments`) thì ở lại.
   Gỡ theo lệnh cơ quan nhà nước hay khiếu nại: core chỉ cho công cụ, thời hạn và căn cứ do module nghiệp vụ ghi
   (23/12/2026 chưa tải được bản gốc NĐ 147/2024/NĐ-CP và Luật 116/2025/QH15 để dẫn đúng điều khoản).
+- **Mượn file đang công khai** (24/12/2026, do AI chọn, theo yêu cầu của module ở repo riêng): `attach` nhận cả file ĐANG
+  công khai của cùng khách từ người không xem được file; liên kết mang dấu `borrowed`. Không thêm hàm riêng: cùng một việc,
+  module không phải biết trước người gọi có quyền gì. Dấu đó giữ cho việc gắn không thành quyền trên file của người khác:
+  - Bản ghi mượn đọc được file chỉ khi file còn công khai và không bị giữ lại (`AttachmentRow::reads`); chủ vẫn thôi công
+    khai, xoá được; không đánh dấu "phải giữ" được. Không gỡ liên kết khi chủ rút file: gỡ thì lệnh ẩn đích danh nằm trên
+    liên kết đó mất theo, file kẹt hay mở lại sai.
+  - Bản ghi mượn đang hiện là một người dùng của file: bản ghi khác bị ẩn hay xoá không đóng nó. Bản ghi mượn bị ẩn, gỡ hay
+    xoá thì với file coi như chưa từng có: không đóng, không giữ lại; hiện lại thì theo luật chung của `show`. Vì: không thì tác giả nào cũng tắt được ảnh
+    của người khác bằng cách gắn vào bài của mình rồi xoá bài. Lệnh gỡ thật (khiếu nại) nêu đích danh ảnh trong `hide`: kết
+    quả `still_public` nêu sẵn các file đó.
+  - Xoá tài khoản người tải lên: file còn công khai thì ở lại, thành của các bản ghi đang mượn (hết mượn; mọi
+    bản ghi ấy đang ẩn thì file bị giữ lại). File của họ, hay được giao cho bản ghi mang ID họ (ảnh chân dung), là dữ liệu về
+    họ: bản ghi mượn không giữ nó, không để nó công khai tiếp. Ảnh của người khác mà bản ghi về họ chỉ mượn thì để yên.
+  - File không còn người tải lên lẫn bản ghi nào được giao thì các bản ghi đang mượn thành được giao; file đã thôi công khai
+    thì vào thùng rác.
+  - Tách khách: nhánh chỉ mượn thì được chép một bản, khách nguồn giữ bản của người tải lên (`TablePolicy::HeldBy`, cột
+    `lent`; hạng thử nghiệm). Người tải lên không sang nên ở khách mới bài được giao bản chép; cột `lent_elsewhere` nhớ để
+    gộp về nơi còn người tải lên thì lại chỉ là mượn, dấu "phải giữ" đặt trong lúc đó mất. File người tải lên đã rút lại thì
+    bản chép vào thùng rác như đã quá hạn, không tên, không khôi phục được, không giữ làm chứng cứ được.
+  Giới hạn: bản ghi được giao file bị xoá trong lúc bản ghi mượn còn hiện thì file ở lại; bản ghi mượn xoá sau đó không đóng
+  nó — module làm yêu cầu xoá dữ liệu cá nhân thì nêu đích danh file trong `hide`.
+- **File phải giữ và chứng cứ là hai cơ chế, cùng nằm ở `api::RecordFiles`** (24/12/2026, do AI chọn, theo yêu cầu của module
+  ở repo riêng). Không gộp một cơ chế: "phải giữ" chặn người xoá và để file như thường, "chứng cứ" để người xoá xoá thật mà
+  module còn bản — hai câu trả lời ngược nhau cho cùng lệnh `DELETE`.
+  - `keep` / `unkeep`: dấu `kept` trên liên kết; đưa vào thùng rác và xoá hẳn trả `409 files.file_kept` nêu LOẠI bản ghi
+    (không nêu ID: người xoá có thể không được biết bản ghi nào), với cả người tải lên, `files.manage`, tool MCP. Dấu mất cùng
+    liên kết (module gỡ, bản ghi bị xoá). File trong thùng rác thì không đánh dấu được (kết quả nêu ra), nên không có file
+    vừa ở thùng rác vừa phải giữ.
+  - `hold_evidence`: chép nội dung thành bản riêng (`files_evidence`, `files-evidence/<id>`), tới một ngày (job mỗi giờ xoá)
+    hay tới khi `release_evidence`. Vì sao chép thay vì giữ lại dòng file: mọi danh sách, địa chỉ công khai, thùng rác, dọn
+    rác, xoá tài khoản, tách khách không phải biết có file "đã xoá mà còn", nên không chỗ nào sót mà lộ hay mất; đánh đổi một
+    bản nội dung thêm, tính vào hạn mức nhưng hết hạn mức vẫn giữ được. Bản chép không tính là bản ghi đang dùng file, nên
+    không cản lệnh ẩn / gỡ. Chỉ module chủ hồ sơ đọc; không route, không tool. Không lưu ai tải lên.
+  - Xoá tài khoản người tải lên: cả hai còn nguyên. Bản ghi mang chính ID người bị xoá thì cả hai mất: khoá giữ lại ID của họ;
+    module đặt thứ phải giữ về một người vào bản ghi có ID riêng.
+  Căn cứ (do AI rà 24/12/2026; Luật 91/2025/QH15 Điều 14 đọc ở bản chữ ketoananpha.vn/luat-bao-ve-du-lieu-ca-nhan-nam-2025,
+  khớp với phần đã đọc ở bản Công báo số 971+972, nguồn ở mục `privacy`; bản Công báo lần này không trích được chữ): Điều 14
+  khoản 2 (không xoá theo yêu cầu khi thuộc Điều 19 hay khi việc xoá trái Điều 4 khoản 3), khoản 5 (không xoá được vì lý do
+  chính đáng thì phải báo chủ thể); Điều 3 khoản 3 (chỉ lưu trong thời gian phù hợp với mục đích). Nên core chỉ cho công cụ:
+  căn cứ, hạn và việc báo chủ thể do module giữ chịu trách nhiệm (ghi trong hợp đồng Rust và `docs/MODULE_GUIDE.md`), core
+  không đặt hạn thay. Hạn lưu khai ở `files.evidence` (`Manifest::retention`).
+  Giới hạn: xoá hẳn khách xoá cả file phải giữ và chứng cứ. Chứng cứ chép lúc file chờ quét virus mà file bị xoá hẳn, hay
+  khi tách hai bên về hai khách, trước khi quét xong thì không mở được (đóng khi nghi ngờ). Bản xuất dữ liệu của người tải lên không nêu chứng cứ (không lưu ai tải
+  lên): module nêu ở phần của mình.
 - **Ảnh thu nhỏ**: crate `image` chỉ bật `gif`, `jpeg`, `png`, `webp` (không `rayon`); ảnh là dữ liệu không tin cậy
   (giới hạn pixel / bộ nhớ trước khi giải mã, `spawn_blocking` có timeout). Ảnh thu nhỏ TÍNH vào hạn mức
   `files.storage_bytes`, vì chiếm nơi lưu thật — không tính thì hạn mức chỉ là con số mềm.
