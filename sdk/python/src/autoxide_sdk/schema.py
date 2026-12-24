@@ -1739,6 +1739,10 @@ class CreatedScimTokenResponse(TypedDict):
     token_secret: str
 
 
+# ISO 4217 currency code in upper case, e.g. `USD`, `EUR`, `VND`. Only codes in circulation that have minor units are accepted.
+Currency: TypeAlias = 'str'
+
+
 class CurrentTenant(TypedDict):
     """The tenant of the caller."""
 
@@ -3436,6 +3440,44 @@ class FeedbackResponse(TypedDict):
     suppressed: bool
 
 
+class FigureAmount(TypedDict):
+    """A total in one currency."""
+
+    #: In the smallest unit of the currency (cents for USD, dong for VND).
+    amount_minor: int
+
+    #: ISO 4217 code.
+    currency: Currency
+
+
+# What a figure measures.
+FigureKind: TypeAlias = 'Literal["count", "money"]'
+
+
+class FigureView(TypedDict):
+    """One key figure of a module."""
+
+    #: The totals, for the kind `money`: one per currency, by currency code; empty when there is nothing to add up.
+    amounts: NotRequired[list[FigureAmount] | None]
+
+    #: `false`: the module failed or did not answer in time, so `count` and `amounts` are `null`; ask again later.
+    available: bool
+
+    #: The number, for the kind `count`.
+    count: NotRequired[int | None]
+
+    #: `<module>.<name>`; never changes.
+    id: str
+
+    kind: FigureKind
+
+    #: What it is, in the language of `Accept-Language`.
+    label: str
+
+    #: Screen id of the navigation that shows what the figure counts; `null` when the module names none.
+    screen: NotRequired[str | None]
+
+
 class FileResponse(TypedDict):
     """An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with
     `POST /api/v1/files/uploads`.
@@ -3494,7 +3536,8 @@ class FindView(TypedDict):
     #: One group per record type that found something, in the order modules start.
     groups: list[FoundGroup]
 
-    #: Parts of `q` no searched type understands (unknown fields, `-word`), left out of the search.
+    #: Parts of the request left out of the search: what no type you may read understands (unknown fields, `-word`), and
+    #: `scope` when a searched type belongs to no unit.
     ignored: list[str]
 
     #: Sources that did not answer in time or failed.
@@ -3530,8 +3573,8 @@ class FoundView(TypedDict):
 
     id: str
 
-    #: Screen id of the navigation that opens the record.
-    screen: str
+    #: Screen id of the navigation that opens the record; `null` when the module names none.
+    screen: NotRequired[str | None]
 
     subtitle: NotRequired[str | None]
 
@@ -5969,6 +6012,10 @@ Page_EventTypeResponse: TypeAlias = 'Page[EventTypeResponse]'
 
 # One page of a list.
 Page_FeatureFlag: TypeAlias = 'Page[FeatureFlag]'
+
+
+# One page of a list.
+Page_FigureView: TypeAlias = 'Page[FigureView]'
 
 
 # One page of a list.

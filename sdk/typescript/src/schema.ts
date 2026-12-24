@@ -1354,6 +1354,9 @@ export type CreatedScimTokenResponse = ScimTokenResponse & {
   token_secret: string;
 };
 
+/** ISO 4217 currency code in upper case, e.g. `USD`, `EUR`, `VND`. Only codes in circulation that have minor units are accepted. */
+export type Currency = string;
+
 /** The tenant of the caller. */
 export type CurrentTenant = {
   id: string;
@@ -2361,7 +2364,10 @@ export type Data_FindView = {
   data: {
     /** One group per record type that found something, in the order modules start. */
     groups: FoundGroup[];
-    /** Parts of `q` no searched type understands (unknown fields, `-word`), left out of the search. */
+    /**
+     * Parts of the request left out of the search: what no type you may read understands (unknown fields, `-word`), and
+     * `scope` when a searched type belongs to no unit.
+     */
     ignored: string[];
     /** Sources that did not answer in time or failed. */
     incomplete: string[];
@@ -5190,6 +5196,34 @@ export type FeedbackResponse = {
   suppressed: boolean;
 };
 
+/** A total in one currency. */
+export type FigureAmount = {
+  /** In the smallest unit of the currency (cents for USD, dong for VND). */
+  amount_minor: number;
+  /** ISO 4217 code. */
+  currency: Currency;
+};
+
+/** What a figure measures. */
+export type FigureKind = "count" | "money";
+
+/** One key figure of a module. */
+export type FigureView = {
+  /** The totals, for the kind `money`: one per currency, by currency code; empty when there is nothing to add up. */
+  amounts?: FigureAmount[] | null;
+  /** `false`: the module failed or did not answer in time, so `count` and `amounts` are `null`; ask again later. */
+  available: boolean;
+  /** The number, for the kind `count`. */
+  count?: number | null;
+  /** `<module>.<name>`; never changes. */
+  id: string;
+  kind: FigureKind;
+  /** What it is, in the language of `Accept-Language`. */
+  label: string;
+  /** Screen id of the navigation that shows what the figure counts; `null` when the module names none. */
+  screen?: string | null;
+};
+
 /**
  * An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with
  * `POST /api/v1/files/uploads`.
@@ -5246,7 +5280,10 @@ export type FileResponse = {
 export type FindView = {
   /** One group per record type that found something, in the order modules start. */
   groups: FoundGroup[];
-  /** Parts of `q` no searched type understands (unknown fields, `-word`), left out of the search. */
+  /**
+   * Parts of the request left out of the search: what no type you may read understands (unknown fields, `-word`), and
+   * `scope` when a searched type belongs to no unit.
+   */
   ignored: string[];
   /** Sources that did not answer in time or failed. */
   incomplete: string[];
@@ -5275,8 +5312,8 @@ export type FoundGroup = {
 /** One record found. */
 export type FoundView = {
   id: string;
-  /** Screen id of the navigation that opens the record. */
-  screen: string;
+  /** Screen id of the navigation that opens the record; `null` when the module names none. */
+  screen?: string | null;
   subtitle?: string | null;
   title: string;
 };
@@ -7850,6 +7887,27 @@ export type Page_FeatureFlag = {
      */
     tenant_override?: boolean | null;
   })[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
+export type Page_FigureView = {
+  /** The items of this page, in the requested order. */
+  data: {
+    /** The totals, for the kind `money`: one per currency, by currency code; empty when there is nothing to add up. */
+    amounts?: FigureAmount[] | null;
+    /** `false`: the module failed or did not answer in time, so `count` and `amounts` are `null`; ask again later. */
+    available: boolean;
+    /** The number, for the kind `count`. */
+    count?: number | null;
+    /** `<module>.<name>`; never changes. */
+    id: string;
+    kind: FigureKind;
+    /** What it is, in the language of `Accept-Language`. */
+    label: string;
+    /** Screen id of the navigation that shows what the figure counts; `null` when the module names none. */
+    screen?: string | null;
+  }[];
   pagination: Pagination;
 };
 
@@ -16308,6 +16366,19 @@ export interface paths {
         409: Problem;
         429: Problem;
         503: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/figures": {
+    /** List the key figures of the modules. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { org_id?: string; scope?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_FigureView;
+        401: Problem;
+        422: Problem;
+        429: Problem;
         default: Problem;
       };
     };
