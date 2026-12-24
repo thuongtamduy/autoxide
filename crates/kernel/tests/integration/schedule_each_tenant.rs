@@ -31,9 +31,12 @@ use super::dormant::placement;
 const KIND: &str = "shop.close_day";
 const JOBS: &str = "shop_jobs";
 
-/// Khách của từng lần chạy, và job có nằm trên database của khách không.
+/// Một lần chạy: khách, và job có nằm trên database của khách không.
+type Run = (Option<TenantId>, bool);
+
+/// Mọi lần chạy.
 #[derive(Clone, Default)]
-struct Ran(Arc<Mutex<Vec<(Option<TenantId>, bool)>>>);
+struct Ran(Arc<Mutex<Vec<Run>>>);
 
 impl Ran {
     /// Số lần chạy của từng khách từ lần hỏi trước, và không lần nào sai database.
