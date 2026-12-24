@@ -338,6 +338,7 @@ impl RelocationCheck for FilesFollowRecords {
             let mut withheld = Vec::new();
             for came in &merged {
                 let Some(file) = here.get(&came.id) else { continue };
+                let file = &take_back(receiving, file, came).await?;
                 if file.owner_id != NO_OWNER
                     && let Some(links) = links.get_mut(&file.id)
                 {
@@ -432,7 +433,7 @@ async fn hand_over(
         created
             .update::<FileRow>()
             .with_deleted()
-            .set(FileRow::DELETED_AT, Timestamp::from_unix(0, 0))
+            .set(FileRow::DELETED_AT, withdrawn_at())
             .set(FileRow::NAME, "withdrawn".to_owned())
             .set(FileRow::SEARCH_TEXT, String::new())
             .filter(FileRow::ID.is_in(withdrawn))
@@ -440,6 +441,38 @@ async fn hand_over(
             .await?;
     }
     Ok(())
+}
+
+/// Lúc "vào thùng rác" của bản chép mà lượt tách tự bỏ ([`hand_over`]): không người dùng nào đặt được mốc này.
+fn withdrawn_at() -> Option<Timestamp> {
+    Timestamp::from_unix(0, 0)
+}
+
+/// Gộp về khách đang giữ bản chép mà lượt tách tự bỏ (`here`): không ai ở đó xoá file, nên bản của người tải lên (`came`) có
+/// hiệu lực — tên, chủ, thùng rác, lệnh giữ lại. Để nguyên thì lượt dọn xoá mất file gốc của họ. Không công khai lại: dấu
+/// công khai của khách bị gộp không sang file hai bên cùng có (`narrow`).
+async fn take_back(receiving: &TenantTx, here: &FileRow, came: &FileRow) -> Result<FileRow, Error> {
+    let mut file = here.clone();
+    if file.owner_id != NO_OWNER || file.deleted_at.is_none() || file.deleted_at != withdrawn_at() {
+        return Ok(file);
+    }
+    (file.owner_id, file.name) = (came.owner_id, came.name.clone());
+    (file.search_text, file.withheld_at) = (came.search_text.clone(), came.withheld_at);
+    (file.deleted_at, file.deleted_by) = (came.deleted_at, came.deleted_by);
+    receiving
+        .update::<FileRow>()
+        .with_deleted()
+        .set(FileRow::OWNER_ID, file.owner_id)
+        .set(FileRow::NAME, file.name.clone())
+        .set(FileRow::SEARCH_TEXT, file.search_text.clone())
+        .set(FileRow::WITHHELD_AT, file.withheld_at)
+        .set(FileRow::DELETED_AT, file.deleted_at)
+        .set(FileRow::DELETED_BY, file.deleted_by)
+        .set(FileRow::UPDATED_AT, Timestamp::now())
+        .filter(FileRow::ID.eq(file.id))
+        .exec()
+        .await?;
+    Ok(file)
 }
 
 /// Gộp: từng lô chứng cứ của khách bị gộp, sau khi mọi dòng file đã về đúng luật (`evidence::merge`).

@@ -134,6 +134,56 @@ async fn a_borrowed_file_its_uploader_took_back_stays_theirs() {
     .unwrap();
 }
 
+/// Gộp khách cũ vào khách mới ngay sau khi tách: bản chép lượt tách tự bỏ vào thùng rác không thắng bản của người tải lên.
+/// File còn sống (có hay không có bản ghi giữ) vẫn là của họ, đúng tên; file họ đã xoá thì nằm trong thùng rác với tên thật.
+#[tokio::test]
+async fn a_withdrawn_copy_gives_way_to_the_uploaders_file() {
+    TestDatabase::run(async |test| {
+        let site = Site::new(test).await;
+        let loose = site.file("loose", &[]).await;
+        let used = site.file("used", &[&site.staying]).await;
+        let binned = site.file("binned", &[]).await;
+        for id in [loose, used, binned] {
+            site.publish(id).await;
+            borrow(&site, id, &site.going).await;
+            let request = site.app.delete(&format!("/api/v1/files/{id}/public"));
+            assert_eq!(site.send(request).await.status_code(), 204);
+        }
+        settle(&site.app).await;
+        let service = site.app.api::<TenantRelocations>().unwrap();
+        let apart = site.splitting().keep_parent(false);
+        quiet(&site.app, &["a"]).await;
+        let started = service.start(Actor::system(), &apart, None, false).await.unwrap();
+        settle(&site.app).await;
+        assert_eq!(service.run(started.id, "test").await.unwrap().state, "done");
+        assert_eq!(delete(&site, "a", binned).await, None);
+        settle(&site.app).await;
+
+        let root = site.tenant("a").await.id();
+        quiet_merge(&site.app, "a", "a-north", OrgId::from_uuid(site.north)).await;
+        site.app.registry().invalidate(root);
+        let north = site.tenant("a-north").await;
+        // Người tải lên, chỉ có `files.upload`: thấy file của chính mình, không thấy của ai khác.
+        let uploader = Principal::new(OWNER, ["files.upload".to_owned()]).in_tenant(north.id());
+        let library = site.app.api::<dyn autoxide_files::api::Files>().unwrap();
+        let name = async |id: Uuid| library.find(&north, &uploader, id).await.map(|file| file.name);
+        assert_eq!(name(loose).await.unwrap(), "loose.txt");
+        assert_eq!(name(used).await.unwrap(), "used.txt");
+        assert!(name(binned).await.is_err());
+        assert_eq!(site.held("a-north", &site.staying).await, contents(&["used"]));
+        assert_eq!(site.held("a-north", &site.going).await, contents(&[]));
+        for id in [loose, used, binned] {
+            assert!(!site.public_at("a-north", id).await);
+        }
+        let names: Vec<Option<String>> =
+            one_row::values(north.database(), "files_file", "name", north.id().as_uuid()).await;
+        assert!(names.contains(&Some("binned.txt".to_owned())), "{names:?}");
+        assert!(!names.contains(&Some("withdrawn".to_owned())), "{names:?}");
+    })
+    .await
+    .unwrap();
+}
+
 /// Tách hai lần: ảnh bài mượn thành của bài ở khách mới, nên lần sau nó đi hẳn cùng bài và địa chỉ khách ở giữa cấp vẫn mở.
 #[tokio::test]
 async fn a_borrowed_file_moves_on_with_its_record() {
