@@ -457,3 +457,35 @@
     index files_file_tenant_trash_idx (tenant_id, id)
     index files_file_trash_idx (tenant_id, owner_id, id, deleted_at)
     index files_file_type_idx (tenant_id, content_type, id)
+
+## m0010_kept_and_borrowed_files
+~ table files_attachments
+    column tenant_id uuid_text NOT NULL
+    column record varchar(200) NOT NULL
+    column file_id uuid_text NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column hidden varchar(10) NULL
+    column kept boolean NULL
+    column borrowed boolean NULL
+    column lent_elsewhere boolean NULL
+    UNIQUE index (auto) (tenant_id, record, file_id)
+    index files_attachments_file_idx (tenant_id, file_id, record)
+
+## m0011_evidence
++ table files_evidence
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column record varchar(200) NOT NULL
+    column file_id uuid_text NOT NULL
+    column name varchar(255) NOT NULL
+    column content_type varchar(255) NOT NULL
+    column size integer NOT NULL
+    column sha256 varchar(64) NOT NULL
+    column scan_status varchar(16) NOT NULL
+    column file_created_at timestamp_with_timezone_text NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column held_until timestamp_with_timezone_text NULL
+    UNIQUE index (auto) (tenant_id, id)
+    index files_evidence_file_idx (tenant_id, file_id, id)
+    index files_evidence_record_idx (tenant_id, record, id)
+    index files_evidence_sweep_idx (held_until, id)

@@ -411,9 +411,7 @@ async fn close_file(
 
 /// Các liên kết trong `links` có tiếng nói về việc file mở hay đóng (luật 5): mọi liên kết, trừ liên kết mượn đang ẩn
 /// cùng cả bản ghi của nó.
-pub(crate) fn acting<'a>(
-    links: &'a [AttachmentRow],
-) -> impl Iterator<Item = &'a AttachmentRow> + Clone {
+pub(crate) fn acting(links: &[AttachmentRow]) -> impl Iterator<Item = &AttachmentRow> + Clone {
     links
         .iter()
         .filter(|link| !(link.is_borrowed() && link.hidden.as_deref() == Some(HIDDEN_WITH_RECORD)))
