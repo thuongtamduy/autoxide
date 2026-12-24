@@ -184,21 +184,6 @@ pub(super) async fn requester_of(
     })
 }
 
-/// [`requester_of`] for several requests at once.
-pub(super) async fn requesters_of(
-    tenant: &TenantContext,
-    ids: impl Iterator<Item = Uuid>,
-) -> Result<std::collections::HashMap<Uuid, Option<String>>, Error> {
-    let select = SqlQuery::select()
-        .columns(["id", "requester"].map(Alias::new))
-        .from(Alias::new(TABLE))
-        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
-        .and_where(Expr::col(Alias::new("id")).is_in(ids))
-        .to_owned();
-    let rows = tenant.database().read().query_all(&select).await?;
-    rows.iter().map(|row| Ok((row.try_get("", "id")?, row.try_get("", "requester")?))).collect()
-}
-
 pub(super) fn not_found(id: Uuid) -> Error {
     Error::not_found("kernel.approval_not_found", "There is no approval request `{id}` for you.")
         .with_param("id", id)
@@ -270,46 +255,32 @@ pub(crate) async fn page_for(
     try_map_page(rows, brief)
 }
 
-/// Requests the caller may see, newest first, at most 200 (the work inbox's own count); `status` filters by
-/// status.
-pub(crate) async fn list_for(
+/// Up to [`PENDING_PAGE`] requests waiting now that the caller may see, newest first, with the reach of who asked
+/// (`requester`); `before`: older than this request.
+//
+// Phạm vi của người xin đọc CÙNG câu: đọc riêng thì bản sao trễ có thể thiếu dòng, mà thiếu phạm vi nghĩa là "yêu cầu cũ, phủ".
+pub(super) async fn pending_page(
     tenant: &TenantContext,
     principal: &Principal,
-    status: Option<&str>,
-) -> Result<Vec<ApprovalView>, Error> {
-    if status.is_some_and(|status| !STATUSES.contains(&status)) {
-        return Err(Error::validation(vec![FieldError::new(
-            "status",
-            "invalid",
-            "must be `pending`, `approved`, `rejected`, `expired` or `used`",
-        )]));
-    }
-    // Lọc người xem trong SQL (`visible_to`, như trang danh sách): đọc 500 dòng mới nhất của khách rồi mới lọc trong bộ
-    // nhớ thì 500 yêu cầu mới hơn mà người gọi không thấy (một agent lặp mãi một lệnh) che hết yêu cầu của họ.
+    before: Option<Uuid>,
+) -> Result<Vec<(ApprovalView, Option<String>)>, Error> {
     let mut select = SqlQuery::select()
         .columns(COLUMNS)
+        .column("requester")
         .from(Alias::new(TABLE))
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+        .and_where(Expr::col(Alias::new("status")).eq("pending"))
+        .and_where(Expr::col(Alias::new("expires_at")).gt(Timestamp::now()))
         .cond_where(visible_to(principal))
         .order_by(Alias::new("id"), Order::Desc)
-        .limit(500)
+        .limit(PENDING_PAGE)
         .to_owned();
-    if status == Some("pending") {
-        // Hộp việc đếm thường xuyên: chỉ đọc dòng còn chờ và còn hạn.
-        select
-            .and_where(Expr::col(Alias::new("status")).eq("pending"))
-            .and_where(Expr::col(Alias::new("expires_at")).gt(Timestamp::now()));
+    if let Some(before) = before {
+        select.and_where(Expr::col(Alias::new("id")).lt(before));
     }
     let rows = tenant.database().read().query_all(&select).await?;
-    let mut found = Vec::new();
-    for row in &rows {
-        let approval = brief(row)?;
-        if may_see(principal, &approval) && status.is_none_or(|status| status == approval.status) {
-            found.push(approval);
-        }
-        if found.len() == 200 {
-            break;
-        }
-    }
-    Ok(found)
+    rows.iter().map(|row| Ok((brief(row)?, row.try_get("", "requester")?))).collect()
 }
+
+/// Rows of one [`pending_page`].
+pub(super) const PENDING_PAGE: u64 = 500;

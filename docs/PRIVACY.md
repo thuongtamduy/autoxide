@@ -140,7 +140,7 @@ entered by staff.
 - **Commands of AI agents waiting for a person** (kernel): erasing clears the content of every approval request that
   names the email address, phone number or record, masks the address or number in its summary and reason, and expires it
   if it has not run; who decided what, and when, stays. The export of a command that also names somebody else holds only
-  the parts that name the person (`left_out` lists the rest); a name with no address, number or id next to it is not
+  the parts that name the person (`left_out` lists what was left out, by path: `contact.name`, `to[]`); a name with no address, number or id next to it is not
   recognized as somebody else, so read the export before handing it over. A name alone, without one of those, is not found. A user is
   found by account id: an email address of theirs typed into a command is cleared 30 days after the request expired.
 - **A module takes part** by contributing the stable kernel contract `dyn autoxide_kernel::privacy::SubjectData`

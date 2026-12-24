@@ -74,8 +74,6 @@ pub(crate) use personal::{CLEAN_APPROVALS, CleanApprovals, WithApprovals, retent
 pub use raise::{NewApproval, decider, raise, withdraw};
 pub(crate) use rest::{ApprovalsState, routes, tools};
 use store::*;
-#[allow(unused_imports)]
-pub(crate) use store::{ApprovalView, list_for, page_for};
 use who::*;
 pub(crate) use work::ApprovalsWork;
 

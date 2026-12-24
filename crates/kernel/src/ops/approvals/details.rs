@@ -139,7 +139,9 @@ pub(super) fn build(
                     let value = masked(schema, &name, value);
                     // Tên trường do agent đặt: `@if_match`, `@path`, `?force` trong thân không được trông như dòng của
                     // chính lớp duyệt (người duyệt tưởng lệnh đã gắn phiên bản).
-                    let name = match name.starts_with(['@', '?']) || name.starts_with("body.") {
+                    let name = match name.trim_start().starts_with(['@', '?'])
+                        || name.starts_with("body.")
+                    {
                         true => format!("body.{name}"),
                         false => name,
                     };
@@ -472,11 +474,14 @@ mod tests {
 
     #[test]
     fn truong_than_khong_gia_dong_cua_lop_duyet() {
-        let details =
-            of(&BodySchema::default(), None, &json!({"@if_match": "1", "?force": 1, "a": 2}));
+        let details = of(
+            &BodySchema::default(),
+            None,
+            &json!({"@if_match": "1", "?force": 1, " @path": 3, "a": 2}),
+        );
         assert_eq!(
             pairs(&details),
-            [("body.?force", "1"), ("body.@if_match", "\"1\""), ("a", "2")]
+            [("body. @path", "3"), ("body.?force", "1"), ("body.@if_match", "\"1\""), ("a", "2")]
         );
     }
 

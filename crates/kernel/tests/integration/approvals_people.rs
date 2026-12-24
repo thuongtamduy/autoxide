@@ -195,7 +195,7 @@ async fn nguoi_khong_tai_khoan_xuat_va_xoa_theo_email_so_dien_thoai_ban_ghi() {
             "{exported}"
         );
         // Phần không chắc của họ thì không đưa ra, nhưng nói rõ đã bỏ trường nào.
-        assert_eq!(requests[0]["left_out"], json!(["note"]));
+        assert_eq!(requests[0]["left_out"], json!(["note", "to[]"]));
         assert!(!exported.to_string().contains("ob"), "{exported}");
         let nobody = Subject::Email("nobody@example.com".to_owned());
         assert_eq!(subjects.export(&home, &nobody).await.unwrap()["kernel"], Value::Null);

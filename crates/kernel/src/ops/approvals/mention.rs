@@ -139,7 +139,7 @@ impl Person {
 /// The fields of a command that may go into the data export of `person`, and the names of those left out.
 ///
 /// A command that names nobody else goes out whole. Otherwise only what names the person does: exporting too little is
-/// said (`left_out`), exporting somebody else's data cannot be undone. Somebody else is any other email address, phone
+/// said (`left_out`, paths such as `contact.name` or `to[]`), exporting somebody else's data cannot be undone. Somebody else is any other email address, phone
 /// number or UUID; a name standing alone is not recognized, so staff read an export before handing it over.
 pub(super) fn fields_about(
     person: &Person,
@@ -151,22 +151,35 @@ pub(super) fn fields_about(
     let (mut kept, mut left_out) = (Vec::new(), Vec::new());
     for (name, value) in fields {
         let shown = others_masked(person, &name);
-        let part = if person.in_text(&name) && !names_other(person, &value) {
-            Some(value)
-        } else {
-            about(person, value)
-        };
-        match part {
-            Some(value) => kept.push((shown, value)),
-            None => left_out.push(shown),
+        if let Some(value) = entry_about(person, &name, value, &shown, &mut left_out) {
+            kept.push((shown, value));
         }
     }
+    // Danh sách trăm người nhận: nói một lần là đã bỏ phần tử của người khác.
+    left_out.sort();
+    left_out.dedup();
     (kept, left_out)
 }
 
-// Phần của `value` nói về người đó; `None` khi không có gì.
-fn about(person: &Person, value: Value) -> Option<Value> {
+// Phần của trường `name` nói về người đó; `path` (tên đã che) vào `left_out` khi bỏ.
+fn entry_about(
+    person: &Person,
+    name: &str,
+    value: Value,
+    path: &str,
+    left_out: &mut Vec<String>,
+) -> Option<Value> {
+    if person.in_text(name) && !names_other(person, &value) {
+        return Some(value);
+    }
+    about(person, value, path, left_out)
+}
+
+// Phần của `value` nói về người đó; `None` khi không có gì. Mọi chỗ bỏ đi, ở độ sâu nào, đều ghi vào `left_out`: bản xuất
+// thiếu mà không nói thì nhân sự tưởng là đủ.
+fn about(person: &Person, value: Value, path: &str, left_out: &mut Vec<String>) -> Option<Value> {
     if !person.in_value(&value) {
+        left_out.push(path.to_owned());
         return None;
     }
     // Khúc nhỏ nhất nêu người đó mà không nêu ai khác: giữ nguyên (tên, địa chỉ đứng cạnh email của họ).
@@ -176,18 +189,17 @@ fn about(person: &Person, value: Value) -> Option<Value> {
     match value {
         Value::String(text) => Some(Value::String(others_masked(person, &text))),
         Value::Array(items) => {
-            Some(Value::Array(items.into_iter().filter_map(|item| about(person, item)).collect()))
+            let path = format!("{path}[]");
+            let kept = items.into_iter().filter_map(|item| about(person, item, &path, left_out));
+            Some(Value::Array(kept.collect()))
         }
         Value::Object(object) => {
             let mut kept = serde_json::Map::new();
             for (key, value) in object {
-                let part = if person.in_text(&key) && !names_other(person, &value) {
-                    Some(value)
-                } else {
-                    about(person, value)
-                };
-                if let Some(value) = part {
-                    kept.insert(others_masked(person, &key), value);
+                let shown = others_masked(person, &key);
+                let path = format!("{path}.{shown}");
+                if let Some(value) = entry_about(person, &key, value, &path, left_out) {
+                    kept.insert(shown, value);
                 }
             }
             Some(Value::Object(kept))
@@ -207,14 +219,13 @@ pub(super) fn others_masked(person: &Person, text: &str) -> String {
             continue;
         }
         let gap = &text[at..range.start];
-        masked.push_str(&replaced(gap, everyone(gap)));
+        masked.push_str(&replaced(gap, anyone(gap)));
         masked.push_str(&text[range.clone()]);
         at = range.end;
     }
-    masked.push_str(&replaced(&text[at..], everyone(&text[at..])));
+    masked.push_str(&replaced(&text[at..], anyone(&text[at..])));
     // Người khác ở dạng `%40`: không che được đúng chỗ, bỏ cả câu.
-    let hidden =
-        decoded(&masked).is_some_and(|plain| !everyone(&person.cut_from(&plain)).is_empty());
+    let hidden = decoded(&masked).is_some_and(|plain| !anyone(&person.cut_from(&plain)).is_empty());
     if hidden { MASK.to_owned() } else { masked }
 }
 
@@ -234,7 +245,7 @@ fn names_other(person: &Person, value: &Value) -> bool {
 fn other_in(person: &Person, text: &str) -> bool {
     let found = |text: &str| {
         let rest = person.cut_from(text);
-        !everyone(&rest).is_empty() || without_ids(&rest) != rest
+        !anyone(&rest).is_empty() || without_ids(&rest) != rest
     };
     found(text) || decoded(text).is_some_and(|plain| found(&plain))
 }
@@ -259,8 +270,18 @@ pub(super) fn holds_email(text: &str) -> bool {
     everyone(text).iter().any(|range| text[range.clone()].contains('@'))
 }
 
-/// Every email address and phone number in `text`.
+/// Every sure email address and phone number in `text`.
 fn everyone(text: &str) -> Vec<Range<usize>> {
+    people_in(text, false)
+}
+
+/// Whatever may be somebody's address or number: for what must not leave with another person's export.
+fn anyone(text: &str) -> Vec<Range<usize>> {
+    people_in(text, true)
+}
+
+/// Every email address and phone number in `text`; `bare`: a run of 10 to 15 digits counts as a number too.
+fn people_in(text: &str, bare: bool) -> Vec<Range<usize>> {
     let mut found: Vec<Range<usize>> = Vec::new();
     for (at, _) in text.match_indices('@') {
         let start = text[..at]
@@ -286,7 +307,10 @@ fn everyone(text: &str) -> Vec<Range<usize>> {
         match international {
             Some(number) => (8..=15).contains(&number.len()) && !number.starts_with('0'),
             // Số nội địa: 0 rồi 8–10 chữ số.
-            None => digits.starts_with('0') && (9..=11).contains(&digits.len()),
+            None => {
+                (digits.starts_with('0') && (9..=11).contains(&digits.len()))
+                    || (bare && (10..=15).contains(&digits.len()))
+            }
         }
     }));
     found
@@ -318,6 +342,7 @@ fn phones(text: &str, wanted: impl Fn(&str) -> bool) -> Vec<Range<usize>> {
         let plus = first.start > 0 && bytes[first.start - 1] == b'+';
         let mut digits = String::from(if plus { "+" } else { "" });
         let mut next = index + 1;
+        let mut longest = None;
         for (at, group) in groups.iter().enumerate().skip(index) {
             // Nhóm sau chỉ nối vào khi giữa hai nhóm là dấu ngăn thường dùng trong số điện thoại.
             let linked = at == index || {
@@ -328,12 +353,13 @@ fn phones(text: &str, wanted: impl Fn(&str) -> bool) -> Vec<Range<usize>> {
                 break;
             }
             digits.push_str(&text[group.clone()]);
+            // Lấy dải DÀI nhất còn hợp lệ: dừng ngay khi đủ chữ số thì sót đuôi (`••• 321`).
             if wanted(&digits) {
-                found.push(first.start - usize::from(plus)..group.end);
+                longest = Some(first.start - usize::from(plus)..group.end);
                 next = at + 1;
-                break;
             }
         }
+        found.extend(longest);
         index = next;
     }
     found
@@ -387,7 +413,11 @@ fn email_ends(text: &str, range: &Range<usize>) -> bool {
     let mut after = text[range.end..].chars();
     let ends = match after.next() {
         None => true,
-        Some('.') => after.next().is_none_or(|c| !c.is_alphanumeric() || c.is_uppercase()),
+        // `.Next` là câu sau thiếu dấu cách; `.VN` là tên miền dài hơn, của người khác.
+        Some('.') => match after.next() {
+            Some(c) if c.is_uppercase() => after.next().is_some_and(char::is_lowercase),
+            other => other.is_none_or(|c| !c.is_alphanumeric()),
+        },
         Some(c) => !(c.is_ascii_alphanumeric() || c == '-'),
     };
     starts && ends
@@ -468,7 +498,13 @@ mod tests {
         ] {
             assert!(ada().in_text(text), "{text}");
         }
-        for text in ["xada@example.com", "ada@example.com.vn", "ada@example.community", "ada"] {
+        for text in [
+            "xada@example.com",
+            "ada@example.com.vn",
+            "ADA@EXAMPLE.COM.VN",
+            "ada@example.community",
+            "ada",
+        ] {
             assert!(!ada().in_text(text), "{text}");
         }
     }
@@ -557,7 +593,8 @@ mod tests {
                 "people": {"ada@example.com": {"name": "Ada"}, "bob@example.com": {"name": "Bob"}},
                 "cards": [{"name": "Ada", "email": "ada@example.com"}, {"name": "Bob", "emails": ["bob@example.com"]}],
                 "query": "to=ada@example.com&cc=bob@example.com",
-                "note": "bob@example.com asked",
+                "note": "bob@example.com asked, or +84 987 654 321",
+                "mixed": "ada@example.com or +84 987 654 321, 84987654321",
             }),
         );
         assert_eq!(
@@ -567,9 +604,19 @@ mod tests {
                 "people": {"ada@example.com": {"name": "Ada"}},
                 "cards": [{"name": "Ada", "email": "ada@example.com"}],
                 "query": "to=ada@example.com•••",
+                "mixed": "ada@example.com or •••, •••",
             })
         );
-        assert_eq!(left_out, ["contact", "note"]);
+        assert_eq!(left_out, ["cards[]", "contact", "note", "people.•••", "to[]"]);
+        // Phần của chính họ bị bỏ vì đứng cạnh một ID khác: nói rõ là gì.
+        let card =
+            json!({"contact": {"id": Uuid::now_v7(), "name": "Ada", "email": "ada@example.com"}});
+        let (kept, left_out) = shown(&ada(), card);
+        assert_eq!(kept, json!({"contact": {"email": "ada@example.com"}}));
+        assert_eq!(left_out, ["contact.id", "contact.name"]);
+        // Số viết trần của người khác.
+        let bare = json!({"to": "ada@example.com", "name": "Bob", "phone": "84987654321"});
+        assert_eq!(shown(&ada(), bare).0, json!({"to": "ada@example.com"}));
         // Thân phẳng của người khác, nêu người đó ở một trường.
         let flat =
             json!({"name": "Bob", "email": "bob@example.com", "referred_by": "ada@example.com"});

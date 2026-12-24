@@ -18,6 +18,8 @@ use autoxide_testkit::{TestApp, TestDatabase, register_tenant_tables, tool};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use super::approvals_work::approved_scope::insert_scoped_request;
+
 const REVIEW: ScopedPermission = ScopedPermission::new("desk.review", "Review tickets.");
 
 // Bảng tên `kernel_…` vì crate đang biên dịch là `autoxide-kernel` (derive kiểm tiền tố).
@@ -140,14 +142,7 @@ async fn yeu_cau_duyet_cua_nhanh_khac_khong_vao_hop_viec() {
         let mut ids = Vec::new();
         for (user, org) in [(11, north), (12, south), (13, root), (11, north)] {
             let agent = robot(user, org);
-            ids.push(
-                super::approvals_work::approved_scope::insert_scoped_request(
-                    &app,
-                    &agent,
-                    "desk.review",
-                )
-                .await,
-            );
+            ids.push(insert_scoped_request(&app, &agent, "desk.review").await);
         }
         let inbox = async |token: &str| -> (Vec<String>, Value) {
             let work = app.get("/api/v1/kernel/work").token(token).send().await.unwrap().json();
@@ -163,7 +158,16 @@ async fn yeu_cau_duyet_cua_nhanh_khac_khong_vao_hop_viec() {
         };
         assert_eq!(inbox("north").await, (vec![ids[0].clone(), ids[3].clone()], json!(2)));
         assert_eq!(inbox("south").await, (vec![ids[1].clone()], json!(1)));
-        assert_eq!(inbox("head").await, (ids, json!(4)));
+        assert_eq!(inbox("head").await, (ids.clone(), json!(4)));
+
+        // Hơn một trang (500) lệnh mới hơn của nhánh khác không che việc của nhánh mình.
+        let busy = robot(12, south);
+        for _ in 0..501 {
+            insert_scoped_request(&app, &busy, "desk.review").await;
+        }
+        // Hỏi danh sách, không hỏi số đếm (nhớ 10 giây).
+        let work = app.get("/api/v1/kernel/work").token("north").send().await.unwrap().json();
+        assert_eq!(work["data"]["items"].as_array().unwrap().len(), 2, "{work}");
     })
     .await
     .unwrap();

@@ -173,39 +173,55 @@ pub(super) async fn show_details(
     Ok(())
 }
 
-/// The pending requests the caller can decide right now: [`may_decide`], and reaching as far as who asked
-/// ([`covers_requester`]) — a branch manager's inbox does not show (or count) what another branch asks.
+/// Requests the inbox shows and counts at most, and pages read to find them.
+const INBOX: usize = 200;
+const PAGES: usize = 20;
+
+/// The pending requests the caller can decide right now, newest first: [`may_decide`], and reaching as far as who
+/// asked ([`covers_requester`]) — a branch manager's inbox does not show (or count) what another branch asks.
+//
+// Lọc phạm vi TRONG vòng đọc: lấy một trang rồi mới lọc thì vài trăm lệnh mới hơn của agent nhánh khác che hết việc của
+// nhánh mình.
 pub(super) async fn decidable(
     state: &ApprovalsState,
     tenant: &TenantContext,
     principal: &Principal,
 ) -> Result<Vec<ApprovalView>, Error> {
-    let mut found = list_for(tenant, principal, Some("pending")).await?;
-    found.retain(|approval| may_decide(principal, approval));
-    // Người có mọi quyền phủ mọi agent: khỏi đọc phạm vi.
-    if found.is_empty() || principal.has_all_permissions() {
-        return Ok(found);
-    }
-    let requesters = requesters_of(tenant, found.iter().map(|approval| approval.id)).await?;
     // Một agent lặp nhiều lệnh thì cùng phạm vi, cùng permission: mỗi cặp chỉ xét một lần.
     let mut judged: std::collections::HashMap<(Option<String>, Vec<String>), bool> =
         std::collections::HashMap::new();
-    let mut mine = Vec::with_capacity(found.len());
-    for approval in found {
-        let requester = requesters.get(&approval.id).cloned().flatten();
-        let key = (requester, approval.permissions.clone());
-        let covers = match judged.get(&key) {
-            Some(covers) => *covers,
-            None => {
-                let covers =
-                    covers_requester(state, tenant, principal, &approval, key.0.as_deref()).await?;
-                judged.insert(key, covers);
-                covers
+    let mut mine = Vec::new();
+    let mut before = None;
+    for _ in 0..PAGES {
+        let page = pending_page(tenant, principal, before).await?;
+        let last = page.len() < usize::try_from(PENDING_PAGE).unwrap_or(usize::MAX);
+        before = page.last().map(|(approval, _)| approval.id);
+        for (approval, requester) in page {
+            if !may_decide(principal, &approval) {
+                continue;
             }
-        };
-        if covers {
-            mine.push(approval);
+            let key = (requester, approval.permissions.clone());
+            let covers = match judged.get(&key) {
+                Some(covers) => *covers,
+                None => {
+                    let requester = key.0.as_deref();
+                    let covers =
+                        covers_requester(state, tenant, principal, &approval, requester).await?;
+                    judged.insert(key, covers);
+                    covers
+                }
+            };
+            if covers {
+                mine.push(approval);
+            }
+            if mine.len() == INBOX {
+                return Ok(mine);
+            }
+        }
+        if last {
+            return Ok(mine);
         }
     }
+    tracing::warn!(tenant_id = %tenant.id(), "too many pending approval requests: the inbox may miss older ones");
     Ok(mine)
 }
