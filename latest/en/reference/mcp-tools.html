@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>MCP tools - Autoxide documentation v0.6.0</title>
+        <title>MCP tools - Autoxide documentation v0.7.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-22a5d30b.js";
+            window.path_to_searchindex_js = "../searchindex-7376749f.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-22e60d72.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.6.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.7.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -222,7 +222,7 @@
 <li><strong><code>auth.get_user</code></strong> (read-only): Get one user account (email is masked without <code>auth.read_personal</code>). Its roles: <code>get_user_roles</code>.</li>
 <li><strong><code>auth.get_user_identity_verification</code></strong> (read-only): Whether and how the identity of a user (staff or end user) was verified; an empty list when it was not.</li>
 <li><strong><code>auth.get_user_memberships</code></strong> (read-only): List the organization units one user works in, with the roles there (one entry per unit, by unit id).</li>
-<li><strong><code>auth.get_user_phone</code></strong> (read-only): A user’s phone number (verified and waiting). Needs <code>auth.read_personal</code> as well.</li>
+<li><strong><code>auth.get_user_phone</code></strong> (read-only): A user’s phone number (verified and waiting), masked without <code>auth.read_personal</code>.</li>
 <li><strong><code>auth.get_user_roles</code></strong> (read-only): List the roles of a user (<code>id</code> is the user’s id), by name; follow <code>pagination.next_cursor</code> for more.</li>
 <li><strong><code>auth.list_all_api_keys</code></strong> (read-only): List the API keys of every user (never the key itself), newest first; filter by <code>user_id</code> or <code>status</code>. Follow <code>pagination.next_cursor</code> for more.</li>
 <li><strong><code>auth.list_api_keys</code></strong> (read-only): List your API keys (never their secrets); called with an API key, only that key; with an OAuth token, none. Follow <code>pagination.next_cursor</code> for more.</li>
@@ -272,7 +272,7 @@
 <li><strong><code>auth.start_phone_verification</code></strong> (changes data): Add or change your phone number: sends a 6-digit code by SMS to it, valid 10 minutes; then call <code>confirm_phone</code> with the code. Your current verified number stays until then. At most 5 codes per hour for an account and 5 per hour to one number in the tenant; the server also caps codes per hour to one number across all tenants and per tenant in total (<code>AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER</code>, <code>AUTOXIDE_AUTH_PHONE_CODES_PER_TENANT</code>). If the SMS fails, nothing is kept and the try does not count for your account. Needs a password session.</li>
 <li><strong><code>auth.unmark_emergency_account</code></strong> (changes data): Remove the emergency mark of an account. Same rules as <code>mark_emergency_account</code>.</li>
 <li><strong><code>auth.update_end_user</code></strong> (changes data): Rename, disable or enable an end-user account. Disabling signs the end user out everywhere.</li>
-<li><strong><code>auth.update_oidc_provider</code></strong> (changes data): Change a sign-in provider of this tenant (name, issuer, client, redirect pages, allowed email domains, sign-up, default role, enabled). Its default role must be one you could give yourself (<code>auth.role_beyond_you</code>).</li>
+<li><strong><code>auth.update_oidc_provider</code></strong> (changes data): Change a sign-in provider of this tenant (name, issuer, client, redirect pages, allowed email domains, sign-up, default role, enabled). Its default role must be one you could give yourself (<code>auth.role_beyond_you</code>). When someone else set <code>issuer</code> and <code>client_id</code>, anything but the name, the secret, closing sign-up and turning it off needs <code>confirm_source</code>.</li>
 <li><strong><code>auth.update_service_account</code></strong> (changes data): Rename, disable or enable a service account. Disabling revokes all its API keys at once.</li>
 <li><strong><code>auth.update_user</code></strong> (changes data): Rename, disable or enable a user account. Disabling signs the user out everywhere; the last active administrator cannot be disabled.</li>
 <li><strong><code>auth.verify_user_identity_in_person</code></strong> (changes data): Record that you, a person on staff, compared a user’s identity documents with the person in front of you. Takes only the kind of document. Not for yourself. Needs a password session and every permission the user has.</li>
@@ -292,8 +292,8 @@
 <li><strong><code>files.list_upload_parts</code></strong> (read-only): List the parts of an upload in part order, each with a fresh address to send it to (method, URL, headers) and whether it has arrived. Follow <code>pagination.next_cursor</code> for more. Same access as <code>files.get_upload</code>.</li>
 <li><strong><code>files.publish_file</code></strong> (changes data): Make a file public: anyone may download it at the returned <code>url</code> without signing in (for images on a website). The address stays the same when made public again. Needs <code>files.share</code>, <code>files.share_permanent</code> and seeing the file (<code>files.upload</code> for your own, <code>files.manage</code> for anyone’s); the file must be cleared by the virus scan and not hidden with a record it is attached to (<code>files.file_withheld</code>).</li>
 <li><strong><code>files.purge_file</code></strong> (destructive): Delete a file in the trash for good, with its content; it cannot be restored. Refused with <code>files.file_kept</code> while a record must keep the file. Same access as <code>get_file</code>.</li>
-<li><strong><code>files.read_file</code></strong> (read-only): Get a file with its content as base64, for files up to 1 MiB; download larger ones with <code>GET /api/v1/files/{id}/content</code>. Same access as <code>get_file</code>. A file not cleared by the virus scan answers <code>files.scan_pending</code>, <code>files.infected</code> or <code>files.scan_failed</code>.</li>
-<li><strong><code>files.rename_file</code></strong> (changes data): Rename a file (the content and its type do not change). The name is cleaned like at upload and becomes the name in <code>Content-Disposition</code> on download. Always overwrites the current name (there is no <code>If-Match</code>; use <code>PATCH /api/v1/files/{id}</code> to guard against a rename made meanwhile). Same access as <code>get_file</code>.</li>
+<li><strong><code>files.read_file</code></strong> (read-only): Get a file with its content as base64, for files up to 1 MiB; download larger ones with <code>GET /api/v1/files/{id}/content</code>. With <code>variant</code>, the content is that thumbnail of an image (sizes: <code>files.list_file_variants</code>), whatever the size of the file. Same access as <code>get_file</code>. A file not cleared by the virus scan answers <code>files.scan_pending</code>, <code>files.infected</code> or <code>files.scan_failed</code>.</li>
+<li><strong><code>files.rename_file</code></strong> (changes data): Rename a file (the content and its type do not change). The name is cleaned like at upload and becomes the name in <code>Content-Disposition</code> on download. Send the <code>version</code> you read so that you do not overwrite a rename someone else made since (<code>precondition_failed</code>). Same access as <code>get_file</code>.</li>
 <li><strong><code>files.rescan_files</code></strong> (changes data): Scan again, in the background, every file in some virus scan states (<code>scan_status</code>: <code>unscanned</code>, <code>scan_failed</code>, <code>clean</code>, <code>infected</code>): they are <code>pending_scan</code> (not downloadable) until scanned; follow them with <code>list_files</code> and <code>scan_status</code> <code>pending_scan</code>.</li>
 <li><strong><code>files.restore_file</code></strong> (changes data): Restore a file from the trash, with its content. Same access as <code>get_file</code>.</li>
 <li><strong><code>files.revoke_share_link</code></strong> (changes data): Revoke a share link of a file: it stops working at once. Same access as <code>get_file</code>.</li>
@@ -365,7 +365,7 @@
 <li><strong><code>kernel.list_share_kinds</code></strong> (read-only): List the kinds of records that can be shared, with their relations (e.g. <code>viewer</code>) and the permissions each relation gives.</li>
 <li><strong><code>kernel.list_shares</code></strong> (read-only): List the shares of one record (needs the kind’s manage permission on it).</li>
 <li><strong><code>kernel.list_tenant_exports</code></strong> (read-only): List the data exports of a tenant (yours by default), newest first, with their status.</li>
-<li><strong><code>kernel.list_tenants</code></strong> (read-only): List the tenants of the platform, newest first (platform staff only).</li>
+<li><strong><code>kernel.list_tenants</code></strong> (read-only): List the tenants of the platform, newest first (platform staff only); filter by state, parent, placement, subscription or use of their limits, and add related records with <code>expand</code>.</li>
 <li><strong><code>kernel.list_work</code></strong> (read-only): List the work waiting for you (comments to approve, new submissions, reviews…) from the sources you have permission for at <code>org_id</code>, most urgent first, each with the screen and record where it is done. Sources that failed are named in <code>incomplete</code>.</li>
 <li><strong><code>kernel.migrate_placements</code></strong> (changes data): Migrate the tenant databases (placements), or with <code>dry_run</code> only list the pending migrations. A run goes on in the background; follow it with <code>kernel.get_migration_run</code> until <code>done</code> or <code>failed</code>. Platform staff only.</li>
 <li><strong><code>kernel.move_tenant</code></strong> (destructive): Move a tenant’s data to another placement (database) (platform staff only). Dry run by default: returns what blocks the move and the rows that would be copied, changing nothing. With <code>dry_run: false</code> the tenant is unavailable (503) while a background job copies its data, switches it and deletes the old copy (unless <code>keep_source</code>); follow it with <code>kernel.get_tenant_move</code>. Calling again with the same <code>to</code> resumes a move that stopped.</li>
@@ -435,7 +435,7 @@
 <li><strong><code>notifications.update_inbox_item</code></strong> (changes data): Mark one of your in-app notifications done (or back to the inbox), saved, read or unread. Send at least one of <code>done</code>, <code>saved</code> or <code>read</code>.</li>
 <li><strong><code>notifications.update_template_draft</code></strong> (changes data): Save the draft of a notification template (template engine syntax: <code>{{ name }}</code>, <code>{% if %}</code>, <code>{% for %}</code>). Checked against the variables of the kind; every problem is reported at once. A draft is not used until a person publishes it over REST.</li>
 <li><strong><code>organizations.add_group_members</code></strong> (changes data): Add units of the tenant (any branch) to a unit group; units already in it are skipped.</li>
-<li><strong><code>organizations.change_unit_status</code></strong> (destructive): Approve, suspend, archive or reactivate an organization unit. While a unit is not active, nothing can be written to it or to the units below it.</li>
+<li><strong><code>organizations.change_unit_status</code></strong> (destructive): Approve, reject (<code>archived</code> on a pending unit, with a <code>reason</code>), suspend, archive or reactivate an organization unit. While a unit is not active, nothing can be written to it or to the units below it.</li>
 <li><strong><code>organizations.clear_setting</code></strong> (changes data): Clear a setting of an organization unit so it inherits again; clearing a setting the unit does not set changes nothing.</li>
 <li><strong><code>organizations.create_group</code></strong> (changes data): Create a unit group for reports. A group grants no access to its units.</li>
 <li><strong><code>organizations.create_unit</code></strong> (changes data): Create an organization unit under a parent you can write to. It is active when you can also manage units there, otherwise pending until approved.</li>
@@ -445,6 +445,8 @@
 <li><strong><code>organizations.get_group</code></strong> (read-only): Get one unit group; <code>member_count</code> counts only units in your scope and <code>excluded_org_count</code> those outside it.</li>
 <li><strong><code>organizations.get_settings</code></strong> (read-only): Get the settings in force at an organization unit (time zone, currency, language…) and where each value comes from: the unit, a unit above, or the default. By key; follow <code>pagination.next_cursor</code>.</li>
 <li><strong><code>organizations.get_unit</code></strong> (read-only): Get one organization unit in your scope.</li>
+<li><strong><code>organizations.get_unit_setting</code></strong> (read-only): Get one setting in force at an organization unit, with the <code>version</code> of the value the unit sets itself (none while it inherits): send it back to <code>set_setting</code> or <code>clear_setting</code>.</li>
+<li><strong><code>organizations.get_unit_type</code></strong> (read-only): Get one unit type of the tenant.</li>
 <li><strong><code>organizations.list_available_settings</code></strong> (read-only): List the settings organization units can set (key, description, default, JSON Schema of the value), by key; follow <code>pagination.next_cursor</code>.</li>
 <li><strong><code>organizations.list_group_members</code></strong> (read-only): List the units of a group that are within your scope (units outside it are never listed); follow <code>pagination.next_cursor</code>.</li>
 <li><strong><code>organizations.list_groups</code></strong> (read-only): List the unit groups of the tenant (free sets of units such as “stores in the north”, used to filter and group reports). <code>member_count</code> counts only units in your scope.</li>
@@ -454,8 +456,8 @@
 <li><strong><code>organizations.move_unit</code></strong> (changes data): Move an organization unit, with everything below it, under another parent.</li>
 <li><strong><code>organizations.remove_group_member</code></strong> (changes data): Remove one unit from a unit group (nothing happens when it is not in the group).</li>
 <li><strong><code>organizations.set_setting</code></strong> (changes data): Set a setting of an organization unit (units below follow unless they set their own).</li>
-<li><strong><code>organizations.update_group</code></strong> (changes data): Rename a unit group or change its description.</li>
-<li><strong><code>organizations.update_unit</code></strong> (changes data): Rename an organization unit, change its internal code, its unit type (the new type must exist; the unit then counts against the new type’s limit) or its postal address.</li>
+<li><strong><code>organizations.update_group</code></strong> (changes data): Rename a unit group or change its description. Send the <code>version</code> you read so that you do not overwrite a change someone else made since (<code>precondition_failed</code>).</li>
+<li><strong><code>organizations.update_unit</code></strong> (changes data): Rename an organization unit, change its internal code, its unit type (the new type must exist; the unit then counts against the new type’s limit) or its postal address. Send the <code>version</code> you read so that you do not overwrite a change someone else made since (<code>precondition_failed</code>).</li>
 <li><strong><code>organizations.update_unit_type</code></strong> (changes data): Rename a unit type or change its description.</li>
 <li><strong><code>privacy.close_request</code></strong> (changes data): Close a data subject request as <code>completed</code> or <code>rejected</code>, with what was done or why not.</li>
 <li><strong><code>privacy.confirm_privacy_request_contact</code></strong> (changes data): Confirm, for its owner, the email address left with a request (<code>contact_status</code> <code>pending</code>) once staff checked it is theirs, with the reason; news of the request is then mailed there, including any told before. Calling it again once confirmed returns the request unchanged.</li>
@@ -501,7 +503,7 @@
 <li><strong><code>privacy.record_user_consent</code></strong> (changes data): Record a consent or withdrawal a person gave on another channel (paper, call, sms, email); <code>channel</code> is required, <code>evidence</code> recommended.</li>
 <li><strong><code>privacy.resolve_subject</code></strong> (changes data): Find a data subject without an account by email, phone number or contact id (or a user by id), registering it the first time; the email or phone number is never returned.</li>
 <li><strong><code>privacy.revise_dossier</code></strong> (changes data): Draft the next version of a completed dossier, copying its content, to update it.</li>
-<li><strong><code>privacy.set_controller_profile</code></strong> (changes data): Set or replace the tenant’s legal-entity profile for personal data protection; an omitted text is cleared. Dossiers already started or completed keep the details they were made with.</li>
+<li><strong><code>privacy.set_controller_profile</code></strong> (changes data): Set or replace the tenant’s legal-entity profile for personal data protection; an omitted text is cleared. Dossiers already started or completed keep the details they were made with. Send the <code>version</code> you read so that you do not overwrite a change someone else made since (<code>precondition_failed</code>).</li>
 <li><strong><code>privacy.set_my_consent</code></strong> (changes data): Give or withdraw your consent to a purpose. Consent must name the notice version in use.</li>
 <li><strong><code>privacy.set_own_birth_date</code></strong> (changes data): Give your own birth date, once: while you are a child, your consent then counts only with a parent’s or guardian’s. The same date again changes nothing; another is refused (staff correct it).</li>
 <li><strong><code>privacy.set_subject_birth_date</code></strong> (changes data): Record or clear the birth date of a data subject: a child then needs a parent’s or guardian’s consent.</li>
@@ -525,7 +527,7 @@
 <li><strong><code>webhooks.replay_skipped</code></strong> (changes data): Queue again the deliveries one webhook endpoint skipped while it was turned off (status <code>skipped</code>, body still kept), oldest first, at most 100 per call (<code>more</code>: call again); never sends one twice. The endpoint must be on. Needs a recent sign-in (error <code>step_up_required</code>). An AI agent needs a person’s approval first (error <code>approval_required</code>: ask for it with <code>POST /api/v1/webhooks/{id}/replay-skipped</code>).</li>
 <li><strong><code>webhooks.rotate_secret</code></strong> (changes data): Replace the signing secret of a webhook endpoint. By default the old secret stops working at once (update the receiver right after); with <code>keep_previous_hours</code> (0 to 72) requests carry both signatures until then. Needs a recent sign-in (error <code>step_up_required</code>). The result carries the new <code>secret</code>, shown only once: store it now; the result is never replayed for a repeated call.</li>
 <li><strong><code>webhooks.send_test</code></strong> (changes data): Send a <code>webhooks.test</code> event (no data) to one webhook endpoint, signed and retried like any other; follow the returned delivery with <code>get_delivery</code>.</li>
-<li><strong><code>webhooks.update_endpoint</code></strong> (changes data): Change a webhook endpoint (<code>url</code>, <code>description</code>, <code>events</code>, <code>headers</code>), or turn it off (<code>disabled: true</code>, pending retries are dropped) and on (<code>disabled: false</code>). Omitted fields stay as they are. Changing <code>url</code> or <code>events</code>, or turning it on, needs a recent sign-in (error <code>step_up_required</code>) and the <code>stream_permission</code> of every event it receives. Never shows the secret.</li>
+<li><strong><code>webhooks.update_endpoint</code></strong> (changes data): Change a webhook endpoint (<code>url</code>, <code>description</code>, <code>events</code>, <code>headers</code>), or turn it off (<code>disabled: true</code>, pending retries are dropped) and on (<code>disabled: false</code>). Omitted fields stay as they are. Send the <code>version</code> you read so that you do not overwrite a change someone else made since (<code>precondition_failed</code>). Changing <code>url</code> or <code>events</code>, or turning it on, needs a recent sign-in (error <code>step_up_required</code>) and the <code>stream_permission</code> of every event it receives. Never shows the secret.</li>
 </ul>
 
                     </main>

@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Plans and limits for tenants - Autoxide documentation v0.6.0</title>
+        <title>Plans and limits for tenants - Autoxide documentation v0.7.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-22a5d30b.js";
+            window.path_to_searchindex_js = "../../searchindex-7376749f.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../../toc-22e60d72.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.6.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.7.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -194,7 +194,7 @@ with a server default (<code>kernel.sandboxes</code>, <code>kernel.api_rate_per_
 negative levels: <code>422</code> listing every problem.</li>
 <li><strong>Changing a plan:</strong> <code>PATCH /api/v1/kernel/plans/{id or code}</code> with <code>If-Match</code>; <code>limits</code> replaces the whole map.
 <code>"is_default": true</code> makes it the plan of every tenant without one. <code>DELETE</code> is refused while a tenant uses it
-(<code>409 plan_in_use</code>).</li>
+(<code>409 plan_in_use</code>) and takes <code>If-Match</code> too.</li>
 <li><strong>Assigning:</strong> <code>PUT /api/v1/kernel/tenants/{tenant}/plan</code> (needs <code>AUTOXIDE_TENANCY_MODE=multi</code>); its <code>limits</code>
 override the plan’s per key. The answer shows each limit’s <code>max</code> and <code>used</code>. Existing usage counts at once: a
 tenant over a new level keeps its data but cannot add more. <code>DELETE</code> falls back to the default plan, or none.</li>

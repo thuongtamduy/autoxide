@@ -12,7 +12,7 @@
 <a href=#12 id=12 data-nosnippet>12</a><span class="kw">use </span><span class="kw">crate</span>::job::{EnqueueOptions, Job, JobContext, JobHandler};
 <a href=#13 id=13 data-nosnippet>13</a><span class="kw">use </span><span class="kw">crate</span>::time::{Duration, Timestamp};
 <a href=#14 id=14 data-nosnippet>14</a>
-<a href=#15 id=15 data-nosnippet>15</a><span class="kw">use </span><span class="kw">super</span>::rows::{ChunkRow, ErrorRow, ImportRunRow};
+<a href=#15 id=15 data-nosnippet>15</a><span class="kw">use </span><span class="kw">super</span>::rows::ImportRunRow;
 <a href=#16 id=16 data-nosnippet>16</a>
 <a href=#17 id=17 data-nosnippet>17</a><span class="doccomment">/// The cleanup job.
 <a href=#18 id=18 data-nosnippet>18</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">const </span>CLEAN_IMPORTS: <span class="kw-2">&amp;</span>str = <span class="string">"kernel.clean_imports"</span>;
@@ -85,31 +85,17 @@
 <a href=#85 id=85 data-nosnippet>85</a>                <span class="kw">break</span>;
 <a href=#86 id=86 data-nosnippet>86</a>            }
 <a href=#87 id=87 data-nosnippet>87</a>            <span class="kw">let </span>transaction = tenant.db().begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#88 id=88 data-nosnippet>88</a>            transaction
-<a href=#89 id=89 data-nosnippet>89</a>                .delete::&lt;ErrorRow&gt;()
-<a href=#90 id=90 data-nosnippet>90</a>                .filter(ErrorRow::IMPORT_ID.is_in(ids.clone()))
-<a href=#91 id=91 data-nosnippet>91</a>                .exec()
-<a href=#92 id=92 data-nosnippet>92</a>                .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#93 id=93 data-nosnippet>93</a>            transaction
-<a href=#94 id=94 data-nosnippet>94</a>                .delete::&lt;ChunkRow&gt;()
-<a href=#95 id=95 data-nosnippet>95</a>                .filter(ChunkRow::IMPORT_ID.is_in(ids.clone()))
-<a href=#96 id=96 data-nosnippet>96</a>                .exec()
-<a href=#97 id=97 data-nosnippet>97</a>                .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#98 id=98 data-nosnippet>98</a>            deleted += transaction
-<a href=#99 id=99 data-nosnippet>99</a>                .delete::&lt;ImportRunRow&gt;()
-<a href=#100 id=100 data-nosnippet>100</a>                .filter(ImportRunRow::ID.is_in(ids))
-<a href=#101 id=101 data-nosnippet>101</a>                .exec()
-<a href=#102 id=102 data-nosnippet>102</a>                .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#103 id=103 data-nosnippet>103</a>            transaction.commit().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#104 id=104 data-nosnippet>104</a>            <span class="kw">if </span>!full {
-<a href=#105 id=105 data-nosnippet>105</a>                <span class="kw">break</span>;
-<a href=#106 id=106 data-nosnippet>106</a>            }
-<a href=#107 id=107 data-nosnippet>107</a>        }
-<a href=#108 id=108 data-nosnippet>108</a>        <span class="kw">if </span>deleted &gt; <span class="number">0 </span>{
-<a href=#109 id=109 data-nosnippet>109</a>            <span class="macro">tracing::info!</span>(tenant_id = %tenant.id(), deleted, <span class="string">"old imports deleted"</span>);
-<a href=#110 id=110 data-nosnippet>110</a>        }
-<a href=#111 id=111 data-nosnippet>111</a>        <span class="comment">// Không bao giờ xong: hoãn tới ngày mai (không tính lượt thử, không vào dead-letter).
-<a href=#112 id=112 data-nosnippet>112</a>        </span><span class="prelude-val">Err</span>(<span class="kw">crate</span>::job::defer::Deferred::by(EVERY).into())
-<a href=#113 id=113 data-nosnippet>113</a>    }
-<a href=#114 id=114 data-nosnippet>114</a>}
+<a href=#88 id=88 data-nosnippet>88</a>            deleted += <span class="kw">super</span>::personal::delete_runs(<span class="kw-2">&amp;</span>transaction, ids).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#89 id=89 data-nosnippet>89</a>            transaction.commit().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#90 id=90 data-nosnippet>90</a>            <span class="kw">if </span>!full {
+<a href=#91 id=91 data-nosnippet>91</a>                <span class="kw">break</span>;
+<a href=#92 id=92 data-nosnippet>92</a>            }
+<a href=#93 id=93 data-nosnippet>93</a>        }
+<a href=#94 id=94 data-nosnippet>94</a>        <span class="kw">if </span>deleted &gt; <span class="number">0 </span>{
+<a href=#95 id=95 data-nosnippet>95</a>            <span class="macro">tracing::info!</span>(tenant_id = %tenant.id(), deleted, <span class="string">"old imports deleted"</span>);
+<a href=#96 id=96 data-nosnippet>96</a>        }
+<a href=#97 id=97 data-nosnippet>97</a>        <span class="comment">// Không bao giờ xong: hoãn tới ngày mai (không tính lượt thử, không vào dead-letter).
+<a href=#98 id=98 data-nosnippet>98</a>        </span><span class="prelude-val">Err</span>(<span class="kw">crate</span>::job::defer::Deferred::by(EVERY).into())
+<a href=#99 id=99 data-nosnippet>99</a>    }
+<a href=#100 id=100 data-nosnippet>100</a>}
 </code></pre></div></section></main></body></html>

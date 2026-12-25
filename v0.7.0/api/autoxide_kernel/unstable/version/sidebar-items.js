@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["Precondition"],"fn":["expected","require","text"]};

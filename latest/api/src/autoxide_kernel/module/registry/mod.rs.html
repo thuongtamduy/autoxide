@@ -422,8 +422,8 @@
 <a href=#422 id=422 data-nosnippet>422</a>        </span><span class="kw">crate</span>::db::register_live_tenant_tables(database).<span class="kw">await</span>.map_err(ModuleError)<span class="question-mark">?</span>;
 <a href=#423 id=423 data-nosnippet>423</a>        <span class="comment">// Sổ bảng job / event đã có cột `traceparent`: chỉ những bảng đó mang trace từ request sang lần chạy.
 <a href=#424 id=424 data-nosnippet>424</a>        </span><span class="kw">crate</span>::telemetry::register_live_trace_tables(database).<span class="kw">await</span>.map_err(ModuleError)<span class="question-mark">?</span>;
-<a href=#425 id=425 data-nosnippet>425</a>        <span class="comment">// Sổ bảng event đã có cột nguồn request (`h0002`): chỉ những bảng đó ghi / đọc id, IP, cổng của request.
-<a href=#426 id=426 data-nosnippet>426</a>        </span><span class="kw">crate</span>::event::origin::register_live_origin_tables(database).<span class="kw">await</span>.map_err(ModuleError)<span class="question-mark">?</span>;
+<a href=#425 id=425 data-nosnippet>425</a>        <span class="comment">// Sổ bảng event đã có cột nguồn request (`h0002`) và cột "qua MCP" (`h0004`): chỉ những bảng đó ghi / đọc chúng.
+<a href=#426 id=426 data-nosnippet>426</a>        </span><span class="kw">crate</span>::event::origin::register_live_columns(database).<span class="kw">await</span>.map_err(ModuleError)<span class="question-mark">?</span>;
 <a href=#427 id=427 data-nosnippet>427</a>        <span class="comment">// Sổ bảng job đã có cột `hidden` (`h0003`): chỉ những bảng đó ghi / lọc job ẩn khỏi nhân sự của khách.
 <a href=#428 id=428 data-nosnippet>428</a>        </span><span class="kw">crate</span>::job::migration::register_live_hidden_tables(database).<span class="kw">await</span>.map_err(ModuleError)<span class="question-mark">?</span>;
 <a href=#429 id=429 data-nosnippet>429</a>        <span class="kw">let </span><span class="kw-2">mut </span>problems = Vec::new();

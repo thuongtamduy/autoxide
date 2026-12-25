@@ -486,8 +486,8 @@
 <a href=#486 id=486 data-nosnippet>486</a>        <span class="kw">if </span>tenant.id() != DEFAULT_TENANT {
 <a href=#487 id=487 data-nosnippet>487</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="number">0</span>);
 <a href=#488 id=488 data-nosnippet>488</a>        }
-<a href=#489 id=489 data-nosnippet>489</a>        <span class="prelude-val">Ok</span>(<span class="self">self</span>.<span class="number">0</span>.requested(<span class="number">1000</span>).<span class="kw">await</span><span class="question-mark">?</span>.len() <span class="kw">as </span>u64)
-<a href=#490 id=490 data-nosnippet>490</a>    }
+<a href=#489 id=489 data-nosnippet>489</a>        <span class="self">self</span>.<span class="number">0</span>.count_requested().<span class="kw">await
+<a href=#490 id=490 data-nosnippet>490</a>    </span>}
 <a href=#491 id=491 data-nosnippet>491</a>
 <a href=#492 id=492 data-nosnippet>492</a>    <span class="kw">async fn </span>items(
 <a href=#493 id=493 data-nosnippet>493</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,

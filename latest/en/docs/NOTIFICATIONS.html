@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Notifications - Autoxide documentation v0.6.0</title>
+        <title>Notifications - Autoxide documentation v0.7.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-22a5d30b.js";
+            window.path_to_searchindex_js = "../searchindex-7376749f.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-22e60d72.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.6.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.7.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -223,7 +223,8 @@ at most <code>AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR</code> (20) transact
 <li>One message per channel goes to the send log with a delivery job, in one transaction. The same kind, recipient and <code>dedupe_key</code>
 returns the same messages and sends nothing new: retry safely. The same key to another recipient is a new
 notification (<code>tenant_admins</code> counts as its own recipient).</li>
-<li>The job re-reads the message, renders it (tenant template, else translation, else English) and hands it to the
+<li>The job re-reads the message, skips it (<code>preference_off</code>) when the person has turned that kind off since (security
+ignores this; a digest leaves such kinds out), renders it (tenant template, else translation, else English) and hands it to the
 provider (for email, handing it to <code>mail</code>, which then retries delivery itself for days). Temporary errors retry
 with backoff, up to 10 runs; permanent errors (and a temporary one on the last run)
 mark it <code>failed</code> with an <code>error_code</code>; <code>POST /messages/{id}/retry</code> sends it again.</li>
@@ -338,7 +339,8 @@ each filter <code>status</code>, <code>kind</code>, <code>channel</code>, <code>
 their own and read more rows), <code>POST /messages/{id}/retry</code> (<code>notifications.send</code> and <code>notifications.messages.read</code>, plus
 <code>notifications.send_external</code> for a manual message to a raw address or with <code>cc</code> / <code>bcc</code>). <code>POST /platform-notices</code> (<code>notifications.platform_notices.send</code>,
 platform staff): to the inbox and email of every active admin of every tenant, in the background 50 tenants at a time,
-never twice; <code>category</code> <code>transactional</code> (admins may turn it off) or <code>security</code>.</p>
+never twice; a tenant that cannot be reached for the moment (maintenance, its
+database) gets its own job, retried for days, without holding back the others; <code>category</code> <code>transactional</code> (admins may turn it off) or <code>security</code>.</p>
 <h3 id="sending-to-a-group"><a class="header" href="#sending-to-a-group">Sending to a group</a></h3>
 <p><code>POST /messages/group</code> (MCP <code>send_group_notification</code>, <code>Recipient::Holders(HolderGroup)</code> for modules): everyone who
 holds <code>permission</code> at the unit <code>unit_id</code> — by default exactly those the permission check at that unit lets through
@@ -396,7 +398,7 @@ permission before their page gets nothing, one who lost a unit no longer gets it
 <li>Tests: <code>FakeNotifier::content_for(&amp;notification, &amp;[unit])</code> gives the values and link of a person who reaches those units.</li>
 </ul>
 <p>Every endpoint has an MCP tool with the same permission, input and paging (full list with permissions:
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.6.0/docs/mcp-tools.json"><code>mcp-tools.json</code></a>), except publishing, unpublishing and rolling back a template, which stay REST only
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.7.0/docs/mcp-tools.json"><code>mcp-tools.json</code></a>), except publishing, unpublishing and rolling back a template, which stay REST only
 so a person publishes what customers receive. <code>delete_notification_template_draft</code> and <code>send_notification_email</code>
 refuse an AI agent’s call; ask for a person’s approval over REST. A tool declares at most two permissions, so
 <code>get_notification_branding</code> needs <code>notifications.templates.read</code> or <code>notifications.branding.manage</code> (REST also
@@ -410,23 +412,44 @@ accepts <code>notifications.templates.manage</code>).</p>
 </thead>
 <tbody>
 <tr><td><code>kernel.job_finished</code></td><td><code>notifications.job_finished</code></td><td>the person who asked for the job</td><td>in-app</td></tr>
+<tr><td><code>kernel.import_finished</code></td><td><code>notifications.import_finished</code> / <code>_failed</code></td><td>the person who started the import (<code>requested_by</code>; none: nobody)</td><td>in-app</td></tr>
+<tr><td><code>kernel.export_finished</code></td><td><code>notifications.export_finished</code> / <code>_failed</code></td><td>the person who started the export (<code>requested_by</code>; none: nobody)</td><td>in-app</td></tr>
+<tr><td><code>auth.role_activation_requested</code></td><td><code>notifications.role_activation_requested</code></td><td>holders of <code>auth.roles.manage</code> through a membership at the unit of the request or above it, except the person asking (once per person asking, role, unit and UTC hour)</td><td>in-app, email</td></tr>
+<tr><td><code>auth.api_key_created</code> (waiting for approval)</td><td><code>notifications.api_key_pending</code></td><td>holders of <code>auth.api_keys.approve</code>, except the person who created it (once per owner and UTC hour)</td><td>in-app, email</td></tr>
+<tr><td><code>auth.api_key_expiring</code> (a service account’s key)</td><td><code>notifications.api_key_expiring</code></td><td>holders of <code>auth.service_accounts.manage</code> through a membership at the key’s unit or above it (once per key)</td><td>in-app, email</td></tr>
+<tr><td><code>auth.scim_token_expiring</code></td><td><code>notifications.scim_token_expiring</code></td><td>holders of <code>auth.scim.manage</code> (once per token)</td><td>in-app, email</td></tr>
+<tr><td><code>organizations.unit_created</code> (waiting for approval)</td><td><code>notifications.unit_pending</code></td><td>holders of <code>organizations.units.manage</code> at that unit, except the person who created it (once per recipient and UTC hour)</td><td>in-app, email</td></tr>
 <tr><td><code>auth.emergency_sign_in</code></td><td><code>notifications.emergency_sign_in</code></td><td>every admin of the tenant</td><td>in-app, email</td></tr>
 <tr><td><code>auth.password_changed</code></td><td><code>notifications.password_changed</code></td><td>the account owner (skipped when the account is deleted)</td><td>email</td></tr>
 <tr><td><code>auth.support_access_requested</code></td><td><code>notifications.support_access_requested</code></td><td>holders of <code>auth.support_access.approve</code> through a root membership, else every admin (once per request)</td><td>in-app, email</td></tr>
+<tr><td><code>privacy.request_assigned</code></td><td><code>notifications.privacy_request_assigned</code></td><td>the person now in charge, unless they took it themselves</td><td>in-app, email</td></tr>
 <tr><td><code>privacy.request_deadline</code></td><td><code>notifications.privacy_request_due_soon</code> / <code>_overdue</code></td><td>holders of <code>privacy.requests.manage</code> through a root membership, else every admin</td><td>in-app, email</td></tr>
 <tr><td><code>privacy.request_outcome</code></td><td><code>notifications.privacy_outcome_extended</code> / <code>_completed</code> / <code>_rejected</code></td><td>the data subject with an account; a person without an account and a parent or guardian who made the request, at the address left with the request (asked from <code>privacy</code>’s <code>OutcomeRecipients</code> when sending, once per request and outcome — for an address without an account, once within a day; nothing is kept in the send log). The reason or grounds stay in the request, not in the message</td><td>in-app, email</td></tr>
 <tr><td><code>privacy.dossier_deadline</code></td><td><code>notifications.privacy_dossier_due_soon</code> / <code>_overdue</code></td><td>holders of <code>privacy.dossiers.manage</code> through a root membership, else every admin</td><td>in-app, email</td></tr>
 <tr><td><code>privacy.request_link_requested</code></td><td><code>notifications.privacy_request_link</code> (the tenant set the page <code>privacy.link.subject_request</code>) / <code>notifications.privacy_request_token</code>; <code>notifications.privacy_request_none</code> when the address matched no data subject (so a matched and an unmatched ask leave the same traces)</td><td>the address the person typed, from <code>privacy</code>’s <code>RequestLinks</code> (once per ask; nothing is kept in the send log)</td><td>email</td></tr>
 <tr><td><code>privacy.breach_deadline</code></td><td><code>notifications.privacy_breach_due_soon</code> / <code>_overdue</code></td><td>holders of <code>privacy.breaches.manage</code> through a root membership, else every admin</td><td>in-app, email</td></tr>
-<tr><td><code>webhooks.endpoint_paused</code></td><td><code>notifications.webhook_paused</code></td><td>every admin of the tenant (once per endpoint per UTC day)</td><td>in-app, email</td></tr>
+<tr><td><code>privacy.breach_recorded</code></td><td><code>notifications.privacy_breach_recorded</code></td><td>holders of <code>privacy.breaches.manage</code> through a root membership, except the person who recorded it</td><td>in-app, email</td></tr>
+<tr><td><code>webhooks.endpoint_failing</code></td><td><code>notifications.webhook_failing</code></td><td>holders of <code>webhooks.manage</code> at the endpoint’s unit (once per endpoint per UTC day)</td><td>in-app, email</td></tr>
+<tr><td><code>webhooks.endpoint_paused</code></td><td><code>notifications.webhook_paused</code></td><td>holders of <code>webhooks.manage</code> at the endpoint’s unit (once per endpoint per UTC day)</td><td>in-app, email</td></tr>
 <tr><td><code>files.file_infected</code></td><td><code>notifications.file_infected</code></td><td>every admin of the tenant (once per UTC hour)</td><td>in-app, email</td></tr>
+<tr><td><code>files.scan_failed</code></td><td><code>notifications.file_scan_failed</code></td><td>holders of <code>files.manage</code> (once per UTC hour)</td><td>in-app, email</td></tr>
 <tr><td><code>mail.address_suppressed</code></td><td><code>notifications.mail_suppressed</code></td><td>every admin of the tenant (once per UTC hour; not for a manual suppression)</td><td>in-app, email</td></tr>
+<tr><td><code>mail.smtp_failing</code></td><td><code>notifications.mail_server_failing</code></td><td>holders of <code>kernel.settings.manage</code> through a root membership (once per reason per UTC day)</td><td>in-app, push (no email: it would leave through the failing server)</td></tr>
+<tr><td><code>kernel.domain_failed</code></td><td><code>notifications.domain_failed</code></td><td>holders of <code>kernel.domains.manage</code></td><td>in-app, email</td></tr>
+<tr><td><code>audit.chain_broken</code></td><td><code>notifications.audit_chain_broken</code></td><td>holders of <code>audit.verify</code> through a root membership (once per UTC day)</td><td>in-app, email</td></tr>
 </tbody>
 </table>
 </div>
 <ul>
-<li>All but <code>job_finished</code>, <code>webhook_paused</code> and <code>mail_suppressed</code> are <code>security</code>: never turned off, limited per hour or
-held, so a legal deadline, access request or malware is not missed.</li>
+<li><code>security</code> (never turned off, limited per hour or held): everything from <code>auth.*</code> except <code>api_key_pending</code>,
+<code>api_key_expiring</code> and <code>scim_token_expiring</code>, every
+<code>privacy.*</code> kind except <code>privacy_request_assigned</code>, <code>file_infected</code> and <code>audit_chain_broken</code>. The others are
+<code>transactional</code>.</li>
+<li>“Holders of X at a unit” = everyone the permission check at that unit lets through (a grant at a parent unit counts).
+The person who caused the event is left out (nobody approves their own request). When no module lists holders, nobody
+holds the permission or every holder was skipped, every admin gets the notice instead, the person who caused it
+included.</li>
+<li>An event whose module does not declare it on this server is not listened to; nothing else changes.</li>
 <li>Incident notices carry ids and reason codes only (the webhook’s <code>scheme://host</code>, the scanner’s threat name), never an
 email address, file name or content. Repeats in the same window are folded into the first notice, which says so. The password mail carries no token or password.</li>
 <li>“Every admin” = active users holding the <code>admin</code> role.</li>
@@ -490,7 +513,7 @@ without them the default text’s <code>{name}</code> places and <code>link</cod
 <tr><th>Variable</th><th>Default</th><th>Meaning</th></tr>
 </thead>
 <tbody>
-<tr><td><code>AUTOXIDE_NOTIFICATIONS_RETENTION_DAYS</code></td><td>90</td><td>days a message’s address and values stay in the send log</td></tr>
+<tr><td><code>AUTOXIDE_NOTIFICATIONS_RETENTION_DAYS</code></td><td>90</td><td>days a message’s address, values and link stay in the send log, on every channel (then <code>POST /messages/{id}/retry</code> answers 409 <code>notifications.message_expired</code>)</td></tr>
 <tr><td><code>AUTOXIDE_NOTIFICATIONS_INBOX_RETENTION_DAYS</code></td><td>180</td><td>days a notification stays in the inbox</td></tr>
 <tr><td><code>AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR</code></td><td>20</td><td>transactional notifications per recipient per hour</td></tr>
 <tr><td><code>AUTOXIDE_NOTIFICATIONS_PHONE_COUNTRY_CODE</code></td><td>unset</td><td>country calling code (<code>84</code>) for phone numbers written in national form; unset: international numbers only</td></tr>

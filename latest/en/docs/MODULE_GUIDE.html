@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Writing a module - Autoxide documentation v0.6.0</title>
+        <title>Writing a module - Autoxide documentation v0.7.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-22a5d30b.js";
+            window.path_to_searchindex_js = "../searchindex-7376749f.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-22e60d72.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.6.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.7.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -191,9 +191,9 @@ Working examples, built and tested by CI on both databases:</p>
 <tr><th>Example</th><th>Shows</th></tr>
 </thead>
 <tbody>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.6.0/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.6.0/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.6.0/modules/notes"><code>modules/notes</code></a></td><td>a tenant-scoped, shareable record end to end (tenants, units, sync, trash, plans, import, a setting); the <a href="#what-notes-leaves-out">parts it leaves out</a> point to other examples</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.7.0/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.7.0/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.7.0/modules/notes"><code>modules/notes</code></a></td><td>a tenant-scoped, shareable record end to end (tenants, units, sync, trash, plans, import, a setting); the <a href="#what-notes-leaves-out">parts it leaves out</a> point to other examples</td></tr>
 </tbody>
 </table>
 </div>
@@ -698,7 +698,8 @@ person, who sees every field of the command (<a href="guides/mcp.html#commands-t
 mark a secret request field <code>#[schema(write_only)]</code> (or <code>format = Password</code>) so it is masked. For a command on a
 record people edit, take <code>if_match: IfMatch</code> and document the <code>If-Match</code> header: the kernel then makes the agent name
 the version it read (428), shows it to the person and, when the record changed before the approved command ran, turns
-your 412 into <code>kernel.approval_outdated</code> (nothing done, ask again).</p>
+your 412 into <code>kernel.approval_outdated</code> (nothing done, ask again). A command that creates the record the first time
+and replaces it afterwards takes <a href="#create-or-replace"><code>Precondition</code></a> instead.</p>
 </li>
 <li>
 <p><strong>Docs</strong>: a <code>///</code> summary, the permission, and a <code>description</code> for every response naming its error <code>code</code>s —
@@ -732,8 +733,29 @@ sort with its index in <code>migration/m0001_create_note.rs</code>). No <code>OF
 <p><strong>Versions</strong>: a changeable record has <code>updated_at</code>; return <code>Tagged { version: row.updated_at, data }</code> (adds
 <code>ETag</code>); the update takes <code>if_match: IfMatch</code>, passes <code>if_match.expected()?</code> (or <code>.required()?</code>: 428 when missing)
 to the service, which answers <code>version::changed()</code> (412) when no row matched. <code>If-None-Match</code> → 304 needs no code.
-The tool of the same update takes <code>version</code> (<code>IfMatch::from_value</code>), and the response carries it
-(<code>modules/notes</code>: <code>NoteResponse::version</code>, <code>update_note</code>).</p>
+The tool of the same update takes <code>version</code> (<code>unstable::version::expected</code>), and the response carries it (<code>version::text</code>)
+(<code>modules/notes</code>: <code>NoteResponse::version</code>, <code>update_note</code>). <code>cargo xtask check</code> (<code>mcp-parity</code>) requires it wherever the
+REST operation documents <code>If-Match</code>. An answer that is not exactly the record (a list, a status with live counters)
+carries <code>version</code> in its body instead of an <code>ETag</code>.</p>
+</li>
+<li>
+<p><a id="create-or-replace"></a><strong>Create or replace</strong> (<code>PUT</code> on a fixed address): a caller who saw no record has no <code>ETag</code>,
+and says so with <code>If-None-Match: *</code>. Take <code>seen: Precondition</code> (<code>autoxide_kernel::unstable::version</code>), not <code>IfMatch</code>,
+and document both headers:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>params(
+    ("If-Match" = Option&lt;String&gt;, Header, description = "The `ETag` you read. …otherwise `412`."),
+    ("If-None-Match" = Option&lt;String&gt;, Header, description = "`*`: there was no record when you looked. …otherwise `412`."),
+)
+// Service, in the write transaction, after a lock that two first writes both take:
+transaction.lock_key("crm.profile").await?;
+let current = transaction.find::&lt;Profile&gt;().filter(…).one().await?;
+seen.check(current.as_ref().map(|row| row.updated_at))?; // 412 `precondition_failed`
+<span class="boring">}</span></code></pre>
+<p>With <code>approval = "agent"</code> the agent must send one of the two (428); the person sees <code>@if_match</code> or <code>@if_none_match</code>, and
+a record created meanwhile answers <code>kernel.approval_outdated</code>. A handler that takes <code>IfMatch</code> answers <code>If-None-Match: *</code> with
+412: it only changes a record that exists. A tool passes <code>IfMatch::from_value(version).into()</code>.</p>
 </li>
 <li>
 <p><strong>Sending a file</strong>: <code>Download</code> for content already in memory (an export of a few rows). A larger file, or one whose
@@ -848,7 +870,8 @@ fetch the token through <code>TestApp</code>.</p>
 <li>A person or an agent? <code>principal.via_mcp()</code> is true for every call through <code>/mcp</code>, the kernel’s tools included, and
 in work that runs later from its snapshot (the rows of a bulk import started with <code>kernel.create_import</code>); a client
 cannot set or drop it. <code>principal.actor_kind()</code> tells the credential (<code>Agent</code>: an agent’s API key or OAuth client),
-over REST and GraphQL too. “A person did this directly” = <code>actor_kind() == ActorKind::Human &amp;&amp; !via_mcp()</code>.</li>
+over REST and GraphQL too. “A person did this directly” = <code>actor_kind() == ActorKind::Human &amp;&amp; !via_mcp()</code>. Events
+recorded with <code>Actor::from(&amp;principal)</code> carry both (<code>event.actor.kind()</code>, <code>event.actor.via_mcp</code>).</li>
 <li><strong>Resources</strong> (<code>context.mcp_resource</code>): <code>McpResource::text(…, include_str!("guide.md"))</code> or
 <code>McpResource::schema::&lt;T&gt;</code>, named <code>autoxide://&lt;module&gt;/&lt;path&gt;</code>. <strong>Prompts</strong> (<code>context.prompt</code>): <code>Prompt::new(…)</code>
 with <code>.uses("tool")</code> for each tool it leads to, user input inside <code>arguments.fenced(…)</code>. A wrong declaration stops
@@ -856,7 +879,7 @@ the server at start.</li>
 <li>Breaking change: a new tool, the old one as <code>Deprecation::tool(…).successor(…)</code> in <code>Manifest::deprecations</code>.</li>
 </ul>
 <p>Everything a module declares is listed at <code>GET /api/v1/kernel/modules</code>; GraphQL fields come from the REST handlers
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.6.0/docs/openapi.json">graphql</a>). After changing the API or settings run <code>cargo xtask regen</code> (this repository) —
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.7.0/docs/openapi.json">graphql</a>). After changing the API or settings run <code>cargo xtask regen</code> (this repository) —
 <code>docs/openapi.json</code>, <code>docs/mcp-tools.json</code>, <code>docs/events.json</code>, <code>.env.example</code>.</p>
 <h2 id="input-size-and-cost"><a class="header" href="#input-size-and-cost">Input size and cost</a></h2>
 <p>A request must not cost far more than its size. The kernel caps what it can; per-item work is the module’s budget.</p>
@@ -982,7 +1005,7 @@ erasure, tell them what you keep and why.</li>
 <li>Mark the route or job that takes content down <code>allowed_while_read_only()</code> (<a href="#work-that-must-run-while-a-tenant-is-read-only">below</a>),
 not the one that shows it again.</li>
 <li>This server refuses the file at once; a CDN and signed download addresses take a little longer. Limits and the rest of
-the rules: the documentation of <code>RecordFiles</code> (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.6.0/modules/files/src/api.rs">modules/files/src/api.rs</a>).</li>
+the rules: the documentation of <code>RecordFiles</code> (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.7.0/modules/files/src/api.rs">modules/files/src/api.rs</a>).</li>
 </ul>
 <p><strong>Telling people</strong> (<code>autoxide_notifications::api</code>, stable). Declare each kind in <code>start</code> with <code>Notifier::declare</code>, then call
 <code>notify</code> from a job or an event receiver, never inside your write transaction. <code>Recipient::Holders</code> reaches everyone who
@@ -1290,7 +1313,8 @@ for partner connections (<code>&lt;module&gt;.connection.&lt;kind&gt;.&lt;field&
 sentence, shown in <code>/llms.txt</code> and the catalog).</p>
 <h3 id="global-search"><a class="header" href="#global-search">Global search</a></h3>
 <p>A <code>FinderSource</code> per record kind people look for, contributed in <code>start</code>; <code>GET /api/v1/kernel/find</code> and the MCP tool
-<code>kernel.find_records</code> ask it. Example: <code>modules/auth/src/find.rs</code>.</p>
+<code>kernel.find_records</code> ask it. Examples: <code>modules/notes/src/find.rs</code> (units and shares, titles that are personal data),
+<code>modules/files/src/find.rs</code> (own records, or everyone’s with a second permission), <code>modules/auth/src/find.rs</code> (masking).</p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
 </span><span class="boring">fn main() {
 </span>#[autoxide_kernel::async_trait]
@@ -1310,9 +1334,10 @@ impl FinderSource for Orders {
 <li><code>scope.filter(org, owner)</code> is the caller’s permission <strong>and</strong> the units the request names. The kernel checked only that
 the caller holds the permission somewhere: a query without it shows one branch the records of the others. No owner
 column: <code>None::&lt;Col&lt;Order, Uuid&gt;&gt;</code>. Records that can be shared: <code>principal.scope_on(…)</code> and
-<code>scope.within(org)</code> (<code>modules/notes/src/figures.rs</code>).</li>
+<code>scope.within(org)</code> (<code>modules/notes/src/find.rs</code>).</li>
 <li>A permission that is not a <code>ScopedPermission</code> belongs to records of the whole tenant: check in the source what the
 module’s own list checks (<code>require_at_root</code>, masking).</li>
+<li>A match reveals the field searched: whoever sees it masked in the list must not find other people’s records by it.</li>
 <li><code>fields()</code> names the filters the source reads from <code>query.filters</code> (<code>status:open</code>). While the box filters by a field
 some kind has, a source without it is not asked. A value the source cannot read matches nothing.</li>
 <li><code>SearchQuery::parse</code> and <code>CallerScope::new</code> build the arguments in a test.</li>
@@ -1465,10 +1490,10 @@ concurrently (unique values, single-use tokens, counters), a tenant leak test, t
 </ol>
 <p>Dependencies are <code>&lt;library&gt;.workspace = true</code>, with <code>license.workspace = true</code> and <code>[lints] workspace = true</code>. Done
 means <code>./gate.sh --quick</code> green before each commit and the full <code>./gate.sh</code> (both databases) before a release
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.6.0/AGENTS.md"><code>AGENTS.md</code></a>).</p>
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.7.0/AGENTS.md"><code>AGENTS.md</code></a>).</p>
 <h2 id="a-module-in-its-own-repository"><a class="header" href="#a-module-in-its-own-repository">A module in its own repository</a></h2>
 <p><code>cargo autoxide new &lt;module&gt;</code> writes a workspace with the module, a server, <code>check.sh</code>, CI, a README and <code>AGENTS.md</code>
-for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.6.0/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
+for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.7.0/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
 (when the singular is not the name without its final <code>s</code>), <code>--dir</code>, <code>--db postgres</code> (for <code>.env.example</code>),
 <code>--core-path &lt;checkout&gt;</code> (a local Autoxide instead of the tag; the way to build on a version that has no release yet:
 <a href="GETTING-STARTED.html#3-your-own-module-cargo-autoxide-new">Getting started</a>).</p>

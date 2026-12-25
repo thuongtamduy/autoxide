@@ -254,8 +254,8 @@
 <a href=#254 id=254 data-nosnippet>254</a>}
 <a href=#255 id=255 data-nosnippet>255</a>
 <a href=#256 id=256 data-nosnippet>256</a><span class="doccomment">/// Counters already computed per (tenant, caller, node), with the time of computation.
-<a href=#257 id=257 data-nosnippet>257</a>/// Key: tenant, node (`Uuid::nil()` for the root) and the fingerprint of the caller's access.
-<a href=#258 id=258 data-nosnippet>258</a></span><span class="kw">type </span>CountCache = HashMap&lt;(Uuid, Uuid, [u8; <span class="number">32</span>]), (Instant, WorkCounts)&gt;;
+<a href=#257 id=257 data-nosnippet>257</a>/// Key: tenant, unit asked about (`None`: wherever the caller may work) and the fingerprint of the caller's access.
+<a href=#258 id=258 data-nosnippet>258</a></span><span class="kw">type </span>CountCache = HashMap&lt;(Uuid, <span class="prelude-ty">Option</span>&lt;Uuid&gt;, [u8; <span class="number">32</span>]), (Instant, WorkCounts)&gt;;
 <a href=#259 id=259 data-nosnippet>259</a>
 <a href=#260 id=260 data-nosnippet>260</a><span class="kw">impl </span>WorkState {
 <a href=#261 id=261 data-nosnippet>261</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>new(
@@ -376,8 +376,8 @@
 <a href=#376 id=376 data-nosnippet>376</a>        <span class="comment">// Nguồn nào được đếm và đếm tới đâu tuỳ toàn bộ quyền của người gọi (grant theo nút, rào API key, grant
 <a href=#377 id=377 data-nosnippet>377</a>        // OAuth của agent, chia sẻ…), không chỉ tuỳ người: khoá theo dấu vân tay của ảnh chụp quyền, để hai credential
 <a href=#378 id=378 data-nosnippet>378</a>        // của cùng một người (phiên đăng nhập và API key / agent MCP thiếu quyền) không dùng chung số đếm.
-<a href=#379 id=379 data-nosnippet>379</a>        </span><span class="kw">let </span>key = access_fingerprint(principal)
-<a href=#380 id=380 data-nosnippet>380</a>            .map(|access| (tenant.id().as_uuid(), org_id.unwrap_or(Uuid::nil()), access));
+<a href=#379 id=379 data-nosnippet>379</a>        </span><span class="kw">let </span>key =
+<a href=#380 id=380 data-nosnippet>380</a>            access_fingerprint(principal).map(|access| (tenant.id().as_uuid(), org_id, access));
 <a href=#381 id=381 data-nosnippet>381</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(key) = <span class="kw-2">&amp;</span>key {
 <a href=#382 id=382 data-nosnippet>382</a>            <span class="kw">let </span>cache = <span class="self">self</span>.counts.lock().unwrap_or_else(PoisonError::into_inner);
 <a href=#383 id=383 data-nosnippet>383</a>            <span class="kw">if let </span><span class="prelude-val">Some</span>((at, counts)) = cache.get(key)

@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Personal data compliance (privacy) - Autoxide documentation v0.6.0</title>
+        <title>Personal data compliance (privacy) - Autoxide documentation v0.7.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-22a5d30b.js";
+            window.path_to_searchindex_js = "../searchindex-7376749f.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-22e60d72.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.6.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.7.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -210,7 +210,9 @@ Changing a purpose’s <code>key</code> also ends every consent to it: publish a
 <li>
 <p>Every answer is appended to an unchangeable history (<code>GET /me/consents/history</code>), the proof the controller must keep
 (Decree 356/2025, Article 6). Staff record paper / phone answers with <code>privacy.consents.record</code> (<code>channel</code>,
-<code>evidence</code>) and read anyone’s with <code>privacy.consents.read</code>.</p>
+<code>evidence</code>) and read anyone’s with <code>privacy.consents.read</code>. The person reads the evidence of their own answers, not
+that of answers a parent or guardian gave for them (it describes the guardian’s papers), nor which member of staff
+recorded an answer.</p>
 </li>
 <li>
 <p>Other modules ask before processing:</p>
@@ -316,7 +318,7 @@ recorded, so repeated clicks add no history entry and no event.</p>
 <p><strong>Export and erase</strong> cover every module. <code>POST /subjects/{id}/export</code> (<code>privacy.requests.export</code>, audited) returns the
 kind, birth date, consent history, their requests and <code>modules</code>: what each other module holds. <code>POST /subjects/{id}/erase</code>
 (<code>privacy.requests.manage</code>) has every other module erase its part, then removes the hash, the birth date and the
-current consents; the history stays under the bare id as proof (Decree 356/2025, Article 6). An AI agent’s call to
+current consents; the history stays under the bare id as <a href="#consent-history-after-an-erasure">proof</a>. An AI agent’s call to
 either waits for a person’s approval.</p>
 <ul>
 <li>Send <code>{"value": "&lt;the email address or phone number&gt;"}</code> for kinds <code>email</code> and <code>phone</code>: only a hash of it is kept, so
@@ -457,7 +459,7 @@ past), for a user id or the id of a subject without an account (<code>POST /subj
 </div>
 <p>Working days skip Saturday and Sunday (Vietnam time); public holidays are unknown, so a computed deadline can only be
 earlier than the real one. With <code>privacy.requests.manage</code>, staff record the first answer, assignee or third-party
-involvement (<code>PATCH /requests/{id}</code>), extend once with a reason before the deadline (<code>POST /requests/{id}/extend</code>) and
+involvement (<code>PATCH /requests/{id}</code>; a new assignee also records <code>privacy.request_assigned</code>), extend once with a reason before the deadline (<code>POST /requests/{id}/extend</code>) and
 close as <code>completed</code> / <code>rejected</code> (<code>POST /requests/{id}/close</code>; a completed <code>withdraw_consent</code> records the withdrawal
 for its purpose, or for every purpose the person still consents to when it names none). Refusing a <code>delete</code>,
 <code>withdraw_consent</code>, <code>restrict</code> or <code>object</code> request needs a <code>refusal_basis</code>: one of <code>legal_bases</code> whose <code>refuses</code> lists
@@ -478,7 +480,8 @@ account, <code>POST /subjects/{id}/export</code> (the request endpoint answers <
 <code>DELETE /api/v1/auth/users/{id}</code> for staff, or the person’s own <code>DELETE /api/v1/auth/me</code>): the
 <code>auth.user_deleted</code> event closes the person’s open requests (<code>delete</code> → <code>completed</code>, others → <code>cancelled</code>), erases
 their free text (every request’s <code>resolution</code> becomes “The account and its data were deleted.” and
-<code>subject_deleted_at</code> is set) and drops their current consents. The consent history stays, holding only the person’s id. Other
+<code>subject_deleted_at</code> is set) and drops their current consents. The consent history stays as
+<a href="#consent-history-after-an-erasure">proof</a>. Other
 modules erase their own part on the same event; <code>mail</code>, for instance, deletes the mail log entries and bounce records
 linked to the account (a sender links them with <code>Mail::to_user</code>), keeping only an address’s spam complaint or manual
 suppression — the person’s own refusal of mail — unlinked from the account. The event carries the id only, so no email
@@ -489,6 +492,28 @@ audit log); closed by staff as <code>completed</code> → <code>{"confirmed": {"
 what the person’s export still held then outside <code>privacy</code> (a partial deletion is allowed; the remainder is on record).
 A <code>delete</code> request of a subject without an account is carried out with <code>POST /subjects/{id}/erase</code>, which closes it.
 Closing it by hand as <code>completed</code>, for a deletion done in part, records <code>remaining: null</code>: what is left was not checked.</p>
+<h3 id="consent-history-after-an-erasure"><a class="header" href="#consent-history-after-an-erasure">Consent history after an erasure</a></h3>
+<p>The controller must keep the consents and prove them in a dispute (Decree 356/2025, Article 6, clause 2); the right to
+erasure does not remove that duty (Law 91/2025, Article 4, clause 3, point b; Article 14, clause 2), but nothing is kept
+longer than its purpose needs (Article 3, clause 3). So, once a person (with or without an account) is erased:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Of each history entry</th><th>Kept</th></tr>
+</thead>
+<tbody>
+<tr><td>Id of the person, purpose, notice version, channel, party, answer, time</td><td>Until the tenant is deleted</td></tr>
+<tr><td>Name of the parent or guardian and <code>evidence</code>, of a <strong>consent given</strong></td><td>3 years from the erasure (<code>consents</code> in <code>GET /rules</code>; retention <code>privacy.consent_proof</code>), then removed by the job <code>privacy.remind</code></td></tr>
+<tr><td>The same, of a <strong>withdrawal</strong></td><td>Removed at once</td></tr>
+</tbody>
+</table>
+</div>
+<p>No law names the period: 3 years is the general time limit for civil claims (Civil Code 2015, Articles 429 and 588).
+<strong>Tell the person</strong>: whoever asks to be erased must be told what could not be erased and why (Law 91/2025, Article 14,
+clause 5). For example, in the <code>resolution</code> of the request or your account deletion page: “We keep the record of the
+consents given, with the proof of who gave them, for 3 years in case of a dispute.” For people erased before
+the upgrade the 3 years count from the upgrade; an account deleted before it that never sent a request is not known to this
+module, so its proof has no end date. Staff cannot record an answer for a deleted account (<code>404 privacy.subject_not_found</code>); another module that does so keeps its <code>evidence</code> with no end date.</p>
 <h3 id="restriction-and-objection"><a class="header" href="#restriction-and-objection">Restriction and objection</a></h3>
 <p>A <code>restrict</code> or <code>object</code> request is in force <strong>from the moment it is recorded</strong>, not when it is closed — stricter than
 the decree’s 15-day deadline, so processing the person refused does not continue while staff work on it:</p>
@@ -578,7 +603,7 @@ has no such exemption.</p>
 19 clause 3 point a and b) are kept once per tenant, in <code>GET</code> / <code>PUT /controller</code>: organisation <code>name</code> (the only
 required text), <code>tax_code</code> (enterprise or tax code), <code>address</code> of the head office, <code>representative</code>, <code>contact</code>, and
 the unit or staff in charge of personal data protection (<code>protection_unit</code>, <code>protection_contact</code>). <code>PUT</code> replaces the
-whole profile (an omitted text is cleared), sends <code>ETag</code> / takes <code>If-Match</code> (<code>412</code> carries the current profile), and
+whole profile (an omitted text is cleared), sends <code>ETag</code> / takes <code>If-Match</code>, or <code>If-None-Match: *</code> when you saw no profile yet (<code>412</code> carries the current profile), and
 sending the stored values again changes nothing. Reading needs <code>privacy.dossiers.read</code>, writing
 <code>privacy.dossiers.manage</code>, as for the dossiers it feeds. MCP: <code>get_controller_profile</code>, <code>set_controller_profile</code>; event
 <code>privacy.controller_updated</code>.</p>
@@ -586,6 +611,26 @@ sending the stored values again changes nothing. Reading needs <code>privacy.dos
 parties abroad) and <code>protection_contacts</code>; nothing is copied while the profile is not set. The copy is the dossier’s
 own text: editing the profile later changes no dossier, and a completed or filed version stays exactly as filed. A new
 version of a dossier copies the previous version, not the profile.</p>
+<h2 id="concurrent-edits"><a class="header" href="#concurrent-edits">Concurrent edits</a></h2>
+<p>One request, dossier, purpose and the legal-entity profile carry a version, returned as <code>ETag</code>. Send it back in <code>If-Match</code>
+and a change made in between answers <code>412 precondition_failed</code> instead of being overwritten. It is accepted on:
+<code>PATCH /requests/{id}</code>, its <code>/extend</code>, <code>/close</code>, <code>/lift</code> and <code>/contact/confirm</code>; <code>PATCH</code> and <code>DELETE /dossiers/{id}</code>, its
+<code>/finalize</code> and <code>/submission</code>; <code>PATCH /purposes/{id}</code> and <code>POST /purposes/{id}/notices</code>; <code>PUT /controller</code>. MCP tools take
+the same value as <code>version</code>. It is in the body too: <code>version</code> of a request and of the profile, <code>etag</code> of a dossier and of a
+purpose (whose <code>version</code> is something else).</p>
+<p>An AI agent’s call that waits for a person’s approval must send it (<code>428 kernel.approval_version_required</code>): the person
+approves one version of the record.</p>
+<h2 id="csv-files"><a class="header" href="#csv-files">CSV files</a></h2>
+<p>Two <a href="guides/bulk-export.html">bulk exports</a>, with what the lists show and no more: <code>privacy.requests</code>
+(<code>privacy.requests.read</code>) and <code>privacy.breaches</code> (<code>privacy.breaches.read</code>), both at the root unit. The contact address of
+a request is never in the file. The consent history has no such file: it is given person by person.</p>
+<h2 id="personal-data-export"><a class="header" href="#personal-data-export">Personal data export</a></h2>
+<p>The part of this module in a person’s data export (account or subject): their consents and history, and every request with
+its deadlines, the reason it was extended, refused or lifted, the proof of an erasure, and the contact address they left.
+What describes someone else is left out and named in <code>left_out</code> (for consents, in the account’s export only): <code>evidence</code> of
+an answer a guardian gave,
+<code>contact_email</code> when someone else made the request or nobody confirmed the address, <code>contact_confirm_reason</code>. Ids of staff
+are not given, here or under <code>/me</code>.</p>
 <h2 id="splitting-and-merging-tenants"><a class="header" href="#splitting-and-merging-tenants">Splitting and merging tenants</a></h2>
 <ul>
 <li><strong>Split</strong>: every privacy record (dossiers included) stays with the source tenant; so does the legal-entity profile; the new tenant is another

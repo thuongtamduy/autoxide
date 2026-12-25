@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Signing in with Google, Microsoft, GitHub or OpenID Connect - Autoxide documentation v0.6.0</title>
+        <title>Signing in with Google, Microsoft, GitHub or OpenID Connect - Autoxide documentation v0.7.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-22a5d30b.js";
+            window.path_to_searchindex_js = "../../searchindex-7376749f.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../../toc-22e60d72.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.6.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.7.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -222,9 +222,14 @@ Enterprise Server.</li>
 <li><code>redirect_uris</code> are compared exactly. <code>allowed_email_domains</code> restricts who may sign in.</li>
 <li><code>allow_signup</code> creates accounts on first sign-in only if self-registration is open (<code>AUTOXIDE_AUTH_SELF_REGISTRATION</code>
 for staff, setting <code>auth.end_user_registration</code> for <code>realm</code> <code>end_user</code>) <strong>or</strong> the provider gives a role
-(<code>default_role_id</code> at <code>default_org_id</code>). The saver must be able to give that role; at every sign-up the server
-rechecks that the last saver is active, holds <code>auth.oidc.manage</code> and can still give it, else
-<code>auth.oidc_default_role_unavailable</code> until someone saves the provider again.</li>
+(<code>default_role_id</code> at <code>default_org_id</code>, an active unit). The saver must be able to give that role; at every sign-up
+the server rechecks that the person who vouches for the provider can still give it, else
+<code>auth.oidc_default_role_unavailable</code>.</li>
+<li><strong>Who vouches</strong> (<code>configured_by</code>): the person who set <code>issuer</code> and <code>client_id</code>. Setting only one of the
+two, or another field, does not change it. A change that lets more people in or gives them more, made by someone else, needs <code>"confirm_source": true</code>
+(<code>422</code>, field <code>confirm_source</code>): it says “I checked this issuer and client”, makes you the one who vouches, and needs
+<code>If-Match</code> with the exact <code>ETag</code> you read (<code>428</code> without it or with <code>*</code>). When the person who vouches leaves or loses
+<code>auth.oidc.manage</code>, someone else confirms the same way.</li>
 <li>Provider addresses on private networks are refused (<code>AUTOXIDE_AUTH_OIDC_ALLOW_PRIVATE_NETWORKS=true</code> for tests only).</li>
 <li><code>PATCH</code> / <code>DELETE /api/v1/auth/oidc-providers/{id}</code>; deleting removes every account link to it.</li>
 <li>An account link is valid only with the <code>issuer</code> and <code>client_id</code> that created it. Changing either removes every link
@@ -250,7 +255,10 @@ and <code>nonce</code> stay on the server (10 minutes).</li>
 </ol>
 <p>Which account signs in:</p>
 <ol>
-<li>the account already linked to this identity;</li>
+<li>the account already linked to this identity. If the link was made by email or by sign-up (<code>by_owner</code> <code>false</code>) and the
+account now has permissions, the person who vouches for the provider must still be able to give every one of them,
+else <code>409 auth.oidc_link_required</code>: sign in another way and link it yourself (below), or have an administrator
+confirm the provider (<code>confirm_source</code>). Accounts without permissions are not affected;</li>
 <li>else the account with the same email — <strong>only if both the provider and Autoxide verified it</strong>, otherwise
 <code>409 auth.oidc_link_required</code> (sign in normally and link, below) — this blocks takeover of an account
 pre-created with someone else’s email;</li>
@@ -261,9 +269,10 @@ creates one (<code>403 auth.oidc_email_unverified</code>).</li>
 <code>403 auth.oidc_email_domain_not_allowed</code>, <code>503 auth.oidc_provider_unavailable</code>.</p>
 <h2 id="4-link-and-unlink"><a class="header" href="#4-link-and-unlink">4. Link and unlink</a></h2>
 <ul>
-<li><code>GET /api/v1/auth/me/identities</code> lists links.</li>
+<li><code>GET /api/v1/auth/me/identities</code> lists links; <code>by_owner</code> says whether you made the link yourself.</li>
 <li>Link: <code>POST /api/v1/auth/me/identities/{slug}/start</code> with <code>redirect_uri</code> and <a href="authentication.html#your-account">proof that it is
-you</a>, then <code>…/{slug}/callback</code> with <code>code</code>, <code>state</code>, in the same session.</li>
+you</a>, then <code>…/{slug}/callback</code> with <code>code</code>, <code>state</code>, in the same session. Linking an identity that is already
+linked to you automatically makes it yours (<code>by_owner</code> <code>true</code>).</li>
 <li><code>DELETE /api/v1/auth/me/identities/{id}</code> unlinks, except the last way to sign in (<code>409 auth.identity_last_method</code>).</li>
 <li>Links are part of the account’s data export and are deleted with it. Outside sign-in does not replace the phone
 verification some modules require for posting content (Decree 147/2024/ND-CP).</li>

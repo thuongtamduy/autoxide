@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Error codes - Autoxide documentation v0.6.0</title>
+        <title>Error codes - Autoxide documentation v0.7.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-22a5d30b.js";
+            window.path_to_searchindex_js = "../searchindex-7376749f.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-22e60d72.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.6.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.7.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -300,14 +300,14 @@
 <tr><td><a id="kernel.approval_busy"></a><code>kernel.approval_busy</code></td><td><a href="#status-503">503</a></td><td>The approval request for this command is changing; send it again.</td></tr>
 <tr><td><a id="kernel.approval_decided"></a><code>kernel.approval_decided</code></td><td><a href="#status-409">409</a></td><td>Approval request <code>{id}</code> is not pending any more (it is <code>{status}</code>).</td></tr>
 <tr><td><a id="kernel.approval_forbidden"></a><code>kernel.approval_forbidden</code></td><td><a href="#status-403">403</a></td><td>Only a person holding one of the command’s permissions decides: {permissions}.</td></tr>
-<tr><td><a id="kernel.approval_invalid"></a><code>kernel.approval_invalid</code></td><td><a href="#status-409">409</a></td><td>The <code>Autoxide-Approval</code> header names no approved request for exactly this command (same method, address, <code>If-Match</code> and body) by you: it may be pending, rejected, expired, already used, or for another command. <code>GET /api/v1/kernel/approvals</code> tells which. If it is used but you never got an answer, check whether the command took effect; to ask again, send the command without this header.</td></tr>
+<tr><td><a id="kernel.approval_invalid"></a><code>kernel.approval_invalid</code></td><td><a href="#status-409">409</a></td><td>The <code>Autoxide-Approval</code> header names no approved request for exactly this command (same method, address, <code>If-Match</code>, <code>If-None-Match</code> and body) by you: it may be pending, rejected, expired, already used, or for another command. <code>GET /api/v1/kernel/approvals</code> tells which. If it is used but you never got an answer, check whether the command took effect; to ask again, send the command without this header.</td></tr>
 <tr><td><a id="kernel.approval_members_only"></a><code>kernel.approval_members_only</code></td><td><a href="#status-403">403</a></td><td>Only a person of this workspace, signed in to it directly, decides this request.</td></tr>
 <tr><td><a id="kernel.approval_not_found"></a><code>kernel.approval_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no approval request <code>{id}</code> for you.</td></tr>
 <tr><td><a id="kernel.approval_out_of_scope"></a><code>kernel.approval_out_of_scope</code></td><td><a href="#status-403">403</a></td><td>The agent asked with {permissions}: you lack one of them, or hold it over a narrower part of the organization than the agent; someone who holds every one at least as widely decides.</td></tr>
-<tr><td><a id="kernel.approval_outdated"></a><code>kernel.approval_outdated</code></td><td><a href="#status-412">412</a></td><td>The record changed after this command was sent for approval, so nothing was done and the approval is used up. Read the record again, then ask again: send the command with the new <code>ETag</code> in <code>If-Match</code>, a new <code>Idempotency-Key</code> and no <code>Autoxide-Approval</code>.</td></tr>
+<tr><td><a id="kernel.approval_outdated"></a><code>kernel.approval_outdated</code></td><td><a href="#status-412">412</a></td><td>The record changed, or was created, after this command was sent for approval, so nothing was done and the approval is used up. Read the record again, then ask again: send the command with the new <code>ETag</code> in <code>If-Match</code>, a new <code>Idempotency-Key</code> and no <code>Autoxide-Approval</code>.</td></tr>
 <tr><td><a id="kernel.approval_self"></a><code>kernel.approval_self</code></td><td><a href="#status-403">403</a></td><td>You asked for this yourself: another person holding {permissions} decides.</td></tr>
 <tr><td><a id="kernel.approval_session_required"></a><code>kernel.approval_session_required</code></td><td><a href="#status-403">403</a></td><td>Only a person signed in with a session decides an approval request, not an API key or an agent.</td></tr>
-<tr><td><a id="kernel.approval_version_required"></a><code>kernel.approval_version_required</code></td><td><a href="#status-428">428</a></td><td>A person approves this command for the version of the record they looked at: read the record, then send its <code>ETag</code> in <code>If-Match</code> (not <code>*</code>).</td></tr>
+<tr><td><a id="kernel.approval_version_required"></a><code>kernel.approval_version_required</code></td><td><a href="#status-428">428</a></td><td>A person approves this command for the version of the record they looked at: read the record, then send its <code>ETag</code> (its <code>version</code>, where the answer gives one) in <code>If-Match</code> (not <code>*</code>). No record yet, on an endpoint that takes <code>If-None-Match</code>: send <code>If-None-Match: *</code>.</td></tr>
 <tr><td><a id="kernel.connection_untestable"></a><code>kernel.connection_untestable</code></td><td><a href="#status-404">404</a></td><td>Setting <code>{name}</code> belongs to no partner connection that can be tested.</td></tr>
 <tr><td><a id="kernel.data_key_changed"></a><code>kernel.data_key_changed</code></td><td><a href="#status-409">409</a></td><td>A data key changed while it was being retired or wrapped again (another server or <code>{program} keys rotate-kek</code>); retry.</td></tr>
 <tr><td><a id="kernel.data_key_unreadable"></a><code>kernel.data_key_unreadable</code></td><td><a href="#status-500">500</a></td><td>A stored data key cannot be opened: its row was changed, copied from another tenant or wrapped with another key. Restore the row from a backup.</td></tr>
@@ -570,7 +570,7 @@
 <tr><td><a id="auth.guardrail_not_a_child"></a><code>auth.guardrail_not_a_child</code></td><td><a href="#status-403">403</a></td><td>Only a tenant above <code>{tenant}</code> in the tenant tree can set its guardrail, from its own account (not while working in another tenant).</td></tr>
 <tr><td><a id="auth.guardrail_not_found"></a><code>auth.guardrail_not_found</code></td><td><a href="#status-404">404</a></td><td>This tenant has set no guardrail for the tenant <code>{tenant}</code>.</td></tr>
 <tr><td><a id="auth.home_account_required"></a><code>auth.home_account_required</code></td><td><a href="#status-403">403</a></td><td>Only a staff account of this tenant can do this; you entered it through a delegation or support access. Sign in with an account of this tenant.</td></tr>
-<tr><td><a id="auth.identity_last_method"></a><code>auth.identity_last_method</code></td><td><a href="#status-409">409</a></td><td>This is your last way to sign in, so it cannot be removed. Set a password or add a passkey first.</td></tr>
+<tr><td><a id="auth.identity_last_method"></a><code>auth.identity_last_method</code></td><td><a href="#status-409">409</a></td><td>This is your last way to sign in, so it cannot be removed. Set a password or add a passkey first, or link another provider.</td></tr>
 <tr><td><a id="auth.identity_not_found"></a><code>auth.identity_not_found</code></td><td><a href="#status-404">404</a></td><td>You have no sign-in link with id <code>{id}</code>.</td></tr>
 <tr><td><a id="auth.identity_self_verification"></a><code>auth.identity_self_verification</code></td><td><a href="#status-403">403</a></td><td>You cannot verify your own identity. Ask another member of staff to check your documents.</td></tr>
 <tr><td><a id="auth.identity_taken"></a><code>auth.identity_taken</code></td><td><a href="#status-409">409</a></td><td>This sign-in is already linked to another account. Remove it there first.</td></tr>
@@ -615,11 +615,12 @@
 <tr><td><a id="auth.oauth_request_invalid"></a><code>auth.oauth_request_invalid</code></td><td><a href="#status-400">400</a></td><td>The authorization request is not valid (<code>{error}</code>): {detail}</td></tr>
 <tr><td><a id="auth.oauth_request_not_found"></a><code>auth.oauth_request_not_found</code></td><td><a href="#status-404">404</a></td><td>This authorization request does not exist or has expired (requests wait 10 minutes). Start connecting the client again.</td></tr>
 <tr><td><a id="auth.oauth_staff_only"></a><code>auth.oauth_staff_only</code></td><td><a href="#status-403">403</a></td><td>Only staff working directly in their own tenant can connect MCP clients.</td></tr>
-<tr><td><a id="auth.oidc_default_role_unavailable"></a><code>auth.oidc_default_role_unavailable</code></td><td><a href="#status-403">403</a></td><td>This sign-in provider gives new accounts a role that the person who configured it cannot give now. Ask an administrator to save the sign-in provider’s settings again.</td></tr>
+<tr><td><a id="auth.oidc_confirm_needs_version"></a><code>auth.oidc_confirm_needs_version</code></td><td><a href="#status-428">428</a></td><td>Confirming a provider needs the exact version you checked: read the provider, then send its <code>ETag</code> in <code>If-Match</code> (MCP: <code>version</code>), not <code>*</code>.</td></tr>
+<tr><td><a id="auth.oidc_default_role_unavailable"></a><code>auth.oidc_default_role_unavailable</code></td><td><a href="#status-403">403</a></td><td>This sign-in provider gives new accounts a role that the person who answers for it cannot give now. Ask an administrator to confirm the provider (<code>confirm_source</code>).</td></tr>
 <tr><td><a id="auth.oidc_disabled"></a><code>auth.oidc_disabled</code></td><td><a href="#status-404">404</a></td><td>Signing in with an outside provider is not turned on on this server (AUTOXIDE_AUTH_OIDC).</td></tr>
 <tr><td><a id="auth.oidc_email_domain_not_allowed"></a><code>auth.oidc_email_domain_not_allowed</code></td><td><a href="#status-403">403</a></td><td>Email addresses at <code>{domain}</code> may not sign in with this provider.</td></tr>
 <tr><td><a id="auth.oidc_email_unverified"></a><code>auth.oidc_email_unverified</code></td><td><a href="#status-403">403</a></td><td>The sign-in provider has not verified your email, so it cannot be used to sign in.</td></tr>
-<tr><td><a id="auth.oidc_link_required"></a><code>auth.oidc_link_required</code></td><td><a href="#status-409">409</a></td><td>An account with this email already exists. Sign in the usual way, then link this provider from your account settings.</td></tr>
+<tr><td><a id="auth.oidc_link_required"></a><code>auth.oidc_link_required</code></td><td><a href="#status-409">409</a></td><td>This sign-in cannot open the account with this email by itself. Sign in another way, then link this provider from your account settings; if you have no other way, ask an administrator to confirm the provider.</td></tr>
 <tr><td><a id="auth.oidc_provider_not_found"></a><code>auth.oidc_provider_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no sign-in provider <code>{slug}</code>. See the list at <code>GET /api/v1/auth/oidc/providers</code>.</td></tr>
 <tr><td><a id="auth.oidc_provider_unavailable"></a><code>auth.oidc_provider_unavailable</code></td><td><a href="#status-503">503</a></td><td>The sign-in provider could not be reached. Try again later.</td></tr>
 <tr><td><a id="auth.oidc_redirect_not_allowed"></a><code>auth.oidc_redirect_not_allowed</code></td><td><a href="#status-422">422</a></td><td>The return address <code>{redirect_uri}</code> is not in the list of this provider.</td></tr>
@@ -798,6 +799,7 @@
 <tr><td><a id="notifications.inbox_not_found"></a><code>notifications.inbox_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no such notification in your inbox.</td></tr>
 <tr><td><a id="notifications.kind_unknown"></a><code>notifications.kind_unknown</code></td><td><a href="#status-422">422</a></td><td>There is no notification kind <code>{kind}</code>; see <code>GET /api/v1/notifications/kinds</code>.</td></tr>
 <tr><td><a id="notifications.message_busy"></a><code>notifications.message_busy</code></td><td><a href="#status-409">409</a></td><td>The last delivery attempt of this message is still finishing; try again in a minute.</td></tr>
+<tr><td><a id="notifications.message_expired"></a><code>notifications.message_expired</code></td><td><a href="#status-409">409</a></td><td>The content of this message was removed after its retention time, so it cannot be sent again; send a new notification.</td></tr>
 <tr><td><a id="notifications.message_not_found"></a><code>notifications.message_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no such message.</td></tr>
 <tr><td><a id="notifications.message_not_retryable"></a><code>notifications.message_not_retryable</code></td><td><a href="#status-409">409</a></td><td>Only a failed message can be sent again; this one is <code>{status}</code>.</td></tr>
 <tr><td><a id="notifications.preference_locked"></a><code>notifications.preference_locked</code></td><td><a href="#status-422">422</a></td><td>Security notifications cannot be turned off.</td></tr>
@@ -826,14 +828,15 @@
 <tr><td><a id="organizations.group_name_taken"></a><code>organizations.group_name_taken</code></td><td><a href="#status-409">409</a></td><td>The group name <code>{name}</code> is already used by another group.</td></tr>
 <tr><td><a id="organizations.group_not_found"></a><code>organizations.group_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no unit group <code>{id}</code>.</td></tr>
 <tr><td><a id="organizations.group_too_large"></a><code>organizations.group_too_large</code></td><td><a href="#status-422">422</a></td><td>A group can have at most {max} units.</td></tr>
-<tr><td><a id="organizations.invalid_transition"></a><code>organizations.invalid_transition</code></td><td><a href="#status-409">409</a></td><td>A unit cannot go from <code>{from}</code> to <code>{to}</code>. Allowed: pending → active, active ↔ suspended, active or suspended → archived, archived → active.</td></tr>
+<tr><td><a id="organizations.invalid_transition"></a><code>organizations.invalid_transition</code></td><td><a href="#status-409">409</a></td><td>A unit cannot go from <code>{from}</code> to <code>{to}</code>. Allowed: pending → active or archived, active ↔ suspended, active or suspended → archived, archived → active.</td></tr>
+<tr><td><a id="organizations.move_needs_session"></a><code>organizations.move_needs_session</code></td><td><a href="#status-403">403</a></td><td>The full permissions of the person behind this API key or app cannot be read, so the server cannot tell whether the move would widen them. Move the unit while signed in as a person.</td></tr>
 <tr><td><a id="organizations.move_widens_access"></a><code>organizations.move_widens_access</code></td><td><a href="#status-403">403</a></td><td>Moving this unit there would give you <code>{permission}</code> on it, which you do not have now. Ask someone who already has that permission on the unit, or on the whole tenant, to move it.</td></tr>
 <tr><td><a id="organizations.parent_archived"></a><code>organizations.parent_archived</code></td><td><a href="#status-409">409</a></td><td>The parent unit <code>{parent}</code> is archived. Reactivate it first.</td></tr>
 <tr><td><a id="organizations.setting_invalid"></a><code>organizations.setting_invalid</code></td><td><a href="#status-422">422</a></td><td>The value of <code>{key}</code> is invalid: {reason}</td></tr>
 <tr><td><a id="organizations.setting_unknown"></a><code>organizations.setting_unknown</code></td><td><a href="#status-404">404</a></td><td>There is no setting <code>{key}</code>; see <code>GET /api/v1/organizations/settings</code>.</td></tr>
 <tr><td><a id="organizations.unit_changed"></a><code>organizations.unit_changed</code></td><td><a href="#status-409">409</a></td><td>The unit <code>{id}</code> changed while your request ran (another request archived, reactivated or retyped it). Get it again and retry.</td></tr>
 <tr><td><a id="organizations.unit_code_taken"></a><code>organizations.unit_code_taken</code></td><td><a href="#status-409">409</a></td><td>The code <code>{code}</code> is already used by another unit. Choose another code.</td></tr>
-<tr><td><a id="organizations.unit_has_children"></a><code>organizations.unit_has_children</code></td><td><a href="#status-409">409</a></td><td>The unit <code>{id}</code> still has child units that are not archived. Archive or move them first (approve a pending child before archiving it).</td></tr>
+<tr><td><a id="organizations.unit_has_children"></a><code>organizations.unit_has_children</code></td><td><a href="#status-409">409</a></td><td>The unit <code>{id}</code> still has child units that are not archived. Archive or move them first.</td></tr>
 <tr><td><a id="organizations.unit_not_found"></a><code>organizations.unit_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no organization unit <code>{id}</code>.</td></tr>
 <tr><td><a id="organizations.unit_type_in_use"></a><code>organizations.unit_type_in_use</code></td><td><a href="#status-409">409</a></td><td>The unit type <code>{code}</code> is used by {count} units, so it cannot be deleted; a type that units use stays in place.</td></tr>
 <tr><td><a id="organizations.unit_type_not_found"></a><code>organizations.unit_type_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no unit type <code>{code}</code>; see <code>GET /api/v1/organizations/unit-types</code>.</td></tr>

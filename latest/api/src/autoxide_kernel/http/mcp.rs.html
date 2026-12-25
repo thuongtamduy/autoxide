@@ -359,7 +359,7 @@
 <a href=#359 id=359 data-nosnippet>359</a>        // trong tham số `version`.
 <a href=#360 id=360 data-nosnippet>360</a>        </span><span class="kw">if let </span><span class="prelude-val">Some</span>((record, version)) = error.current() {
 <a href=#361 id=361 data-nosnippet>361</a>            body[<span class="string">"current"</span>] = record.clone();
-<a href=#362 id=362 data-nosnippet>362</a>            body[<span class="string">"version"</span>] = Value::from(<span class="kw">crate</span>::version::etag(<span class="kw-2">*</span>version).trim_matches(<span class="string">'"'</span>));
+<a href=#362 id=362 data-nosnippet>362</a>            body[<span class="string">"version"</span>] = Value::from(<span class="kw">crate</span>::data::tool_version::text(<span class="kw-2">*</span>version));
 <a href=#363 id=363 data-nosnippet>363</a>        }
 <a href=#364 id=364 data-nosnippet>364</a>        <span class="kw">if </span>!error.fields().is_empty() {
 <a href=#365 id=365 data-nosnippet>365</a>            <span class="comment">// Cùng hình dạng với `errors` của Problem trong REST.

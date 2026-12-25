@@ -1,0 +1,1783 @@
+<!DOCTYPE HTML>
+<html lang="en" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>Writing a module - Autoxide documentation v0.7.0</title>
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="../favicon-de23e50b.svg">
+        <link rel="shortcut icon" href="../favicon-8114d1fc.png">
+        <link rel="stylesheet" href="../css/variables-8adf115d.css">
+        <link rel="stylesheet" href="../css/general-e96d0476.css">
+        <link rel="stylesheet" href="../css/chrome-d279d366.css">
+        <link rel="stylesheet" href="../css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="../fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="../highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="../tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "../";
+            const default_light_theme = "light";
+            const default_dark_theme = "navy";
+            window.path_to_searchindex_js = "../searchindex-7376749f.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="../toc-22e60d72.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="../toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">Autoxide documentation v0.7.0</h1>
+
+                    <div class="right-buttons">
+                        <a href="../print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+                        <a href="https://github.com/thuongtamduy/autoxide" title="Git repository" aria-label="Git repository">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 496 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="writing-a-module"><a class="header" href="#writing-a-module">Writing a module</a></h1>
+<p>Business features live in modules, not in the core. A module is one crate that owns its tables, declares itself to
+the core through the <code>Module</code> trait, and is registered in one place. It gets everything a built-in module gets:
+settings, migrations, permissions, events, jobs, REST routes in the OpenAPI document, MCP tools, translations.</p>
+<p>Read in this order: <a href="GETTING-STARTED.html#3-your-own-module-cargo-autoxide-new">Getting started</a> (generate and run a
+module) → this guide (every part of the contract) → <a href="guides/module-recipes.html">module recipes</a> (one change at a time).
+The Rust API of the core (kernel, test kit) is browsable as rustdoc: <a href="https://thuongtamduy.com/autoxide/latest/api/autoxide_kernel/"><code>autoxide_kernel</code></a>.
+Working examples, built and tested by CI on both databases:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Example</th><th>Shows</th></tr>
+</thead>
+<tbody>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.7.0/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.7.0/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.7.0/modules/notes"><code>modules/notes</code></a></td><td>a tenant-scoped, shareable record end to end (tenants, units, sync, trash, plans, import, a setting); the <a href="#what-notes-leaves-out">parts it leaves out</a> point to other examples</td></tr>
+</tbody>
+</table>
+</div>
+<h2 id="start"><a class="header" href="#start">Start</a></h2>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Where the module lives</th><th>Generate</th><th>Register</th></tr>
+</thead>
+<tbody>
+<tr><td>Your own repository (the usual case)</td><td><code>cargo autoxide new &lt;module&gt;</code> (<a href="GETTING-STARTED.html#3-your-own-module-cargo-autoxide-new">install</a>)</td><td><code>.module(…)</code> in your server (<a href="#a-module-in-its-own-repository">below</a>)</td></tr>
+<tr><td>This repository (foundation modules only; the list is closed)</td><td><code>cargo xtask new-module &lt;module&gt; &lt;entity&gt;</code> (copy of <code>notes</code>) or <code>cargo xtask new-module --minimal &lt;module&gt;</code> (copy of <code>hello</code>)</td><td><a href="#a-module-in-this-repository">three lines</a></td></tr>
+</tbody>
+</table>
+</div>
+<p>Both generators rename every <code>notes</code> / <code>note</code> (crate, tables, permissions, events, error codes, types, files); the
+result passes the checks as it is. Then rewrite the tables, the service, the descriptions and <code>locales/vi.json</code>.</p>
+<h2 id="rules-the-checks-enforce"><a class="header" href="#rules-the-checks-enforce">Rules the checks enforce</a></h2>
+<p><code>cargo xtask check</code> (this repository) and <code>cargo autoxide check</code> (any repository) print a <code>how to fix:</code> line under
+each finding. What lives in the database is checked by the test kit (<code>schema_ownership_violations</code>,
+<code>schema_tenancy_violations</code>, <code>relocation_violations</code>, <code>leak_check</code>): keep those tests.</p>
+<ul>
+<li><strong>Two public items.</strong> <code>pub mod api;</code> (traits and types for other modules) and <code>pub fn module()</code>. Other modules use
+only <code>autoxide_&lt;name&gt;::api::…</code>; <code>api</code> does not reach into the crate.</li>
+<li><strong>Own tables only.</strong> Every table of module <code>x</code> is <code>x_…</code> (<code>x_migrations</code> too). Never read, write or join another
+module’s tables; no foreign key to them — keep the id.</li>
+<li><strong>Both databases.</strong> Everything runs on SQLite and PostgreSQL; tests run on both.</li>
+<li><strong>Logic in the service.</strong> Handlers and MCP tools take input, check the permission, call one service method, return
+the result; they never touch the database.</li>
+<li><strong>Errors</strong> have a stable <code>code</code> with the module prefix (<code>notes.title_taken</code>), an English text where the error is
+made, and a Vietnamese text in <code>locales/vi.json</code>.</li>
+<li><strong>Settings</strong> are declared with <code>Setting</code> and read through <code>ConfigReader</code>, never <code>std::env::var</code>.</li>
+<li><strong>No <code>unwrap</code>, <code>expect</code>, <code>panic!</code> outside tests; no <code>unsafe</code>.</strong></li>
+<li><strong>Libraries under the kernel</strong> (<code>sea-orm</code>, <code>sqlx</code>, <code>axum</code>, <code>utoipa</code>, <code>validator</code>…) are not declared by a module
+(<a href="#stability-of-the-module-contract">below</a>).</li>
+</ul>
+<h2 id="declaring-a-module"><a class="header" href="#declaring-a-module">Declaring a module</a></h2>
+<p>The <code>Module</code> trait has four functions; each concept has exactly one place.</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>impl Module for NotesModule {
+    fn manifest(&amp;self) -&gt; Manifest {
+        Manifest::new("notes", "Sample module: personal notes.")
+            .migrations(migration::all)
+            .records([RecordInfo::of::&lt;entity::Note&gt;()])
+            .permissions(permissions::all())
+            .events(events::all())
+            .translation("vi", include_str!("../locales/vi.json"))
+    }
+
+    fn start(&amp;mut self, context: &amp;mut StartContext&lt;'_&gt;) -&gt; Result&lt;(), Error&gt; {
+        let service = Arc::new(NoteService::new(context.kernel()?));
+        context.subscribe(Subscription::new(USER_DELETED, service.clone()))?;
+        context.routes(http::routes(service.clone()))?;
+        context.tools(tools::all(&amp;service))?;
+        context.provide::&lt;dyn api::Notes&gt;(service)
+    }
+}
+<span class="boring">}</span></code></pre>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Function</th><th>Holds</th></tr>
+</thead>
+<tbody>
+<tr><td><code>manifest</code></td><td>Plain data known before start, read without starting anything (migrations, <code>.env.example</code>, module selection, docs). One <code>Manifest</code> builder function per concept: <code>stability</code>, <code>essential</code>, <code>always_enabled</code>, <code>depends_on</code>, <code>migrations</code>, <code>upgrades</code>, <code>records</code>, <code>tenant_settings</code>, <code>org_settings</code>, <code>retained_tables</code>, <code>secret_columns</code>, <code>unexported_tables</code>, <code>retention</code>, <code>control_plane_tables</code>, <code>cross_tenant</code>, <code>features</code>, <code>limits</code>, <code>flags</code>, <code>importers</code>, <code>exporters</code>, <code>permissions</code>, <code>events</code>, <code>resource_events</code>, <code>schedules</code>, <code>deprecations</code>, <code>graphql</code>, <code>translation</code>, <code>error_docs</code>, <code>navigation</code>, <code>relocation</code>; experimental ones under <code>unstable(…)</code> (<code>sync_resources</code>)</td></tr>
+<tr><td><code>configure</code></td><td>Reads the module’s settings (<code>ConfigReader</code>)</td></tr>
+<tr><td><code>start</code></td><td>Builds the services and registers on <code>StartContext</code> what needs them: <code>subscribe</code>, <code>routes</code>, <code>tools</code>, <code>job</code>, <code>task</code>, <code>check</code>, <code>prompt</code>, <code>mcp_resource</code>, <code>client_config</code>, <code>usage_counter</code>, <code>resource_type</code>, <code>badge_source</code>, <code>shareable</code>, <code>import_handler</code>, <code>export_handler</code>; <code>provide</code> / <code>require</code> traits between modules</td></tr>
+<tr><td><code>dormant</code></td><td>Personal-data duties of a module that is compiled in but turned off (<a href="#personal-data">below</a>)</td></tr>
+</tbody>
+</table>
+</div>
+<ul>
+<li><strong>Kernel handles</strong>: <code>context.kernel::&lt;H&gt;()</code> — <code>Outbox</code>, <code>JobQueue</code>, <code>SyncLog</code>, <code>EntitlementsHandle</code>, <code>Trash</code>,
+<code>ControlPlane</code>, <code>DatabaseRegistry</code>, <code>unstable::privacy::PersonalDataExport</code>… (types that implement <code>KernelHandle</code>).</li>
+<li><strong>Kernel extension points</strong>: <code>context.contribute::&lt;dyn Trait&gt;(Arc::new(…))?</code> for <code>TenantSeed</code>, <code>SandboxCopy</code>,
+<code>SwitchHook</code>, <code>RelocationCheck</code>, <code>PersonalData</code>, <code>SubjectData</code>, <code>DataProcessors</code>, <code>SettingGuard</code>, <code>WorkSource</code>,
+<code>FinderSource</code>, <code>FigureSource</code>, <code>ConnectionProbe</code>, <code>MailRecheck</code>. Always name the trait: without <code>::&lt;dyn Trait&gt;</code> the concrete type is contributed, nobody reads it, and start fails.</li>
+<li>The contract grows only by new <code>Manifest</code> and <code>StartContext</code> functions; a module written for an older release keeps
+compiling.</li>
+</ul>
+<p><strong>File layout</strong> (as in <code>notes</code>): <code>lib.rs</code> (the <code>Module</code>), <code>api.rs</code>, <code>config.rs</code>, <code>permissions.rs</code>, <code>events.rs</code>,
+<code>entity.rs</code>, <code>migration/</code>, <code>service.rs</code>, <code>http.rs</code>, <code>tools.rs</code>, <code>tests.rs</code>, <code>locales/vi.json</code>. Past about 5,000
+lines, group the service by feature (<code>session/</code>, <code>user/</code> in <code>auth</code>) and keep the role files at the top; tests past
+about 1,000 lines go in a <code>tests/</code> folder, one file per feature.</p>
+<h3 id="what-notes-leaves-out"><a class="header" href="#what-notes-leaves-out">What <code>notes</code> leaves out</a></h3>
+<p><code>notes</code> is the template <code>cargo xtask new-module</code> copies, so it shows only what a module of personal notes needs. Two
+parts of the contract have no example in it; read them here.</p>
+<ul>
+<li><strong><code>context.require::&lt;T&gt;()</code></strong> (a kernel type, or a trait another module <code>provide</code>s): <code>modules/audit/src/lib.rs</code>
+(<code>DataKeys</code>), <code>modules/auth/src/lib.rs</code> (<code>require::&lt;dyn Mailer&gt;</code>, a trait of another module).</li>
+<li><strong>GraphQL relations</strong> (<code>Manifest::graphql</code>): every operation is in the GraphQL schema without declaring anything;
+a relation follows an id to another operation’s records, so it needs a second module. The example is the doc of
+<code>Relation</code> in <code>crates/kernel/src/graphql/relation.rs</code>.</li>
+</ul>
+<h2 id="tables"><a class="header" href="#tables">Tables</a></h2>
+<ul>
+<li>Each migration is a file in <code>src/migration/</code> and a line at the end of <code>all()</code>. It implements
+<code>autoxide_kernel::migration::Migration</code>: <code>up</code> and <code>down</code> record steps in a <code>Plan</code> (schema builder, no SQL; a data
+step is a <code>DataStep</code>, <a href="#data-steps">below</a>). Every migration has a <code>down</code>. A released migration is never edited: add
+a new one.</li>
+<li>Ids are UUIDv7 made in the application (<code>Uuid::now_v7()</code>). Times are UTC. Money: <a href="#money">below</a>.</li>
+<li>An index for every list and lookup; a unique index for every uniqueness rule — the database, not a prior <code>SELECT</code>,
+settles concurrent writes.</li>
+<li>Event, job, rate-limit and form-token tables come from the kernel, in their current shape:
+<code>helper_tables(plan, "&lt;module&gt;", &amp;[HelperTable::Events, HelperTable::Jobs])</code> in <code>up</code>, <code>drop_helper_tables</code> with the
+same list in <code>down</code> (also <code>HelperTable::Throttle</code>, <code>HelperTable::AntispamNonces</code>: <a href="#public-forms">Public forms</a>). Ask
+only for what the module uses; one needed after a release is a new migration.</li>
+<li>Records: <code>#[derive(Record)]</code> (<code>modules/notes/src/entity.rs</code>), listed in <code>Manifest::records</code>, queried through
+<code>autoxide_kernel::db</code>: <code>tenant.db().read()</code> for reads, <code>read_latest()</code> for data that leads to a write,
+<code>tenant.db().begin_write()</code> for writes that go together. Keep write transactions short: no network calls, no
+password hashing inside. Kernel functions that join a transaction (<code>Outbox::record</code>, <code>Principal::require_at</code>,
+<code>OrgTree</code>…) take a <code>db</code> handle.</li>
+<li>Reports aggregate without SQL: <code>find::&lt;R&gt;().select((R::KEY, sum(R::AMOUNT))).group_by(R::KEY)</code>, then <code>having</code>,
+<code>order_by_agg_desc</code> + <code>limit</code>, <code>count_groups()</code>, or <code>page_ranked(…)</code> for a client list ranked by a total.</li>
+<li><strong>Soft delete</strong>: <code>#[record(…, soft_delete)]</code> — <a href="guides/trash.html">trash guide</a>.</li>
+</ul>
+<h3 id="tenants"><a class="header" href="#tenants">Tenants</a></h3>
+<p>One installation serves many customers (tenants) whose data never mixes, in the shared database or one of their own;
+module code is the same either way. Classify every table:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Kind</th><th><code>tenant_id</code></th><th>Examples</th></tr>
+</thead>
+<tbody>
+<tr><td>Tenant-level (almost all)</td><td>UUID, <code>NOT NULL</code>, no default</td><td><code>notes_note</code>, <code>&lt;m&gt;_events</code>, <code>&lt;m&gt;_jobs</code></td></tr>
+<tr><td>Migration history</td><td>no</td><td><code>&lt;m&gt;_migrations</code></td></tr>
+<tr><td>Control plane (describes the platform)</td><td>no — list in <code>Manifest::control_plane_tables</code></td><td><code>kernel_tenants</code></td></tr>
+</tbody>
+</table>
+</div>
+<ul>
+<li>
+<p>Every unique key and index of a tenant-level table starts with <code>tenant_id</code> (<code>(tenant_id, email)</code>). Exceptions: keys
+of UUIDs only, and indexes that sweep the whole database (expiry, queues, retention), named <code>…_sweep_idx</code>.</p>
+</li>
+<li>
+<p>A list ordered by id needs <code>(tenant_id, id)</code>:
+<code>plan.create_index(Index::new("&lt;table&gt;_tenant_list_idx").on("&lt;table&gt;", ["tenant_id", "id"]))</code>.</p>
+</li>
+<li>
+<p>The record declares <code>#[record(table = "…", scope = tenant)]</code> with <code>tenant_id: TenantKey</code>. The service takes the
+customer’s <code>TenantContext</code> (handlers get it as an extractor next to <code>Principal</code>; events in <code>event.tenant</code>; jobs in
+<code>JobContext::tenant</code>) and queries through <code>tenant.db()</code>, which filters every tenant record — the module never names
+<code>tenant_id</code> in a filter, and an insert for another tenant is refused. <code>api</code> trait methods take <code>&amp;TenantContext</code>.</p>
+</li>
+<li>
+<p>Enqueue jobs with <code>JobQueue::enqueue(…, tenant, …)</code> in the change’s transaction; recurring work of each tenant is a
+schedule <a href="#schedules"><code>for_each_tenant</code></a>; a sweep of every tenant in one job uses
+<code>enqueue_database</code> and <code>job.sweep_all_tenants(&amp;REASON)?</code>, <code>REASON</code> a <code>CrossTenant</code> declared in
+<code>Manifest::cross_tenant</code>.</p>
+</li>
+<li>
+<p>Anything else that crosses tenants goes through <code>TenantDirectory</code> (unstable tier) with a reason declared in
+<code>Manifest::cross_tenant</code>:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>const EXPIRE: CrossTenant = CrossTenant::new("notes.expire", "Expire old notes of every tenant.");
+let tenant = directory.open_other_tenant(tenant_id, &amp;EXPIRE).await?;
+<span class="boring">}</span></code></pre>
+<p>In this repository a new reason also goes in <code>xtask/cross-tenant-baseline.txt</code> and needs an independent review.
+These rules stop mistakes; they do not sandbox a module (<a href="COMPATIBILITY.html#tenant-isolation-in-the-rust-api">compatibility</a>).</p>
+</li>
+<li>
+<p><strong>New tenant</strong>: data it needs before its first request comes from a <code>TenantSeed</code> (contributed); it must be safe to
+run again (<code>autoxide tenant provision</code> repeats a stopped creation).</p>
+</li>
+<li>
+<p><strong>Erased tenant</strong>: every row of every tenant-level table and its files are deleted, except tables in
+<code>Manifest::retained_tables</code> (records the law requires to keep).</p>
+</li>
+<li>
+<p><strong>Settings per tenant</strong>: <code>Manifest::tenant_settings</code> (<code>&lt;module&gt;.&lt;key&gt;</code>), read with
+<code>context.require::&lt;dyn TenantSettings&gt;()</code>; partner accounts go in <code>CONNECTION_GROUP</code>, stored encrypted
+(<a href="guides/provider-adapters.html">provider adapters</a>).</p>
+</li>
+<li>
+<p><strong>Check a new setting value against the tenant’s data</strong> (“the default section must exist”): contribute a
+<code>tenancy::SettingGuard</code> for settings your module declares, per tenant or per unit. It runs on every save and removal
+(REST, GraphQL, MCP, platform staff), sees the value about to be stored and the tenant’s other settings, and its
+error (422 / 409, your code) reaches the caller; nothing is stored.</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>#[autoxide_kernel::async_trait]
+impl SettingGuard for SectionExists {
+    fn settings(&amp;self) -&gt; Vec&lt;&amp;'static str&gt; {
+        vec![DEFAULT_SECTION.name()]
+    }
+
+    async fn check(&amp;self, transaction: &amp;TenantTx, _: &amp;TenantContext, proposed: &amp;ProposedSetting&lt;'_&gt;) -&gt; Result&lt;(), Error&gt; {
+        match proposed.text() {
+            Some(slug) if !section_exists(transaction, slug).await? =&gt; Err(unknown_section()),
+            _ =&gt; Ok(()), // `None`: the setting is being removed
+        }
+    }
+}
+// in `start`
+context.contribute::&lt;dyn SettingGuard&gt;(Arc::new(SectionExists))?;
+<span class="boring">}</span></code></pre>
+<p>It runs inside the write transaction: read only, no network call; the guards of one save get 2 seconds together
+(then 503 <code>kernel.setting_check_timeout</code>). It cannot see a change made at the same moment or later: also refuse to
+delete the section a setting names, or ignore a value that no longer fits when you read it. Values copied into a
+sandbox, or changed because a unit moved, are not checked.</p>
+</li>
+<li>
+<p><strong>React to a changed setting</strong>: subscribe to <code>kernel.setting_changed</code> and read the payload as
+<code>tenancy::SettingChanged</code> (<code>name</code>, <code>before</code>, <code>after</code>). A secret setting has <code>secret: true</code> and never a value. A
+webhook receives the event only when its creator holds <code>kernel.settings.manage</code>.</p>
+</li>
+<li>
+<p><strong>Files and keys</strong>: <code>TenantStorage</code> (its own prefix), <code>SecretKey::derive_for(tenant, purpose)</code>.</p>
+</li>
+<li>
+<p><strong>Leak test</strong> (required): write in tenant A, read every <code>GET</code> and read-only MCP tool as tenant B:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let app = TestApp::builder(test)
+    .tenant("a")
+    .tenant_dedicated("b")            // a tenant on a database of its own
+    .user_in("a", "admin-a", 1, &amp;all)
+    .user_in("b", "admin-b", 2, &amp;all)
+    .module(crate::module())
+    .build()
+    .await
+    .unwrap();
+// … create data as "admin-a" with `marker` in its text …
+let leaks = autoxide_testkit::leak_check(&amp;app, "admin-b", marker, &amp;[("id", id)]).await.unwrap();
+assert_eq!(leaks, Vec::&lt;String&gt;::new());
+<span class="boring">}</span></code></pre>
+<p><code>cursor_leak_check</code> does the same with pagination cursors (<code>modules/notes/src/tenancy_tests.rs</code>).</p>
+</li>
+</ul>
+<h3 id="organization-units"><a class="header" href="#organization-units">Organization units</a></h3>
+<p>Inside a tenant, people work in units of a tree (head office → regions → stores); the root has the tenant’s id. Data
+of one unit carries <code>org_id</code>; permissions reach it with a scope: <code>own</code>, <code>unit</code>, <code>subtree</code> or <code>tenant</code>.
+<code>modules/notes</code> is the full example (<code>branch_tests.rs</code>).</p>
+<ul>
+<li><strong>Column</strong>: <code>org_id</code> with an index <code>(tenant_id, org_id, id)</code>; existing rows: <code>UPDATE … SET org_id = tenant_id</code>.</li>
+<li><strong>Permission</strong>: scoped — only a scoped permission can be given for less than the whole tenant. Declare it as
+<code>ScopedPermission::new("shop.read", "…")</code> (listed with <code>.permission()</code>): it has no <code>require</code>, so “holds it
+somewhere” does not compile; a handler may refuse early with <code>principal.may_attempt(&amp;SHOP_WRITE)?</code>, and the
+service checks the record’s unit (rule <code>scoped-check</code>, which also refuses a unit-level permission typed
+<code>Permission</code>).</li>
+<li><strong>List</strong>: <code>principal.scope(&amp;NOTES_READ, Note::ORG_ID, Some(Note::OWNER_ID))?</code> as a filter (<code>None</code> when there is no
+owner column; <code>own</code> then means <code>unit</code>).</li>
+<li><strong>One record</strong>: <code>principal.require_at(read, &amp;NOTES_READ, OrgTarget::owned(org, owner))</code> (or <code>unowned(org)</code>); answer
+404 on <code>org_out_of_scope</code>, never reveal that it exists.</li>
+<li><strong>Write</strong>: <code>principal.require_write_at(&amp;transaction, &amp;NOTES_WRITE, target)</code> inside the write transaction; it also
+refuses a unit that is pending, suspended or archived (<code>org_frozen</code>). Before the transaction (an upload) use
+<code>require_write_at_unlocked(&amp;tenant.db().read(), …)</code>, never <code>require_at</code>. Jobs and event handlers call
+<code>OrgTree::ensure_writable(&amp;transaction, tenant.id(), org)</code>.</li>
+<li><strong>Create</strong>: the caller names <code>org_id</code>, or <code>principal.default_unit(&amp;tenant.db().read_latest(), &amp;NOTES_WRITE).await?</code>
+picks their only unit (422 <code>org_required</code> when they have several; for a unit-bound API key only the part of each
+grant inside the key’s unit counts, 403 <code>org_out_of_scope</code> when none does).</li>
+<li><strong>Inherited settings</strong> (time zone, currency, policy): <code>Manifest::org_settings</code> with
+<code>OrgSetting::new("shop.return_days", "…").with_default("30").with_schema(…).checked(check)</code>; the <code>organizations</code>
+module stores them; read with <code>OrgDirectory::setting(tenant, unit, key)</code>. Do not copy them into your tables.</li>
+<li><strong>Values units override</strong> (a chain price changed by one store): a row per unit, <code>OrgTree::ancestors</code> (nearest first)
+and <code>unstable::tenancy::nearest</code>.</li>
+<li><strong>Branch leak test</strong>: <code>TestApp::builder(…).member(token, user, org, &amp;[("notes.read", Scope::Subtree)])</code> on sibling
+units, then <code>autoxide_testkit::branch_leak_check(&amp;app, "south", marker, &amp;[("id", id)])</code> returns no leak.</li>
+</ul>
+<h3 id="one-site-per-unit"><a class="header" href="#one-site-per-unit">One site per unit</a></h3>
+<p>A tenant can attach a verified domain of its own to a unit (<code>PATCH /api/v1/kernel/domains/{id}</code>), so each store has its
+own site. A handler, <code>public</code> ones included, takes <code>RequestDomain</code> to know which site the request came through:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>async fn list_products(
+    State(service): State&lt;Arc&lt;Shop&gt;&gt;,
+    tenant: TenantContext,
+    domain: RequestDomain,
+    Query(page): Query&lt;PageQuery&gt;,
+) -&gt; Result&lt;Page&lt;Product&gt;, Error&gt; {
+    service.public_products(&amp;tenant, domain.org(), page).await // `None`: the whole tenant
+}
+<span class="boring">}</span></code></pre>
+<ul>
+<li><code>org()</code> is <code>None</code> for a domain of the whole tenant (<code>name()</code> still gives it) and for a request that did not come
+through a domain of its tenant: the server’s common address, another tenant’s domain with the <code>Autoxide-Tenant</code>
+header naming this one, <code>single</code> mode. A page on
+the store’s domain that calls the API at the common address counts as the common address: serve the API on the
+store’s domain too, or let the page name the unit in a parameter.</li>
+<li>Anyone can send any <code>Host</code>: the unit chooses which <strong>public</strong> data to show, never what the caller may do. Take the unit
+of a record someone writes from it only where the public could name any unit anyway (a contact form).</li>
+<li>The unit may be the root (the whole tenant; e.g. after a split), suspended or archived: filter by
+<code>OrgTree::subtree</code>, not by equality, and check the unit as for any other <code>org_id</code>.</li>
+<li>Changes to a domain reach the other servers within <code>AUTOXIDE_TENANCY_CACHE_SECONDS</code>.</li>
+<li>In tests: <code>TestAppBuilder::domain_on(tenant, "north.store.test", org)</code> gives a verified domain attached to unit <code>org</code>
+(no module that keeps the tree is needed, and the unit is not checked), <code>domain(tenant, "store.test")</code> one of the whole
+tenant; then <code>app.get(…).host("north.store.test")</code>.</li>
+</ul>
+<h3 id="splitting-and-merging-tenants"><a class="header" href="#splitting-and-merging-tenants">Splitting and merging tenants</a></h3>
+<p>Staff can split a branch into its own tenant or merge tenants
+(<a href="OPERATIONS.html#splitting-a-branch-into-its-own-tenant-and-merging-tenants">OPERATIONS.md</a>). Declare how each tenant-level
+table travels in <code>Manifest::relocation</code> (stable tier: <code>autoxide_kernel::tenancy::{Relocation, OnSplit, CombineRow}</code>).
+<strong>No run starts while a module leaves a table out</strong> (<code>tenancy.relocation_table_undeclared</code> names the module and the
+tables), except the tables the kernel knows for certain: its helper tables (<code>&lt;module&gt;_events</code>, <code>_jobs</code>, <code>_throttle</code>,
+<code>_antispam_nonces</code>) and tables with a UUID <code>org_id</code>, which go with the unit (declare them anyway: the plan warns). A
+declaration that names a missing column or a parent that cannot lead blocks runs too. Limit: control-plane tables do not
+travel; their rows stay under the old tenant’s id.</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>.relocation(
+    Relocation::new()
+        .by_org(&amp;["shop_orders"])                              // goes with the unit in `org_id`
+        .follow("shop_order_lines", "order_id", "shop_orders") // goes with its parent row, at any depth
+        .follow("shop_order_tags", "order_id", "shop_orders")  // a join table follows the side that decides
+        .referenced("shop_tags", "shop_order_tags", "tag_id")  // copied when a row that goes points to it
+        .copy_on_split(&amp;["shop_settings"])                     // the new tenant gets a copy
+        .stay(&amp;["shop_customers"])                             // personal data stays
+        .one_per_tenant(&amp;["shop_state"], OnSplit::Stay)        // one row per tenant: see below
+        .ephemeral(&amp;["shop_carts"])                            // never moves, deleted by a merge
+        .sealed("shop_settings", "api_key", "shop.api_key", "id"), // sealed with `Sealer`
+)
+<span class="boring">}</span></code></pre>
+<p>Rows keep their primary keys; only <code>tenant_id</code> changes. A child row holds its parent’s id with or without a foreign key;
+the migrations create the child table after its parent.</p>
+<p><strong>What the branch uses but does not hold.</strong> <code>by_org</code> and <code>follow</code> move what is inside the branch. Three more cases, all
+about a split (on a merge every row goes):</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>The rows</th><th>Declare</th><th>On a split</th></tr>
+</thead>
+<tbody>
+<tr><td>A catalog, author profiles… kept at a unit above and used below</td><td><code>.shared_tree_from_above("shop_category", "parent_id", &amp;[("shop_product", "category_id")])</code>, or <code>shared_from_above</code> for a flat table</td><td>The rows above the branch that a row which goes points to are copied, with the rows above them in the tree. Nothing else comes</td></tr>
+<tr><td>A block list, limits… set at a unit above and binding below</td><td><code>.binding_below(&amp;["shop_block"])</code></td><td>Every row above the branch is copied: the split lifts no restriction</td></tr>
+<tr><td>Rows about a record of any module (<code>record</code>: <code>blog.post:&lt;uuid&gt;</code>, or <code>user_id</code>)</td><td><code>.by_record("shop_comment", "record")</code></td><td>They go with the record, and are copied when it is</td></tr>
+<tr><td>Things several rows use (media)</td><td><code>.held_by("shop_media", "shop_media_use", "media_id")</code></td><td>A thing goes with the last row using it. While a row that stays uses it, it is copied. One nothing that goes uses stays</td></tr>
+</tbody>
+</table>
+</div>
+<ul>
+<li>A copy keeps its primary key; its <code>org_id</code> becomes the root unit of the new tenant (<code>NULL</code> stays <code>NULL</code>). The source’s
+row does not change. Rows that <code>follow</code> a copied row are copied. The plan counts copies as <code>kept</code>.</li>
+<li>Use <code>(tenant_id, id)</code> as the primary key of such tables. With <code>id</code> alone, two branches that share a row cannot be split
+into the same database (plan conflict <code>taken</code>).</li>
+<li>Two rows that would hold one unique key at the new root (<code>(tenant_id, org_id, slug)</code>) are a <code>unique</code> conflict: the
+operator renames or deletes one.</li>
+<li>A row of another branch is never copied: the plan warns <code>relocation_shared_elsewhere</code>.</li>
+<li>A record key without a UUID (<code>blog.page:home</code>) tells nothing: its rows stay (<code>relocation_records_unknown</code>).</li>
+</ul>
+<p><strong>Files.</strong> Attach a file to the record that shows it (<code>autoxide_files::api::Attachments</code>), even when the record also has
+a <code>file_id</code> column: <code>files</code> moves and copies by attachment, and a file nobody attached stays with the source tenant. The
+file id does not change, so the column stays right. Do not store a public address: ask <code>Files::public_files</code> (an address
+given out before the split still works).</p>
+<p><strong>Jobs that wait</strong> (<code>EnqueueOptions::run_at</code>, retries). Due jobs run before anything is copied; the others go nowhere by
+themselves. Declare every kind the module queues for a tenant, those meant to run at once too (a failed attempt waits):</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>.follow_jobs("blog.publish", "post_id", "blog_post") // the payload's `post_id` is `blog_post.id`: runs where the post is
+// Only prepares the tenant's own copy of the row (scan, thumbnail): a copied row takes a copy of the job along.
+.copy_jobs("blog.draw_cover", "post_id", "blog_post")
+.stay_jobs(&amp;["blog.refresh_report"])                 // work of the whole tenant: stays on a split, goes on a merge
+.ephemeral_jobs(&amp;["blog.expire_draft"])              // about data that goes nowhere: never runs after a merge (`relocation_jobs_left_out`)
+<span class="boring">}</span></code></pre>
+<p>Each runs once, at its time, never while the split or merge is under way. When the record is only copied, the job stays
+with the source tenant (<code>copy_jobs</code> aside). On a merge a job whose
+<code>unique_key</code> a waiting job of the receiving tenant holds is dropped as the same work. A kind nobody declares stays on a
+split and never runs after a merge; the plan warns (<code>relocation_jobs_undeclared</code>) and <code>relocation_violations</code> names it.
+The handler finds its record under the tenant of the job (<code>JobContext::tenant</code>), never under a tenant id in the payload.</p>
+<p><strong>Links in mails already sent.</strong> The token names the tenant that issued it. For a link that must keep working (unsubscribe,
+withdraw a consent, a shared download) look in every tenant of <code>TenantDirectory::link_tenants</code>:</p>
+<ul>
+<li>a token whose hash is stored: the row moved or was copied with its table; the first tenant that has the hash is the one;</li>
+<li>a signed token: verify it once with the keys of <code>link.issued_by()</code>, then look for the record it names. Sign the time of
+issue too and pass it to <code>issued_at</code>, so a token issued after a split never reaches the new tenant.</li>
+</ul>
+<p>The tenants follow the order of the splits and merges: a branch that left a tenant before the data came to it is not one of
+them. After a merge the answer is exact. After a split a row that was <em>copied</em> is found at the source tenant first; a refusal
+that must bind both sides goes through all the tenants instead of stopping, then
+calls <code>ensure_complete</code>, which fails while one of them does not serve (the sender tries again). Keep <code>resolve_link_token</code> for links that sign
+someone in, reset a password or accept an invitation: they end with the tenant that issued them.</p>
+<p><strong>One row per tenant</strong> (a state, a lock row, totals; unique key: <code>tenant_id</code> alone): on a split <code>OnSplit::Copy</code> or
+<code>OnSplit::Stay</code>. On a merge the row moves when the receiving tenant has none. When both have one:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Declaration</th><th>Result</th></tr>
+</thead>
+<tbody>
+<tr><td><code>one_per_tenant(&amp;[…], …)</code></td><td>the receiving tenant’s row stays; the merged tenant’s is dropped with the rows that <code>follow</code> it (plan: action <code>drop</code>, warning <code>relocation_rows_dropped</code>)</td></tr>
+<tr><td><code>one_per_tenant_combined(table, …, hook)</code></td><td>the <code>CombineRow</code> hook folds the merged tenant’s row into the receiving tenant’s, exactly once per run, in the transaction of the copy (plan: action <code>combine</code>), and points the rows that <code>follow</code> it to the receiving tenant’s row. An error refuses the merge</td></tr>
+<tr><td><code>stay</code>, <code>copy_on_split</code></td><td>conflict <code>one_per_tenant</code> in the plan: the merge does not start</td></tr>
+</tbody>
+</table>
+</div>
+<p>A key without a UUID (<code>(tenant_id, name)</code>) means the same on both sides only by name: when both tenants have it, a merge
+keeps the receiving tenant’s value and warns <code>relocation_rows_existing</code>.</p>
+<p><strong>Test it</strong> with the test kit, on both databases:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let app = TestApp::builder(test).module(crate::module()).tenant("acme").placement("spare").build().await.unwrap();
+assert_eq!(autoxide_testkit::relocation_violations(&amp;app).await.unwrap(), Vec::&lt;String&gt;::new());
+// … units with `OrgTree::insert`, rows through the module's own API …
+let north = app.split_tenant("acme", north, "acme-north", "spare").await.unwrap();
+// … parent, child and join rows of the branch are in `north.db()`, none is left at `acme` …
+let acme = app.merge_tenant("acme-north", "acme", root).await.unwrap();
+<span class="boring">}</span></code></pre>
+<p>The rest of this section is the unstable tier (<code>unstable::tenancy</code>). A table with its own handling (a
+hash chain) implements <code>RelocateTable</code> (<code>Relocation::custom</code>), as <code>audit</code> does. A rule about the whole run (a cap
+the receiving tenant would exceed) is a contributed <code>RelocationCheck</code>, as <code>webhooks</code> does: its refusals block the plan
+and the start, and stop the run before anything is copied. Override <code>applies</code> to skip the kinds the check does not
+concern (<code>webhooks</code> checks merges only), so those runs do not load the moving ids for it. A turned-off module’s rows
+move too: register the same check in <code>Module::dormant</code> with <code>context.relocation_check</code>; it is asked only when the
+source database has the module’s tables, and <code>RelocationContext::target_has_module</code> tells whether the target has them.</p>
+<p><strong>A merge never widens access at the receiving tenant.</strong> A row that applied to the whole merged tenant (a recipient of
+every event, a tenant-wide grant, a way to sign in) would apply to the whole receiving tenant. Answer
+<code>RelocationCheck::narrow</code> with a <code>Narrowed</code>: <code>write</code> limits the row to the branch (<code>RelocationContext::merged_root</code>, the
+unit the merged tenant becomes) or brings it turned off, <code>leave_out</code> keeps rows (and those that <code>follow</code> them) from
+coming, <code>warn</code> tells the operator in the plan. When leaving a row behind does harm (a ban would be lifted), refuse the
+merge in <code>refusals</code> and say what to do first. <code>webhooks</code> and <code>auth</code> do this. <code>ephemeral</code> tables need nothing. The hook is
+asked for the plan, at the end of the freeze step and by the copy, and must depend on the rows of the two tenants alone;
+an answer that does not fit the tables ends the run with nothing copied. When the receiving tenant’s own row must change
+because of what arrived (a file both have, hidden by a record of the merged tenant), do it in <code>complete_merge</code>, in the
+transaction of the copy; never widen anything there. <code>files</code> does this.</p>
+<p><strong>A split must not lift a restriction.</strong> Rows travel by unit, so one that binds the people of the branch from outside it
+stays behind. When it is a row of a unit above the branch, declare the table <code>binding_below</code>. For the rest (a ban that
+comes from a role held elsewhere), write it for the new tenant in <code>RelocationCheck::complete_split</code>: it gets the new
+tenant’s handle in the transaction of the copy, once the rows of the branch are there, and <code>RelocationContext::moved</code>
+tells which units and rows go, <code>leaves</code> which of them the source keeps no row of. The other way round, <code>keep_on_split</code>
+keeps at the old tenant a restriction held in the branch, before the clean step deletes the branch’s rows. <code>split_warnings</code> tells the operator in the
+plan. <code>auth</code> does all three.</p>
+<p>Two tenants that grew apart can hold the same built-in row under a unique name (an <code>admin</code> role): a merge would stop on a
+<code>unique</code> conflict. Declare <code>.merge_remap("x_roles", &amp;[("x_members", "role_id")], hook)</code>: on a merge, the <code>MergeRemap</code>
+hook returns one-to-one <code>(merged tenant's id, receiving tenant's id)</code> pairs read from both tenants; the kernel does not
+copy a mapped row nor the rows that follow it (the receiving row’s own children win), and rewrites the listed references
+(and those of a <code>referenced</code> table on it) to the receiving tenant’s row. Keys are compared with the receiving tenant as
+rewritten, so a rewritten reference that collides on a unique index there is a plan conflict. The hook is asked by the
+plan and at the end of the freeze step; the copy and verify steps use the answer stored then. A pair whose target row does
+not exist (<code>tenancy.relocation_remap_missing</code>) or an answer that breaks the contract
+(a <code>tenancy.relocation_remap_*</code> code naming the broken rule) blocks the run. Contract details: <code>MergeRemap</code>.</p>
+<h3 id="sandboxes"><a class="header" href="#sandboxes">Sandboxes</a></h3>
+<p>A sandbox is a test copy of a tenant: its configuration, none of its personal data
+(<a href="guides/sandbox.html">guide</a>).</p>
+<ul>
+<li><strong>Partners are simulated by the kernel</strong> for every contract it wraps (<code>SmsSender</code>, <code>WebPushSender</code>,
+<code>MobilePushSender</code>, <code>Mailer</code>). Do not branch on <code>TenantContext::is_sandbox()</code>; a partner contract your module
+defines swaps in its simulation in one place.</li>
+<li><strong>Copy configuration</strong> with a contributed <code>SandboxCopy</code>, run once while the sandbox is created: write through your
+own service (<code>context.principal</code>), skip what <code>copied(context.sandbox, kind, id)</code> already finds, record each copy with
+<code>link_copy</code>, skip and log a row that cannot be written. Never copy users, orders, ledgers, documents, private files,
+secrets or partner accounts.</li>
+</ul>
+<h3 id="data-steps"><a class="header" href="#data-steps">Data steps</a></h3>
+<p>A column computed in Rust (a folded search column, a normalized code) added to a table that has rows needs a data step
+that fills the existing rows: <code>plan.data(Fill)</code> after the <code>add_column</code>, where <code>Fill</code> implements <code>DataStep</code>. Its
+<code>MigrationDb</code> runs in the migration’s transaction, across every tenant.</p>
+<ol>
+<li>
+<p>Declare a private record (no <code>pub</code>) <strong>in the migration file</strong>, with only the columns the step reads or writes as
+they are at that migration, a <code>#[record(primary_key)]</code>, and no <code>soft_delete</code> (trashed rows are filled too). Never
+use the module’s own records: they follow the current schema, and a migration runs on the schema of its own time
+forever. Do not list it in <code>Manifest::records</code> (<code>cargo autoxide check</code> does not ask for private records in
+<code>src/migration/</code>).</p>
+</li>
+<li>
+<p>Read in batches by key and write each batch back with <code>update_by_key</code>, which sends one <code>UPDATE</code> per batch (not one
+per row), writes only the listed columns, and matches a tenant record on <code>tenant_id</code> and the key together:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let mut after = Uuid::nil();
+loop {
+    let rows = db.find::&lt;Row&gt;().filter(Row::ID.gt(after)).order_asc(Row::ID).limit(500).all().await?;
+    let Some(last) = rows.last() else { return Ok(()) };
+    after = last.id;
+    let filled = rows.into_iter().map(|row| Row { name_folded: fold(&amp;row.name), ..row });
+    db.update_by_key(filled, [Row::NAME_FOLDED.updated()]).await?;
+}
+<span class="boring">}</span></code></pre>
+<p>A step that adds rows (one price span per product) calls <code>db.insert_many(rows)</code>; each row carries the <code>tenant_id</code> of
+the row it comes from.</p>
+</li>
+<li>
+<p>Compute the values from the row only, so a step that runs again gives the same result.</p>
+</li>
+<li>
+<p>Test it with <code>TestDatabase::run_upgrade</code> (rows written in the released shape, the upgrade, a rollback and the
+upgrade again), on both databases.</p>
+</li>
+</ol>
+<p>Hand-written SQL (<code>db.sql(…)</code> with <code>autoxide_kernel::unstable::db::SqlQueries</code>) is left for what records cannot
+express (copying a table, a set-based <code>UPDATE … SET a = b</code>).</p>
+<h2 id="service"><a class="header" href="#service">Service</a></h2>
+<p><code>src/service.rs</code> holds every rule. It takes the <code>TenantContext</code> and an <code>Actor</code> (<code>Actor::from(&amp;principal)</code>). Each
+write records its event in the same transaction: <code>Outbox::record(&amp;transaction, &amp;tenant, actor, subject, &amp;event)</code>.</p>
+<h2 id="permissions"><a class="header" href="#permissions">Permissions</a></h2>
+<p><code>Permission::new("&lt;module&gt;.&lt;action&gt;", "…")</code> in <code>src/permissions.rs</code>, returned from <code>Manifest::permissions</code>. Check
+permissions, never role names; administrators build roles from them. Risk (<code>read</code>, <code>write</code>, <code>destructive</code>,
+<code>sensitive_data</code>, <code>money</code>) follows from the name (<code>….read</code> is <code>read</code>, others <code>write</code>); change it with
+<code>.with_risk(Risk::Destructive)</code>.</p>
+<h2 id="rest-api"><a class="header" href="#rest-api">REST API</a></h2>
+<p>Handlers live in <code>src/http.rs</code> (<code>modules/notes/src/http.rs</code>), carry <code>#[endpoint(…)]</code>, are listed in <code>routes![…]</code>
+and registered with <code>context.routes(…)</code>. A module declares only the tail; it is mounted under <code>/api/v1/&lt;name&gt;</code>.</p>
+<ul>
+<li>
+<p><strong>Who may call</strong> is part of <code>#[endpoint]</code>: <code>permission = "notes.read"</code> (or a list), <code>signed_in</code> or <code>public</code>.
+The handler checks first, before reading input: <code>principal.require(&amp;NOTES_READ)?</code>. A public endpoint where
+signed-in callers see more takes <code>Option&lt;Principal&gt;</code>. <code>approval = "agent"</code> makes an AI agent’s call wait for a
+person, who sees every field of the command (<a href="guides/mcp.html#commands-that-wait-for-a-person"><code>guides/mcp.md</code></a>):
+mark a secret request field <code>#[schema(write_only)]</code> (or <code>format = Password</code>) so it is masked. For a command on a
+record people edit, take <code>if_match: IfMatch</code> and document the <code>If-Match</code> header: the kernel then makes the agent name
+the version it read (428), shows it to the person and, when the record changed before the approved command ran, turns
+your 412 into <code>kernel.approval_outdated</code> (nothing done, ask again). A command that creates the record the first time
+and replaces it afterwards takes <a href="#create-or-replace"><code>Precondition</code></a> instead.</p>
+</li>
+<li>
+<p><strong>Docs</strong>: a <code>///</code> summary, the permission, and a <code>description</code> for every response naming its error <code>code</code>s —
+English, for callers.</p>
+</li>
+<li>
+<p><strong>Input</strong>: JSON bodies with <code>ValidJson&lt;T&gt;</code>. A field the service checks is checked only there; the service collects
+every problem into one <code>Error::validation(…)</code>.</p>
+</li>
+<li>
+<p><strong>Output</strong>: <code>Data&lt;T&gt;</code>, <code>Created::new("/&lt;name&gt;/&lt;id&gt;", …)</code> (201 + <code>Location</code>), <code>Page&lt;T&gt;</code> for every list, or an
+<code>Error</code> (RFC 9457).</p>
+</li>
+<li>
+<p><strong>Public reads and secrets</strong>: a <code>public</code> endpoint whose answer any caller may cache returns
+<code>PublicCache::revalidate(body).with_etag(Some(format!("\"{version}\"")))</code> (<code>autoxide_kernel::http</code>): the kernel turns
+it into the operator’s CDN policy with <code>Vary</code>, answers <code>304</code> when <code>If-None-Match</code> matches, and never serves <code>public</code>
+to a signed-in request. <code>PublicCache::new(body, seconds)</code> picks the age itself (only for bodies independent of the
+language). <code>PublicCache::revalidate_for(body, seconds)</code> is <code>revalidate</code> for content known to change in <code>seconds</code>
+(a banner or promotion with a start / end time): the CDN never keeps it past that. Do not use it for data that depends on who asks. An answer holding a secret shown once is
+<code>NoStore(Created::new(…))</code>: <code>Cache-Control: no-store</code>, and the idempotency layer does not keep it. <code>Routes::no_index()</code> (like <code>Routes::no_store()</code> for
+<code>Cache-Control: no-store</code>) puts <code>X-Robots-Tag: noindex</code> on every response of the routes added so far, errors raised
+before the handler included: for public pages not meant to be found (draft previews, signed links).</p>
+</li>
+<li>
+<p><strong>Lists</strong>: keyset pagination — <code>Find::page</code> + <code>PageQuery</code>, <code>Find::page_by</code> (other sort column, index on
+<code>(column, id)</code>), <code>SortChoicePageQuery</code> for <code>sort</code> (<code>modules/notes/src/listing.rs</code>: sort choice + title search, each
+sort with its index in <code>migration/m0001_create_note.rs</code>). No <code>OFFSET</code>. The <code>q</code> box filters titles with <code>LIKE</code>: <a href="#search">Search</a>.</p>
+</li>
+<li>
+<p><strong>Versions</strong>: a changeable record has <code>updated_at</code>; return <code>Tagged { version: row.updated_at, data }</code> (adds
+<code>ETag</code>); the update takes <code>if_match: IfMatch</code>, passes <code>if_match.expected()?</code> (or <code>.required()?</code>: 428 when missing)
+to the service, which answers <code>version::changed()</code> (412) when no row matched. <code>If-None-Match</code> → 304 needs no code.
+The tool of the same update takes <code>version</code> (<code>unstable::version::expected</code>), and the response carries it (<code>version::text</code>)
+(<code>modules/notes</code>: <code>NoteResponse::version</code>, <code>update_note</code>). <code>cargo xtask check</code> (<code>mcp-parity</code>) requires it wherever the
+REST operation documents <code>If-Match</code>. An answer that is not exactly the record (a list, a status with live counters)
+carries <code>version</code> in its body instead of an <code>ETag</code>.</p>
+</li>
+<li>
+<p><a id="create-or-replace"></a><strong>Create or replace</strong> (<code>PUT</code> on a fixed address): a caller who saw no record has no <code>ETag</code>,
+and says so with <code>If-None-Match: *</code>. Take <code>seen: Precondition</code> (<code>autoxide_kernel::unstable::version</code>), not <code>IfMatch</code>,
+and document both headers:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>params(
+    ("If-Match" = Option&lt;String&gt;, Header, description = "The `ETag` you read. …otherwise `412`."),
+    ("If-None-Match" = Option&lt;String&gt;, Header, description = "`*`: there was no record when you looked. …otherwise `412`."),
+)
+// Service, in the write transaction, after a lock that two first writes both take:
+transaction.lock_key("crm.profile").await?;
+let current = transaction.find::&lt;Profile&gt;().filter(…).one().await?;
+seen.check(current.as_ref().map(|row| row.updated_at))?; // 412 `precondition_failed`
+<span class="boring">}</span></code></pre>
+<p>With <code>approval = "agent"</code> the agent must send one of the two (428); the person sees <code>@if_match</code> or <code>@if_none_match</code>, and
+a record created meanwhile answers <code>kernel.approval_outdated</code>. A handler that takes <code>IfMatch</code> answers <code>If-None-Match: *</code> with
+412: it only changes a record that exists. A tool passes <code>IfMatch::from_value(version).into()</code>.</p>
+</li>
+<li>
+<p><strong>Sending a file</strong>: <code>Download</code> for content already in memory (an export of a few rows). A larger file, or one whose
+size a user decides, is a <code>StreamedDownload</code>, never held in memory: take <code>range: RangeRequest</code> as an input of the
+handler and answer the <code>Range</code> of a client that resumes an interrupted download:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let opened = attachments.open(&amp;tenant, &amp;record, file_id).await?; // autoxide_files::api::Attachments
+let info = opened.info;
+Ok(StreamedDownload::new(opened.content, info.content_type, info.name)
+    .etag(format!("\"{}\"", info.sha256))
+    .cache_control("private, no-store")
+    .resumable(range, info.size)) // 200, 206 or 416, with Content-Length and Accept-Ranges
+<span class="boring">}</span></code></pre>
+<p>Declare 200, 206 and 416 (code <code>range_not_satisfiable</code>) in <code>responses</code>. <code>IsHead</code> tells a <code>HEAD</code> from a <code>GET</code> when the
+handler counts downloads; a resumed download is several requests, so count on something else than requests when each
+one is paid for. A list turned into a CSV: build the <code>ByteStream</code> page by page.</p>
+</li>
+<li>
+<p><strong>Files the module stores itself</strong>: <code>Storage::get_range</code> for byte ranges; <code>Storage::keys_with_prefix("&lt;name&gt;/")</code> (<code>modules/files</code>).</p>
+</li>
+<li>
+<p><strong>Breaking change</strong>: a new endpoint, the old one in <code>Manifest::deprecations</code>. <code>cargo xtask api-diff</code> reports
+breaks (refuses them from <code>1.x</code>).</p>
+</li>
+</ul>
+<h3 id="public-forms"><a class="header" href="#public-forms">Public forms</a></h3>
+<p>An endpoint strangers write to (contact, sign-up, comment) uses three parts of the stable contract: a body limit of its
+own, <code>antispam::SpamGuard</code> (signed form token, ALTCHA challenge, honeypot, one record per token) and <code>throttle::Throttle</code>
+(limits counted in the database, per tenant). Compiled and tested in <code>crates/kernel/tests/integration/public_form.rs</code>.</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>// migration: the tables behind both; the kernel deletes their old rows by itself
+helper_tables(plan, "forms", &amp;[HelperTable::Throttle, HelperTable::AntispamNonces]);
+
+// Module::start
+let hour = Duration::from_secs(3600);
+let contacts = Arc::new(Contacts {
+    guard: context.require::&lt;SpamGuard&gt;()?,
+    limits: Limits::default()
+        .ip(Some(Throttle::new("forms", 20, hour)?))      // per address block
+        .email(Some(Throttle::new("forms", 5, hour)?))
+        .user(Some(Throttle::new("forms", 60, hour)?)),   // a signed-in caller, who skips the rest: required
+});
+let form: Routes&lt;Arc&lt;Contacts&gt;&gt; = routes![contact];
+context.routes(form.body_limit(64 * 1024).no_store().merge(routes![/* the others */]).with_state(contacts))?;
+
+// service; the handler is `public` and takes `Option&lt;Principal&gt;`, `ClientInfo`, `ValidJson&lt;ContactRequest&gt;`
+let submission = Submission::new("forms:contact", client) // &lt;module&gt;:&lt;form&gt;
+    .principal(principal)
+    .honeypot(input.website.as_deref())                   // a field the page hides from people
+    .form_token(input.form_token.as_deref())
+    .challenge(input.challenge.as_deref())
+    .email(Some(&amp;input.email))
+    .content(Some(&amp;input.message));
+let checked = self.guard.check(tenant, &amp;submission, &amp;self.limits).await?; // BEFORE the write transaction
+let held = match &amp;checked.verdict {
+    Verdict::Accept =&gt; false,
+    Verdict::Quarantine { .. } =&gt; true,            // store it, held for review
+    Verdict::Discard { .. } =&gt; return Ok(()),      // store nothing
+};
+let transaction = tenant.db().begin_write().await?;
+transaction.insert(Message { id, held, /* … */ }).exec().await?;
+match checked.claim(&amp;transaction, Some(&amp;id.to_string())).await? { // INSIDE it: a token makes one record
+    Claim::New =&gt; transaction.commit().await,
+    Claim::Replay { .. } =&gt; transaction.rollback().await,         // a resend: already stored
+}
+<span class="boring">}</span></code></pre>
+<ul>
+<li>
+<p>Answer the same (<code>Queued</code>: 202, no body) whatever the verdict, so a bot learns nothing. Only errors a person can act on
+leave <code>check</code>: <code>400 antispam.*</code> (reload the form), 429 for a signed-in caller. Name them in the endpoint’s <code>responses</code>.</p>
+</li>
+<li>
+<p>The page fetches <code>GET /api/v1/antispam/token?scope=forms:contact</code> when it SHOWS the form (never into cached HTML),
+solves <code>challenge</code> with the ALTCHA widget when it is not <code>null</code>, and sends both. The installation turns the challenge
+on (<code>AUTOXIDE_ANTISPAM_CHALLENGE=altcha</code>); the module changes nothing.</p>
+</li>
+<li>
+<p>A used token gets through <code>check</code> and is caught by <code>claim</code>: between them do nothing costly and nothing that leaves the
+transaction (a mail, a partner call) — record an event or enqueue a job in the transaction.</p>
+</li>
+<li>
+<p>A limit of your own on any endpoint, before a write transaction, never inside one: over the limit is
+<code>Ok(Outcome::Limited)</code>, not an <code>Err</code>, so match on it:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>if let Outcome::Limited { retry_after } = throttle.hit(tenant, &amp;address_key("lookup", ip)).await? {
+    return Err(Error::too_many_requests("forms.rate_limited", "Wait {seconds} seconds, then try again.")
+        .with_param("seconds", retry_after)
+        .with_retry_after(retry_after));
+}
+<span class="boring">}</span></code></pre>
+<p>The key of an address always comes from <code>address_key</code> (rule <code>address-key</code>).</p>
+</li>
+<li>
+<p>Tests: <code>.setting("AUTOXIDE_ANTISPAM_MIN_FILL_SECONDS", "0")</code> (a form sent within 3 seconds is held for review), then
+fetch the token through <code>TestApp</code>.</p>
+</li>
+</ul>
+<h2 id="mcp-tools"><a class="header" href="#mcp-tools">MCP tools</a></h2>
+<p><code>src/tools.rs</code> (<code>modules/notes/src/tools.rs</code>): <code>Tool::new(name, description, handler)</code>, registered with
+<code>context.tools(…)</code>. A tool calls the same service method with the same permission as REST (<code>.requires(…)</code> or
+<code>.for_any_signed_in()</code>); where REST limits by scope, it passes <code>principal</code> to the service.</p>
+<ul>
+<li>Hints: <code>.read_only()</code> (callable with a <code>read</code> permission), <code>.destructive()</code>, <code>.idempotent()</code>, <code>.open_world()</code>
+(reaches outside systems), <code>.titled("…")</code>, <code>.requires_approval_for_agent()</code>.</li>
+<li>Lists take <code>PageInput</code> and return <code>Page&lt;T&gt;</code> (<code>pagination</code>). Return typed values (<code>Schema</code> structs, <code>Page&lt;T&gt;</code>,
+<code>mcp::Deleted</code>), never <code>json!</code> — the <code>outputSchema</code> comes from the type (rule <code>mcp-tool-contract</code>).</li>
+<li>Background work: <code>.runs_in_background(Background::new(…))</code> (unstable tier). Missing plain fields:
+<code>.asks_for(&amp;["title"], "…")</code> — never for a password, key or payment detail.</li>
+<li>A person or an agent? <code>principal.via_mcp()</code> is true for every call through <code>/mcp</code>, the kernel’s tools included, and
+in work that runs later from its snapshot (the rows of a bulk import started with <code>kernel.create_import</code>); a client
+cannot set or drop it. <code>principal.actor_kind()</code> tells the credential (<code>Agent</code>: an agent’s API key or OAuth client),
+over REST and GraphQL too. “A person did this directly” = <code>actor_kind() == ActorKind::Human &amp;&amp; !via_mcp()</code>. Events
+recorded with <code>Actor::from(&amp;principal)</code> carry both (<code>event.actor.kind()</code>, <code>event.actor.via_mcp</code>).</li>
+<li><strong>Resources</strong> (<code>context.mcp_resource</code>): <code>McpResource::text(…, include_str!("guide.md"))</code> or
+<code>McpResource::schema::&lt;T&gt;</code>, named <code>autoxide://&lt;module&gt;/&lt;path&gt;</code>. <strong>Prompts</strong> (<code>context.prompt</code>): <code>Prompt::new(…)</code>
+with <code>.uses("tool")</code> for each tool it leads to, user input inside <code>arguments.fenced(…)</code>. A wrong declaration stops
+the server at start.</li>
+<li>Breaking change: a new tool, the old one as <code>Deprecation::tool(…).successor(…)</code> in <code>Manifest::deprecations</code>.</li>
+</ul>
+<p>Everything a module declares is listed at <code>GET /api/v1/kernel/modules</code>; GraphQL fields come from the REST handlers
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.7.0/docs/openapi.json">graphql</a>). After changing the API or settings run <code>cargo xtask regen</code> (this repository) —
+<code>docs/openapi.json</code>, <code>docs/mcp-tools.json</code>, <code>docs/events.json</code>, <code>.env.example</code>.</p>
+<h2 id="input-size-and-cost"><a class="header" href="#input-size-and-cost">Input size and cost</a></h2>
+<p>A request must not cost far more than its size. The kernel caps what it can; per-item work is the module’s budget.</p>
+<ul>
+<li><input disabled="" type="checkbox"> <strong>Bytes</strong>: bodies stop at <code>AUTOXIDE_HTTP_BODY_LIMIT_BYTES</code> (1 MiB); a route that needs more (an upload) or less
+(<a href="#public-forms">a public form</a>) says so with <code>Routes::body_limit(bytes)</code>: 413 <code>payload_too_large</code> beyond it.</li>
+<li><input disabled="" type="checkbox"> <strong>Items</strong>: every JSON array (items) and object (keys) of a <code>ValidJson&lt;T&gt;</code> body or tool input holds at most
+<code>Validate::MAX_ITEMS</code> (1000), checked before parsing; tools show it in <code>inputSchema</code>. Raise it only for a bulk
+endpoint, with <code>#[validate(max_items = N)]</code> on <code>T</code> (the outermost input type; on a nested struct it has no
+effect) and a comment saying why; OpenAPI then shows <code>x-max-items</code> when the handler names <code>ValidJson&lt;T&gt;</code>
+directly (not through a type alias). Still state the field’s real bound (<code>#[validate(length(max = …))]</code>) when it is lower.</li>
+<li><input disabled="" type="checkbox"> <strong>Strings</strong>: every free-text field has <code>#[validate(length(max = …))]</code>; a body read as raw bytes (<code>Body</code>,
+<code>RawBody</code>) gets its own byte and item caps.</li>
+<li><input disabled="" type="checkbox"> <strong>Write transactions</strong>: no network calls, password hashing or heavy computation inside
+(<a href="#tables">Tables</a>); do the work first, then write.</li>
+<li><input disabled="" type="checkbox"> <strong>Lists</strong>: always <code>Page&lt;T&gt;</code> with keyset pagination (<a href="#rest-api">REST API</a>); never return or load an unbounded
+set.</li>
+<li><input disabled="" type="checkbox"> <strong>Nested loops</strong> over caller data (each item against each other, each item against stored rows) have a
+budget: a counter of steps checked inside the loop, or a cap low enough that the worst case is cheap. Prefer a
+set or map lookup over comparing pairs.</li>
+<li><input disabled="" type="checkbox"> <strong>Filters and expressions</strong> sent by callers (search syntax, rules, patches) have caps on length, nesting depth
+and number of terms, checked before evaluation.</li>
+</ul>
+<h2 id="events"><a class="header" href="#events">Events</a></h2>
+<p>Declare in <code>src/events.rs</code>, return from <code>Manifest::events</code>. The payload type implements <code>Event</code> and derives
+<code>Serialize</code> + <code>Schema</code>; its JSON Schema goes into <code>docs/events.json</code> (rule <code>event-payload</code>; <code>EventInfo::new</code> without a
+type is left only in experimental modules). Example: <code>modules/auth/src/events.rs</code>.</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>#[derive(Debug, Serialize, Schema)]
+pub(crate) struct NoteCreated(pub Change&lt;NoteRef&gt;); // {"before": …, "after": …}; ids only, never content or a secret
+
+impl Event for NoteCreated {
+    const NAME: &amp;'static str = "notes.note_created";
+}
+
+pub(crate) const NOTE_CREATED: EventInfo = EventInfo::of::&lt;NoteCreated&gt;("A note was created.").about_unit();
+<span class="boring">}</span></code></pre>
+<ul>
+<li>Keep the payload to ids and the few fields receivers need: it goes into the outbox, the audit log and webhooks. User
+content (a note’s title or body) stays in the module’s table. A payload that does carry personal data (an email, a
+name) is declared <code>.personal(&lt;MODULE&gt;_READ_PERSONAL)</code>, as in <code>auth</code>; add <code>.hashed(&amp;["after.email"])</code> for the fields
+the audit log must keep only as a hash.</li>
+<li>Subscribers (<code>context.subscribe</code>) must accept the same event twice and events in any order: a later event can arrive
+first, so compare <code>occurred_at</code> (or a version in the payload) with what you stored. <code>Delivered::origin</code> names the
+request that recorded the event (request id, client IP and port), <code>None</code> outside a request. Each module is retried on its own (2, 4, 8…
+seconds, at most an hour apart; after 10 attempts to the dead-letter queue, except <code>privacy::USER_DELETED</code>, retried
+hourly until it succeeds); an error, panic or run past 50 seconds does not stop other modules.</li>
+<li>An event about one unit carries <code>org_id</code> (top level or inside <code>before</code> / <code>after</code>); <code>Delivered::org_id()</code> reads it.</li>
+<li><code>.activity("{actor} created …", PERMISSION)</code> gives a readable history line; <code>.streamable(PERMISSION)</code> pushes it on
+<code>GET /api/v1/kernel/events/stream</code> to everyone with that permission.</li>
+<li>Changes: a new event (<code>notes.note_created_v2</code>), the old one <code>.deprecated("YYYY-MM-DD", "…_v2")</code> and still
+published until the next major. A new <code>Option&lt;T&gt;</code> field needs nothing; a new required field is a break.</li>
+</ul>
+<h2 id="other-modules"><a class="header" href="#other-modules">Other modules</a></h2>
+<p>Publish a trait in <code>src/api.rs</code>, <code>context.provide::&lt;dyn Trait&gt;(…)</code> in <code>start</code>; the user calls
+<code>context.require::&lt;dyn Trait&gt;()</code> and is registered after you. Core services work the same way: <code>dyn Mailer</code>
+(<code>mail</code>), <code>dyn Storage</code> (<code>files</code>). A module ships fakes for tests in <code>api::testing</code> behind a <code>testing</code> feature
+(<a href="#tests">tests</a>).</p>
+<p><strong>Used if present.</strong> A trait the user runs without: the user declares <code>Manifest::optional::&lt;dyn Trait&gt;()</code> and reads
+<code>context.optional::&lt;dyn Trait&gt;()?</code> (<code>Option</code>) in <code>start</code>; the provider declares <code>Manifest::provides::&lt;dyn Trait&gt;()</code>
+and starts before the user whatever the registration order (a module from another repository plugs in this way).
+Neither names the other in <code>depends_on</code>. Example: a virus scanner for <code>files</code> (<code>autoxide_files::api::Scanner</code>).
+A module that declares <code>provides</code> must publish the trait in every <code>start</code> (not depending on its configuration):
+leave the module out with <code>AUTOXIDE_MODULES</code> instead. Do not write <code>context.require::&lt;…&gt;().ok()</code> for a trait you can
+do without: if a module publishes it after you asked and found nothing, the start fails. <code>context.later::&lt;dyn Trait&gt;()</code> is only for a handle read while serving, between two modules that need each other.</p>
+<p><strong>Records others attach things to</strong> (<code>autoxide_kernel::unstable::resource</code>): <code>context.resource_type("shop.item", resolver)</code> (exists, public, title, path, <code>Resource::image</code>; <code>resolve_many</code>, <code>has_children</code>, <code>children</code> have defaults);
+<code>Manifest::resource_events</code> maps your events to <code>ResourceChange::Closed</code> / <code>Removed</code>;
+<code>context.badge_source(kind, &amp;["seller"], resolver)</code> gives author badges (stable codes).</p>
+<p><strong>Files on your records</strong> (<code>autoxide_files::api</code>, stable). <code>Attachments</code> links uploaded files to a record
+(<code>&lt;module&gt;.&lt;kind&gt;:&lt;id&gt;</code>). <code>Files::public_files</code> gives the addresses of public ones, up to 200 per call; for an image also
+its width and height and the thumbnails that exist, narrowest first, enough for a <code>srcset</code> (do not guess <code>?variant=</code>
+addresses: a small or animated image has none). When the record goes, or its content
+must come down, detaching is not enough: a public file stays open at its address. Keep a <code>RecordFiles</code> in the service
+(<code>RecordFiles::new(context)</code> in <code>start</code>, <code>RecordFiles::dormant(context)</code> in <code>dormant</code>):</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>When</th><th>Call</th></tr>
+</thead>
+<tbody>
+<tr><td>The record is deleted for good; a person asks for their data to be erased</td><td><code>withdraw(&amp;tenant, actor, &amp;record, Which::All)</code>, or <code>Which::Only(&amp;[portrait])</code></td></tr>
+<tr><td>A complaint or an authority’s order, the record stays</td><td><code>hide(…)</code>, then <code>show(…)</code> to undo it</td></tr>
+<tr><td>The record goes to the trash; it is restored</td><td><code>hide(…)</code>; <code>show(…)</code>, unless something else still hides the record. Its files come back as they were</td></tr>
+<tr><td>The order covers a file another record also shows, or one the record only borrowed</td><td><code>hide(…, Which::Only(&amp;result.still_public))</code></td></tr>
+<tr><td>The record cannot do without the file (a sold download, an accounting document)</td><td><code>keep(…)</code>; <code>unkeep(…)</code> when it no longer needs it</td></tr>
+<tr><td>Proof of what was there must outlive the file (a reported picture, a published version)</td><td><code>hold_evidence(&amp;tenant, actor, &amp;record, which, &amp;case, until)</code>, before <code>withdraw</code>; <code>release_evidence(…)</code></td></tr>
+</tbody>
+</table>
+</div>
+<ul>
+<li>It needs no permission on the files and works on your module’s own records only: check the caller’s right to the record
+first. In a job or event receiver the actor is <code>Actor::system()</code>.</li>
+<li>It has its own transaction (never call it inside yours), so your change can commit and the call still fail. Queue a job in
+the SAME transaction as the change; it is retried until it succeeds. The job carries the record’s id, not the call: its
+handler reads the record as it is now, then calls <code>withdraw</code> (deleted for good), <code>hide</code> (hidden for any reason, or in the
+trash) or <code>show</code>, and after <code>show</code> reads it once more and calls <code>hide</code> if it was hidden meanwhile. A late job then never
+reopens a record hidden since. Make the call right after the commit too if the files must close at once.</li>
+<li>For a deletion, a <code>Removed</code> event (<code>Manifest::resource_events</code>) does the same with no job: <code>files</code> withdraws the record
+when the event arrives. Emit it when the record is deleted for good, not when it goes to the trash.</li>
+<li>After <code>attach</code>, read the record again: if it was deleted or hidden meanwhile, <code>withdraw</code> or <code>hide</code>.</li>
+<li>A file its uploader made public on their own, even before attaching it, comes down with the record. The audit log says
+why, and someone who still may can make a withdrawn file public again.</li>
+<li>A record whose id is a user’s own id is withdrawn by <code>files</code> when the account is deleted, kept files and evidence
+included: leave it out of your account-deletion handler, and put what you must keep about a person on a record with its
+own id.</li>
+<li><strong>Someone else’s public file</strong>: <code>attach</code> takes a file that is public now from a caller who may not view it (a translator,
+an editor with no permission of <code>files</code>). The record <em>borrows</em> it: the uploader may still stop publishing it or delete it, and
+the record then no longer reads it; hiding or deleting the record leaves it public. While your record shows it, it stays public even if
+another record that holds it is hidden or deleted, and it survives the deletion of its uploader’s account (it is
+then the record’s own).</li>
+<li><strong>Name a borrowed file in <code>hide</code> only for an order that covers the picture itself</strong>, by someone your module lets give such
+orders: it closes the file for its uploader too. For an author who hides or deletes their own article use <code>Which::All</code>.</li>
+<li><strong><code>keep</code></strong> makes <code>DELETE /files/{id}</code> and the purge answer <code>409 files.file_kept</code>, for the uploader and <code>files.manage</code> too.
+Read <code>Kept</code>: a borrowed file, or one already in the trash, is not kept. It ends with the link (<code>detach</code>, <code>withdraw</code>, a
+<code>Removed</code> event).</li>
+<li><strong>Evidence</strong> is a copy only your module reads (<code>evidence</code>, <code>open_evidence</code>: check first that the caller may). The file
+itself lives on as if nothing happened: its uploader deletes it and it is gone from every list and address. Hold it from a
+job (it copies the content), with a date whenever the law or your terms give one; <code>None</code> means until you release it, and
+neither <code>withdraw</code> nor <code>Removed</code> does. <code>Held::not_held</code> names what could not be held. It counts against the storage quota but is held even over it. When a person asks for
+erasure, tell them what you keep and why.</li>
+<li>Attach every file a record shows, at every write: a record that only stores a file’s id does not keep it public.</li>
+<li>Mark the route or job that takes content down <code>allowed_while_read_only()</code> (<a href="#work-that-must-run-while-a-tenant-is-read-only">below</a>),
+not the one that shows it again.</li>
+<li>This server refuses the file at once; a CDN and signed download addresses take a little longer. Limits and the rest of
+the rules: the documentation of <code>RecordFiles</code> (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.7.0/modules/files/src/api.rs">modules/files/src/api.rs</a>).</li>
+</ul>
+<p><strong>Telling people</strong> (<code>autoxide_notifications::api</code>, stable). Declare each kind in <code>start</code> with <code>Notifier::declare</code>, then call
+<code>notify</code> from a job or an event receiver, never inside your write transaction. <code>Recipient::Holders</code> reaches everyone who
+holds a permission at a unit; <code>Recipient::HoldersAcross</code> sends one message per person about several units
+(<a href="NOTIFICATIONS.html#one-message-about-several-units">NOTIFICATIONS</a>). Take <code>dyn Notifier</code> as used-if-present (above). Tests
+use <code>api::testing::FakeNotifier</code>: <code>autoxide-notifications</code> with <code>features = ["testing"]</code> in <code>[dev-dependencies]</code>.</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>const WAITING: NotificationKind = NotificationKind::new(
+    Category::Transactional,
+    &amp;[Channel::InApp, Channel::Email],
+    NotificationTemplate::new("shop.orders_waiting", "Orders wait", "{waiting} orders wait for you.", "{waiting} orders wait"),
+)
+.server_only();
+<span class="boring">}</span></code></pre>
+<p><strong>Only verified accounts may do it</strong> (publish a post, a comment). Ask the account module through the kernel, right
+before the write; the phone number itself is never given:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>// start:   let accounts = context.require::&lt;dyn AccountVerification&gt;()?;
+let phone = accounts.phone(&amp;tenant, principal.user_id()).await?;
+if !phone.is_some_and(|phone| phone.owner_proved_vietnam_mobile()) {
+    return Err(Error::forbidden("forum.phone_not_verified", "Verify a Vietnamese mobile number …"));
+}
+<span class="boring">}</span></code></pre>
+<p><code>None</code> is “not verified”. <code>is_by_owner()</code> is false for a number an administrator set, <code>is_vietnam_mobile()</code> for any
+other number. To react when an account stops being verified (hide its posts), subscribe to <code>auth.phone_removed</code>,
+<code>auth.phone_verified</code> (the number was replaced, or set by an administrator) and <code>privacy::USER_DELETED</code>, and on each
+<strong>ask <code>phone(…)</code> again</strong> for the account in the event’s subject (<code>auth.user:&lt;id&gt;</code>). The payloads of the two phone events
+carry the number: do not read, log or store it. In tests: <code>FakeAccountVerification</code>.</p>
+<p><code>accounts.identities(&amp;tenant, user_id)</code> answers the same way by which methods the identity of the account was verified
+(VNeID, card chip, papers…); a module that connects the identity provider records it with <code>dyn IdentityRecorder</code>. Both, with
+examples: <a href="guides/identity-verification.html">verified identity</a>.</p>
+<h2 id="mail-and-links-in-mail"><a class="header" href="#mail-and-links-in-mail">Mail and links in mail</a></h2>
+<p>Take <code>context.require::&lt;dyn Mailer&gt;()</code> and <code>context.require::&lt;SiteLinks&gt;()</code> in <code>start</code> (register after <code>mail</code>; no feature
+needed).</p>
+<ul>
+<li><strong>Send with the write it belongs to:</strong> <code>mailer.send_in(&amp;transaction, &amp;tenant, mail)</code> in the transaction that inserts
+the row: rolled back, nothing is sent; committed, it is queued once. No job of your own. An
+attachment that cannot be read shows only after the commit (dead-letter queue), not to the caller, and mail with a
+private recipient is refused: use <code>send</code> for those. <code>mailer.send(&amp;tenant, mail)</code>
+is for mail that follows from no write; never call it while holding a transaction.</li>
+<li><strong>Text:</strong> a <code>MailTemplate</code> (English in code, translations in <code>locales/</code>). <code>Mail::dedupe_key("&lt;module&gt;.&lt;kind&gt;:&lt;id&gt;")</code>
+drops a repeat and comes back in the event <code>mail::DELIVERY_FAILED</code>, which never carries the address: use the id of
+your own row to find the recipient, and stop mailing it only when <code>hard</code> is <code>true</code>.</li>
+<li><strong>Mail that may no longer be wanted when it leaves the queue</strong> (newsletter, reminder; it can wait for hours):
+<code>Mail::recheck()</code>, a dedupe key starting with your module’s name, and in <code>start</code>
+<code>context.contribute::&lt;dyn MailRecheck&gt;(…)</code>. The mail module asks <code>still_wanted(&amp;tenant, dedupe_key)</code> right before
+sending: read your own row with <code>read_latest()</code>, answer <code>false</code> when it is gone. Committing the refusal is all it takes;
+there is no mail to withdraw. A mail being handed to the mail server at that moment still goes.</li>
+<li><strong>Sending to many people:</strong> <code>mailer.rate(&amp;tenant)</code> gives the limits in force per minute and per hour (<code>None</code>: no limit).
+Hand over about that much at a time and read it again for each batch.</li>
+<li><strong>Link to a page of the tenant’s site:</strong> <code>SiteLinks::link</code> with a <code>TenantSetting::link</code>, asked for each mail: it checks
+the tenant’s domain again and falls back to the server’s page.</li>
+<li><strong>Link to the API itself</strong> (one-click unsubscribe, RFC 8058): <code>PublicUrl::link</code>; the mailbox POSTs to it with no
+header, so the token must carry the tenant.</li>
+<li><strong>Token:</strong> <code>random_token(32)</code>, store <code>sha256(raw)</code> with an expiry in the tenant’s table, put <code>link_token(&amp;tenant, &amp;raw)</code> in the link. The endpoint is a <code>public</code> <code>POST</code> (mail scanners open every
+link with <code>GET</code>: the page of the link sends the <code>POST</code>), takes <code>OptionalTenant</code>, and in this order: <code>resolve_link_token</code> (a
+reason declared in <code>Manifest::cross_tenant</code>), look the hash up in the tenant returned through <code>read_latest()</code> (not
+expired, not used), <code>TenantDirectory::ensure_writable</code>, then an <code>UPDATE … WHERE used_at IS NULL</code> that must change one
+row. Every failure before <code>ensure_writable</code> gets one and the same error. Withdrawing consent must work in a read-only
+tenant too: skip <code>ensure_writable</code> there and
+<a href="#work-that-must-run-while-a-tenant-is-read-only">mark the route</a>.
+Example: <code>crates/kernel/tests/integration/tenant_link_tokens.rs</code>.</li>
+</ul>
+<h2 id="personal-data"><a class="header" href="#personal-data">Personal data</a></h2>
+<ul>
+<li>
+<p>Implement <code>PersonalData</code> (the user’s data as JSON, no secrets) and contribute it: it appears in
+<code>GET /api/v1/auth/me/export</code>.</p>
+</li>
+<li>
+<p>Subscribe to <code>privacy::USER_DELETED</code> and delete the user’s rows (<code>privacy::deleted_user(event)</code>); it may arrive
+twice.</p>
+</li>
+<li>
+<p><code>Manifest::retention</code>: one <code>privacy::RetentionPolicy</code> per kind (<code>&lt;module&gt;.&lt;kind&gt;</code>, <code>DataCategory</code>,
+<code>Keep::Days(n)</code> / <code>UntilDeleted</code> / <code>Forever</code>, the setting that sets it; example: <code>modules/notes/src/lib.rs</code>). Check
+each period against the law.</p>
+</li>
+<li>
+<p><strong>Commands of AI agents that wait for a person</strong> need nothing from the module: the kernel keeps what they contain 30
+days after the request expired, and exports and erases it by the email address, phone number or record id it names,
+and by the id of a deleted user. In a request your module raises (<code>unstable::approvals::raise</code>), <code>reference</code> is an id
+or a code, never a person; an email address or phone number in <code>summary</code> is masked when that person is erased.</p>
+</li>
+<li>
+<p><strong>People without an account</strong> (a form sender, a newsletter reader, a guest buyer) have the same rights. A module that
+keeps an email address, a phone number or a record of such a person:</p>
+<ul>
+<li>stores the normalized form, <code>Subject::Email(typed).normalized()?</code>, in an indexed column (tenant, then the value);</li>
+<li>contributes <code>privacy::SubjectData</code>: <code>export</code> returns what it holds about the <code>Subject</code>, <code>erase</code> deletes it and may
+be called again. Staff export or erase a person through the <code>privacy</code> module, which calls every module with the
+normalized value (<a href="PRIVACY.html#people-without-an-account">PRIVACY</a>);</li>
+<li>records and asks consent through <code>privacy::SubjectConsents</code> (<code>context.require::&lt;dyn SubjectConsents&gt;()</code>), and puts
+its <code>withdrawal_token</code> in every mail;</li>
+<li>never writes the address or number to a log, an event or an error message. When <code>export</code> or <code>erase</code> fails, the
+caller gets <code>503 kernel.subject_data_failed</code> with the module’s name, and the server log only the error code and the
+database’s code: log the cause yourself, without the value (<code>forget</code> below).</li>
+</ul>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>#[autoxide_kernel::async_trait]
+impl SubjectData for Submissions {
+    async fn export(&amp;self, tenant: &amp;TenantContext, subject: &amp;Subject) -&gt; Result&lt;Value, Error&gt; {
+        let Subject::Email(email) = subject else { return Ok(Value::Null) };
+        let rows = tenant.db().read_latest().find::&lt;Submission&gt;().filter(Submission::EMAIL.eq(email.clone())).all().await?;
+        Ok(json!(rows.iter().map(|row| json!({"sent_at": row.created_at, "message": row.message})).collect::&lt;Vec&lt;_&gt;&gt;()))
+    }
+
+    async fn erase(&amp;self, tenant: &amp;TenantContext, subject: &amp;Subject) -&gt; Result&lt;(), Error&gt; {
+        let Subject::Email(email) = subject else { return Ok(()) };
+        // The caller sees only this module's name: say in the log which step failed, never for whom.
+        forget(tenant, email).await.inspect_err(|error| {
+            tracing::error!(code = error.code(), step = "submissions", "submissions of a data subject not erased");
+        })
+    }
+}
+
+async fn forget(tenant: &amp;TenantContext, email: &amp;str) -&gt; Result&lt;(), Error&gt; {
+    let transaction = tenant.db().begin_write().await?;
+    transaction.delete::&lt;Submission&gt;().filter(Submission::EMAIL.eq(email.to_owned())).exec().await?;
+    transaction.commit().await
+}
+<span class="boring">}</span></code></pre>
+</li>
+<li>
+<p><code>Module::dormant</code>: a turned-off module still exports and deletes — register <code>context.personal_data</code>,
+<code>context.subject_data</code> and <code>context.on_user_deleted</code> built without the service (<code>modules/notes/src/lib.rs</code>), keep clean-up with
+<code>context.retention_job</code> (<code>modules/notifications/src/lib.rs</code>), delete what you keep outside the tenant’s database
+with <code>context.before_tenant_erased</code>, and keep split / merge rules with <code>context.relocation_check</code>
+(<code>modules/webhooks/src/lib.rs</code>).</p>
+</li>
+<li>
+<p>Fields holding personal data: without <code>&lt;module&gt;.read_personal</code> (<code>principal.sees_personal(&amp;…)</code>), the service masks them
+(<code>privacy::mask_email</code>, <code>mask_phone</code>, <code>mask_url</code>, <code>mask_text</code>), and the handler wraps the answer in
+<code>version::Masked</code> so the masked body gets its own <code>ETag</code>. A record that can be shared: read the source of the access with
+<code>Principal::access_on_many</code> and never mask for <code>RecordAccess::Share</code> (example: <code>modules/notes/src/personal.rs</code>). Record each unmasked read of sensitive data with
+<code>privacy::SensitiveReads::record</code> (<code>context.require::&lt;SensitiveReads&gt;()</code>).</p>
+</li>
+</ul>
+<h2 id="money"><a class="header" href="#money">Money</a></h2>
+<ul>
+<li>An <code>i64</code> count of the currency’s minor unit plus an ISO 4217 code, stored as <code>&lt;name&gt;_minor</code> (<code>BIGINT</code>) and
+<code>&lt;name&gt;_currency</code>. Never float or database decimal. Checked arithmetic. <code>autoxide_kernel::currency::Currency</code>
+validates codes and decimals.</li>
+<li>Change a balance with one conditional update:
+<code>transaction.update::&lt;Wallet&gt;().adjust(Wallet::BALANCE_MINOR, -amount, Bounds::NON_NEGATIVE).filter(…).exec()</code>
+returns <code>0</code> when the balance is not enough.</li>
+<li>Read before write only with locks: <code>find::&lt;R&gt;().for_update()</code> in <code>begin_write()</code>, several rows ordered by id.</li>
+<li><code>tenant.db().write_with_retry(move || async move { … })</code> retries deadlocks, serialization failures and a busy
+SQLite; the closure must be safe to run again (no mail, no network).</li>
+<li>Record the event in the same transaction. Never update or delete a transaction: reverse it with a new one.
+Accounting entries are append-only with a stable <code>reference</code>. The core keeps no ledger and never holds money.</li>
+<li>Templates a tenant writes go through <code>unstable::template::TemplateEngine</code> (<code>validate</code> on save, <code>render</code> to print).</li>
+</ul>
+<h2 id="plans-features-and-limits"><a class="header" href="#plans-features-and-limits">Plans: features and limits</a></h2>
+<p>A tenant’s plan (<a href="guides/plans.html">guide</a>) decides its modules, features and limits. The kernel enforces modules
+itself (<code>403 module_not_enabled</code>, tools hidden, jobs wait; a suspended subscription answers <code>403 tenant_read_only</code>
+to writes, <a href="#work-that-must-run-while-a-tenant-is-read-only">except what the law requires</a>); a foundation module returns <code>true</code> from <code>Manifest::always_enabled</code>. Features and limits are declared in
+<code>Manifest::features</code> / <code>Manifest::limits</code> and checked with <code>context.kernel::&lt;EntitlementsHandle&gt;()</code>
+(<code>modules/notes</code>, limit <code>notes.notes</code>):</p>
+<ul>
+<li>
+<p>Feature: <code>entitlements.require_feature(tenant.id(), &amp;EXPORT).await?</code> (<code>403 feature_not_enabled</code>).</p>
+</li>
+<li>
+<p>Count or amount (<code>Limit::count</code>, <code>Limit::amount</code>): reserve <strong>before</strong> the write transaction (never inside: SQLite
+has one writer), then confirm or release:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let reference = format!("shop.product:{id}");
+entitlements.reserve(tenant.id(), &amp;PRODUCTS, 1, &amp;reference).await?; // 403 limit_exceeded
+match self.insert(tenant, input, id).await {
+    Ok(row) =&gt; { entitlements.confirm(tenant.id(), &amp;PRODUCTS, &amp;reference).await?; Ok(row) }
+    Err(error) =&gt; { entitlements.release(tenant.id(), &amp;PRODUCTS, &amp;reference).await?; Err(error) }
+}
+<span class="boring">}</span></code></pre>
+<p>Release when the record goes away. A hold that is never confirmed expires after 15 minutes; a daily job resets usage from the
+<code>UsageCounter</code> registered with <code>context.usage_counter</code>.</p>
+</li>
+<li>
+<p>Limit with parts (<code>.per("unit type")</code>): <code>reserve_part</code> after the shared hold; implement <code>UsageCounter::count_parts</code>.</p>
+</li>
+<li>
+<p>Metered (<code>Limit::metered</code>): <code>record_usage(tenant, &amp;LIMIT, quantity, reference)</code>; over quota <code>429 quota_exhausted</code>.</p>
+</li>
+<li>
+<p>Feature flags (gradual rollout): <code>Manifest::flags</code> (<a href="guides/feature-flags.html">guide</a>).</p>
+</li>
+</ul>
+<h3 id="work-that-must-run-while-a-tenant-is-read-only"><a class="header" href="#work-that-must-run-while-a-tenant-is-read-only">Work that must run while a tenant is read-only</a></h3>
+<p>A tenant is read-only when an operator says so (<code>{"read_only": true}</code>) or when its plan is suspended. Some work must run
+anyway because a person is entitled to it at any time. One mark, <code>allowed_while_read_only()</code>, lifts both kinds:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Mark</th><th>Without it, in a module governed by plans</th></tr>
+</thead>
+<tbody>
+<tr><td><code>Routes::allowed_while_read_only</code></td><td>writes answer <code>403 tenant_read_only</code> (an operator’s read-only blocks them in every module)</td></tr>
+<tr><td><code>JobRegistration::allowed_while_read_only</code></td><td>the tenant’s jobs wait until the plan is active again</td></tr>
+<tr><td><code>Subscription::allowed_while_read_only</code></td><td>the event is skipped for good, not delivered later (<a href="#events-missed-while-the-module-was-off">catching up</a>)</td></tr>
+<tr><td><code>Tool::allowed_while_read_only</code></td><td>an MCP tool that writes answers <code>tenant_read_only</code>, like the route</td></tr>
+</tbody>
+</table>
+</div>
+<ul>
+<li>Use it only for: withdrawing consent or unsubscribing, erasing or taking down on request (and the staff route, job or
+handler that finishes it), a link in a mail that confirms an address, a record or notice the law sets a deadline for
+(a data breach). Never for the module’s ordinary work, nor because a customer asks to keep writing: read-only is how a tenant stops changing data. Say in a comment which duty it serves.</li>
+<li>Mark only the routes that do that and nothing else (<code>routes![take_down].allowed_while_read_only().merge(…)</code>). A route
+that also does ordinary work (give <strong>or</strong> withdraw) calls <code>TenantDirectory::ensure_writable</code> for the rest.</li>
+<li>A route that takes the tenant from a token does not call <code>ensure_writable</code>; still mark it, because the request may name
+the tenant too.</li>
+<li>Mark the subscriptions through which another module tells yours to stop: <code>privacy.consent_recorded</code>,
+<code>privacy.processing_restricted</code> (<a href="PRIVACY.html">PRIVACY.md</a>). A plan without your module still skips them.</li>
+<li>No mark needed: <code>privacy::USER_DELETED</code> (always delivered to a subscription by that name, even when the plan does not
+include the module), <code>privacy::SubjectData</code> (called directly, whatever the plan), and cleanup schedules (jobs of the whole database, which no plan holds back).</li>
+<li>It lifts read-only alone: sign-in, permissions, limits, a suspended tenant and a module outside the plan still refuse.</li>
+<li>Mark a tool only when its REST endpoint is marked and it calls the same service with the same permission.</li>
+</ul>
+<p>Examples: <code>modules/privacy/src/http/mod.rs</code>, <code>modules/notifications/src/unsubscribe.rs</code>.</p>
+<h2 id="offline-sync"><a class="header" href="#offline-sync">Offline sync</a></h2>
+<p>Declare a <code>SyncResource</code> in <code>Manifest::unstable(|u| u.sync_resources([…]))</code>, create its table with
+<code>unstable::sync::create_table(plan, "&lt;module&gt;")</code> then <code>unstable::sync::create_record_index(plan, "&lt;module&gt;")</code>, and in every write transaction call
+<code>sync.changed(&amp;transaction, tenant, &amp;RESOURCE, id, target)</code> / <code>sync.deleted(…)</code> (<code>SyncLog</code> handle). Serve
+<code>GET &lt;path&gt;/changes</code> with <code>sync.changes(…)</code>; on a stale <code>If-Match</code> answer <code>version::changed_with(&amp;view, updated_at)</code>.
+Device batches go through <code>POST /api/v1/kernel/sync/batch</code> with no extra code. Example: <code>modules/notes</code>.</p>
+<h2 id="settings-jobs-operations"><a class="header" href="#settings-jobs-operations">Settings, jobs, operations</a></h2>
+<ul>
+<li><strong>Settings</strong>: <code>Setting</code> read in <code>configure</code>; prefix <code>AUTOXIDE_&lt;NAME&gt;_</code> in this repository, your own prefix
+(<code>ACME_…</code>) elsewhere.</li>
+<li><strong>Jobs</strong>: handlers with <code>context.job</code>, recurring ones in <code>Manifest::schedules</code> (<a href="#schedules">schedules</a>), enqueue with
+<code>JobQueue</code>. Handlers are retried, so they must be safe to run twice.</li>
+<li><strong>Client configuration</strong> (<code>context.client_config</code>, <code>ClientSection</code>): shown without sign-in at
+<code>GET /api/v1/kernel/client-config</code> — never a secret.</li>
+<li><strong>Doctor checks</strong> (<code>context.check</code>): read-only probes for what an installer can get wrong (<code>modules/files/src/doctor.rs</code>).</li>
+<li><strong>Tasks</strong> (<code>context.task</code>): operator jobs run with <code>autoxide task &lt;module&gt;.&lt;task&gt; name=value</code>
+(<code>modules/address/src/import.rs</code>).</li>
+<li><strong>Bulk import</strong>: <code>Manifest::importers</code> + <code>context.import_handler</code> (<a href="guides/bulk-import.html">guide</a>).</li>
+<li><strong>Bulk export</strong> to a CSV file built in the background: <code>Manifest::exporters</code> + <code>context.export_handler</code>
+(<a href="guides/bulk-export.html">guide</a>). The core runs the job, checks the person again, keeps, serves and deletes the file.</li>
+<li><strong>Work that runs later as a person</strong> (a post scheduled for 8:00 tomorrow): store <code>principal.snapshot()</code>
+(<code>PrincipalSnapshot</code>, JSON) with the job; call <code>context.recheck()</code> in <code>start</code> and keep the <code>Recheck</code> in the job
+handler. When the job runs, <code>snapshot.recheck(&amp;tenant, &amp;recheck, Rights::Acting, &amp;[&amp;POSTS_PUBLISH])</code> returns the
+person as they may act now, or a 403 with code <code>permission_revoked</code>, <code>credential_revoked</code> (API key / OAuth grant
+revoked) or <code>actor_revoked</code> (account deleted or locked, sign-in session ended). Treat those three as final (do not
+retry). <code>Rights::Standing</code> is for a standing reach (a webhook) that must not stop out of a membership’s hours.</li>
+<li><strong>Current time</strong>: always <code>Timestamp::now()</code> — it is what tests move (see <a href="#tests">Tests</a>).</li>
+</ul>
+<h3 id="schedules"><a class="header" href="#schedules">Schedules</a></h3>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>.schedules([
+    // Every hour, one job per database: `JobContext::tenant` is `None`.
+    Schedule::new("shop.clean", CLEAN, Duration::from_secs(3600)),
+    // Each day at midnight in Vietnam, one job for EACH tenant: `JobContext::tenant` is that tenant.
+    Schedule::daily("shop.close_day", CLOSE_DAY, "00:00", "Asia/Ho_Chi_Minh")
+        .for_each_tenant()
+        .spread_over(Duration::from_secs(1800)), // optional: the runs start over half an hour, not all at once
+])
+<span class="boring">}</span></code></pre>
+<ul>
+<li>One job per turn (and tenant), however many servers run. <code>daily</code> has exactly one turn per local date, daylight saving
+time included.</li>
+<li>A turn missed while no server ran is made up for once, the latest only; a tenant’s job of an earlier turn that never
+ran does not run any more. Write the job to do everything due by now
+(“close every day still open”), not one day’s share. The first start with a new schedule also runs its current turn.</li>
+<li><code>for_each_tenant</code> queues every active tenant created before the turn started; one created during a turn starts with the
+next. A tenant that is moving, in maintenance or being provisioned gets its job when it is active again, if the turn has
+not ended. A suspended tenant, or one whose plan lacks the module or is read-only, is skipped for the turn.</li>
+<li>Use <code>for_each_tenant</code> instead of a whole-database job that opens tenants one by one: no <code>CrossTenant</code> reason is needed,
+and one failing tenant is retried alone. Each turn leaves one finished job row per tenant for 7 days: prefer daily turns
+to frequent ones when tenants are many.</li>
+<li>Turning an existing whole-database schedule into one <code>for_each_tenant</code>: give it a new job kind (servers of the previous
+version still run beside the new ones during a rolling upgrade).</li>
+<li>On a split a waiting job stays with the source tenant, on a merge it goes to the receiving one; declare the kind in
+<code>Manifest::relocation</code> only to change that.</li>
+</ul>
+<h3 id="events-missed-while-the-module-was-off"><a class="header" href="#events-missed-while-the-module-was-off">Events missed while the module was off</a></h3>
+<p>A module that is off for a tenant (turned off on the server, not in the plan, held read-only by the plan) gets no events,
+and they are not delivered later. A module that keeps a copy of other modules’ state through events names a job that
+compares its copy with the current state:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>Manifest::new("engage", "…").after_missed_events(RECONCILE) // a kind registered with `context.job`
+<span class="boring">}</span></code></pre>
+<ul>
+<li>Promised: if at least one event was not handed to the module, the job runs for that tenant once the module is on
+again, however long it was off. The changes behind the missed events are visible to it.</li>
+<li>Not promised: which events were missed or how many; the job works from the current state, read through the other modules’
+traits. New events arrive meanwhile as usual, so compare <code>occurred_at</code> as always.</li>
+<li>The kind is neither <code>allowed_while_read_only</code> nor a retention job of <code>dormant</code>: it would run while the module is off.</li>
+<li>The job has a <code>null</code> payload and <code>JobContext::tenant</code>. It may run when nothing relevant happened. After a plan includes
+the module again it starts within <code>AUTOXIDE_JOBS_BLOCKED_DELAY_SECONDS</code> (an hour by default).</li>
+<li>The first installation of a module is not a return: fill initial state with a <code>TenantSeed</code> or a task.</li>
+<li>The same kind can also be on a <code>for_each_tenant</code> schedule (a nightly check of the copy).</li>
+</ul>
+<h2 id="what-interfaces-show"><a class="header" href="#what-interfaces-show">What interfaces show</a></h2>
+<p>All optional: <code>Manifest::navigation</code> (menu, English labels translated through <code>text:</code> keys); <code>WorkSource</code> (work
+inbox, keys <code>&lt;source&gt;:&lt;record id&gt;</code>; <a href="#work-inbox">below</a>); <code>FinderSource</code> (<a href="#global-search">global search</a>); <code>FigureSource</code>
+(<a href="#overview-figures">overview figures</a>); <code>ConnectionProbe</code> + <code>ConnectionStatus::record</code>
+for partner connections (<code>&lt;module&gt;.connection.&lt;kind&gt;.&lt;field&gt;</code> settings); <code>description</code> in <code>Manifest::new</code> (one English
+sentence, shown in <code>/llms.txt</code> and the catalog).</p>
+<h3 id="global-search"><a class="header" href="#global-search">Global search</a></h3>
+<p>A <code>FinderSource</code> per record kind people look for, contributed in <code>start</code>; <code>GET /api/v1/kernel/find</code> and the MCP tool
+<code>kernel.find_records</code> ask it. Examples: <code>modules/notes/src/find.rs</code> (units and shares, titles that are personal data),
+<code>modules/files/src/find.rs</code> (own records, or everyone’s with a second permission), <code>modules/auth/src/find.rs</code> (masking).</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>#[autoxide_kernel::async_trait]
+impl FinderSource for Orders {
+    fn kind(&amp;self) -&gt; &amp;'static str { "shop.order" }
+    fn permission(&amp;self) -&gt; Permission { ORDERS_READ.permission() }
+    async fn find(&amp;self, scope: &amp;CallerScope&lt;'_&gt;, query: &amp;SearchQuery) -&gt; Result&lt;Vec&lt;Found&gt;, Error&gt; {
+        let allowed = scope.filter(Order::ORG_ID, Some(Order::OWNER_ID))?;
+        let read = scope.tenant().db().read();
+        let found = read.find::&lt;Order&gt;().filter(allowed).filter(Order::CODE.starts_with_verbatim(&amp;query.text));
+        let rows = found.order_desc(Order::ID).limit(u64::from(query.limit)).all().await?;
+        Ok(rows.into_iter().map(|row| Found::new(row.id, row.code)).collect())
+    }
+}
+<span class="boring">}</span></code></pre>
+<ul>
+<li><code>scope.filter(org, owner)</code> is the caller’s permission <strong>and</strong> the units the request names. The kernel checked only that
+the caller holds the permission somewhere: a query without it shows one branch the records of the others. No owner
+column: <code>None::&lt;Col&lt;Order, Uuid&gt;&gt;</code>. Records that can be shared: <code>principal.scope_on(…)</code> and
+<code>scope.within(org)</code> (<code>modules/notes/src/find.rs</code>).</li>
+<li>A permission that is not a <code>ScopedPermission</code> belongs to records of the whole tenant: check in the source what the
+module’s own list checks (<code>require_at_root</code>, masking).</li>
+<li>A match reveals the field searched: whoever sees it masked in the list must not find other people’s records by it.</li>
+<li><code>fields()</code> names the filters the source reads from <code>query.filters</code> (<code>status:open</code>). While the box filters by a field
+some kind has, a source without it is not asked. A value the source cannot read matches nothing.</li>
+<li><code>SearchQuery::parse</code> and <code>CallerScope::new</code> build the arguments in a test.</li>
+</ul>
+<h3 id="overview-figures"><a class="header" href="#overview-figures">Overview figures</a></h3>
+<p>A few numbers a person wants first (work waiting, money due). One <code>FigureSource</code> each, contributed in <code>start</code>;
+<code>GET /api/v1/kernel/figures</code> and the MCP tool <code>kernel.list_figures</code> list the ones the caller may see.</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>#[autoxide_kernel::async_trait]
+impl FigureSource for OrdersToPack {
+    fn figure(&amp;self) -&gt; Figure {
+        Figure::count("shop.orders_to_pack", "Orders to pack", ORDERS_READ.permission())
+    }
+    async fn read(&amp;self, scope: &amp;CallerScope&lt;'_&gt;) -&gt; Result&lt;FigureValue, Error&gt; {
+        let allowed = scope.filter(Order::ORG_ID, Some(Order::OWNER_ID))?;
+        let read = scope.tenant().db().read();
+        let waiting = read.find::&lt;Order&gt;().filter(allowed).filter(Order::STATUS.eq("paid".to_owned()));
+        Ok(FigureValue::Count(waiting.count().await?))
+    }
+}
+// In `start`: context.contribute::&lt;dyn FigureSource&gt;(Arc::new(OrdersToPack))?;
+<span class="boring">}</span></code></pre>
+<ul>
+<li>The id never changes. The label is translated by the key <code>text:&lt;label&gt;</code> (gate <code>i18n</code>).</li>
+<li><code>Figure::money</code> returns <code>FigureValue::Money</code>: one total in minor units per currency.</li>
+<li><code>scope.filter</code> as in global search. With a permission that is not a <code>ScopedPermission</code> the figure is a total of the
+whole tenant: only callers who hold the permission at the root unit get it, and not while a unit below is chosen.</li>
+<li>One query per figure, on an index: nothing is cached, and all figures of a request share
+<code>AUTOXIDE_SOURCE_TIMEOUT_MS</code> (at most half of it each). A failed or slow one is listed with <code>available: false</code>. Count
+what is naturally few (work waiting), not a whole table.</li>
+<li>No charts, time series or custom reports: those are the module’s own routes. Work to pick up item by item is a
+<code>WorkSource</code>.</li>
+<li>Examples: <code>modules/notes/src/figures.rs</code> (units and shares), <code>modules/organizations/src/figures.rs</code> (units),
+<code>modules/privacy/src/figures.rs</code> (whole tenant). Test that a caller at one branch gets that branch’s number and
+nothing about the others.</li>
+</ul>
+<h3 id="work-inbox"><a class="header" href="#work-inbox">Work inbox</a></h3>
+<p><code>GET /api/v1/kernel/work</code> without <code>org_id</code> asks every source whose permission the caller holds in <em>some</em> unit, so
+<strong>the source filters rows itself</strong>, in <code>count</code> and <code>items</code> alike: what the caller may see and what they asked about.</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let mut rows = Cond::all().with(principal.scope(&amp;REVIEW, Ticket::ORG_ID, None::&lt;Col&lt;Ticket, Uuid&gt;&gt;)?);
+if target.org != root_of(tenant.id()) {
+    rows = rows.with(OrgTree::subtree(tenant, &amp;[target.org], Ticket::ORG_ID));
+}
+<span class="boring">}</span></code></pre>
+<p>Example with a branch leak test: <code>crates/kernel/tests/integration/work_inbox_units.rs</code>.</p>
+<h3 id="search"><a class="header" href="#search">Search</a></h3>
+<p>The sample (<code>modules/notes</code>) stores <code>title_folded = fold(&amp;title)</code> (<code>autoxide_kernel::search::fold</code>:
+lowercase, no diacritics) with every title and filters its <code>q</code> box with
+<code>Note::TITLE_FOLDED.contains_verbatim(&amp;fold(q))</code>: a <code>LIKE '%…%'</code> where <code>%</code>, <code>_</code> and <code>\</code> in <code>q</code> match literally, case and
+diacritics are ignored, and both databases give the same rows (the kernel never lowercases in SQL: SQLite folds only
+ASCII, Postgres follows its locale). Adding such a column to a table with rows needs a migration
+<a href="#data-steps">data step</a> that fills it (example: <code>modules/auth/src/migration/m0012_user_name_search.rs</code>). The scan cannot use an index. That is fine for a small table, so keep it. For a table that can grow large, use full-text search instead (<code>autoxide_kernel::search</code>):
+word search on an indexed key column, ranked, keyset pages, same rows on both databases. Measurements:
+<a href="BENCHMARKS.html#list-full-text-search-searchtextsearch">BENCHMARKS.md</a>.</p>
+<p>Full-text steps:</p>
+<ol>
+<li>
+<p>A <code>search_text</code> column, written in every insert and update with <code>word_key(&amp;format!("{name} {code}"))</code>.</p>
+</li>
+<li>
+<p>Migration: <code>create_text_index(plan, "&lt;table&gt;", "search_text")</code> after the table; <code>drop_text_index</code> in <code>down</code>.</p>
+</li>
+<li>
+<p><code>const SEARCH: TextSearch&lt;Row&gt; = TextSearch::new(Row::SEARCH_TEXT, Row::ID);</code> then
+<code>SEARCH.page(select, q.as_deref(), &amp;page).await</code>.</p>
+</li>
+<li>
+<p>A list the caller sorts by something else (price, date), a count or an export takes the same search as a condition:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let read = tenant.db().read();
+let matching = SEARCH.matches(&amp;read, q.as_deref()).await?;
+let select = read.find::&lt;Row&gt;().filter(Row::ACTIVE.eq(true)).filter(matching);
+select.page_by(Row::PRICE, |row| row.price, Row::ID, &amp;page).await
+<span class="boring">}</span></code></pre>
+<p>The rows are those of <code>page</code>, without its ranking. Pass the condition to <code>Find::filter</code>, alone or in <code>Cond::all()</code>,
+so that a rare word goes through the index; in <code>Cond::any()</code> or negated it still matches the right rows but SQLite
+checks each row. Keep the index of the sort column (<code>tenant_id</code>, column, <code>id</code>): a common word walks that one.</p>
+</li>
+</ol>
+<p>Every typed word must start a word of the row (<code>da lat</code> finds <code>Đà Lạt</code>); results are ranked in tiers then by id, so
+pages stay keyset and <code>count=true</code> works. Searches never cross tenants. Describe these rules on <code>q</code> in OpenAPI.</p>
+<h2 id="translations"><a class="header" href="#translations">Translations</a></h2>
+<p>Every error <code>code</code> and mail template key has a Vietnamese text in <code>locales/vi.json</code>, returned from
+<code>Manifest::translation</code>; the English text stays in the code. <code>Manifest::error_docs</code> links each code to a page
+(<code>examples/external-module/bookmarks/ERRORS.md</code>).</p>
+<h2 id="tests"><a class="header" href="#tests">Tests</a></h2>
+<p><code>TestDatabase::run(async |test| { … })</code> gives each test an empty database: SQLite, or PostgreSQL when
+<code>TEST_DATABASE_URL=postgres://…</code>. <code>TestApp</code> builds the module as the binary does and calls it over REST and MCP:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let app = TestApp::builder(test)
+    .setting("AUTOXIDE_NOTES_SOMETHING", "42")                  // like an environment variable
+    .provide::&lt;dyn Storage&gt;(Arc::new(MemoryStorage::default())) // stand-in for another module
+    .user("ada", 0xada, &amp;["notes.read", "notes.write"])         // token "ada" → these permissions
+    .module(crate::module())
+    .build()
+    .await
+    .unwrap();
+let answer = app.post("/api/v1/notes").token("ada").json(json!({"title": "Hi"})).send().await.unwrap();
+assert_eq!(answer.status_code(), StatusCode::CREATED);   // `autoxide_testkit::http`: no `axum` / `http` needed
+let client = app.mcp("ada").await.unwrap();              // a real MCP client
+<span class="boring">}</span></code></pre>
+<ul>
+<li>Also: <code>app.database()</code>, <code>app.api::&lt;dyn Trait&gt;()</code>, <code>app.module_names()</code>, <code>app.control_plane_tables()</code>.</li>
+<li>Domains: <code>.domain(tenant, host)</code> / <code>.domain_on(tenant, host, org)</code> (<a href="#one-site-per-unit">One site per unit</a>).</li>
+<li>Read-only plan: keep a <code>FakePlans</code>, pass it with <code>.plans(&amp;plans)</code>, then <code>plans.set_read_only(tenant_id, true)</code>. Use a
+tenant declared with <code>.tenant(…)</code>: the platform tenant and <code>always_enabled</code> modules are never restricted by a plan.</li>
+<li>Events and jobs run only when the test asks: <code>app.deliver_events()</code> is one delivery round, <code>app.run_jobs()</code> one round
+of due jobs (schedules queued first), <strong>at most one job per module</strong> (and per database). To finish everything, call
+both until they return 0.</li>
+<li>Personal data: <code>app.personal_data_modules()</code> / <code>app.subject_data_modules()</code> name the modules that registered
+<code>PersonalData</code> / <code>SubjectData</code>. Assert yours is there, also with <code>.module_turned_off(…)</code>.</li>
+<li>Time: each test has its own clock, <code>test.clock()</code> / <code>app.clock()</code> (<code>TestClock</code>). <code>set(at)</code> stops it, <code>advance(d)</code>
+moves it; <code>Timestamp::now()</code> in services, handlers and jobs reads it, and <code>app.run_jobs()</code> runs a job once its
+<code>run_at</code> has passed by it. A schedule of the manifest is queued when the clock enters a new period of its <code>every</code>.
+Set a fixed instant first, so the test never compares against the real time. Other tests in the process are not
+affected. Examples: <code>crates/testkit/tests/integration/module_probes.rs</code>,
+<code>crates/kernel/tests/integration/scheduled_work.rs</code>.</li>
+<li><strong>Statement count</strong> (catch N+1): <code>let (answer, statements) = test.statements(work).await;</code> returns every SQL
+statement <code>work</code> itself ran through a <code>Database</code> opened from <code>test</code> (<code>test.connect()</code> or a <code>TestApp</code> built on it),
+reads and writes; <code>app.statements(work)</code> is the same log. Pin that a list page costs the same with few and with
+many rows (<code>modules/organizations/src/tests/statements.rs</code>).</li>
+<li><strong>Upgrade with data</strong>: <code>TestDatabase::run_upgrade(module, released, seed, check)</code> migrates the module only up to
+<code>released</code> (the migration names a database of your last release records in <code>&lt;module&gt;_migrations</code>, kernel <code>h…</code>
+steps included), runs <code>seed</code> to write rows in that shape, applies the newer migrations and runs <code>check</code>, reverts
+them like <code>autoxide rollback --to</code> (the schema must be exactly the released one again), applies them again and
+runs <code>check</code> once more. Example: <code>modules/organizations/src/tests/upgrade.rs</code>.</li>
+<li>Work that runs later as a person: <code>.publish_users()</code> on the builder, then <code>app.users()</code> demotes (<code>set</code>), removes
+(<code>remove</code>), revokes an API key (<code>revoke</code>) or signs out (<code>sign_in</code> before the request, <code>end_session</code> after), and
+<code>PrincipalSnapshot::recheck</code> must refuse the work (<code>crates/testkit/tests/integration/sessions.rs</code>).</li>
+<li>Fakes: <code>FakeTenantSettings</code>, <code>FakeMailer</code>, <code>FakeAccountVerification</code>; of experimental contracts, behind the test kit’s <code>unstable</code> feature:
+<code>FakeProviderServer</code>, <code>MemoryStorage</code>, <code>MemoryIdempotencyStore</code>; <code>autoxide_notifications::api::testing::FakeNotifier</code>
+and <code>autoxide_address::api::testing::FakeAdministrativeUnits</code> behind each crate’s <code>testing</code> feature
+(dev-dependency only).</li>
+<li>Every module has: REST and MCP give the same result, permissions refused, a concurrency test for anything written
+concurrently (unique values, single-use tokens, counters), a tenant leak test, the table-rule tests. Examples:
+<code>modules/notes/src/tests.rs</code>, <code>examples/external-module/bookmarks/src/tests.rs</code>.</li>
+</ul>
+<h2 id="a-module-in-this-repository"><a class="header" href="#a-module-in-this-repository">A module in this repository</a></h2>
+<p>Foundation modules only (the list in <code>crates/app/src/modules.rs</code> is closed). Register a generated module:</p>
+<ol>
+<li>root <code>Cargo.toml</code>, <code>[workspace.dependencies]</code>:
+<code>autoxide-&lt;name&gt; = { path = "modules/&lt;name&gt;", version = "=&lt;workspace version&gt;" }</code>;</li>
+<li><code>crates/app/Cargo.toml</code>: <code>autoxide-&lt;name&gt;.workspace = true</code>;</li>
+<li><code>crates/app/src/modules.rs</code>, in <code>all()</code>: <code>Box::new(autoxide_&lt;name&gt;::module())</code>, after the modules it requires.</li>
+</ol>
+<p>Dependencies are <code>&lt;library&gt;.workspace = true</code>, with <code>license.workspace = true</code> and <code>[lints] workspace = true</code>. Done
+means <code>./gate.sh --quick</code> green before each commit and the full <code>./gate.sh</code> (both databases) before a release
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.7.0/AGENTS.md"><code>AGENTS.md</code></a>).</p>
+<h2 id="a-module-in-its-own-repository"><a class="header" href="#a-module-in-its-own-repository">A module in its own repository</a></h2>
+<p><code>cargo autoxide new &lt;module&gt;</code> writes a workspace with the module, a server, <code>check.sh</code>, CI, a README and <code>AGENTS.md</code>
+for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.7.0/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
+(when the singular is not the name without its final <code>s</code>), <code>--dir</code>, <code>--db postgres</code> (for <code>.env.example</code>),
+<code>--core-path &lt;checkout&gt;</code> (a local Autoxide instead of the tag; the way to build on a version that has no release yet:
+<a href="GETTING-STARTED.html#3-your-own-module-cargo-autoxide-new">Getting started</a>).</p>
+<ul>
+<li>
+<p><strong>Dependencies</strong>: <code>autoxide</code>, <code>autoxide-kernel</code> and <code>autoxide-testkit</code> from git, <strong>all at the same tag</strong> (two tags
+give two kernels whose types do not match). The core crates are not published on crates.io.</p>
+</li>
+<li>
+<p><strong><code>Cargo.lock</code></strong>: a git dependency does not bring the core’s lock, so <code>cargo autoxide new</code> downloads the <code>Cargo.lock</code> of
+the same tag from GitHub (with <code>curl</code>; <code>--core-path</code> copies the checkout’s) and runs <code>cargo update --workspace</code>
+(needs the network). That keeps the library versions the release was tested with and adds your crates. Commit it.
+When the download fails the command warns and cargo resolves the versions fresh: copy the tag’s <code>Cargo.lock</code> and run
+<code>cargo update --workspace</code> yourself. Without a committed lock <code>--locked</code> checks stop with <code>[cargo-lock]</code>.</p>
+</li>
+<li>
+<p><strong>Copy</strong> the example’s lints, profile, <code>clippy.toml</code> and <code>.cargo/config.toml</code> (bundled SQLite with
+<code>SQLITE_ENABLE_QPSG</code>, without which <code>autoxide doctor</code> warns of about twice the CPU per request; AWS-LC, the TLS crypto
+library, built from its bundled source; <code>RUST_MIN_STACK</code>, without which a longer test overflows its stack).</p>
+</li>
+<li>
+<p><code>[package.metadata.autoxide] module = "&lt;name&gt;"</code> in the module’s <code>Cargo.toml</code> lets <code>#[derive(Record)]</code> check table
+names. Pick a name no official module has; use your own settings prefix.</p>
+</li>
+<li>
+<p><strong>Server</strong> (<code>server/src/main.rs</code>):</p>
+<pre class="playground"><code class="language-rust">fn main() -&gt; std::process::ExitCode {
+    autoxide::Autoxide::new()
+        .name("acme")
+        .version(env!("CARGO_PKG_VERSION"))
+        .module(acme_bookmarks::module)
+        .run()
+}</code></pre>
+<p>Every official module plus yours, which start after the official ones in the order added. <code>AUTOXIDE_MODULES</code>
+chooses which run (<a href="MODULES.html">MODULES.md</a>); <code>acme modules</code> lists them.</p>
+</li>
+<li>
+<p><strong>Run</strong>: <code>acme migrate up</code>, then <code>acme serve</code> (<code>AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL</code> / <code>…_PASSWORD</code> create the first
+administrator, who holds your permissions too). SQLite under <code>./data</code> by default; <code>DATABASE_URL=postgres://…</code> for
+PostgreSQL. <code>acme config</code>, <code>acme doctor</code>, <code>acme openapi</code>, <code>acme mcp-manifest</code> as for the official binary.</p>
+</li>
+<li>
+<p><strong>Build time</strong>: the first <code>./check.sh</code> compiles the core twice (tests and server) — about 10–15 minutes on 4 cores,
+<code>target/</code> about 4 GB; later builds take seconds. Keep <code>target/</code> (CI caches it with <code>Swatinem/rust-cache</code>).</p>
+</li>
+<li>
+<p><strong>Checks</strong>: <code>cargo autoxide check [&lt;dir&gt;]</code> runs the source rules (<a href="#rules-cargo-autoxide-check-runs">which ones</a>)
+and builds each module alone (rule <code>compile-alone</code>); <code>./check.sh</code> runs it with format, lints and tests on SQLite,
+and on PostgreSQL when <code>POSTGRES_URL</code> is set. Install the command from the tag you build on. The generated CI
+installs it and sets <code>REQUIRE_AUTOXIDE_CHECK=1</code>, so a CI run without the rules fails instead of skipping them.</p>
+</li>
+<li>
+<p><strong>Deploying</strong>: <a href="#deploying-a-server-with-your-module">below</a>.</p>
+</li>
+<li>
+<p><strong>Upgrading</strong>: <a href="guides/upgrading-modules.html">Moving your module to a newer Autoxide</a>.</p>
+</li>
+</ul>
+<h3 id="rules-cargo-autoxide-check-runs"><a class="header" href="#rules-cargo-autoxide-check-runs">Rules <code>cargo autoxide check</code> runs</a></h3>
+<p><code>cargo autoxide check</code> and <code>cargo xtask check</code> share one implementation (the <code>autoxide-cli</code> library), so a rule that
+applies to a module has one copy. The rules read the source of the module crate (not the whole core repository), so
+they run in your repository with no checkout of the core.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Runs in <code>cargo autoxide check</code></th><th>What it stops</th></tr>
+</thead>
+<tbody>
+<tr><td><code>module-surface</code>, <code>api-self-contained</code>, <code>module-routes</code>, <code>handler-database</code></td><td>More than <code>pub mod api;</code> and <code>pub fn module()</code> public; <code>api</code> reaching into the crate; a route without OpenAPI; a handler or tool touching the database</td></tr>
+<tr><td><code>module-name</code></td><td>A table prefix (from the crate name or <code>[package.metadata.autoxide] module</code>) different from <code>Manifest::new("…")</code></td></tr>
+<tr><td><code>entity-tenant</code>, <code>tenant-scope</code>, <code>tenant-context</code>, <code>raw-database</code>, <code>raw-sql</code></td><td>A customer table without <code>tenant_id</code>; a query not filtered by tenant; <code>TenantContext::database()</code>; hand-written SQL without <code>// raw-sql: &lt;measured reason&gt;</code> on the line or right above it (migrations excluded)</td></tr>
+<tr><td><code>wrapped-libraries</code>, <code>wrapped-paths</code>, <code>raw-statement</code>, <code>record-registered</code>, <code>migration-legacy</code></td><td><code>sea-orm</code>, <code>sqlx</code>, <code>axum</code>… declared or called past the kernel layer; the removed migration API; a <code>#[derive(Record)]</code> missing from <code>Manifest::records()</code></td></tr>
+<tr><td><code>program-name</code></td><td>A command written as <code>`autoxide …`</code> in a message or translation: write <code>{program} …</code> in an error or <code>locales/vi.json</code> (filled with the program’s name), or build it with <code>autoxide_kernel::program::command("…")</code></td></tr>
+<tr><td><code>dependency</code>, <code>host-tier</code>, <code>private-paths</code>, <code>unstable-feature</code></td><td>A dependency a module must not have; kernel features meant for the test kit or the server; <code>autoxide_kernel::__private</code>; <code>autoxide_kernel::unstable</code> used without the <code>unstable</code> feature</td></tr>
+<tr><td><code>i18n</code>, <code>i18n-field</code>, <code>error-code-prefix</code></td><td>An error <code>code</code> without the module prefix or without its <code>locales/vi.json</code> text</td></tr>
+<tr><td><code>permission-prefix</code>, <code>mcp-principal</code>, <code>permission-first</code>, <code>scoped-check</code></td><td>A permission not named <code>&lt;module&gt;.&lt;action&gt;</code>; a scoped tool that does not pass the principal to the service; a list handler that reads the page parameters before checking the permission; a unit-level permission checked only as “held somewhere”</td></tr>
+<tr><td><code>env-access</code>, <code>lint-allow</code>, <code>metric-labels</code>, <code>address-key</code>, <code>file-length</code></td><td><code>std::env::var</code>; <code>#[allow(…)]</code> of a workspace lint; a metric labelled by tenant or person; a throttle key built from a raw IP address; a <code>.rs</code> file over 1200 lines</td></tr>
+<tr><td><code>compile-alone</code>, <code>cargo-lock</code></td><td>A module that does not build on its own (feature leaks from the test kit or server); a <code>Cargo.lock</code> that does not fit your workspace</td></tr>
+</tbody>
+</table>
+</div>
+<p>Rules that do <strong>not</strong> apply to a module in its own repository:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Rule</th><th>Why it does not apply</th></tr>
+</thead>
+<tbody>
+<tr><td><code>layout</code>, <code>license</code>, <code>lints</code>, <code>test-binary</code>, <code>module-import</code></td><td>Conventions of the core workspace (crate folders, shared license and lints, one test program) or knowledge of the other modules. Your copy of the example already carries the lints; <code>module-import</code> is replaced by the compiler, which refuses the private parts of another module</td></tr>
+<tr><td><code>unwrap</code> / <code>expect</code> / <code>panic!</code> / <code>unsafe</code></td><td>Enforced by the lints, not by a text rule: the example’s <code>[workspace.lints]</code> denies <code>clippy::unwrap_used</code>, <code>expect_used</code>, <code>panic</code> and forbids <code>unsafe</code>, and <code>check.sh</code> runs <code>cargo clippy -- -D warnings</code></td></tr>
+<tr><td>Table ownership, foreign keys, indexes, tenant leaks</td><td>Read from the database, so the test kit checks them (<code>schema_ownership_violations</code>, <code>schema_tenancy_violations</code>, <code>relocation_violations</code>, <code>leak_check</code>): keep those tests</td></tr>
+<tr><td>Route prefix</td><td>Structural: <code>StartContext::routes</code> mounts every route of the module under <code>/api/v1/&lt;module&gt;</code>, so there is no way to register one outside it</td></tr>
+<tr><td><code>testing-feature</code></td><td>Covered by <code>host-tier</code> for a module outside the repository</td></tr>
+<tr><td><code>exhaustive</code>, <code>deprecated-note</code>, <code>stable-*</code>, <code>api-*</code>, <code>mcp-*</code>, <code>arazzo</code>, <code>event-payload</code>, <code>setting-tier</code>, <code>cross-tenant</code></td><td>The compatibility promises, generated catalogs and audit lists of the core’s own API; your module’s contract and versioning are yours</td></tr>
+<tr><td><code>migration-safety</code></td><td>Compares migrations with the list of released migrations of the core (<code>crates/app/migration-releases.json</code>)</td></tr>
+<tr><td><code>doc-language</code>, <code>docs-*</code>, <code>doc-links</code>, <code>conflict-markers</code>, <code>changelog-fragment</code></td><td>Language and documentation policy of the core repository</td></tr>
+<tr><td><code>publish-ready</code>, <code>toolchain</code>, <code>osv-ignores</code>, <code>single-copy</code>, <code>generated-file</code>, <code>rust-free-paths</code>, <code>rust-readers</code>, <code>site-links</code>, <code>deploy-metrics</code></td><td>Release, supply-chain and generated files of the core repository</td></tr>
+</tbody>
+</table>
+</div>
+<h2 id="deploying-a-server-with-your-module"><a class="header" href="#deploying-a-server-with-your-module">Deploying a server with your module</a></h2>
+<p>The server of your repository (<code>server/</code>, binary <code>acme</code>) is the official Autoxide program plus your modules, so it is
+deployed like the official one (<a href="DEPLOY.html">DEPLOY.md</a>, <a href="OPERATIONS.html">OPERATIONS.md</a>) with your binary and image
+name. What differs:</p>
+<ol>
+<li>
+<p><strong>Build</strong> (needs a C compiler; SQLite is bundled): <code>cargo build --release --locked -p acme-server</code> makes
+<code>target/release/acme</code>. <code>--locked</code> needs the <code>Cargo.lock</code> you committed. Keep <code>.cargo/config.toml</code> (SQLite
+<code>QPSG</code>, <code>acme doctor</code> warns without it; AWS-LC from its bundled source). <code>[profile.release]</code> of the example turns on <code>overflow-checks</code>, which the
+core’s own binary also uses: an <code>i64</code> overflow becomes a logged panic instead of wrong data.</p>
+</li>
+<li>
+<p><strong>Image</strong>: <code>cargo autoxide new</code> writes a <code>Dockerfile</code> and <code>.dockerignore</code>. <code>docker build -t acme .</code> builds the
+binary in the pinned Rust image and copies it to a distroless image that runs as user <code>10001</code> with no shell;
+data lives in the volume <code>/var/lib/acme/data</code>. It is the Dockerfile of the core without the build cache layer and
+the licence report; keep the <code>rust-toolchain.toml</code> version and the <code>FROM rust:</code> tag the same.</p>
+<pre><code class="language-bash">docker build -t acme .
+docker run --rm -v acme-data:/var/lib/acme/data acme migrate up
+docker run -d --name acme --restart unless-stopped --env-file acme.env \
+  -v acme-data:/var/lib/acme/data -p 127.0.0.1:8080:8080 acme
+</code></pre>
+</li>
+<li>
+<p><strong>Settings</strong> are the environment variables of the core, listed by <code>acme config</code> (<code>acme config --env-example</code>
+writes them with their defaults), plus the ones your modules declare. Set at least <code>DATABASE_URL</code>
+(<code>postgres://…</code> for PostgreSQL; the default is the SQLite file <code>data/autoxide.sqlite</code>),
+<code>AUTOXIDE_HTTP_PUBLIC_URL</code>, <code>AUTOXIDE_SECRET_KEY</code> and <code>AUTOXIDE_AUTH_TOKEN_SECRET</code>
+(<a href="DEPLOY.html#secrets">Secrets</a>: keep them out of git; <code>&lt;NAME&gt;_FILE</code> reads one from a file). The image already sets
+<code>AUTOXIDE_HTTP_ADDRESS=0.0.0.0:8080</code> and <code>AUTOXIDE_LOG_FORMAT=json</code>. <code>acme doctor</code> says what is wrong.</p>
+</li>
+<li>
+<p><strong>Migrations</strong>: the tables of your module migrate with the ones of the core, by the same command. <code>acme serve</code> does
+not migrate on its own (error <code>kernel.migrations_pending</code>): run <code>acme migrate up</code> before it, once per
+deployment; on a single server <code>AUTOXIDE_MIGRATE_ON_START=true</code> does it at start, and
+<code>AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL</code> / <code>…_PASSWORD</code> create the first administrator. To move to a new tag of the core,
+change the three <code>autoxide*</code> lines of <code>Cargo.toml</code>, rebuild the image, and run <code>acme upgrade</code> (it backs up, migrates
+and checks) with the new binary before the new servers start
+(<a href="guides/upgrading-modules.html">Upgrading</a>).</p>
+</li>
+<li>
+<p><strong>Everything else</strong> is the same as for the official binary: reverse proxy and TLS (DEPLOY.md A.4), backups
+(<code>acme backup</code>, <code>acme restore</code>), health (<code>acme healthcheck</code>, <code>/health/ready</code>), metrics and tenants. Read <code>acme</code>
+where those pages say <code>autoxide</code>, and <code>/var/lib/acme</code> for <code>/var/lib/autoxide</code>; the program’s own messages (errors,
+<code>doctor</code> hints, CLI output) already name <code>acme</code>.</p>
+</li>
+</ol>
+<h2 id="stability-of-the-module-contract"><a class="header" href="#stability-of-the-module-contract">Stability of the module contract</a></h2>
+<p>A module builds on the <strong>module contract</strong>: the part of <code>autoxide-kernel</code> and <code>autoxide-testkit</code> listed in
+<a href="COMPATIBILITY.html#rust-api-for-modules">COMPATIBILITY.md</a>, <code>autoxide::Autoxide</code>, <code>autoxide_files::api</code> for a
+module that reads uploaded files, attaches files to its records or shows public files, and <code>autoxide_notifications::api</code>
+for one that notifies people (depend on <code>autoxide-files</code>, <code>autoxide-notifications</code> from git at the same tag; their own code
+turns on the kernel feature <code>unstable</code> for the whole build, yours still does not need it and must not use it). Other public kernel items and the Rust <code>api</code> of other modules are not part of it. The policy (breaks while <code>0.x</code>, SemVer from <code>1.x</code>, <code>#[non_exhaustive]</code>
+types, deprecation) is in <a href="COMPATIBILITY.html">COMPATIBILITY.md</a>.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Libraries</th><th>A module…</th></tr>
+</thead>
+<tbody>
+<tr><td>Vocabulary: <code>serde</code>, <code>serde_json</code> 1, <code>uuid</code> 1 (v7), <code>tokio</code> 1, <code>tracing</code> 0.1, <code>futures-core</code>, <code>bytes</code> 1</td><td>declares them, at the core’s major versions</td></tr>
+<tr><td>Behind a kernel layer: <code>sea-orm</code>, <code>sea-query</code>, <code>sqlx</code> → <code>autoxide_kernel::db</code>, <code>migration</code>; <code>axum</code>, <code>axum-core</code>, <code>http</code>, <code>matchit</code>, <code>tower</code>, <code>utoipa</code>, <code>utoipa-axum</code>, <code>validator</code> → <code>autoxide_kernel::http</code>; <code>jiff</code> → <code>autoxide_kernel::time</code>; <code>async-trait</code> → <code>autoxide_kernel::async_trait</code></td><td>does <strong>not</strong> declare them (rule <code>wrapped-libraries</code>; list in <code>crates/cli/wrapped-libraries.txt</code>); <code>tower</code> only in <code>[dev-dependencies]</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>Any other library (<code>reqwest</code>, <code>image</code>…) is the module’s own; keep its types out of <code>api</code>. A new major of a wrapped
+library changes the kernel, not your module.</p>
+<h3 id="experimental-parts-of-the-sample"><a class="header" href="#experimental-parts-of-the-sample">Experimental parts of the sample</a></h3>
+<p><code>modules/notes</code> code sticks to the stable contract except for these advanced features, which it shows on purpose. They
+come from <code>autoxide_kernel::unstable::…</code>, so the crate turns on the kernel feature <code>unstable</code>; each may change in a minor
+release. A module without them needs no <code>unstable</code> feature in <code>[dependencies]</code>.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Feature</th><th>Unstable items</th><th>Where in <code>notes</code></th></tr>
+</thead>
+<tbody>
+<tr><td><a href="#offline-sync">Offline sync</a></td><td><code>unstable::sync</code> (<code>SyncResource</code>, <code>SyncLog</code>, <code>SyncChange</code>, <code>ChangesQuery</code>, <code>create_table</code>, <code>drop_table</code>), <code>Manifest::unstable(…).sync_resources</code></td><td><code>service.rs</code>, <code>http.rs</code>, <code>lib.rs</code>, <code>migration/m0001_create_note.rs</code></td></tr>
+<tr><td>Sharing a record with people and groups</td><td><code>unstable::access</code> (<code>Shares</code>, <code>ShareTarget</code>, <code>ShareKind</code>, <code>ShareRelation</code>)</td><td><code>permissions.rs</code>, <code>service.rs</code></td></tr>
+<tr><td><a href="#plans-features-and-limits">Plans: limits</a></td><td><code>unstable::entitlement</code> (<code>Limit</code>, <code>EntitlementsHandle</code>, <code>UsageCounter</code>)</td><td><code>service.rs</code></td></tr>
+<tr><td>Feature flags</td><td><code>unstable::flags</code> (<code>Flag</code>, <code>FeatureFlags</code>)</td><td><code>service.rs</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>Its tests reach further into the experimental tier than a module’s tests need to: <code>unstable::tenancy::DEFAULT_TENANT</code>,
+<code>unstable::db::SqlQueries</code> (reading tables directly), <code>unstable::migration::Migrator</code>, <code>unstable::http::lint</code>,
+<code>unstable::access::{StepUp, PermissionCatalog}</code>, and the test kit’s <code>unstable</code> feature (<code>MemoryIdempotencyStore</code>). The
+module in <code>examples/external-module/bookmarks</code> tests with the stable contract only.</p>
+<h2 id="what-every-module-covers"><a class="header" href="#what-every-module-covers">What every module covers</a></h2>
+<p>A module is finished when it covers each row, or its docs say why it does not need one.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Area</th><th>Covered when</th><th>Extension point</th></tr>
+</thead>
+<tbody>
+<tr><td>MCP</td><td>What REST can do has a tool with the same permission and service</td><td><a href="#mcp-tools">MCP tools</a></td></tr>
+<tr><td>AI</td><td>Each field a user fills in is marked: scanned by AI, by keywords only, or not scanned and why (personal data, secrets)</td><td>none yet: keep the list in the module docs</td></tr>
+<tr><td>Notifications</td><td>Important automatic changes, and work waiting for someone, reach the people allowed to act</td><td>the <code>notifications</code> module</td></tr>
+<tr><td>Files</td><td>Main records can be imported from a file and exported again, within the caller’s permissions</td><td><a href="guides/bulk-import.html">bulk import</a>, <a href="guides/bulk-export.html">bulk export</a></td></tr>
+<tr><td>Global search</td><td>Records people look for are found, within the caller’s permissions</td><td><a href="#global-search"><code>FinderSource</code></a></td></tr>
+<tr><td>Overview</td><td>A few key figures, limited to the caller’s permissions and units</td><td><a href="#overview-figures"><code>FigureSource</code></a></td></tr>
+</tbody>
+</table>
+</div>
+<p>The core calls no AI provider: a module outside this repository does the scanning. Covering AI is part of building a
+module; turning it on is each tenant’s choice. While it is off, everything else in the module works. Once a tenant turns
+it on with its own provider account, it works at once, existing records included, with no further development. Test both
+states, and a provider failure, which must not break the main operation.</p>
+<h2 id="checklist"><a class="header" href="#checklist">Checklist</a></h2>
+<ul>
+<li><input disabled="" type="checkbox"> <a href="#what-every-module-covers">Six areas</a> covered, or the reason written down</li>
+<li><input disabled="" type="checkbox"> Only <code>pub mod api</code> and <code>pub fn module</code>; registered once</li>
+<li><input disabled="" type="checkbox"> Tables <code>&lt;module&gt;_…</code>, UUIDv7 ids, <code>tenant_id</code> first in every key and index, indexes for lists and lookups,
+migrations with <code>down</code>; event and job tables from <code>helper_tables</code></li>
+<li><input disabled="" type="checkbox"> Every handler and tool requires a declared permission; units: <code>ScopedPermission</code>, <code>principal.scope</code>,
+<code>require_write_at</code> in the transaction</li>
+<li><input disabled="" type="checkbox"> Logic only in the service; each write records its event in the same transaction</li>
+<li><input disabled="" type="checkbox"> Every route documented (summary, permission, every response); MCP tools for what agents should do</li>
+<li><input disabled="" type="checkbox"> Error codes prefixed and translated</li>
+<li><input disabled="" type="checkbox"> Personal data exported, deleted on <code>USER_DELETED</code>, also when dormant; data about people without an account through
+<code>SubjectData</code></li>
+<li><input disabled="" type="checkbox"> Money as integer minor units + currency; balances with <code>adjust</code>, locks in id order</li>
+<li><input disabled="" type="checkbox"> Limits reserved before the write, confirmed or released after</li>
+<li><input disabled="" type="checkbox"> Input size and per-request cost bounded (<a href="#input-size-and-cost">Input size and cost</a>)</li>
+<li><input disabled="" type="checkbox"> Every tenant-level table in <code>Manifest::relocation</code> (<a href="#splitting-and-merging-tenants">Splitting and merging tenants</a>)</li>
+<li><input disabled="" type="checkbox"> Tests on both databases: concurrency, tenant leak, branch leak, table rules, split and merge</li>
+<li><input disabled="" type="checkbox"> Generated files current (<code>cargo xtask regen</code>) and checks green</li>
+</ul>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+                            <a rel="prev" href="../docs/MODULE_ECOSYSTEM.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                            </a>
+
+                            <a rel="next prefetch" href="../docs/NOTIFICATIONS.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                            </a>
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+                    <a rel="prev" href="../docs/MODULE_ECOSYSTEM.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                    </a>
+
+                    <a rel="next prefetch" href="../docs/NOTIFICATIONS.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                    </a>
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="../elasticlunr-ef4e11c1.min.js"></script>
+        <script src="../mark-09e88c2c.min.js"></script>
+        <script src="../searcher-09f2665d.js"></script>
+
+        <script src="../clipboard-1626706a.min.js"></script>
+        <script src="../highlight-abc7f01d.js"></script>
+        <script src="../book-609e4cb8.js"></script>
+
+        <!-- Custom JS scripts -->
+        <script src="../version-switcher-aa4af6ac.js"></script>
+
+
+
+    </div>
+    </body>
+</html>

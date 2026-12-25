@@ -86,28 +86,29 @@
 <a href=#86 id=86 data-nosnippet>86</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>register_live_trace_tables(
 <a href=#87 id=87 data-nosnippet>87</a>    database: <span class="kw-2">&amp;</span><span class="kw">crate</span>::database::Database,
 <a href=#88 id=88 data-nosnippet>88</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), String&gt; {
-<a href=#89 id=89 data-nosnippet>89</a>    <span class="kw">let </span>connection = database.read();
-<a href=#90 id=90 data-nosnippet>90</a>    <span class="kw">let </span>backend = connection.get_database_backend();
-<a href=#91 id=91 data-nosnippet>91</a>    <span class="kw">let </span>sql = <span class="kw">match </span>backend {
-<a href=#92 id=92 data-nosnippet>92</a>        DbBackend::Sqlite =&gt; {
-<a href=#93 id=93 data-nosnippet>93</a>            <span class="string">"SELECT m.name AS name FROM sqlite_master m JOIN pragma_table_info(m.name) p \
-<a href=#94 id=94 data-nosnippet>94</a>             WHERE m.type = 'table' AND p.name = 'traceparent'"
-<a href=#95 id=95 data-nosnippet>95</a>        </span>}
-<a href=#96 id=96 data-nosnippet>96</a>        DbBackend::Postgres =&gt; {
-<a href=#97 id=97 data-nosnippet>97</a>            <span class="string">"SELECT table_name::text AS name FROM information_schema.columns \
-<a href=#98 id=98 data-nosnippet>98</a>             WHERE table_schema = current_schema() AND column_name = 'traceparent'"
-<a href=#99 id=99 data-nosnippet>99</a>        </span>}
-<a href=#100 id=100 data-nosnippet>100</a>        other =&gt; <span class="kw">return </span><span class="prelude-val">Err</span>(<span class="macro">format!</span>(<span class="string">"unsupported database {other:?}"</span>)),
-<a href=#101 id=101 data-nosnippet>101</a>    };
-<a href=#102 id=102 data-nosnippet>102</a>    <span class="kw">let </span>rows = connection
-<a href=#103 id=103 data-nosnippet>103</a>        .query_all_raw(<span class="kw">crate</span>::database::statement(backend, sql, Vec::&lt;Value&gt;::new()))
-<a href=#104 id=104 data-nosnippet>104</a>        .<span class="kw">await
-<a href=#105 id=105 data-nosnippet>105</a>        </span>.map_err(|error| error.to_string())<span class="question-mark">?</span>;
-<a href=#106 id=106 data-nosnippet>106</a>    <span class="kw">let </span><span class="kw-2">mut </span>tables = Vec::new();
-<a href=#107 id=107 data-nosnippet>107</a>    <span class="kw">for </span>row <span class="kw">in </span><span class="kw-2">&amp;</span>rows {
-<a href=#108 id=108 data-nosnippet>108</a>        tables.push(row.try_get::&lt;String&gt;(<span class="string">""</span>, <span class="string">"name"</span>).map_err(|error| error.to_string())<span class="question-mark">?</span>);
-<a href=#109 id=109 data-nosnippet>109</a>    }
-<a href=#110 id=110 data-nosnippet>110</a>    register_trace_tables(tables);
-<a href=#111 id=111 data-nosnippet>111</a>    <span class="prelude-val">Ok</span>(())
-<a href=#112 id=112 data-nosnippet>112</a>}
+<a href=#89 id=89 data-nosnippet>89</a>    <span class="comment">// Database chính, không pool đọc: bản sao đọc trễ chưa có cột vừa thêm, mà sổ chỉ đọc một lần.
+<a href=#90 id=90 data-nosnippet>90</a>    </span><span class="kw">let </span>connection = database.fresh_connection();
+<a href=#91 id=91 data-nosnippet>91</a>    <span class="kw">let </span>backend = connection.get_database_backend();
+<a href=#92 id=92 data-nosnippet>92</a>    <span class="kw">let </span>sql = <span class="kw">match </span>backend {
+<a href=#93 id=93 data-nosnippet>93</a>        DbBackend::Sqlite =&gt; {
+<a href=#94 id=94 data-nosnippet>94</a>            <span class="string">"SELECT m.name AS name FROM sqlite_master m JOIN pragma_table_info(m.name) p \
+<a href=#95 id=95 data-nosnippet>95</a>             WHERE m.type = 'table' AND p.name = 'traceparent'"
+<a href=#96 id=96 data-nosnippet>96</a>        </span>}
+<a href=#97 id=97 data-nosnippet>97</a>        DbBackend::Postgres =&gt; {
+<a href=#98 id=98 data-nosnippet>98</a>            <span class="string">"SELECT table_name::text AS name FROM information_schema.columns \
+<a href=#99 id=99 data-nosnippet>99</a>             WHERE table_schema = current_schema() AND column_name = 'traceparent'"
+<a href=#100 id=100 data-nosnippet>100</a>        </span>}
+<a href=#101 id=101 data-nosnippet>101</a>        other =&gt; <span class="kw">return </span><span class="prelude-val">Err</span>(<span class="macro">format!</span>(<span class="string">"unsupported database {other:?}"</span>)),
+<a href=#102 id=102 data-nosnippet>102</a>    };
+<a href=#103 id=103 data-nosnippet>103</a>    <span class="kw">let </span>rows = connection
+<a href=#104 id=104 data-nosnippet>104</a>        .query_all_raw(<span class="kw">crate</span>::database::statement(backend, sql, Vec::&lt;Value&gt;::new()))
+<a href=#105 id=105 data-nosnippet>105</a>        .<span class="kw">await
+<a href=#106 id=106 data-nosnippet>106</a>        </span>.map_err(|error| error.to_string())<span class="question-mark">?</span>;
+<a href=#107 id=107 data-nosnippet>107</a>    <span class="kw">let </span><span class="kw-2">mut </span>tables = Vec::new();
+<a href=#108 id=108 data-nosnippet>108</a>    <span class="kw">for </span>row <span class="kw">in </span><span class="kw-2">&amp;</span>rows {
+<a href=#109 id=109 data-nosnippet>109</a>        tables.push(row.try_get::&lt;String&gt;(<span class="string">""</span>, <span class="string">"name"</span>).map_err(|error| error.to_string())<span class="question-mark">?</span>);
+<a href=#110 id=110 data-nosnippet>110</a>    }
+<a href=#111 id=111 data-nosnippet>111</a>    register_trace_tables(tables);
+<a href=#112 id=112 data-nosnippet>112</a>    <span class="prelude-val">Ok</span>(())
+<a href=#113 id=113 data-nosnippet>113</a>}
 </code></pre></div></section></main></body></html>

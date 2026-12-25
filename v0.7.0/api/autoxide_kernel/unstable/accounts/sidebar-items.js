@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["ACCESS_REVOKED","API_KEY_REVOKED","OAUTH_REVOKED"],"fn":["revoked_credential","revoked_user"]};

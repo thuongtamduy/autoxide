@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Mail: delivery, bounces, suppression and test mails - Autoxide documentation v0.6.0</title>
+        <title>Mail: delivery, bounces, suppression and test mails - Autoxide documentation v0.7.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-22a5d30b.js";
+            window.path_to_searchindex_js = "../../searchindex-7376749f.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../../toc-22e60d72.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.6.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.7.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -198,7 +198,10 @@ tenant and the mail (see <strong>Provider feedback</strong>).</li>
 <li><strong>A tenant’s own SMTP server:</strong> settings <code>mail.connection.smtp.url</code> and <code>mail.connection.smtp.from</code>, set together.
 With the URL and no sender, the tenant’s mail fails at once (<code>failure</code> <code>mail.sender_missing</code> in the mail log; the
 connection test says so): the server’s own sender is never used through a tenant’s server (it would fail SPF / DMARC
-and impersonate the operator’s domain). The tenant’s sender is also its envelope sender.</li>
+and impersonate the operator’s domain). The tenant’s sender is also its envelope sender. When that server keeps
+failing (a mail on its 10th attempt or later with no mail of the tenant sent in the last 15 minutes, or no sender set),
+the event <code>mail.smtp_failing</code> (<code>reason</code>, <code>error</code>) is recorded, at most once a day per reason; <code>notifications</code> tells the
+people who hold <code>kernel.settings.manage</code>, never by email.</li>
 <li><strong>Test mail</strong> (<code>POST /api/v1/mail/test</code>, <code>mail.test</code>): checks queue + SMTP + mailbox (<code>POST /api/v1/kernel/settings/{name}/test</code> only opens the connection). Fixed subject and text, so it cannot send your own
 content. 10 per hour per tenant (<code>429 mail.test_throttled</code>). Not arriving? See the setting’s last SMTP error, the
 <code>mail.send</code> jobs (<code>GET /api/v1/kernel/jobs</code>), and the suppression list.</li>
@@ -211,7 +214,8 @@ mail); tenant settings <code>mail.rate.per_minute</code> / <code>mail.rate.per_h
 newsletter to someone who unsubscribed while it waited. Not wanted: never sent, status <code>withdrawn</code>, no event. While that
 module is not running, the mail is held without using up attempts, for up to 30 days (then <code>failed</code>, <code>failure</code>
 <code>mail.sender_module_absent</code>);
-a module that fails to answer uses up an attempt, like any temporary error. Metric: <code>mail_withdrawn_total</code>.</li>
+a module that fails to answer uses up an attempt, like any temporary error. Metric: <code>mail_withdrawn_total</code>. Mail sent to
+an account (<code>Mail::to_user</code>) that was deleted while it waited is not sent either.</li>
 <li><strong>Account mail has its own budget:</strong> mail a module marks <code>MailPriority::Account</code> (email verification, password reset,
 sign-in link) counts against <code>AUTOXIDE_MAIL_ACCOUNT_PER_MINUTE</code> / <code>_PER_HOUR</code> instead, so a big batch of other mail
 does not hold it back past the expiry of its link. Within each budget the queue is FIFO.</li>
@@ -230,7 +234,9 @@ the address itself is not stored. Kept <code>AUTOXIDE_MAIL_MESSAGE_RETENTION_DAY
 <li>the receiving server refused the address <code>AUTOXIDE_MAIL_HARD_BOUNCE_LIMIT</code> times, ≥ 24 h apart (enhanced status
 5.1.1, 5.1.2, 5.1.3, 5.1.6, 5.1.10 only; full mailbox or sender errors never count) → <code>"bounces"</code>;</li>
 <li>a provider reported a spam complaint → <code>"complaint"</code>, at once;</li>
-<li>an administrator suppressed it → <code>"manual"</code>.</li>
+<li>an administrator suppressed it → <code>"manual"</code>.
+A complaint or a manual suppression of an address suppressed for <code>"bounces"</code> replaces the reason (and records the event
+again): it is a refusal to receive mail, kept until released or deleted, also when the account is deleted.</li>
 </ul>
 </li>
 <li>Sending to a suppressed address answers as usual (no leak of which addresses are suppressed); the mail is dropped
@@ -256,7 +262,7 @@ plain <code>smtp://user:password@…</code> and <code>?tls=opportunistic</code> 
 <code>List-Id</code> and <code>Auto-Submitted</code> are allowed. The core sends only security and transaction mail; <code>notifications</code> adds
 these headers to email of kinds people may turn off (<a href="../NOTIFICATIONS.html#turning-email-off-from-the-mail">NOTIFICATIONS.md</a>).</li>
 <li>Permissions: <code>mail.bounces.read</code> (list, stats), <code>mail.bounces.manage</code> (suppress, release, delete). MCP tools:
-<code>mail.*</code> in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.6.0/docs/mcp-tools.json"><code>mcp-tools.json</code></a>.</li>
+<code>mail.*</code> in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.7.0/docs/mcp-tools.json"><code>mcp-tools.json</code></a>.</li>
 </ul>
 <h2 id="example"><a class="header" href="#example">Example</a></h2>
 <!-- example: sign-in -->

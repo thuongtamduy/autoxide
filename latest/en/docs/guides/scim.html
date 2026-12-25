@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Syncing staff from your identity provider (SCIM 2.0) - Autoxide documentation v0.6.0</title>
+        <title>Syncing staff from your identity provider (SCIM 2.0) - Autoxide documentation v0.7.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-22a5d30b.js";
+            window.path_to_searchindex_js = "../../searchindex-7376749f.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../../toc-22e60d72.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.6.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.7.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -218,6 +218,8 @@ manage: changing or disabling the creator through SCIM revokes the token (sync s
 <li><code>GET /api/v1/auth/scim/tokens</code> shows <code>creator_status</code>: <code>disabled</code>, <code>deleted</code>, <code>missing_permission</code> ⇒ rotate now;
 rotate also when the creator was demoted (still <code>active</code>). Rotate: create new, switch the provider,
 <code>DELETE /api/v1/auth/scim/tokens/{id}</code> the old one.</li>
+<li>Before a token expires, the event <code>auth.scim_token_expiring</code> is recorded once: 14 days ahead, or halfway through the
+life of a token that lives less than 28 days.</li>
 <li>Ending a person’s sessions (<code>DELETE /api/v1/auth/users/{id}/sessions</code>) keeps the SCIM tokens they created, like
 their API keys; disabling or deleting the account, or a password reset, revokes them.</li>
 </ul>
@@ -270,7 +272,8 @@ with a default role.</li>
 <li>Find the group: <code>GET /api/v1/auth/scim/groups</code> (unmapped groups also appear in the work inbox,
 <code>auth.scim_unmapped_groups</code>).</li>
 <li><code>POST /api/v1/auth/scim/group-mappings</code> <code>{"group_id", "org_id", "role_id"}</code> (<code>org_id</code> = tenant id for the root).
-You must be able to give that role there. The answer splits current members into <code>granted_user_ids</code>, <code>failed</code>
+You must be able to give that role there, and the unit must be active (<code>403 org_frozen</code>; if it is deactivated later,
+syncing gives no new roles there and keeps those already given). The answer splits current members into <code>granted_user_ids</code>, <code>failed</code>
 (with a code, e.g. staff limit; retried on the next sync) and <code>waiting_user_ids</code> (need approval).</li>
 <li>Afterwards, joining / leaving the group gives / takes the role at once — if the token’s creator can give it, else
 <code>403</code> and nothing is written. Roles given by hand are never removed by SCIM; a role two groups give stays while

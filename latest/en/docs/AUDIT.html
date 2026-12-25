@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Audit log - Autoxide documentation v0.6.0</title>
+        <title>Audit log - Autoxide documentation v0.7.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-22a5d30b.js";
+            window.path_to_searchindex_js = "../searchindex-7376749f.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-22e60d72.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.6.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.7.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -203,6 +203,9 @@ emits about its own changes, so a new module is audited without changing <code>a
 <code>app</code>, <code>scim</code>, <code>system</code>, <code>public</code>), <code>subject</code> (<code>auth.user:&lt;id&gt;</code>), <code>action</code> (event name), <code>module</code>, <code>from</code> (included)
 / <code>to</code> (excluded). A nonsensical value answers <code>422 validation_failed</code> listing every problem, never an empty list.
 <code>include=actor</code> (tool <code>include_actor</code>) adds who made each change.</li>
+<li><code>details.access</code> tells how the actor came in, when not plainly: <code>kind</code> and <code>id</code> of a delegation, support grant, automation
+run or OAuth grant, and <code>via: "mcp"</code> when the call went through the MCP endpoint. <code>actor_kind</code> tells the credential, so an
+agent using a person’s own session is <code>user</code> with <code>via: "mcp"</code>.</li>
 <li>Export: oldest first, same filters, reach and masking as the list; CSV cells that a spreadsheet would read as a
 formula (<code>=</code>, <code>+</code>, <code>-</code>, <code>@</code>) get a <code>'</code> prefix. At most 20000 entries and 32 MB of before / after / details, else
 <code>422 audit.export_too_large</code>: split the period.</li>
@@ -217,6 +220,10 @@ made.</li>
 sees no entry (entries hold data of every record).</li>
 <li>Before / after of an event carrying personal data is <code>null</code> unless you also hold that module’s unmasked-personal-data
 permission <strong>at the entry’s unit</strong>.</li>
+<li>An event that no running module declares (its module was turned off or removed) shows its name, who, when and which
+record, but no before / after / details, to anyone and in every export: nothing says any more whether it carries
+personal data. The content is still stored; turn the module on again to see it. Only a person’s own data export still
+holds the changes to their account.</li>
 </ul>
 <h2 id="tamper-evidence"><a class="header" href="#tamper-evidence">Tamper evidence</a></h2>
 <p>Entries of a tenant form a <strong>hash chain</strong>: each carries an HMAC-SHA256 of its content and of the previous entry, under
@@ -231,9 +238,14 @@ minutes outside the database, so even a rebuilt chain is detected (setup:
 returns the latest result: <code>intact</code> with the entry count, <code>broken</code> with the first bad entry and why, or <code>unchecked</code>;
 <code>removed_before</code> after a purge; <code>pending</code> while a check waits or runs. The stored result is signed with the tenant’s
 chain key: changed in the database, it reads as <code>broken</code>. Not through an API key for selected records.</li>
+<li>Job <code>audit.scheduled_check</code>: each tenant once a week on its own, at night (01:00 to 05:00 Vietnam time, a seventh of
+the tenants per night), also while the tenant is read-only. A tenant checked by hand a few days before is skipped.</li>
 <li><code>autoxide doctor</code>: every tenant and the latest checkpoint.</li>
 <li>Task <code>audit.verify_anchors</code>: every tenant against every checkpoint.</li>
 </ul>
+<p>A check that finds the chain broken, by schedule or by hand, records the event <strong><code>audit.chain_broken</code></strong>
+(<code>broken_sequence</code>, <code>checked_at</code>): subscribe to it, or send it to a webhook, to be told. Later checks of the same damage
+do not repeat it; an earlier entry breaking too, or a break after the chain was intact again, does.</p>
 <p><strong>Rotate the chain key</strong> of every tenant: stop every server writing to the database, then
 <code>autoxide task audit.rotate_chain_key confirm=true</code>. It first checks every chain and the latest checkpoint (any
 mismatch → changes nothing); then per tenant retires the key, re-signs with the new key the proofs kept for deleted

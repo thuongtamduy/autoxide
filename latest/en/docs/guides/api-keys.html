@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>API keys for programs and AI agents - Autoxide documentation v0.6.0</title>
+        <title>API keys for programs and AI agents - Autoxide documentation v0.7.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-22a5d30b.js";
+            window.path_to_searchindex_js = "../../searchindex-7376749f.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../../toc-22e60d72.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.6.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.7.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -202,6 +202,8 @@ turns a limit off) and restart; leave the defaults on a server other people use.
 <h2 id="service-accounts"><a class="header" href="#service-accounts">Service accounts</a></h2>
 <p>Use one when a program must keep working whoever leaves the team: the key belongs to the service account, not to a
 person.</p>
+<p>Before a service account’s key expires, the event <code>auth.api_key_expiring</code> is recorded once: 14 days ahead, or halfway
+through the life of a key that lives less than 28 days. Replace the key before <code>expires_at</code>. Keys of people get no such event.</p>
 <ul>
 <li>A service account is not a person: no email, password or sign-in; it acts only through its keys, recorded in the
 audit log as <code>actor_kind</code> <code>service</code>. At most 50 per tenant (a tenant merged from two may hold more, but cannot create

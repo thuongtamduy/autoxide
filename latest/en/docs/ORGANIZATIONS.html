@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Organization units - Autoxide documentation v0.6.0</title>
+        <title>Organization units - Autoxide documentation v0.7.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-22a5d30b.js";
+            window.path_to_searchindex_js = "../searchindex-7376749f.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-22e60d72.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.6.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.7.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -193,7 +193,9 @@ branch, or only what the caller made (<a href="ACCESS.html"><code>ACCESS.md</cod
 <tr><td>List / one unit / its parents</td><td><code>GET /units</code>, <code>GET /units/{id}</code>, <code>GET /units/{id}/ancestors</code></td><td><code>organizations.units.read</code></td></tr>
 <tr><td>Create, rename, recode, retype</td><td><code>POST /units</code>, <code>PATCH /units/{id}</code> (<code>If-Match</code>)</td><td><code>organizations.units.write</code> (at the parent to create)</td></tr>
 <tr><td>Move with its branch</td><td><code>POST /units/{id}/move</code></td><td><code>organizations.units.write</code> at the unit and the new parent</td></tr>
-<tr><td>Approve, suspend, archive, reactivate</td><td><code>POST /units/{id}/status</code></td><td><code>organizations.units.manage</code></td></tr>
+<tr><td>Approve, reject, suspend, archive, reactivate</td><td><code>POST /units/{id}/status</code></td><td><code>organizations.units.manage</code></td></tr>
+<tr><td>Find by name or code</td><td><code>GET /api/v1/kernel/find?q=…</code> (kind <code>organizations.unit</code>)</td><td><code>organizations.units.read</code></td></tr>
+<tr><td>CSV file of the units</td><td>exporter <code>organizations.units</code> (<a href="guides/bulk-export.html">bulk export</a>)</td><td><code>organizations.units.read</code></td></tr>
 </tbody>
 </table>
 </div>
@@ -204,8 +206,10 @@ branch, or only what the caller made (<a href="ACCESS.html"><code>ACCESS.md</cod
 answers <code>403 org_out_of_scope</code>.</li>
 <li><strong>Parents</strong> (<code>ancestors</code>): id, name and type of every unit above, nearest first, even those you cannot read
 (enough for a breadcrumb); details only for units you can read.</li>
-<li><strong>Moving</strong> never widens your own access (<code>403 organizations.move_widens_access</code>), and needs the permission that
+<li><strong>Moving</strong> never widens your own access (<code>403 organizations.move_widens_access</code>; with an API key or app, what counts is
+everything its owner may do), and needs the permission that
 guards a setting whose inherited value the move changes.</li>
+<li><strong>Find and CSV</strong> give exactly the units the list gives you: those in your read scope.</li>
 <li><strong>Depth:</strong> at most <code>AUTOXIDE_ORGANIZATIONS_MAX_DEPTH</code> levels below the root (default 8, 2 to 32).</li>
 <li><strong>Address</strong> (optional): <code>address</code> <code>{country, province_code, commune_code, line}</code> on create / update is checked against
 the official administrative units (<a href="ADDRESS.html"><code>ADDRESS.md</code></a>); the unit keeps the codes, the names at the time and
@@ -213,11 +217,12 @@ the line. Errors come with the other fields (<code>address.commune_code</code>�
 without the <code>address</code> module refuses an address (<code>422 organizations.address_unsupported</code>).</li>
 </ul>
 <h2 id="life-cycle"><a class="header" href="#life-cycle">Life cycle</a></h2>
-<p><code>pending</code> → <code>active</code> ↔ <code>suspended</code>; <code>active</code> or <code>suspended</code> → <code>archived</code> → <code>active</code>. Anything else is
+<p><code>pending</code> → <code>active</code> ↔ <code>suspended</code>; <code>pending</code>, <code>active</code> or <code>suspended</code> → <code>archived</code> → <code>active</code>. Anything else is
 <code>409 organizations.invalid_transition</code>; the root never changes (<code>409 org_root_immutable</code>).</p>
 <ul>
 <li>A unit created by someone without <code>organizations.units.manage</code> at the parent starts <code>pending</code> (approval needed);
-otherwise <code>active</code>.</li>
+otherwise <code>active</code>. <strong>Reject</strong> it with <code>{"status": "archived", "reason": "…"}</code>: its place in the plan’s limit is freed,
+and it can still be reactivated later.</li>
 <li>Only an <code>active</code> unit whose parents are all <code>active</code> can be written to: suspending or archiving a unit stops writes
 to its whole branch (<code>403 org_frozen</code>).</li>
 <li><strong>Archive bottom-up:</strong> a unit with child units not archived cannot be archived
@@ -226,7 +231,7 @@ reactivated (<code>409 organizations.parent_archived</code>).</li>
 <li>Every change records <code>organizations.unit_status_changed</code> (reason included).</li>
 </ul>
 <h2 id="unit-types"><a class="header" href="#unit-types">Unit types</a></h2>
-<p>Each tenant names its own types (<code>store</code>, <code>warehouse</code>, <code>region</code>…): <code>GET/POST /unit-types</code>, <code>PATCH/DELETE /unit-types/{code}</code>, permission <code>organizations.types.manage</code>. <code>tenant</code> is reserved for the root. A type that units use
+<p>Each tenant names its own types (<code>store</code>, <code>warehouse</code>, <code>region</code>…): <code>GET/POST /unit-types</code>, <code>GET/PATCH/DELETE /unit-types/{code}</code>, permission <code>organizations.types.manage</code>. <code>tenant</code> is reserved for the root. A type that units use
 cannot be deleted (<code>409 organizations.unit_type_in_use</code>). A unit changes type with <code>PATCH /units/{id}</code> (<code>unit_type</code>).</p>
 <h2 id="groups"><a class="header" href="#groups">Groups</a></h2>
 <p>Groups gather any units of the tenant for reports (“stores in the north”); they <strong>grant nothing</strong>. <code>/groups</code>,
@@ -235,10 +240,15 @@ cannot be deleted (<code>409 organizations.unit_type_in_use</code>). A unit chan
 <h2 id="settings"><a class="header" href="#settings">Settings</a></h2>
 <p>Settings are set on a unit and inherited by every unit below that does not set its own (nearest unit wins, else the
 default): <code>GET /settings</code> (catalog), <code>GET /units/{id}/settings</code> (effective values with <code>source_unit_id</code>),
-<code>PUT/DELETE /units/{id}/settings/{key}</code> (permission <code>organizations.settings.write</code>, or the setting’s own guard
+<code>GET/PUT/DELETE /units/{id}/settings/{key}</code> (to write: permission <code>organizations.settings.write</code>, or the setting’s own guard
 permission). Built in: <code>organizations.timezone</code> (IANA, default <code>UTC</code>), <code>organizations.currency</code> (ISO 4217),
 <code>organizations.language</code> (<code>en</code>, <code>vi</code>; default <code>en</code>). Modules add their own; they read values through
 <code>api::OrgDirectory</code> without depending on this module.</p>
+<h2 id="concurrent-edits"><a class="header" href="#concurrent-edits">Concurrent edits</a></h2>
+<p>Units, unit types, groups and the settings of a unit carry a version: <code>ETag</code> on the <code>GET</code> of one of them (<code>version</code> in
+the body). Send it back in <code>If-Match</code> on <code>PATCH</code>, <code>PUT</code> and <code>DELETE</code> (MCP: <code>version</code>): a change made in
+between answers <code>412 precondition_failed</code> instead of being overwritten or deleted. The version of a group changes with
+its members; the version of a setting is that of the value set on the unit itself, and a value only inherited has none.</p>
 <h2 id="limits"><a class="header" href="#limits">Limits</a></h2>
 <p>A plan can cap the number of units (<code>organizations.units</code>, every unit but the root, archived units not counted) and
 the number per type (<code>organizations.units.&lt;type&gt;</code>). Creating, reactivating or retyping a unit over the cap answers

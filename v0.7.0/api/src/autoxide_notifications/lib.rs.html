@@ -1,0 +1,465 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `modules/notifications/src/lib.rs`."><title>lib.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="autoxide_notifications" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../static.files/storage-41dd4d93.js"></script><script defer src="../../static.files/src-script-813739b1.js"></script><script defer src="../../src-files.js"></script><script defer src="../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">autoxide_notifications/</div>lib.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! Module `notifications`: thông báo tới người dùng qua email, SMS, web push, đẩy di động và
+<a href=#2 id=2 data-nosnippet>2</a>//! hộp thư trong ứng dụng.
+<a href=#3 id=3 data-nosnippet>3</a>//!
+<a href=#4 id=4 data-nosnippet>4</a>//! - Module khác khai loại thông báo ([`api::NotificationKind`]) và gửi qua [`api::Notifier`].
+<a href=#5 id=5 data-nosnippet>5</a>//! - Mỗi loại thuộc một nhóm: bảo mật (không tắt được) hay giao dịch (theo tuỳ chọn của người nhận). Không có
+<a href=#6 id=6 data-nosnippet>6</a>//!   nhóm quảng cáo: tin quảng cáo cần sổ đồng ý, khung giờ, nhãn và link huỷ nhận (NĐ 91/2020) mà core không
+<a href=#7 id=7 data-nosnippet>7</a>//!   giữ; module nào gửi quảng cáo thì tự lo kênh đó.
+<a href=#8 id=8 data-nosnippet>8</a>//! - Bên gửi của từng kênh là trait của kernel (`Mailer`, `SmsSender`, `WebPushSender`, `MobilePushSender`) do
+<a href=#9 id=9 data-nosnippet>9</a>//!   module khác cung cấp; thiếu bên nào thì kênh đó tắt: tin của kênh được ghi `skipped` với lý do
+<a href=#10 id=10 data-nosnippet>10</a>//!   `channel_disabled` (người gọi thấy trong `skipped` của kết quả), không lỗi, không thử lại.
+<a href=#11 id=11 data-nosnippet>11</a>//! - Thông báo của nền tảng tới quản trị viên mọi khách.
+<a href=#12 id=12 data-nosnippet>12</a>
+<a href=#13 id=13 data-nosnippet>13</a></span><span class="kw">pub mod </span>api;
+<a href=#14 id=14 data-nosnippet>14</a><span class="kw">mod </span>approval_notices;
+<a href=#15 id=15 data-nosnippet>15</a><span class="attr">#[cfg(any(test, feature = <span class="string">"bench-seed"</span>))]
+<a href=#16 id=16 data-nosnippet>16</a></span><span class="kw">mod </span>bench_seed;
+<a href=#17 id=17 data-nosnippet>17</a><span class="kw">mod </span>branding;
+<a href=#18 id=18 data-nosnippet>18</a><span class="kw">mod </span>config;
+<a href=#19 id=19 data-nosnippet>19</a><span class="kw">mod </span>consent;
+<a href=#20 id=20 data-nosnippet>20</a><span class="kw">mod </span>cross_tenant;
+<a href=#21 id=21 data-nosnippet>21</a><span class="kw">mod </span>custom;
+<a href=#22 id=22 data-nosnippet>22</a><span class="kw">mod </span>custom_preview;
+<a href=#23 id=23 data-nosnippet>23</a><span class="kw">mod </span>delivery;
+<a href=#24 id=24 data-nosnippet>24</a><span class="kw">mod </span>devices;
+<a href=#25 id=25 data-nosnippet>25</a><span class="kw">mod </span>digest;
+<a href=#26 id=26 data-nosnippet>26</a><span class="kw">mod </span>entity;
+<a href=#27 id=27 data-nosnippet>27</a><span class="kw">mod </span>events;
+<a href=#28 id=28 data-nosnippet>28</a><span class="kw">mod </span>group;
+<a href=#29 id=29 data-nosnippet>29</a><span class="kw">mod </span>group_units;
+<a href=#30 id=30 data-nosnippet>30</a><span class="kw">mod </span>http_admin;
+<a href=#31 id=31 data-nosnippet>31</a><span class="kw">mod </span>http_group;
+<a href=#32 id=32 data-nosnippet>32</a><span class="kw">mod </span>http_inbox;
+<a href=#33 id=33 data-nosnippet>33</a><span class="kw">mod </span>http_me;
+<a href=#34 id=34 data-nosnippet>34</a><span class="kw">mod </span>http_schedule;
+<a href=#35 id=35 data-nosnippet>35</a><span class="kw">mod </span>http_templates;
+<a href=#36 id=36 data-nosnippet>36</a><span class="kw">mod </span>inbox;
+<a href=#37 id=37 data-nosnippet>37</a><span class="kw">mod </span>incidents;
+<a href=#38 id=38 data-nosnippet>38</a><span class="kw">mod </span>kernel_events;
+<a href=#39 id=39 data-nosnippet>39</a><span class="kw">mod </span>layout;
+<a href=#40 id=40 data-nosnippet>40</a><span class="kw">mod </span>link;
+<a href=#41 id=41 data-nosnippet>41</a><span class="kw">mod </span>listeners;
+<a href=#42 id=42 data-nosnippet>42</a><span class="kw">mod </span>mail_extras;
+<a href=#43 id=43 data-nosnippet>43</a><span class="kw">mod </span>manual_email;
+<a href=#44 id=44 data-nosnippet>44</a><span class="kw">mod </span>me;
+<a href=#45 id=45 data-nosnippet>45</a><span class="kw">mod </span>merge_content;
+<a href=#46 id=46 data-nosnippet>46</a><span class="kw">mod </span>messages;
+<a href=#47 id=47 data-nosnippet>47</a><span class="kw">mod </span>migration;
+<a href=#48 id=48 data-nosnippet>48</a><span class="kw">mod </span>permissions;
+<a href=#49 id=49 data-nosnippet>49</a><span class="kw">mod </span>platform;
+<a href=#50 id=50 data-nosnippet>50</a><span class="kw">mod </span>privacy;
+<a href=#51 id=51 data-nosnippet>51</a><span class="kw">mod </span>private_mail;
+<a href=#52 id=52 data-nosnippet>52</a><span class="kw">mod </span>provider;
+<a href=#53 id=53 data-nosnippet>53</a><span class="kw">mod </span>purge;
+<a href=#54 id=54 data-nosnippet>54</a><span class="kw">mod </span>recipients;
+<a href=#55 id=55 data-nosnippet>55</a><span class="kw">mod </span>registry;
+<a href=#56 id=56 data-nosnippet>56</a><span class="kw">mod </span>responsible;
+<a href=#57 id=57 data-nosnippet>57</a><span class="kw">mod </span>revoked_access;
+<a href=#58 id=58 data-nosnippet>58</a><span class="kw">mod </span>sandbox;
+<a href=#59 id=59 data-nosnippet>59</a><span class="kw">mod </span>schedule;
+<a href=#60 id=60 data-nosnippet>60</a><span class="kw">mod </span>service;
+<a href=#61 id=61 data-nosnippet>61</a><span class="kw">mod </span>templates;
+<a href=#62 id=62 data-nosnippet>62</a><span class="kw">mod </span>tools;
+<a href=#63 id=63 data-nosnippet>63</a><span class="kw">mod </span>tools_admin;
+<a href=#64 id=64 data-nosnippet>64</a><span class="kw">mod </span>tools_group;
+<a href=#65 id=65 data-nosnippet>65</a><span class="kw">mod </span>tools_inbox;
+<a href=#66 id=66 data-nosnippet>66</a><span class="kw">mod </span>tools_me;
+<a href=#67 id=67 data-nosnippet>67</a><span class="kw">mod </span>unsubscribe;
+<a href=#68 id=68 data-nosnippet>68</a>
+<a href=#69 id=69 data-nosnippet>69</a><span class="attr">#[cfg(test)]
+<a href=#70 id=70 data-nosnippet>70</a></span><span class="kw">mod </span>tests;
+<a href=#71 id=71 data-nosnippet>71</a>
+<a href=#72 id=72 data-nosnippet>72</a><span class="kw">use </span>std::sync::Arc;
+<a href=#73 id=73 data-nosnippet>73</a><span class="kw">use </span>std::time::Duration;
+<a href=#74 id=74 data-nosnippet>74</a>
+<a href=#75 id=75 data-nosnippet>75</a><span class="kw">use </span>autoxide_kernel::config::{ConfigReader, Invalid};
+<a href=#76 id=76 data-nosnippet>76</a><span class="kw">use </span>autoxide_kernel::error::Error;
+<a href=#77 id=77 data-nosnippet>77</a><span class="kw">use </span>autoxide_kernel::event::Subscription;
+<a href=#78 id=78 data-nosnippet>78</a><span class="kw">use </span>autoxide_kernel::job::{Job <span class="kw">as _</span>, JobRegistration, Schedule};
+<a href=#79 id=79 data-nosnippet>79</a><span class="kw">use </span>autoxide_kernel::module::{Manifest, Module, StartContext};
+<a href=#80 id=80 data-nosnippet>80</a><span class="kw">use </span>autoxide_kernel::throttle::Throttle;
+<a href=#81 id=81 data-nosnippet>81</a>
+<a href=#82 id=82 data-nosnippet>82</a><span class="kw">use </span><span class="kw">crate</span>::config::NotificationsConfig;
+<a href=#83 id=83 data-nosnippet>83</a><span class="kw">use </span><span class="kw">crate</span>::registry::Kinds;
+<a href=#84 id=84 data-nosnippet>84</a><span class="kw">use </span><span class="kw">crate</span>::service::{Deliver, NotificationsService};
+<a href=#85 id=85 data-nosnippet>85</a>
+<a href=#86 id=86 data-nosnippet>86</a><span class="doccomment">/// Số lần gửi thử mẫu mỗi người mỗi giờ.
+<a href=#87 id=87 data-nosnippet>87</a></span><span class="kw">const </span>TEST_SENDS_PER_HOUR: u32 = <span class="number">10</span>;
+<a href=#88 id=88 data-nosnippet>88</a>
+<a href=#89 id=89 data-nosnippet>89</a><span class="doccomment">/// Lệnh người vận hành gieo dữ liệu đo vào khách nêu theo tên (chỉ có khi bật feature `bench-seed`; khai luôn để
+<a href=#90 id=90 data-nosnippet>90</a>/// danh sách lý do xuyên khách của module không đổi theo feature).
+<a href=#91 id=91 data-nosnippet>91</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">const </span>BENCH_SEED: autoxide_kernel::tenancy::CrossTenant =
+<a href=#92 id=92 data-nosnippet>92</a>    autoxide_kernel::tenancy::CrossTenant::new(
+<a href=#93 id=93 data-nosnippet>93</a>        <span class="string">"notifications.bench_seed"</span>,
+<a href=#94 id=94 data-nosnippet>94</a>        <span class="string">"The operator's benchmark seed command fills the tenant it names by short name with made-up inbox notifications."</span>,
+<a href=#95 id=95 data-nosnippet>95</a>    );
+<a href=#96 id=96 data-nosnippet>96</a>
+<a href=#97 id=97 data-nosnippet>97</a><span class="doccomment">/// Module `notifications`, để binary đăng ký trong `crates/app/src/modules.rs`.
+<a href=#98 id=98 data-nosnippet>98</a></span><span class="kw">pub fn </span>module() -&gt; <span class="kw">impl </span>Module {
+<a href=#99 id=99 data-nosnippet>99</a>    NotificationsModule { config: NotificationsConfig::default(), configured: <span class="bool-val">false </span>}
+<a href=#100 id=100 data-nosnippet>100</a>}
+<a href=#101 id=101 data-nosnippet>101</a>
+<a href=#102 id=102 data-nosnippet>102</a><span class="kw">struct </span>NotificationsModule {
+<a href=#103 id=103 data-nosnippet>103</a>    config: NotificationsConfig,
+<a href=#104 id=104 data-nosnippet>104</a>    <span class="doccomment">/// `configure` đọc được cấu hình (module tắt mà cấu hình hỏng thì không dọn theo hạn mặc định).
+<a href=#105 id=105 data-nosnippet>105</a>    </span>configured: bool,
+<a href=#106 id=106 data-nosnippet>106</a>}
+<a href=#107 id=107 data-nosnippet>107</a>
+<a href=#108 id=108 data-nosnippet>108</a><span class="comment">// Hợp đồng module: `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
+<a href=#109 id=109 data-nosnippet>109</a>// gì cần service (route, tool MCP, job, event nghe, bản sao sandbox, trait cho module khác).
+<a href=#110 id=110 data-nosnippet>110</a></span><span class="kw">impl </span>Module <span class="kw">for </span>NotificationsModule {
+<a href=#111 id=111 data-nosnippet>111</a>    <span class="kw">fn </span>manifest(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Manifest {
+<a href=#112 id=112 data-nosnippet>112</a>        <span class="kw">use </span>autoxide_kernel::unstable::module::navigation::{NavGroup, NavItem, Navigation};
+<a href=#113 id=113 data-nosnippet>113</a>        <span class="kw">let </span>navigation =
+<a href=#114 id=114 data-nosnippet>114</a>            Navigation::default().group(NavGroup::new(<span class="string">"settings"</span>, <span class="string">"Settings"</span>, <span class="string">"gear"</span>, <span class="number">110</span>)).item(
+<a href=#115 id=115 data-nosnippet>115</a>                NavItem::new(<span class="string">"settings.notifications"</span>, <span class="string">"settings"</span>, <span class="string">"Notification templates"</span>, <span class="number">60</span>)
+<a href=#116 id=116 data-nosnippet>116</a>                    .permissions(<span class="kw-2">&amp;</span>[<span class="kw">crate</span>::permissions::TEMPLATES_MANAGE]),
+<a href=#117 id=117 data-nosnippet>117</a>            );
+<a href=#118 id=118 data-nosnippet>118</a>        Manifest::new(
+<a href=#119 id=119 data-nosnippet>119</a>            <span class="string">"notifications"</span>,
+<a href=#120 id=120 data-nosnippet>120</a>            <span class="string">"Notifications to users by email, SMS, web push, mobile push and an in-app inbox, with \
+<a href=#121 id=121 data-nosnippet>121</a>             templates and preferences."</span>,
+<a href=#122 id=122 data-nosnippet>122</a>        )
+<a href=#123 id=123 data-nosnippet>123</a>        <span class="comment">// Tin bảo mật và giao dịch là nền của mọi module khác, không bán theo gói.
+<a href=#124 id=124 data-nosnippet>124</a>        </span>.always_enabled()
+<a href=#125 id=125 data-nosnippet>125</a>        .navigation(navigation)
+<a href=#126 id=126 data-nosnippet>126</a>        .relocation(relocation())
+<a href=#127 id=127 data-nosnippet>127</a>        .migrations(migration::all)
+<a href=#128 id=128 data-nosnippet>128</a>        .records(entity::all())
+<a href=#129 id=129 data-nosnippet>129</a>        .retention(<span class="self">self</span>.retention())
+<a href=#130 id=130 data-nosnippet>130</a>        <span class="comment">// Bảng throttle chỉ giữ bộ đếm ngắn hạn (≤ 25 giờ, khoá HMAC) — không phải dữ liệu của khách — và dấu "đã gửi"
+<a href=#131 id=131 data-nosnippet>131</a>        // của tin riêng tư (`crate::private_mail`) chỉ có khi `privacy` gửi thư (địa chỉ khớp): không vào bản xuất khách.
+<a href=#132 id=132 data-nosnippet>132</a>        </span>.unexported_tables([<span class="string">"notifications_throttle"</span>])
+<a href=#133 id=133 data-nosnippet>133</a>        .permissions(permissions::all())
+<a href=#134 id=134 data-nosnippet>134</a>        <span class="comment">// Gửi theo nhóm người giữ quyền: có `auth` thì dùng, không thì gửi theo nhóm báo lỗi.
+<a href=#135 id=135 data-nosnippet>135</a>        </span>.optional::&lt;<span class="kw">dyn </span>autoxide_kernel::unstable::access::PermissionHolders&gt;()
+<a href=#136 id=136 data-nosnippet>136</a>        <span class="comment">// Module gửi thông báo khai `optional::&lt;dyn Notifier&gt;()` thì kernel khởi động nó sau module này, và nó vẫn chạy khi
+<a href=#137 id=137 data-nosnippet>137</a>        // `notifications` tắt.
+<a href=#138 id=138 data-nosnippet>138</a>        </span>.provides::&lt;<span class="kw">dyn </span>api::Notifier&gt;()
+<a href=#139 id=139 data-nosnippet>139</a>        .events(events::all())
+<a href=#140 id=140 data-nosnippet>140</a>        .schedules([Schedule::new(purge::PURGE, purge::PURGE, Duration::from_secs(<span class="number">86_400</span>))])
+<a href=#141 id=141 data-nosnippet>141</a>        .cross_tenant(cross_tenant::ALL.into_iter().chain([BENCH_SEED]))
+<a href=#142 id=142 data-nosnippet>142</a>        .translation(<span class="string">"vi"</span>, <span class="macro">include_str!</span>(<span class="string">"../locales/vi.json"</span>))
+<a href=#143 id=143 data-nosnippet>143</a>    }
+<a href=#144 id=144 data-nosnippet>144</a>
+<a href=#145 id=145 data-nosnippet>145</a>    <span class="kw">fn </span>configure(<span class="kw-2">&amp;mut </span><span class="self">self</span>, reader: <span class="kw-2">&amp;mut </span>ConfigReader&lt;<span class="lifetime">'_</span>&gt;) -&gt; <span class="prelude-ty">Result</span>&lt;(), Invalid&gt; {
+<a href=#146 id=146 data-nosnippet>146</a>        <span class="self">self</span>.config = config::read(reader)<span class="question-mark">?</span>;
+<a href=#147 id=147 data-nosnippet>147</a>        <span class="self">self</span>.configured = <span class="bool-val">true</span>;
+<a href=#148 id=148 data-nosnippet>148</a>        <span class="prelude-val">Ok</span>(())
+<a href=#149 id=149 data-nosnippet>149</a>    }
+<a href=#150 id=150 data-nosnippet>150</a>
+<a href=#151 id=151 data-nosnippet>151</a>    <span class="kw">fn </span>start(<span class="kw-2">&amp;mut </span><span class="self">self</span>, context: <span class="kw-2">&amp;mut </span>StartContext&lt;<span class="lifetime">'_</span>&gt;) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#152 id=152 data-nosnippet>152</a>        context.contribute::&lt;<span class="kw">dyn </span>autoxide_kernel::unstable::tenancy::RelocationCheck&gt;(Arc::new(
+<a href=#153 id=153 data-nosnippet>153</a>            merge_content::MergeContent,
+<a href=#154 id=154 data-nosnippet>154</a>        ))<span class="question-mark">?</span>;
+<a href=#155 id=155 data-nosnippet>155</a>        <span class="kw">let </span>kinds = Arc::new(Kinds::default());
+<a href=#156 id=156 data-nosnippet>156</a>        <span class="kw">for </span>kind <span class="kw">in </span>registry::BUILT_IN {
+<a href=#157 id=157 data-nosnippet>157</a>            kinds.declare(kind)<span class="question-mark">?</span>;
+<a href=#158 id=158 data-nosnippet>158</a>        }
+<a href=#159 id=159 data-nosnippet>159</a>        <span class="kw">let </span>throttle = Throttle::new(
+<a href=#160 id=160 data-nosnippet>160</a>            <span class="string">"notifications"</span>,
+<a href=#161 id=161 data-nosnippet>161</a>            <span class="self">self</span>.config.per_recipient_per_hour,
+<a href=#162 id=162 data-nosnippet>162</a>            Duration::from_secs(<span class="number">3_600</span>),
+<a href=#163 id=163 data-nosnippet>163</a>        )<span class="question-mark">?</span>;
+<a href=#164 id=164 data-nosnippet>164</a>        <span class="comment">// `kernel::&lt;…&gt;()`: một cách lấy mọi handle của kernel; kiểu đích cho trình biên dịch biết lấy handle nào.
+<a href=#165 id=165 data-nosnippet>165</a>        </span><span class="kw">let </span>service = Arc::new(NotificationsService {
+<a href=#166 id=166 data-nosnippet>166</a>            directory: context.kernel()<span class="question-mark">?</span>,
+<a href=#167 id=167 data-nosnippet>167</a>            outbox: context.kernel()<span class="question-mark">?</span>,
+<a href=#168 id=168 data-nosnippet>168</a>            jobs: context.kernel()<span class="question-mark">?</span>,
+<a href=#169 id=169 data-nosnippet>169</a>            kinds,
+<a href=#170 id=170 data-nosnippet>170</a>            translations: context.translations().clone(),
+<a href=#171 id=171 data-nosnippet>171</a>            config: <span class="self">self</span>.config.clone(),
+<a href=#172 id=172 data-nosnippet>172</a>            throttle,
+<a href=#173 id=173 data-nosnippet>173</a>            secret: context
+<a href=#174 id=174 data-nosnippet>174</a>                .require::&lt;autoxide_kernel::secret::SecretKey&gt;()
+<a href=#175 id=175 data-nosnippet>175</a>                .ok()
+<a href=#176 id=176 data-nosnippet>176</a>                .map(|key| (<span class="kw-2">*</span>key).clone()),
+<a href=#177 id=177 data-nosnippet>177</a>            users: context.require::&lt;<span class="kw">dyn </span>autoxide_auth::api::Users&gt;().ok(),
+<a href=#178 id=178 data-nosnippet>178</a>            admins: context.require::&lt;<span class="kw">dyn </span>autoxide_auth::api::TenantAdmins&gt;().ok(),
+<a href=#179 id=179 data-nosnippet>179</a>            phones: context.require::&lt;<span class="kw">dyn </span>autoxide_auth::api::VerifiedPhones&gt;().ok(),
+<a href=#180 id=180 data-nosnippet>180</a>            holders: context
+<a href=#181 id=181 data-nosnippet>181</a>                .optional::&lt;<span class="kw">dyn </span>autoxide_kernel::unstable::access::PermissionHolders&gt;()<span class="question-mark">?</span>,
+<a href=#182 id=182 data-nosnippet>182</a>            permissions: context.permissions().clone(),
+<a href=#183 id=183 data-nosnippet>183</a>            tenants: context.require::&lt;autoxide_kernel::unstable::tenancy::TenantAdmin&gt;().ok(),
+<a href=#184 id=184 data-nosnippet>184</a>            mailer: context.require::&lt;<span class="kw">dyn </span>autoxide_kernel::mail::Mailer&gt;().ok(),
+<a href=#185 id=185 data-nosnippet>185</a>            sms: context.require::&lt;<span class="kw">dyn </span>autoxide_kernel::unstable::sms::SmsSender&gt;().ok(),
+<a href=#186 id=186 data-nosnippet>186</a>            web_push: context.require::&lt;<span class="kw">dyn </span>autoxide_kernel::unstable::push::WebPushSender&gt;().ok(),
+<a href=#187 id=187 data-nosnippet>187</a>            mobile_push: context
+<a href=#188 id=188 data-nosnippet>188</a>                .require::&lt;<span class="kw">dyn </span>autoxide_kernel::unstable::push::MobilePushSender&gt;()
+<a href=#189 id=189 data-nosnippet>189</a>                .ok(),
+<a href=#190 id=190 data-nosnippet>190</a>            files: context.require::&lt;<span class="kw">dyn </span>autoxide_files::api::Files&gt;().ok(),
+<a href=#191 id=191 data-nosnippet>191</a>            mail_check: context.require::&lt;<span class="kw">dyn </span>autoxide_mail::api::MailCheck&gt;().ok(),
+<a href=#192 id=192 data-nosnippet>192</a>            consents: context.later::&lt;<span class="kw">dyn </span>autoxide_privacy::api::Consents&gt;(),
+<a href=#193 id=193 data-nosnippet>193</a>            templates: context
+<a href=#194 id=194 data-nosnippet>194</a>                .require::&lt;autoxide_kernel::unstable::template::TemplateEngine&gt;()
+<a href=#195 id=195 data-nosnippet>195</a>                .map(|engine| (<span class="kw-2">*</span>engine).clone())
+<a href=#196 id=196 data-nosnippet>196</a>                .unwrap_or_default(),
+<a href=#197 id=197 data-nosnippet>197</a>            links: link::Links::new(
+<a href=#198 id=198 data-nosnippet>198</a>                context
+<a href=#199 id=199 data-nosnippet>199</a>                    .require::&lt;autoxide_kernel::public_url::PublicUrl&gt;()
+<a href=#200 id=200 data-nosnippet>200</a>                    .ok()
+<a href=#201 id=201 data-nosnippet>201</a>                    .and_then(|url| url.base().ok().map(str::to_owned)),
+<a href=#202 id=202 data-nosnippet>202</a>                context
+<a href=#203 id=203 data-nosnippet>203</a>                    .require::&lt;autoxide_kernel::tenancy::SiteLinks&gt;()
+<a href=#204 id=204 data-nosnippet>204</a>                    .map(|links| (<span class="kw-2">*</span>links).clone())
+<a href=#205 id=205 data-nosnippet>205</a>                    .unwrap_or_default(),
+<a href=#206 id=206 data-nosnippet>206</a>                <span class="kw-2">&amp;</span><span class="self">self</span>.config.link_hosts,
+<a href=#207 id=207 data-nosnippet>207</a>            ),
+<a href=#208 id=208 data-nosnippet>208</a>            test_throttle: Throttle::new(
+<a href=#209 id=209 data-nosnippet>209</a>                <span class="string">"notifications"</span>,
+<a href=#210 id=210 data-nosnippet>210</a>                TEST_SENDS_PER_HOUR,
+<a href=#211 id=211 data-nosnippet>211</a>                Duration::from_secs(<span class="number">3_600</span>),
+<a href=#212 id=212 data-nosnippet>212</a>            )<span class="question-mark">?</span>,
+<a href=#213 id=213 data-nosnippet>213</a>            <span class="comment">// Tin riêng tư đã đưa sang `mail` (chống gửi trùng khi event giao lại; `crate::private_mail`): trần 0 nên
+<a href=#214 id=214 data-nosnippet>214</a>            // một lần `record` là khoá đủ một ngày.
+<a href=#215 id=215 data-nosnippet>215</a>            </span>private_sent: Throttle::new(<span class="string">"notifications"</span>, <span class="number">0</span>, Duration::from_secs(<span class="number">86_400</span>))<span class="question-mark">?</span>,
+<a href=#216 id=216 data-nosnippet>216</a>        });
+<a href=#217 id=217 data-nosnippet>217</a>        context.contribute::&lt;<span class="kw">dyn </span>autoxide_kernel::privacy::PersonalData&gt;(Arc::new(
+<a href=#218 id=218 data-nosnippet>218</a>            privacy::NotificationsPersonalData,
+<a href=#219 id=219 data-nosnippet>219</a>        ))<span class="question-mark">?</span>;
+<a href=#220 id=220 data-nosnippet>220</a>        <span class="comment">// Mẫu thông báo trong sandbox.
+<a href=#221 id=221 data-nosnippet>221</a>        </span>context.contribute::&lt;<span class="kw">dyn </span>autoxide_kernel::unstable::tenancy::sandbox::SandboxCopy&gt;(
+<a href=#222 id=222 data-nosnippet>222</a>            Arc::new(sandbox::Templates { service: service.clone() }),
+<a href=#223 id=223 data-nosnippet>223</a>        )<span class="question-mark">?</span>;
+<a href=#224 id=224 data-nosnippet>224</a>        context.routes(
+<a href=#225 id=225 data-nosnippet>225</a>            http_me::routes(service.clone())
+<a href=#226 id=226 data-nosnippet>226</a>                .merge(http_inbox::routes(service.clone()))
+<a href=#227 id=227 data-nosnippet>227</a>                .merge(http_schedule::routes(service.clone()))
+<a href=#228 id=228 data-nosnippet>228</a>                .merge(http_templates::routes(service.clone()))
+<a href=#229 id=229 data-nosnippet>229</a>                .merge(http_admin::routes(service.clone()))
+<a href=#230 id=230 data-nosnippet>230</a>                .merge(http_group::routes(service.clone()))
+<a href=#231 id=231 data-nosnippet>231</a>                .merge(unsubscribe::routes(service.clone())),
+<a href=#232 id=232 data-nosnippet>232</a>        )<span class="question-mark">?</span>;
+<a href=#233 id=233 data-nosnippet>233</a>        context.tools(tools::all(<span class="kw-2">&amp;</span>service))<span class="question-mark">?</span>;
+<a href=#234 id=234 data-nosnippet>234</a>        <span class="comment">// Lệnh sinh dữ liệu đo: chỉ có khi bật cargo feature `bench-seed`.
+<a href=#235 id=235 data-nosnippet>235</a>        </span><span class="attr">#[cfg(feature = <span class="string">"bench-seed"</span>)]
+<a href=#236 id=236 data-nosnippet>236</a>        </span>context.task(bench_seed::task(context.kernel()<span class="question-mark">?</span>))<span class="question-mark">?</span>;
+<a href=#237 id=237 data-nosnippet>237</a>        context.job(JobRegistration::new(
+<a href=#238 id=238 data-nosnippet>238</a>            Deliver::KIND,
+<a href=#239 id=239 data-nosnippet>239</a>            Arc::new(delivery::DeliverJob(service.clone())),
+<a href=#240 id=240 data-nosnippet>240</a>        ))<span class="question-mark">?</span>;
+<a href=#241 id=241 data-nosnippet>241</a>        context.job(JobRegistration::new(
+<a href=#242 id=242 data-nosnippet>242</a>            <span class="kw">crate</span>::service::SendDigest::KIND,
+<a href=#243 id=243 data-nosnippet>243</a>            Arc::new(digest::DigestJob(service.clone())),
+<a href=#244 id=244 data-nosnippet>244</a>        ))<span class="question-mark">?</span>;
+<a href=#245 id=245 data-nosnippet>245</a>        context.job(JobRegistration::new(
+<a href=#246 id=246 data-nosnippet>246</a>            group::GroupSend::KIND,
+<a href=#247 id=247 data-nosnippet>247</a>            Arc::new(group::GroupSendRunner(service.clone())),
+<a href=#248 id=248 data-nosnippet>248</a>        ))<span class="question-mark">?</span>;
+<a href=#249 id=249 data-nosnippet>249</a>        context.job(JobRegistration::new(
+<a href=#250 id=250 data-nosnippet>250</a>            group_units::UnitsSend::KIND,
+<a href=#251 id=251 data-nosnippet>251</a>            Arc::new(group_units::UnitsSendRunner(service.clone())),
+<a href=#252 id=252 data-nosnippet>252</a>        ))<span class="question-mark">?</span>;
+<a href=#253 id=253 data-nosnippet>253</a>        context
+<a href=#254 id=254 data-nosnippet>254</a>            .job(JobRegistration::new(purge::PURGE, Arc::new(purge::PurgeJob(service.clone()))))<span class="question-mark">?</span>;
+<a href=#255 id=255 data-nosnippet>255</a>        context.job(JobRegistration::new(
+<a href=#256 id=256 data-nosnippet>256</a>            platform::PlatformNoticeJob::KIND,
+<a href=#257 id=257 data-nosnippet>257</a>            Arc::new(platform::PlatformNoticeRunner(service.clone())),
+<a href=#258 id=258 data-nosnippet>258</a>        ))<span class="question-mark">?</span>;
+<a href=#259 id=259 data-nosnippet>259</a>        context.job(JobRegistration::new(
+<a href=#260 id=260 data-nosnippet>260</a>            platform::TenantNoticeJob::KIND,
+<a href=#261 id=261 data-nosnippet>261</a>            Arc::new(platform::TenantNoticeRunner(service.clone())),
+<a href=#262 id=262 data-nosnippet>262</a>        ))<span class="question-mark">?</span>;
+<a href=#263 id=263 data-nosnippet>263</a>        <span class="comment">// Kernel có event job xong / ghi chú: báo người yêu cầu, người được nhắc.
+<a href=#264 id=264 data-nosnippet>264</a>        </span><span class="kw">if </span>context.events().contains(kernel_events::JOB_FINISHED) {
+<a href=#265 id=265 data-nosnippet>265</a>            <span class="kw">let </span>listener = Arc::new(kernel_events::KernelListener(service.clone()));
+<a href=#266 id=266 data-nosnippet>266</a>            context.subscribe(Subscription::new(kernel_events::JOB_FINISHED, listener))<span class="question-mark">?</span>;
+<a href=#267 id=267 data-nosnippet>267</a>        }
+<a href=#268 id=268 data-nosnippet>268</a>        <span class="comment">// Tài khoản khẩn cấp đăng nhập (module `auth`): báo mọi quản trị viên của khách.
+<a href=#269 id=269 data-nosnippet>269</a>        </span><span class="kw">if </span>context.events().contains(kernel_events::EMERGENCY_SIGN_IN) {
+<a href=#270 id=270 data-nosnippet>270</a>            context.subscribe(Subscription::new(
+<a href=#271 id=271 data-nosnippet>271</a>                kernel_events::EMERGENCY_SIGN_IN,
+<a href=#272 id=272 data-nosnippet>272</a>                Arc::new(kernel_events::EmergencySignInListener(service.clone())),
+<a href=#273 id=273 data-nosnippet>273</a>            ))<span class="question-mark">?</span>;
+<a href=#274 id=274 data-nosnippet>274</a>        }
+<a href=#275 id=275 data-nosnippet>275</a>        <span class="comment">// Mật khẩu đổi (module `auth`): mail bảo mật tới chính chủ tài khoản.
+<a href=#276 id=276 data-nosnippet>276</a>        </span><span class="kw">if </span>context.events().contains(listeners::PASSWORD_CHANGED) {
+<a href=#277 id=277 data-nosnippet>277</a>            context.subscribe(Subscription::new(
+<a href=#278 id=278 data-nosnippet>278</a>                listeners::PASSWORD_CHANGED,
+<a href=#279 id=279 data-nosnippet>279</a>                Arc::new(listeners::PasswordChangedListener(service.clone())),
+<a href=#280 id=280 data-nosnippet>280</a>            ))<span class="question-mark">?</span>;
+<a href=#281 id=281 data-nosnippet>281</a>        }
+<a href=#282 id=282 data-nosnippet>282</a>        <span class="comment">// Nhân sự nền tảng xin vào dữ liệu của khách (module `auth`): báo người duyệt được.
+<a href=#283 id=283 data-nosnippet>283</a>        </span><span class="kw">if </span>context.events().contains(listeners::SUPPORT_ACCESS_REQUESTED) {
+<a href=#284 id=284 data-nosnippet>284</a>            context.subscribe(Subscription::new(
+<a href=#285 id=285 data-nosnippet>285</a>                listeners::SUPPORT_ACCESS_REQUESTED,
+<a href=#286 id=286 data-nosnippet>286</a>                Arc::new(listeners::SupportRequestListener(service.clone())),
+<a href=#287 id=287 data-nosnippet>287</a>            ))<span class="question-mark">?</span>;
+<a href=#288 id=288 data-nosnippet>288</a>        }
+<a href=#289 id=289 data-nosnippet>289</a>        <span class="comment">// Hạn luật định của yêu cầu chủ thể dữ liệu / báo vi phạm (module `privacy`): nhắc người quản trị.
+<a href=#290 id=290 data-nosnippet>290</a>        </span><span class="kw">for </span>name <span class="kw">in
+<a href=#291 id=291 data-nosnippet>291</a>            </span>[listeners::REQUEST_DEADLINE, listeners::BREACH_DEADLINE, listeners::DOSSIER_DEADLINE]
+<a href=#292 id=292 data-nosnippet>292</a>        {
+<a href=#293 id=293 data-nosnippet>293</a>            <span class="kw">if </span>context.events().contains(name) {
+<a href=#294 id=294 data-nosnippet>294</a>                context.subscribe(Subscription::new(
+<a href=#295 id=295 data-nosnippet>295</a>                    name,
+<a href=#296 id=296 data-nosnippet>296</a>                    Arc::new(listeners::PrivacyDeadlineListener(service.clone())),
+<a href=#297 id=297 data-nosnippet>297</a>                ))<span class="question-mark">?</span>;
+<a href=#298 id=298 data-nosnippet>298</a>            }
+<a href=#299 id=299 data-nosnippet>299</a>        }
+<a href=#300 id=300 data-nosnippet>300</a>        <span class="comment">// Yêu cầu của chủ thể được gia hạn / đóng (module `privacy`): báo chủ thể và người gửi thay.
+<a href=#301 id=301 data-nosnippet>301</a>        </span><span class="kw">if </span>context.events().contains(listeners::REQUEST_OUTCOME) {
+<a href=#302 id=302 data-nosnippet>302</a>            <span class="kw">let </span>recipients = context.later::&lt;<span class="kw">dyn </span>autoxide_privacy::api::OutcomeRecipients&gt;();
+<a href=#303 id=303 data-nosnippet>303</a>            context.subscribe(Subscription::new(
+<a href=#304 id=304 data-nosnippet>304</a>                listeners::REQUEST_OUTCOME,
+<a href=#305 id=305 data-nosnippet>305</a>                Arc::new(listeners::PrivacyOutcomeListener {
+<a href=#306 id=306 data-nosnippet>306</a>                    service: service.clone(),
+<a href=#307 id=307 data-nosnippet>307</a>                    recipients,
+<a href=#308 id=308 data-nosnippet>308</a>                }),
+<a href=#309 id=309 data-nosnippet>309</a>            ))<span class="question-mark">?</span>;
+<a href=#310 id=310 data-nosnippet>310</a>        }
+<a href=#311 id=311 data-nosnippet>311</a>        <span class="comment">// Chủ thể không tài khoản xin lại link yêu cầu (module `privacy`): thư tới đúng địa chỉ người đó gõ.
+<a href=#312 id=312 data-nosnippet>312</a>        </span><span class="kw">if </span>context.events().contains(listeners::REQUEST_LINK_REQUESTED) {
+<a href=#313 id=313 data-nosnippet>313</a>            <span class="kw">let </span>links = context.later::&lt;<span class="kw">dyn </span>autoxide_privacy::api::RequestLinks&gt;();
+<a href=#314 id=314 data-nosnippet>314</a>            context.subscribe(Subscription::new(
+<a href=#315 id=315 data-nosnippet>315</a>                listeners::REQUEST_LINK_REQUESTED,
+<a href=#316 id=316 data-nosnippet>316</a>                Arc::new(listeners::PrivacyRequestLinkListener { service: service.clone(), links }),
+<a href=#317 id=317 data-nosnippet>317</a>            ))<span class="question-mark">?</span>;
+<a href=#318 id=318 data-nosnippet>318</a>        }
+<a href=#319 id=319 data-nosnippet>319</a>        <span class="comment">// Địa chỉ để lại cùng yêu cầu chưa xác nhận (module `privacy`): thư xin xác nhận tới địa chỉ đó.
+<a href=#320 id=320 data-nosnippet>320</a>        </span><span class="kw">if </span>context.events().contains(listeners::REQUEST_CONTACT_ADDED) {
+<a href=#321 id=321 data-nosnippet>321</a>            <span class="kw">let </span>confirmations = context.later::&lt;<span class="kw">dyn </span>autoxide_privacy::api::ContactConfirmations&gt;();
+<a href=#322 id=322 data-nosnippet>322</a>            context.subscribe(Subscription::new(
+<a href=#323 id=323 data-nosnippet>323</a>                listeners::REQUEST_CONTACT_ADDED,
+<a href=#324 id=324 data-nosnippet>324</a>                Arc::new(listeners::PrivacyContactListener {
+<a href=#325 id=325 data-nosnippet>325</a>                    service: service.clone(),
+<a href=#326 id=326 data-nosnippet>326</a>                    confirmations,
+<a href=#327 id=327 data-nosnippet>327</a>                }),
+<a href=#328 id=328 data-nosnippet>328</a>            ))<span class="question-mark">?</span>;
+<a href=#329 id=329 data-nosnippet>329</a>        }
+<a href=#330 id=330 data-nosnippet>330</a>        <span class="comment">// Lượt nhập / xuất file xong hay hỏng: báo người bấm.
+<a href=#331 id=331 data-nosnippet>331</a>        </span><span class="kw">for </span>name <span class="kw">in </span>[kernel_events::IMPORT_FINISHED, kernel_events::EXPORT_FINISHED] {
+<a href=#332 id=332 data-nosnippet>332</a>            <span class="kw">if </span>context.events().contains(name) {
+<a href=#333 id=333 data-nosnippet>333</a>                context.subscribe(Subscription::new(
+<a href=#334 id=334 data-nosnippet>334</a>                    name,
+<a href=#335 id=335 data-nosnippet>335</a>                    Arc::new(kernel_events::FileRunListener(service.clone())),
+<a href=#336 id=336 data-nosnippet>336</a>                ))<span class="question-mark">?</span>;
+<a href=#337 id=337 data-nosnippet>337</a>            }
+<a href=#338 id=338 data-nosnippet>338</a>        }
+<a href=#339 id=339 data-nosnippet>339</a>        <span class="comment">// Role, API key, đơn vị chờ duyệt: báo người duyệt được (`crate::approval_notices`).
+<a href=#340 id=340 data-nosnippet>340</a>        </span><span class="kw">for </span>name <span class="kw">in </span>approval_notices::ALL {
+<a href=#341 id=341 data-nosnippet>341</a>            <span class="kw">if </span>context.events().contains(name) {
+<a href=#342 id=342 data-nosnippet>342</a>                context.subscribe(Subscription::new(
+<a href=#343 id=343 data-nosnippet>343</a>                    name,
+<a href=#344 id=344 data-nosnippet>344</a>                    Arc::new(approval_notices::ApprovalListener(service.clone())),
+<a href=#345 id=345 data-nosnippet>345</a>                ))<span class="question-mark">?</span>;
+<a href=#346 id=346 data-nosnippet>346</a>            }
+<a href=#347 id=347 data-nosnippet>347</a>        }
+<a href=#348 id=348 data-nosnippet>348</a>        <span class="comment">// Yêu cầu của chủ thể dữ liệu vừa giao (module `privacy`): báo người được giao.
+<a href=#349 id=349 data-nosnippet>349</a>        </span><span class="kw">if </span>context.events().contains(listeners::REQUEST_ASSIGNED) {
+<a href=#350 id=350 data-nosnippet>350</a>            context.subscribe(Subscription::new(
+<a href=#351 id=351 data-nosnippet>351</a>                listeners::REQUEST_ASSIGNED,
+<a href=#352 id=352 data-nosnippet>352</a>                Arc::new(listeners::PrivacyRequestAssignedListener(service.clone())),
+<a href=#353 id=353 data-nosnippet>353</a>            ))<span class="question-mark">?</span>;
+<a href=#354 id=354 data-nosnippet>354</a>        }
+<a href=#355 id=355 data-nosnippet>355</a>        <span class="comment">// Sự cố webhook / file / mail / tên miền / nhật ký / dữ liệu cá nhân: báo người phụ trách (`crate::incidents`).
+<a href=#356 id=356 data-nosnippet>356</a>        </span><span class="kw">for </span>name <span class="kw">in </span>incidents::ALL {
+<a href=#357 id=357 data-nosnippet>357</a>            <span class="kw">if </span>context.events().contains(name) {
+<a href=#358 id=358 data-nosnippet>358</a>                context.subscribe(Subscription::new(
+<a href=#359 id=359 data-nosnippet>359</a>                    name,
+<a href=#360 id=360 data-nosnippet>360</a>                    Arc::new(incidents::IncidentListener(service.clone())),
+<a href=#361 id=361 data-nosnippet>361</a>                ))<span class="question-mark">?</span>;
+<a href=#362 id=362 data-nosnippet>362</a>            }
+<a href=#363 id=363 data-nosnippet>363</a>        }
+<a href=#364 id=364 data-nosnippet>364</a>        <span class="comment">// Tài khoản bị khoá hết cửa vào vì có thể người lạ đã giữ nó: gỡ kênh đẩy người đó đã gắn.
+<a href=#365 id=365 data-nosnippet>365</a>        </span><span class="kw">if </span>context.events().contains(autoxide_kernel::unstable::accounts::ACCESS_REVOKED) {
+<a href=#366 id=366 data-nosnippet>366</a>            context.subscribe(Subscription::new(
+<a href=#367 id=367 data-nosnippet>367</a>                autoxide_kernel::unstable::accounts::ACCESS_REVOKED,
+<a href=#368 id=368 data-nosnippet>368</a>                Arc::new(revoked_access::AccessRevokedListener),
+<a href=#369 id=369 data-nosnippet>369</a>            ))<span class="question-mark">?</span>;
+<a href=#370 id=370 data-nosnippet>370</a>        }
+<a href=#371 id=371 data-nosnippet>371</a>        <span class="comment">// Tài khoản bị xoá (module `auth`): xoá dữ liệu của người đó.
+<a href=#372 id=372 data-nosnippet>372</a>        </span><span class="kw">if </span>context.events().contains(autoxide_kernel::privacy::USER_DELETED) {
+<a href=#373 id=373 data-nosnippet>373</a>            context.subscribe(Subscription::new(
+<a href=#374 id=374 data-nosnippet>374</a>                autoxide_kernel::privacy::USER_DELETED,
+<a href=#375 id=375 data-nosnippet>375</a>                Arc::new(privacy::UserDeletedListener),
+<a href=#376 id=376 data-nosnippet>376</a>            ))<span class="question-mark">?</span>;
+<a href=#377 id=377 data-nosnippet>377</a>        }
+<a href=#378 id=378 data-nosnippet>378</a>        <span class="comment">// Test gọi thẳng listener (giao lại cùng một event) cần chính service của module.
+<a href=#379 id=379 data-nosnippet>379</a>        </span><span class="attr">#[cfg(test)]
+<a href=#380 id=380 data-nosnippet>380</a>        </span>context.provide::&lt;NotificationsService&gt;(service.clone())<span class="question-mark">?</span>;
+<a href=#381 id=381 data-nosnippet>381</a>        context.provide::&lt;<span class="kw">dyn </span>api::Notifier&gt;(Arc::new(provider::Provider(service)))
+<a href=#382 id=382 data-nosnippet>382</a>    }
+<a href=#383 id=383 data-nosnippet>383</a>
+<a href=#384 id=384 data-nosnippet>384</a>    <span class="comment">// Chế độ "nghỉ": module tắt vẫn xuất hộp thư / tuỳ chọn và xoá chúng khi tài khoản bị xoá.
+<a href=#385 id=385 data-nosnippet>385</a>    </span><span class="kw">fn </span>dormant(
+<a href=#386 id=386 data-nosnippet>386</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#387 id=387 data-nosnippet>387</a>        context: <span class="kw-2">&amp;mut </span>autoxide_kernel::module::DormantContext&lt;<span class="lifetime">'_</span>&gt;,
+<a href=#388 id=388 data-nosnippet>388</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#389 id=389 data-nosnippet>389</a>        context.personal_data(Arc::new(privacy::NotificationsPersonalData))<span class="question-mark">?</span>;
+<a href=#390 id=390 data-nosnippet>390</a>        context.on_user_deleted(Arc::new(privacy::UserDeletedListener))<span class="question-mark">?</span>;
+<a href=#391 id=391 data-nosnippet>391</a>        context.relocation_check(Arc::new(merge_content::MergeContent));
+<a href=#392 id=392 data-nosnippet>392</a>        <span class="comment">// Dọn theo hạn vẫn chạy khi module tắt, theo lịch `notifications.purge`, chỉ ở database có bảng của module.
+<a href=#393 id=393 data-nosnippet>393</a>        </span><span class="kw">if </span>!<span class="self">self</span>.configured {
+<a href=#394 id=394 data-nosnippet>394</a>            <span class="macro">tracing::warn!</span>(
+<a href=#395 id=395 data-nosnippet>395</a>                <span class="string">"turned-off module `notifications` has no readable configuration: its retention clean-up does not run"
+<a href=#396 id=396 data-nosnippet>396</a>            </span>);
+<a href=#397 id=397 data-nosnippet>397</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(());
+<a href=#398 id=398 data-nosnippet>398</a>        }
+<a href=#399 id=399 data-nosnippet>399</a>        context.retention_job(JobRegistration::new(
+<a href=#400 id=400 data-nosnippet>400</a>            purge::PURGE,
+<a href=#401 id=401 data-nosnippet>401</a>            Arc::new(purge::DormantPurgeJob(<span class="self">self</span>.config.clone())),
+<a href=#402 id=402 data-nosnippet>402</a>        ))
+<a href=#403 id=403 data-nosnippet>403</a>    }
+<a href=#404 id=404 data-nosnippet>404</a>}
+<a href=#405 id=405 data-nosnippet>405</a>
+<a href=#406 id=406 data-nosnippet>406</a><span class="kw">impl </span>NotificationsModule {
+<a href=#407 id=407 data-nosnippet>407</a>    <span class="comment">// Thời hạn lưu dữ liệu cá nhân, đọc từ cấu hình đang có.
+<a href=#408 id=408 data-nosnippet>408</a>    </span><span class="kw">fn </span>retention(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Vec&lt;autoxide_kernel::privacy::RetentionPolicy&gt; {
+<a href=#409 id=409 data-nosnippet>409</a>        <span class="kw">use </span>autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
+<a href=#410 id=410 data-nosnippet>410</a>        <span class="kw">let </span>days = |value: i64| Keep::Days(u32::try_from(value).unwrap_or(u32::MAX));
+<a href=#411 id=411 data-nosnippet>411</a>        <span class="macro">vec!</span>[
+<a href=#412 id=412 data-nosnippet>412</a>            RetentionPolicy::new(
+<a href=#413 id=413 data-nosnippet>413</a>                <span class="string">"notifications.send_log"</span>,
+<a href=#414 id=414 data-nosnippet>414</a>                <span class="string">"Address and filled-in values of sent notifications (the log row stays, blanked)."</span>,
+<a href=#415 id=415 data-nosnippet>415</a>                DataCategory::Basic,
+<a href=#416 id=416 data-nosnippet>416</a>                days(<span class="self">self</span>.config.retention_days),
+<a href=#417 id=417 data-nosnippet>417</a>            )
+<a href=#418 id=418 data-nosnippet>418</a>            .setting(config::RETENTION_DAYS.name),
+<a href=#419 id=419 data-nosnippet>419</a>            RetentionPolicy::new(
+<a href=#420 id=420 data-nosnippet>420</a>                <span class="string">"notifications.inbox"</span>,
+<a href=#421 id=421 data-nosnippet>421</a>                <span class="string">"Notifications in the in-app inbox; ones marked done are deleted 90 days after, ones the person \
+<a href=#422 id=422 data-nosnippet>422</a>                 saved are kept until unsaved or the account is deleted."</span>,
+<a href=#423 id=423 data-nosnippet>423</a>                DataCategory::Basic,
+<a href=#424 id=424 data-nosnippet>424</a>                days(<span class="self">self</span>.config.inbox_retention_days),
+<a href=#425 id=425 data-nosnippet>425</a>            )
+<a href=#426 id=426 data-nosnippet>426</a>            .setting(config::INBOX_RETENTION_DAYS.name),
+<a href=#427 id=427 data-nosnippet>427</a>        ]
+<a href=#428 id=428 data-nosnippet>428</a>    }
+<a href=#429 id=429 data-nosnippet>429</a>}
+<a href=#430 id=430 data-nosnippet>430</a>
+<a href=#431 id=431 data-nosnippet>431</a><span class="comment">// Tách / gộp khách.
+<a href=#432 id=432 data-nosnippet>432</a></span><span class="kw">fn </span>relocation() -&gt; autoxide_kernel::tenancy::Relocation {
+<a href=#433 id=433 data-nosnippet>433</a>    <span class="kw">use </span>autoxide_kernel::tenancy::{OnSplit, Relocation};
+<a href=#434 id=434 data-nosnippet>434</a>    <span class="kw">use </span>autoxide_kernel::unstable::tenancy::{OnMerge, TablePolicy};
+<a href=#435 id=435 data-nosnippet>435</a>    <span class="comment">// Mẫu và nhận diện thương hiệu quyết nội dung thư gửi mọi người của khách: tách thì khách mới có bản sao; gộp thì
+<a href=#436 id=436 data-nosnippet>436</a>    // không sang, kể cả khi khách nhận chưa có — nội dung thông báo của khách nhận không đi theo mẫu do khách khác soạn.
+<a href=#437 id=437 data-nosnippet>437</a>    // Kế hoạch nêu tên chúng (`merge_content.rs`).
+<a href=#438 id=438 data-nosnippet>438</a>    </span><span class="kw">let </span>content = || TablePolicy::TenantWide { on_split: OnSplit::Copy, on_merge: OnMerge::Skip };
+<a href=#439 id=439 data-nosnippet>439</a>    Relocation::new()
+<a href=#440 id=440 data-nosnippet>440</a>        .table(<span class="string">"notifications_template_drafts"</span>, content())
+<a href=#441 id=441 data-nosnippet>441</a>        .table(<span class="string">"notifications_template_versions"</span>, content())
+<a href=#442 id=442 data-nosnippet>442</a>        .table(<span class="string">"notifications_template_live"</span>, content())
+<a href=#443 id=443 data-nosnippet>443</a>        .table(<span class="string">"notifications_branding"</span>, content())
+<a href=#444 id=444 data-nosnippet>444</a>        .stay(<span class="kw-2">&amp;</span>[<span class="string">"notifications_messages"</span>, <span class="string">"notifications_inbox"</span>, <span class="string">"notifications_delivery_settings"</span>])
+<a href=#445 id=445 data-nosnippet>445</a>        <span class="comment">// Thứ một người đã tắt đi cùng tài khoản của họ: tách mà bỏ lại thì khách mới lại gửi thư họ đã từ chối.
+<a href=#446 id=446 data-nosnippet>446</a>        </span>.by_record(<span class="string">"notifications_preferences"</span>, <span class="string">"user_id"</span>)
+<a href=#447 id=447 data-nosnippet>447</a>        <span class="comment">// Lần gửi chờ (giờ yên lặng, mail tổng hợp, thử lại) đi cùng tin của nó; gộp thì tin chưa gửi bị bỏ lại
+<a href=#448 id=448 data-nosnippet>448</a>        // (`merge_content.rs`) nên job cũng không sang. Gửi theo nhóm dở dang nhắm tới người của khách nguồn: không sang.
+<a href=#449 id=449 data-nosnippet>449</a>        </span>.follow_jobs(Deliver::KIND, <span class="string">"message_id"</span>, <span class="string">"notifications_messages"</span>)
+<a href=#450 id=450 data-nosnippet>450</a>        .follow_jobs(<span class="kw">crate</span>::service::SendDigest::KIND, <span class="string">"message_id"</span>, <span class="string">"notifications_messages"</span>)
+<a href=#451 id=451 data-nosnippet>451</a>        .ephemeral_jobs(<span class="kw-2">&amp;</span>[
+<a href=#452 id=452 data-nosnippet>452</a>            group::GroupSend::KIND,
+<a href=#453 id=453 data-nosnippet>453</a>            group_units::UnitsSend::KIND,
+<a href=#454 id=454 data-nosnippet>454</a>            platform::PlatformNoticeJob::KIND,
+<a href=#455 id=455 data-nosnippet>455</a>            platform::TenantNoticeJob::KIND,
+<a href=#456 id=456 data-nosnippet>456</a>        ])
+<a href=#457 id=457 data-nosnippet>457</a>        <span class="comment">// Trình duyệt và máy nhận thông báo đẩy: tách thì ở lại khách nguồn. Gộp thì không sang — tài khoản hai khách
+<a href=#458 id=458 data-nosnippet>458</a>        // cùng có sẽ nhận thêm một nơi giao thông báo của khách nhận. Phiên đăng nhập cũng không sang: người dùng đăng
+<a href=#459 id=459 data-nosnippet>459</a>        // nhập lại và ứng dụng đăng ký lại máy.
+<a href=#460 id=460 data-nosnippet>460</a>        </span>.ephemeral(<span class="kw-2">&amp;</span>[<span class="string">"notifications_push_subscriptions"</span>, <span class="string">"notifications_device_tokens"</span>])
+<a href=#461 id=461 data-nosnippet>461</a>        .ephemeral(<span class="kw-2">&amp;</span>[<span class="string">"notifications_throttle"</span>])
+<a href=#462 id=462 data-nosnippet>462</a>        .sealed(<span class="string">"notifications_push_subscriptions"</span>, <span class="string">"auth_secret"</span>, <span class="string">"notifications.push_auth"</span>, <span class="string">"id"</span>)
+<a href=#463 id=463 data-nosnippet>463</a>        .sealed(<span class="string">"notifications_device_tokens"</span>, <span class="string">"token"</span>, <span class="string">"notifications.device_token"</span>, <span class="string">"id"</span>)
+<a href=#464 id=464 data-nosnippet>464</a>}
+</code></pre></div></section></main></body></html>

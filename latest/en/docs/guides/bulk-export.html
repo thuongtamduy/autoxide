@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Bulk export: CSV files - Autoxide documentation v0.6.0</title>
+        <title>Bulk export: CSV files - Autoxide documentation v0.7.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-22a5d30b.js";
+            window.path_to_searchindex_js = "../../searchindex-7376749f.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../../toc-22e60d72.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.6.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.7.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -181,10 +181,10 @@
 <p>Read when: getting many records out as a CSV file, or offering an exporter in a module.</p>
 <p>A module declares an <strong>exporter</strong> (key <code>&lt;module&gt;.&lt;kind&gt;</code>, columns, permission); the core reads its rows in the
 background as the person who asked, keeps the file, serves it to that person and deletes it. The counterpart of
-<a href="bulk-import.html">bulk import</a>: an exporter and an importer with the same column names make files that import again. No
-official module of the release binary declares one, so <code>GET /api/v1/kernel/exports/exporters</code> answers <code>"data": []</code> on a
-standard server; the examples use <code>notes.notes</code> of the sample module <code>notes</code> (how to add it:
-<a href="bulk-import.html">bulk import</a>). To export all the data of a tenant instead, see
+<a href="bulk-import.html">bulk import</a>: an exporter and an importer with the same column names make files that import again. <code>GET /api/v1/kernel/exports/exporters</code> lists those you may use; a standard server has <code>organizations.units</code>,
+<code>privacy.requests</code>, <code>privacy.breaches</code> and <code>auth.members</code> (one row per person, role and unit; needs <code>auth.read_personal</code>
+and <code>auth.users.read</code>, which cover every unit of the tenant). The examples use <code>notes.notes</code> of the sample module <code>notes</code>
+(how to add it: <a href="bulk-import.html">bulk import</a>). To export all the data of a tenant instead, see
 <a href="../OPERATIONS.html"><code>OPERATIONS.md</code></a>.</p>
 <h2 id="rules"><a class="header" href="#rules">Rules</a></h2>
 <ul>
@@ -217,7 +217,7 @@ for every export of a tenant that is split or merged.</li>
 <code>files</code>); without one, <code>503 kernel.export_storage_unavailable</code>.</li>
 <li><strong>Read-only tenants</strong> by plan can still export; the plan must include the exporter’s module.</li>
 <li><strong>Events:</strong> <code>kernel.export_created</code>, <code>kernel.export_finished</code>, <code>kernel.export_downloaded</code>, <code>kernel.export_deleted</code> (kept
-by the audit log).</li>
+by the audit log). <code>kernel.export_finished</code> names the person who started it (<code>requested_by</code>).</li>
 <li><strong>MCP:</strong> <code>kernel.list_exporters</code>, <code>kernel.create_export</code>, <code>kernel.get_export</code>, <code>kernel.list_exports</code>,
 <code>kernel.download_export</code> (up to 1 MiB), <code>kernel.delete_export</code> — same service.</li>
 </ul>

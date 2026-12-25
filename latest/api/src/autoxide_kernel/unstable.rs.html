@@ -332,12 +332,20 @@
 <a href=#332 id=332 data-nosnippet>332</a>    }
 <a href=#333 id=333 data-nosnippet>333</a>}
 <a href=#334 id=334 data-nosnippet>334</a>
-<a href=#335 id=335 data-nosnippet>335</a><span class="doccomment">/// Keys for data at rest: the key provider contract (KMS / Vault connectors) and the data keys of each tenant.
-<a href=#336 id=336 data-nosnippet>336</a></span><span class="kw">pub mod </span>security {
-<a href=#337 id=337 data-nosnippet>337</a>    <span class="kw">pub use </span><span class="kw">crate</span>::security::keys::{
-<a href=#338 id=338 data-nosnippet>338</a>        ACTIVE_TTL, AuditAnchor, Checkpoint, DataKey, DataKeys, DataKeysOn, KeyCheck, KeyCount,
-<a href=#339 id=339 data-nosnippet>339</a>        KeyKind, KeyProvider, LocalKeyProvider, TenantKeyState, WrapKey,
-<a href=#340 id=340 data-nosnippet>340</a>    };
-<a href=#341 id=341 data-nosnippet>341</a>    <span class="kw">pub use </span><span class="kw">crate</span>::security::secret::reseal::{KeyUses, ResealReport};
-<a href=#342 id=342 data-nosnippet>342</a>}
+<a href=#335 id=335 data-nosnippet>335</a><span class="doccomment">/// The precondition of a command that creates a record the first time and replaces it afterwards (`If-Match` or
+<a href=#336 id=336 data-nosnippet>336</a>/// `If-None-Match: *`; commands that only change an existing record use [`crate::version::IfMatch`]), and the version of
+<a href=#337 id=337 data-nosnippet>337</a>/// a record as the `version` field of an answer and the `version` parameter of an MCP tool.
+<a href=#338 id=338 data-nosnippet>338</a></span><span class="kw">pub mod </span>version {
+<a href=#339 id=339 data-nosnippet>339</a>    <span class="kw">pub use </span><span class="kw">crate</span>::data::precondition::Precondition;
+<a href=#340 id=340 data-nosnippet>340</a>    <span class="kw">pub use </span><span class="kw">crate</span>::data::tool_version::{expected, require, text};
+<a href=#341 id=341 data-nosnippet>341</a>}
+<a href=#342 id=342 data-nosnippet>342</a>
+<a href=#343 id=343 data-nosnippet>343</a><span class="doccomment">/// Keys for data at rest: the key provider contract (KMS / Vault connectors) and the data keys of each tenant.
+<a href=#344 id=344 data-nosnippet>344</a></span><span class="kw">pub mod </span>security {
+<a href=#345 id=345 data-nosnippet>345</a>    <span class="kw">pub use </span><span class="kw">crate</span>::security::keys::{
+<a href=#346 id=346 data-nosnippet>346</a>        ACTIVE_TTL, AuditAnchor, Checkpoint, DataKey, DataKeys, DataKeysOn, KeyCheck, KeyCount,
+<a href=#347 id=347 data-nosnippet>347</a>        KeyKind, KeyProvider, LocalKeyProvider, TenantKeyState, WrapKey,
+<a href=#348 id=348 data-nosnippet>348</a>    };
+<a href=#349 id=349 data-nosnippet>349</a>    <span class="kw">pub use </span><span class="kw">crate</span>::security::secret::reseal::{KeyUses, ResealReport};
+<a href=#350 id=350 data-nosnippet>350</a>}
 </code></pre></div></section></main></body></html>

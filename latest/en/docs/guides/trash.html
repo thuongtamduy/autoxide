@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>The trash: soft delete in a module - Autoxide documentation v0.6.0</title>
+        <title>The trash: soft delete in a module - Autoxide documentation v0.7.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-22a5d30b.js";
+            window.path_to_searchindex_js = "../../searchindex-7376749f.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../../toc-22e60d72.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.6.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.7.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -203,7 +203,7 @@ the module reports (<code>notes.title_taken</code>). Tenant split / merge compar
 <tbody>
 <tr><td>1. Migration</td><td><code>Table::soft_delete()</code> (nullable <code>deleted_at</code>, <code>deleted_by</code>); <code>.live_only()</code> on list and unique indexes; one <code>.trashed_only()</code> index for the trash list and purge; <code>HelperTable::Jobs</code> if the module has no job queue</td><td><code>src/migration/m0001_create_note.rs</code> (table, <code>HelperTable::Jobs</code>, <code>soft_delete</code>) (indexes included)</td></tr>
 <tr><td>2. Record</td><td><code>#[record(…, soft_delete)]</code> with <code>deleted_at: Option&lt;Timestamp&gt;</code>, <code>deleted_by: Option&lt;Uuid&gt;</code></td><td><code>src/entity.rs</code></td></tr>
-<tr><td>3. Service</td><td><code>tx.trash</code> (0 rows → 404), <code>tx.restore</code>, <code>tx.purge</code> in the write transaction; trash list with <code>.only_deleted()</code></td><td><code>src/service.rs</code></td></tr>
+<tr><td>3. Service</td><td><code>tx.trash</code> (0 rows → 404), <code>tx.restore</code>, <code>tx.purge</code> in the write transaction; trash list with <code>.only_deleted()</code>, filtered with <code>principal.scope(…)</code></td><td><code>src/service.rs</code></td></tr>
 <tr><td>4. Purge job</td><td><code>impl autoxide_kernel::db::trash::Purge</code> (re-check in the transaction that each row is still trashed before <code>trashed_before</code>); <code>.schedules([Trash::schedule(…)])</code> and <code>.cross_tenant([…])</code> in <code>manifest</code>; <code>context.job(trash.purge_job::&lt;R&gt;(…))</code> in <code>start</code></td><td><code>src/service.rs</code>, <code>src/lib.rs</code></td></tr>
 <tr><td>5. API</td><td>the endpoints below; <code>Trash::trashed(deleted_at, deleted_by)</code> builds the <code>trash</code> part with <code>purge_after</code></td><td><code>src/http.rs</code></td></tr>
 </tbody>
@@ -211,7 +211,9 @@ the module reports (<code>notes.title_taken</code>). Tenant split / merge compar
 </div>
 <p>Safety nets: the derive refuses <code>soft_delete</code> without both fields and <code>deleted_at</code> without <code>soft_delete</code>; at startup
 the kernel refuses a record of a trash table that does not declare it.</p>
-<p>Service rules: check permissions on a trashed row as for editing it; record an event per step (<code>notes.note_deleted</code>,
+<p>Service rules: check permissions on a trashed row as for editing it, but by scope only (<code>scope</code>, <code>require_at</code>,
+<code>require_write_at</code>), never by share (<code>scope_on</code>, <code>require_on</code>): the owner cannot end a share of a deleted record, so
+people it was shared with lose it until it is restored, and masking ignores the share too; record an event per step (<code>notes.note_deleted</code>,
 <code>notes.note_restored</code>, <code>notes.note_purged</code>, kept by the audit log). <code>notes</code> and <code>files</code> keep counting a trashed row
 against quotas until purged, so restoring needs no new reservation and cannot overshoot.</p>
 <h2 id="endpoints-same-in-every-module"><a class="header" href="#endpoints-same-in-every-module">Endpoints (same in every module)</a></h2>
@@ -222,16 +224,16 @@ against quotas until purged, so restoring needs no new reservation and cannot ov
 </thead>
 <tbody>
 <tr><td><code>DELETE /api/v1/&lt;module&gt;/{id}</code> — to the trash</td><td><code>delete_&lt;record&gt;</code></td><td>as for changing it</td></tr>
-<tr><td><code>GET /api/v1/&lt;module&gt;/trash</code> — <code>Page</code> of <code>{ "&lt;record&gt;": …, "trash": { deleted_at, deleted_by, purge_after } }</code></td><td><code>list_trashed_&lt;records&gt;</code></td><td>as for reading it</td></tr>
-<tr><td><code>POST /api/v1/&lt;module&gt;/{id}/restore</code></td><td><code>restore_&lt;record&gt;</code></td><td>as for changing it</td></tr>
-<tr><td><code>DELETE /api/v1/&lt;module&gt;/trash/{id}</code> — for good</td><td><code>purge_&lt;record&gt;</code></td><td>as for changing it</td></tr>
+<tr><td><code>GET /api/v1/&lt;module&gt;/trash</code> — <code>Page</code> of <code>{ "&lt;record&gt;": …, "trash": { deleted_at, deleted_by, purge_after } }</code></td><td><code>list_trashed_&lt;records&gt;</code></td><td>as for reading it, shares not counted</td></tr>
+<tr><td><code>POST /api/v1/&lt;module&gt;/{id}/restore</code></td><td><code>restore_&lt;record&gt;</code></td><td>as for changing it, shares not counted</td></tr>
+<tr><td><code>DELETE /api/v1/&lt;module&gt;/trash/{id}</code> — for good</td><td><code>purge_&lt;record&gt;</code></td><td>as for changing it, shares not counted</td></tr>
 </tbody>
 </table>
 </div>
 <h2 id="personal-data"><a class="header" href="#personal-data">Personal data</a></h2>
 <p>Trashed rows are still personal data: include them in the export (with <code>deleted_at</code>); deleting an account deletes
-them (<code>delete</code> matches trashed rows). See <code>export_notes</code> and <code>forget_user</code> in
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.6.0/modules/notes/src/service.rs"><code>modules/notes/src/service.rs</code></a>.</p>
+them (<code>delete</code> matches trashed rows) and clears their id in <code>deleted_by</code> of other people’s rows. See <code>export_notes</code> and <code>forget_user</code> in
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.7.0/modules/notes/src/service/privacy.rs"><code>modules/notes/src/service/privacy.rs</code></a>.</p>
 
                     </main>
 

@@ -139,118 +139,128 @@
 <a href=#139 id=139 data-nosnippet>139</a>    </span><span class="kw">pub </span>source: String,
 <a href=#140 id=140 data-nosnippet>140</a>    <span class="doccomment">/// The plan that applies; `null` with `none` and `platform`.
 <a href=#141 id=141 data-nosnippet>141</a>    </span><span class="kw">pub </span>plan: <span class="prelude-ty">Option</span>&lt;PlanSummary&gt;,
-<a href=#142 id=142 data-nosnippet>142</a>    <span class="doccomment">/// This tenant's own levels replacing the plan's (only with `assigned`).
-<a href=#143 id=143 data-nosnippet>143</a>    </span><span class="attr">#[schema(value_type = BTreeMap&lt;String, <span class="prelude-ty">Option</span>&lt;i64&gt;&gt;)]
-<a href=#144 id=144 data-nosnippet>144</a>    </span><span class="kw">pub </span>overrides: Levels,
-<a href=#145 id=145 data-nosnippet>145</a>    <span class="doccomment">/// Modules the tenant may use (`["*"]`: every module); foundation modules are always on.
-<a href=#146 id=146 data-nosnippet>146</a>    </span><span class="kw">pub </span>modules: Vec&lt;String&gt;,
-<a href=#147 id=147 data-nosnippet>147</a>    <span class="doccomment">/// Features switched on (`["*"]`: every feature).
-<a href=#148 id=148 data-nosnippet>148</a>    </span><span class="kw">pub </span>features: Vec&lt;String&gt;,
-<a href=#149 id=149 data-nosnippet>149</a>    <span class="doccomment">/// Every limit declared by the installed modules, with the tenant's level and use.
-<a href=#150 id=150 data-nosnippet>150</a>    </span><span class="kw">pub </span>limits: Vec&lt;LimitStatus&gt;,
-<a href=#151 id=151 data-nosnippet>151</a>}
-<a href=#152 id=152 data-nosnippet>152</a>
-<a href=#153 id=153 data-nosnippet>153</a><span class="kw">impl </span>TenantPlanStatus {
-<a href=#154 id=154 data-nosnippet>154</a>    <span class="doccomment">/// The plan part and the limits part, as JSON, for the `expand` of the tenant list.
-<a href=#155 id=155 data-nosnippet>155</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>split(<span class="self">self</span>) -&gt; (serde_json::Value, serde_json::Value) {
-<a href=#156 id=156 data-nosnippet>156</a>        <span class="kw">let </span>plan = <span class="macro">serde_json::json!</span>({
-<a href=#157 id=157 data-nosnippet>157</a>            <span class="string">"source"</span>: <span class="self">self</span>.source,
-<a href=#158 id=158 data-nosnippet>158</a>            <span class="string">"plan"</span>: <span class="self">self</span>.plan,
-<a href=#159 id=159 data-nosnippet>159</a>            <span class="string">"overrides"</span>: <span class="self">self</span>.overrides,
-<a href=#160 id=160 data-nosnippet>160</a>        });
-<a href=#161 id=161 data-nosnippet>161</a>        <span class="kw">let </span>limits = serde_json::to_value(<span class="kw-2">&amp;</span><span class="self">self</span>.limits).unwrap_or(serde_json::Value::Null);
-<a href=#162 id=162 data-nosnippet>162</a>        (plan, limits)
-<a href=#163 id=163 data-nosnippet>163</a>    }
-<a href=#164 id=164 data-nosnippet>164</a>}
-<a href=#165 id=165 data-nosnippet>165</a>
-<a href=#166 id=166 data-nosnippet>166</a><span class="kw">fn </span>parse&lt;T: serde::de::DeserializeOwned&gt;(text: <span class="kw-2">&amp;</span>str, what: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Result</span>&lt;T, Error&gt; {
-<a href=#167 id=167 data-nosnippet>167</a>    serde_json::from_str(text).map_err(|error| Error::internal(<span class="macro">format!</span>(<span class="string">"stored {what}: {error}"</span>)))
-<a href=#168 id=168 data-nosnippet>168</a>}
-<a href=#169 id=169 data-nosnippet>169</a>
-<a href=#170 id=170 data-nosnippet>170</a><span class="doccomment">/// Limit levels stored as JSON text.
-<a href=#171 id=171 data-nosnippet>171</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>decode_limits(text: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Result</span>&lt;Levels, Error&gt; {
-<a href=#172 id=172 data-nosnippet>172</a>    parse(text, <span class="string">"limit levels"</span>)
-<a href=#173 id=173 data-nosnippet>173</a>}
-<a href=#174 id=174 data-nosnippet>174</a>
-<a href=#175 id=175 data-nosnippet>175</a><span class="doccomment">/// JSON text of a value the plans store (lists, levels): serializing them cannot fail.
-<a href=#176 id=176 data-nosnippet>176</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>encode&lt;T: Serialize&gt;(value: <span class="kw-2">&amp;</span>T) -&gt; <span class="prelude-ty">Result</span>&lt;String, Error&gt; {
-<a href=#177 id=177 data-nosnippet>177</a>    serde_json::to_string(value).map_err(|error| Error::internal(<span class="macro">format!</span>(<span class="string">"plan to JSON: {error}"</span>)))
-<a href=#178 id=178 data-nosnippet>178</a>}
-<a href=#179 id=179 data-nosnippet>179</a>
-<a href=#180 id=180 data-nosnippet>180</a><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>decode_plan(row: PlanRow) -&gt; <span class="prelude-ty">Result</span>&lt;Plan, Error&gt; {
-<a href=#181 id=181 data-nosnippet>181</a>    <span class="prelude-val">Ok</span>(Plan {
-<a href=#182 id=182 data-nosnippet>182</a>        modules: parse(<span class="kw-2">&amp;</span>row.modules, <span class="string">"plan modules"</span>)<span class="question-mark">?</span>,
-<a href=#183 id=183 data-nosnippet>183</a>        features: parse(<span class="kw-2">&amp;</span>row.features, <span class="string">"plan features"</span>)<span class="question-mark">?</span>,
-<a href=#184 id=184 data-nosnippet>184</a>        limits: decode_limits(<span class="kw-2">&amp;</span>row.limits)<span class="question-mark">?</span>,
-<a href=#185 id=185 data-nosnippet>185</a>        id: row.id,
-<a href=#186 id=186 data-nosnippet>186</a>        code: row.code,
-<a href=#187 id=187 data-nosnippet>187</a>        name: row.name,
-<a href=#188 id=188 data-nosnippet>188</a>        is_default: row.is_default,
-<a href=#189 id=189 data-nosnippet>189</a>        created_at: row.created_at,
-<a href=#190 id=190 data-nosnippet>190</a>        updated_at: row.updated_at,
-<a href=#191 id=191 data-nosnippet>191</a>    })
-<a href=#192 id=192 data-nosnippet>192</a>}
-<a href=#193 id=193 data-nosnippet>193</a>
-<a href=#194 id=194 data-nosnippet>194</a><span class="kw">fn </span>summary(plan: <span class="kw-2">&amp;</span>Plan) -&gt; PlanSummary {
-<a href=#195 id=195 data-nosnippet>195</a>    PlanSummary { id: plan.id, code: plan.code.clone(), name: plan.name.clone() }
-<a href=#196 id=196 data-nosnippet>196</a>}
-<a href=#197 id=197 data-nosnippet>197</a>
-<a href=#198 id=198 data-nosnippet>198</a><span class="doccomment">/// The status of `tenant`, from where its entitlements come from, what they grant and what it uses.
-<a href=#199 id=199 data-nosnippet>199</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>status(
-<a href=#200 id=200 data-nosnippet>200</a>    tenant: TenantId,
-<a href=#201 id=201 data-nosnippet>201</a>    source: <span class="kw-2">&amp;</span>Source,
-<a href=#202 id=202 data-nosnippet>202</a>    entitlements: <span class="kw-2">&amp;</span>TenantEntitlements,
-<a href=#203 id=203 data-nosnippet>203</a>    used: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>BTreeMap&lt;String, i64&gt;&gt;,
-<a href=#204 id=204 data-nosnippet>204</a>    catalog: <span class="kw-2">&amp;</span>EntitlementCatalog,
-<a href=#205 id=205 data-nosnippet>205</a>) -&gt; TenantPlanStatus {
-<a href=#206 id=206 data-nosnippet>206</a>    <span class="kw">let </span>(name, plan, overrides) = <span class="kw">match </span>source {
-<a href=#207 id=207 data-nosnippet>207</a>        Source::Platform =&gt; (<span class="string">"platform"</span>, <span class="prelude-val">None</span>, Levels::new()),
-<a href=#208 id=208 data-nosnippet>208</a>        Source::None =&gt; (<span class="string">"none"</span>, <span class="prelude-val">None</span>, Levels::new()),
-<a href=#209 id=209 data-nosnippet>209</a>        Source::Default(plan) =&gt; (<span class="string">"default"</span>, <span class="prelude-val">Some</span>(summary(plan)), Levels::new()),
-<a href=#210 id=210 data-nosnippet>210</a>        Source::Assigned(plan, overrides) =&gt; (<span class="string">"assigned"</span>, <span class="prelude-val">Some</span>(summary(plan)), overrides.clone()),
-<a href=#211 id=211 data-nosnippet>211</a>    };
-<a href=#212 id=212 data-nosnippet>212</a>    <span class="kw">let </span>every = || <span class="macro">vec!</span>[EVERY.to_owned()];
-<a href=#213 id=213 data-nosnippet>213</a>    <span class="kw">let </span>(modules, features) = <span class="kw">match </span>source {
-<a href=#214 id=214 data-nosnippet>214</a>        Source::Default(plan) | Source::Assigned(plan, <span class="kw">_</span>) =&gt; {
-<a href=#215 id=215 data-nosnippet>215</a>            (plan.modules.clone(), plan.features.clone())
-<a href=#216 id=216 data-nosnippet>216</a>        }
-<a href=#217 id=217 data-nosnippet>217</a>        Source::Platform | Source::None =&gt; (every(), every()),
-<a href=#218 id=218 data-nosnippet>218</a>    };
-<a href=#219 id=219 data-nosnippet>219</a>    <span class="comment">// Mọi hạn mức đã khai, cộng mức riêng của từng phần (`&lt;khoá&gt;.&lt;phần&gt;`) gói có đặt.
-<a href=#220 id=220 data-nosnippet>220</a>    </span><span class="kw">let </span><span class="kw-2">mut </span>keys: Vec&lt;String&gt; =
-<a href=#221 id=221 data-nosnippet>221</a>        catalog.limits().map(|found| found.limit.key().to_owned()).collect();
-<a href=#222 id=222 data-nosnippet>222</a>    <span class="kw">for </span>key <span class="kw">in </span>entitlements.limits.keys() {
-<a href=#223 id=223 data-nosnippet>223</a>        <span class="kw">if </span>!keys.contains(key) {
-<a href=#224 id=224 data-nosnippet>224</a>            keys.push(key.clone());
+<a href=#142 id=142 data-nosnippet>142</a>    <span class="doccomment">/// Version of this tenant's assignment (it changes each time the tenant is put on a plan): send it as it is in
+<a href=#143 id=143 data-nosnippet>143</a>    /// `If-Match` (MCP: `version`) when taking the tenant off its plan. `null`: no plan is assigned to the tenant itself.
+<a href=#144 id=144 data-nosnippet>144</a>    </span><span class="comment">//
+<a href=#145 id=145 data-nosnippet>145</a>    // Trong thân, không phải header `ETag`: câu trả lời còn có lượng đang dùng, đổi mà lần gán không đổi — `ETag` theo lần
+<a href=#146 id=146 data-nosnippet>146</a>    // gán sẽ làm `If-None-Match` trả 304 với số cũ.
+<a href=#147 id=147 data-nosnippet>147</a>    </span><span class="attr">#[schema(example = <span class="string">"\"1766570000000000\""</span>)]
+<a href=#148 id=148 data-nosnippet>148</a>    </span><span class="kw">pub </span>version: <span class="prelude-ty">Option</span>&lt;String&gt;,
+<a href=#149 id=149 data-nosnippet>149</a>    <span class="doccomment">/// This tenant's own levels replacing the plan's (only with `assigned`).
+<a href=#150 id=150 data-nosnippet>150</a>    </span><span class="attr">#[schema(value_type = BTreeMap&lt;String, <span class="prelude-ty">Option</span>&lt;i64&gt;&gt;)]
+<a href=#151 id=151 data-nosnippet>151</a>    </span><span class="kw">pub </span>overrides: Levels,
+<a href=#152 id=152 data-nosnippet>152</a>    <span class="doccomment">/// Modules the tenant may use (`["*"]`: every module); foundation modules are always on.
+<a href=#153 id=153 data-nosnippet>153</a>    </span><span class="kw">pub </span>modules: Vec&lt;String&gt;,
+<a href=#154 id=154 data-nosnippet>154</a>    <span class="doccomment">/// Features switched on (`["*"]`: every feature).
+<a href=#155 id=155 data-nosnippet>155</a>    </span><span class="kw">pub </span>features: Vec&lt;String&gt;,
+<a href=#156 id=156 data-nosnippet>156</a>    <span class="doccomment">/// Every limit declared by the installed modules, with the tenant's level and use.
+<a href=#157 id=157 data-nosnippet>157</a>    </span><span class="kw">pub </span>limits: Vec&lt;LimitStatus&gt;,
+<a href=#158 id=158 data-nosnippet>158</a>}
+<a href=#159 id=159 data-nosnippet>159</a>
+<a href=#160 id=160 data-nosnippet>160</a><span class="kw">impl </span>TenantPlanStatus {
+<a href=#161 id=161 data-nosnippet>161</a>    <span class="doccomment">/// The plan part and the limits part, as JSON, for the `expand` of the tenant list.
+<a href=#162 id=162 data-nosnippet>162</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>split(<span class="self">self</span>) -&gt; (serde_json::Value, serde_json::Value) {
+<a href=#163 id=163 data-nosnippet>163</a>        <span class="kw">let </span>plan = <span class="macro">serde_json::json!</span>({
+<a href=#164 id=164 data-nosnippet>164</a>            <span class="string">"source"</span>: <span class="self">self</span>.source,
+<a href=#165 id=165 data-nosnippet>165</a>            <span class="string">"plan"</span>: <span class="self">self</span>.plan,
+<a href=#166 id=166 data-nosnippet>166</a>            <span class="string">"overrides"</span>: <span class="self">self</span>.overrides,
+<a href=#167 id=167 data-nosnippet>167</a>        });
+<a href=#168 id=168 data-nosnippet>168</a>        <span class="kw">let </span>limits = serde_json::to_value(<span class="kw-2">&amp;</span><span class="self">self</span>.limits).unwrap_or(serde_json::Value::Null);
+<a href=#169 id=169 data-nosnippet>169</a>        (plan, limits)
+<a href=#170 id=170 data-nosnippet>170</a>    }
+<a href=#171 id=171 data-nosnippet>171</a>}
+<a href=#172 id=172 data-nosnippet>172</a>
+<a href=#173 id=173 data-nosnippet>173</a><span class="kw">fn </span>parse&lt;T: serde::de::DeserializeOwned&gt;(text: <span class="kw-2">&amp;</span>str, what: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Result</span>&lt;T, Error&gt; {
+<a href=#174 id=174 data-nosnippet>174</a>    serde_json::from_str(text).map_err(|error| Error::internal(<span class="macro">format!</span>(<span class="string">"stored {what}: {error}"</span>)))
+<a href=#175 id=175 data-nosnippet>175</a>}
+<a href=#176 id=176 data-nosnippet>176</a>
+<a href=#177 id=177 data-nosnippet>177</a><span class="doccomment">/// Limit levels stored as JSON text.
+<a href=#178 id=178 data-nosnippet>178</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>decode_limits(text: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Result</span>&lt;Levels, Error&gt; {
+<a href=#179 id=179 data-nosnippet>179</a>    parse(text, <span class="string">"limit levels"</span>)
+<a href=#180 id=180 data-nosnippet>180</a>}
+<a href=#181 id=181 data-nosnippet>181</a>
+<a href=#182 id=182 data-nosnippet>182</a><span class="doccomment">/// JSON text of a value the plans store (lists, levels): serializing them cannot fail.
+<a href=#183 id=183 data-nosnippet>183</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>encode&lt;T: Serialize&gt;(value: <span class="kw-2">&amp;</span>T) -&gt; <span class="prelude-ty">Result</span>&lt;String, Error&gt; {
+<a href=#184 id=184 data-nosnippet>184</a>    serde_json::to_string(value).map_err(|error| Error::internal(<span class="macro">format!</span>(<span class="string">"plan to JSON: {error}"</span>)))
+<a href=#185 id=185 data-nosnippet>185</a>}
+<a href=#186 id=186 data-nosnippet>186</a>
+<a href=#187 id=187 data-nosnippet>187</a><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>decode_plan(row: PlanRow) -&gt; <span class="prelude-ty">Result</span>&lt;Plan, Error&gt; {
+<a href=#188 id=188 data-nosnippet>188</a>    <span class="prelude-val">Ok</span>(Plan {
+<a href=#189 id=189 data-nosnippet>189</a>        modules: parse(<span class="kw-2">&amp;</span>row.modules, <span class="string">"plan modules"</span>)<span class="question-mark">?</span>,
+<a href=#190 id=190 data-nosnippet>190</a>        features: parse(<span class="kw-2">&amp;</span>row.features, <span class="string">"plan features"</span>)<span class="question-mark">?</span>,
+<a href=#191 id=191 data-nosnippet>191</a>        limits: decode_limits(<span class="kw-2">&amp;</span>row.limits)<span class="question-mark">?</span>,
+<a href=#192 id=192 data-nosnippet>192</a>        id: row.id,
+<a href=#193 id=193 data-nosnippet>193</a>        code: row.code,
+<a href=#194 id=194 data-nosnippet>194</a>        name: row.name,
+<a href=#195 id=195 data-nosnippet>195</a>        is_default: row.is_default,
+<a href=#196 id=196 data-nosnippet>196</a>        created_at: row.created_at,
+<a href=#197 id=197 data-nosnippet>197</a>        updated_at: row.updated_at,
+<a href=#198 id=198 data-nosnippet>198</a>    })
+<a href=#199 id=199 data-nosnippet>199</a>}
+<a href=#200 id=200 data-nosnippet>200</a>
+<a href=#201 id=201 data-nosnippet>201</a><span class="kw">fn </span>summary(plan: <span class="kw-2">&amp;</span>Plan) -&gt; PlanSummary {
+<a href=#202 id=202 data-nosnippet>202</a>    PlanSummary { id: plan.id, code: plan.code.clone(), name: plan.name.clone() }
+<a href=#203 id=203 data-nosnippet>203</a>}
+<a href=#204 id=204 data-nosnippet>204</a>
+<a href=#205 id=205 data-nosnippet>205</a><span class="doccomment">/// The status of `tenant`, from where its entitlements come from, what they grant and what it uses.
+<a href=#206 id=206 data-nosnippet>206</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>status(
+<a href=#207 id=207 data-nosnippet>207</a>    tenant: TenantId,
+<a href=#208 id=208 data-nosnippet>208</a>    source: <span class="kw-2">&amp;</span>Source,
+<a href=#209 id=209 data-nosnippet>209</a>    entitlements: <span class="kw-2">&amp;</span>TenantEntitlements,
+<a href=#210 id=210 data-nosnippet>210</a>    used: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>BTreeMap&lt;String, i64&gt;&gt;,
+<a href=#211 id=211 data-nosnippet>211</a>    catalog: <span class="kw-2">&amp;</span>EntitlementCatalog,
+<a href=#212 id=212 data-nosnippet>212</a>) -&gt; TenantPlanStatus {
+<a href=#213 id=213 data-nosnippet>213</a>    <span class="kw">let </span>(name, plan, overrides, version) = <span class="kw">match </span>source {
+<a href=#214 id=214 data-nosnippet>214</a>        Source::Platform =&gt; (<span class="string">"platform"</span>, <span class="prelude-val">None</span>, Levels::new(), <span class="prelude-val">None</span>),
+<a href=#215 id=215 data-nosnippet>215</a>        Source::None =&gt; (<span class="string">"none"</span>, <span class="prelude-val">None</span>, Levels::new(), <span class="prelude-val">None</span>),
+<a href=#216 id=216 data-nosnippet>216</a>        Source::Default(plan) =&gt; (<span class="string">"default"</span>, <span class="prelude-val">Some</span>(summary(plan)), Levels::new(), <span class="prelude-val">None</span>),
+<a href=#217 id=217 data-nosnippet>217</a>        Source::Assigned { plan, overrides, version } =&gt; {
+<a href=#218 id=218 data-nosnippet>218</a>            (<span class="string">"assigned"</span>, <span class="prelude-val">Some</span>(summary(plan)), overrides.clone(), version.map(<span class="kw">crate</span>::version::etag))
+<a href=#219 id=219 data-nosnippet>219</a>        }
+<a href=#220 id=220 data-nosnippet>220</a>    };
+<a href=#221 id=221 data-nosnippet>221</a>    <span class="kw">let </span>every = || <span class="macro">vec!</span>[EVERY.to_owned()];
+<a href=#222 id=222 data-nosnippet>222</a>    <span class="kw">let </span>(modules, features) = <span class="kw">match </span>source {
+<a href=#223 id=223 data-nosnippet>223</a>        Source::Default(plan) | Source::Assigned { plan, .. } =&gt; {
+<a href=#224 id=224 data-nosnippet>224</a>            (plan.modules.clone(), plan.features.clone())
 <a href=#225 id=225 data-nosnippet>225</a>        }
-<a href=#226 id=226 data-nosnippet>226</a>    }
-<a href=#227 id=227 data-nosnippet>227</a>    <span class="kw">let </span>limits = keys
-<a href=#228 id=228 data-nosnippet>228</a>        .into_iter()
-<a href=#229 id=229 data-nosnippet>229</a>        .filter_map(|key| {
-<a href=#230 id=230 data-nosnippet>230</a>            <span class="kw">let </span>found = catalog.limit(<span class="kw-2">&amp;</span>key)<span class="question-mark">?</span>;
-<a href=#231 id=231 data-nosnippet>231</a>            <span class="kw">let </span>(kind, unit) = <span class="kw">match </span>found.limit.kind() {
-<a href=#232 id=232 data-nosnippet>232</a>                LimitKind::Amount { unit } =&gt; (<span class="string">"amount"</span>, <span class="prelude-val">Some</span>(unit.to_owned())),
-<a href=#233 id=233 data-nosnippet>233</a>                other =&gt; (other.as_str(), <span class="prelude-val">None</span>),
-<a href=#234 id=234 data-nosnippet>234</a>            };
-<a href=#235 id=235 data-nosnippet>235</a>            <span class="prelude-val">Some</span>(LimitStatus {
-<a href=#236 id=236 data-nosnippet>236</a>                module: found.module.to_owned(),
-<a href=#237 id=237 data-nosnippet>237</a>                kind: kind.to_owned(),
-<a href=#238 id=238 data-nosnippet>238</a>                unit,
-<a href=#239 id=239 data-nosnippet>239</a>                description: found.limit.description().to_owned(),
-<a href=#240 id=240 data-nosnippet>240</a>                max: entitlements.limit(<span class="kw-2">&amp;</span>key),
-<a href=#241 id=241 data-nosnippet>241</a>                used: used.map(|used| used.get(<span class="kw-2">&amp;</span>key).copied().unwrap_or(<span class="number">0</span>)),
-<a href=#242 id=242 data-nosnippet>242</a>                key,
-<a href=#243 id=243 data-nosnippet>243</a>            })
-<a href=#244 id=244 data-nosnippet>244</a>        })
-<a href=#245 id=245 data-nosnippet>245</a>        .collect();
-<a href=#246 id=246 data-nosnippet>246</a>    TenantPlanStatus {
-<a href=#247 id=247 data-nosnippet>247</a>        tenant_id: tenant.as_uuid(),
-<a href=#248 id=248 data-nosnippet>248</a>        source: name.to_owned(),
-<a href=#249 id=249 data-nosnippet>249</a>        plan,
-<a href=#250 id=250 data-nosnippet>250</a>        overrides,
-<a href=#251 id=251 data-nosnippet>251</a>        modules,
-<a href=#252 id=252 data-nosnippet>252</a>        features,
-<a href=#253 id=253 data-nosnippet>253</a>        limits,
-<a href=#254 id=254 data-nosnippet>254</a>    }
-<a href=#255 id=255 data-nosnippet>255</a>}
+<a href=#226 id=226 data-nosnippet>226</a>        Source::Platform | Source::None =&gt; (every(), every()),
+<a href=#227 id=227 data-nosnippet>227</a>    };
+<a href=#228 id=228 data-nosnippet>228</a>    <span class="comment">// Mọi hạn mức đã khai, cộng mức riêng của từng phần (`&lt;khoá&gt;.&lt;phần&gt;`) gói có đặt.
+<a href=#229 id=229 data-nosnippet>229</a>    </span><span class="kw">let </span><span class="kw-2">mut </span>keys: Vec&lt;String&gt; =
+<a href=#230 id=230 data-nosnippet>230</a>        catalog.limits().map(|found| found.limit.key().to_owned()).collect();
+<a href=#231 id=231 data-nosnippet>231</a>    <span class="kw">for </span>key <span class="kw">in </span>entitlements.limits.keys() {
+<a href=#232 id=232 data-nosnippet>232</a>        <span class="kw">if </span>!keys.contains(key) {
+<a href=#233 id=233 data-nosnippet>233</a>            keys.push(key.clone());
+<a href=#234 id=234 data-nosnippet>234</a>        }
+<a href=#235 id=235 data-nosnippet>235</a>    }
+<a href=#236 id=236 data-nosnippet>236</a>    <span class="kw">let </span>limits = keys
+<a href=#237 id=237 data-nosnippet>237</a>        .into_iter()
+<a href=#238 id=238 data-nosnippet>238</a>        .filter_map(|key| {
+<a href=#239 id=239 data-nosnippet>239</a>            <span class="kw">let </span>found = catalog.limit(<span class="kw-2">&amp;</span>key)<span class="question-mark">?</span>;
+<a href=#240 id=240 data-nosnippet>240</a>            <span class="kw">let </span>(kind, unit) = <span class="kw">match </span>found.limit.kind() {
+<a href=#241 id=241 data-nosnippet>241</a>                LimitKind::Amount { unit } =&gt; (<span class="string">"amount"</span>, <span class="prelude-val">Some</span>(unit.to_owned())),
+<a href=#242 id=242 data-nosnippet>242</a>                other =&gt; (other.as_str(), <span class="prelude-val">None</span>),
+<a href=#243 id=243 data-nosnippet>243</a>            };
+<a href=#244 id=244 data-nosnippet>244</a>            <span class="prelude-val">Some</span>(LimitStatus {
+<a href=#245 id=245 data-nosnippet>245</a>                module: found.module.to_owned(),
+<a href=#246 id=246 data-nosnippet>246</a>                kind: kind.to_owned(),
+<a href=#247 id=247 data-nosnippet>247</a>                unit,
+<a href=#248 id=248 data-nosnippet>248</a>                description: found.limit.description().to_owned(),
+<a href=#249 id=249 data-nosnippet>249</a>                max: entitlements.limit(<span class="kw-2">&amp;</span>key),
+<a href=#250 id=250 data-nosnippet>250</a>                used: used.map(|used| used.get(<span class="kw-2">&amp;</span>key).copied().unwrap_or(<span class="number">0</span>)),
+<a href=#251 id=251 data-nosnippet>251</a>                key,
+<a href=#252 id=252 data-nosnippet>252</a>            })
+<a href=#253 id=253 data-nosnippet>253</a>        })
+<a href=#254 id=254 data-nosnippet>254</a>        .collect();
+<a href=#255 id=255 data-nosnippet>255</a>    TenantPlanStatus {
+<a href=#256 id=256 data-nosnippet>256</a>        tenant_id: tenant.as_uuid(),
+<a href=#257 id=257 data-nosnippet>257</a>        source: name.to_owned(),
+<a href=#258 id=258 data-nosnippet>258</a>        plan,
+<a href=#259 id=259 data-nosnippet>259</a>        version,
+<a href=#260 id=260 data-nosnippet>260</a>        overrides,
+<a href=#261 id=261 data-nosnippet>261</a>        modules,
+<a href=#262 id=262 data-nosnippet>262</a>        features,
+<a href=#263 id=263 data-nosnippet>263</a>        limits,
+<a href=#264 id=264 data-nosnippet>264</a>    }
+<a href=#265 id=265 data-nosnippet>265</a>}
 </code></pre></div></section></main></body></html>
