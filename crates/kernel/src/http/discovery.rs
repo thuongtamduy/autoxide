@@ -86,7 +86,8 @@ pub(super) fn render_full(llms: &str, openapi: &Value, tools: &[Tool]) -> String
                 let _ = write!(text, "- `{} {path}`: {summary}", method.to_uppercase());
                 let _ = write!(text, " [{}]", access(operation));
                 if operation.get("x-approval").and_then(Value::as_str) == Some("agent") {
-                    let _ = write!(text, " [approval]");
+                    let unless = operation.get("x-approval-unless").and_then(Value::as_object);
+                    let _ = write!(text, " [{}]", approval(unless));
                 }
                 let _ = writeln!(text);
             }
@@ -120,7 +121,7 @@ pub(super) fn render_full(llms: &str, openapi: &Value, tools: &[Tool]) -> String
                 notes.push("destructive".to_owned());
             }
             if tool.needs_approval_for_agent() {
-                notes.push("approval".to_owned());
+                notes.push(approval(Some(tool.approval_unless())));
             }
             let _ = writeln!(
                 text,
@@ -132,6 +133,16 @@ pub(super) fn render_full(llms: &str, openapi: &Value, tools: &[Tool]) -> String
         }
     }
     text
+}
+
+/// `approval`, and the input values that spare it.
+fn approval(unless: Option<&serde_json::Map<String, Value>>) -> String {
+    match unless.filter(|unless| !unless.is_empty()) {
+        Some(unless) => {
+            format!("approval unless {}", crate::ops::approvals::unless::listed(unless))
+        }
+        None => "approval".to_owned(),
+    }
 }
 
 /// Who may call `operation`, from its `x-public` / `x-permissions` extensions.

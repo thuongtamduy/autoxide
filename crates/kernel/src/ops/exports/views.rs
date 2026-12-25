@@ -1,11 +1,14 @@
 //! The views REST and MCP return: an exporter, an export.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use super::CatalogExporter;
 use super::rows::ExportRunRow;
+use super::{CatalogExporter, ExportFilter, FilterKind};
 use crate::i18n::{Language, Translations};
 use crate::ops::imports::message::StoredMessage;
 use crate::time::Timestamp;
@@ -23,7 +26,48 @@ pub(crate) struct ColumnView {
     pub description: String,
 }
 
-/// An exporter you may run: what it exports, the permission it needs, the columns it writes.
+/// A filter an exporter takes; always optional.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[schema(as = ExporterFilter)]
+pub(crate) struct FilterView {
+    /// Its key in `filters` of `POST /kernel/exports`.
+    #[schema(example = "status")]
+    pub name: String,
+    /// `text`, `uuid`, `choice` (one of `choices`), `date` (`YYYY-MM-DD`) or `boolean`.
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub description: String,
+    /// `true`: give a list of 1 to 100 values; rows matching any of them are written.
+    pub many: bool,
+    /// The values a `choice` takes.
+    pub choices: Option<Vec<String>>,
+    /// Most characters of a `text`.
+    pub max_length: Option<u32>,
+    /// The date filter this one may not be earlier than: together they are a range.
+    pub not_before: Option<String>,
+}
+
+impl From<&ExportFilter> for FilterView {
+    fn from(filter: &ExportFilter) -> Self {
+        let choices = match filter.kind() {
+            FilterKind::Choice(choices) => {
+                Some(choices.iter().map(|&code| code.to_owned()).collect())
+            }
+            _ => None,
+        };
+        FilterView {
+            name: filter.name().to_owned(),
+            kind: filter.kind().as_str().to_owned(),
+            description: filter.description().to_owned(),
+            many: filter.is_many(),
+            choices,
+            max_length: filter.limit(),
+            not_before: filter.starts_at().map(str::to_owned),
+        }
+    }
+}
+
+/// An exporter you may run: what it exports, the permission it needs, the columns it writes, the filters it takes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[schema(as = Exporter)]
 pub(crate) struct ExporterView {
@@ -36,6 +80,8 @@ pub(crate) struct ExporterView {
     /// The permission a person needs to start it and to download its file.
     pub permission: String,
     pub columns: Vec<ColumnView>,
+    /// The filters it takes; empty: it always writes every row you may see.
+    pub filters: Vec<FilterView>,
 }
 
 impl From<&CatalogExporter> for ExporterView {
@@ -55,6 +101,7 @@ impl From<&CatalogExporter> for ExporterView {
                     description: column.description().to_owned(),
                 })
                 .collect(),
+            filters: exporter.declared_filters().iter().map(FilterView::from).collect(),
         }
     }
 }
@@ -79,6 +126,9 @@ pub(crate) struct ExportView {
     #[schema(example = "succeeded")]
     pub status: String,
     pub created_by: Uuid,
+    /// The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still
+    /// have the permission of its exporter, and always for an API key limited to chosen records.
+    pub filters: Option<BTreeMap<String, Value>>,
     /// Rows in the file so far.
     pub rows_written: i64,
     /// Bytes of the file, once made.
@@ -94,8 +144,14 @@ pub(crate) struct ExportView {
 }
 
 impl ExportView {
-    /// Run `row`, its failure told in `language`.
-    pub(crate) fn new(row: ExportRunRow, translations: &Translations, language: Language) -> Self {
+    /// Run `row`, with its filters if `show_filters`, its failure told in `language`.
+    pub(crate) fn new(
+        row: ExportRunRow,
+        show_filters: bool,
+        translations: &Translations,
+        language: Language,
+    ) -> Self {
+        let filters = if show_filters { row.given_filters() } else { None };
         let error = row.error_code.map(|code| {
             let sentence = StoredMessage {
                 message: row.error_message.unwrap_or_default(),
@@ -109,6 +165,7 @@ impl ExportView {
             exporter: row.exporter,
             status: row.status,
             created_by: row.created_by,
+            filters,
             rows_written: row.rows_written,
             file_size: row.file_size,
             error,

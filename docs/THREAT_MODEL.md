@@ -349,7 +349,7 @@ modules, money flows (the core never holds end users' money), shipment state, ta
 | D | Outbound calls hang or return huge bodies | `http_client` with timeout, no redirects; bodies capped by `AUTOXIDE_PROVIDER_MAX_RESPONSE_BYTES`; webhooks read ≤ 2048 bytes of an answer, chunk by chunk; webhook bodies capped per route | None known | Low |
 | D | SMS cost abuse (paid by the tenant) | ≤ `AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR` notifications per recipient and hour; phone verification codes (`auth`) capped per account, per number in the tenant, per tenant (`AUTOXIDE_AUTH_PHONE_CODES_PER_TENANT`) and per number across tenants (`AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER`) | No server-wide total: many tenants that let anyone sign up multiply the total; your SMS connector should cap spending | Low |
 | E | Provider calls inside a write transaction lock the database | Rule: no network call inside a write transaction (`CLAUDE.md`, data rules) | Review only, no gate | Low |
-| E | Outbound webhooks leak events the receiver's owner may not see | Creating one needs the event's stream permission at the endpoint's unit; a unit endpoint receives only that branch's events while its owner may see them; payloads signed (`modules/webhooks/src/signature.rs`) | See B4 | Low |
+| E | Outbound webhooks leak events the receiver's owner may not see | Creating one needs the event's stream permission at the endpoint's unit; a unit endpoint receives only that branch's events while its owner may see them; an event with personal data also needs its `personal_permission`, to subscribe, re-point or turn on an endpoint and to read the payload of a delivery; payloads signed (`modules/webhooks/src/signature.rs`) | See B4 | Low |
 
 ## B8. Core ↔ AI providers
 
@@ -390,7 +390,7 @@ The operator is trusted: this boundary is about **mistakes** and **what leaves t
   runtime, DNS of tenants' domains.
 - Your own business modules and provider connectors; real provider accounts and their security.
 - External modules compiled in by an installer.
-- Supply chain beyond `cargo deny`, `gitleaks`, pinned actions and signed releases ([`docs/VERIFYING.md`](VERIFYING.md)).
+- Supply chain beyond `cargo deny`, `gitleaks`, and pinned actions: a release is a git tag, not signed, which you build yourself.
 - Legal compliance as such (technical controls only).
 
 ## Operator responsibilities

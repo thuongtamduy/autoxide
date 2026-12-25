@@ -1,6 +1,7 @@
 //! REST handlers of bulk export under `/api/v1/kernel/exports`. They call exactly the `ExportService` functions the MCP
 //! tools call.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
@@ -28,12 +29,17 @@ pub(crate) struct CreateExport {
     #[validate(length(min = 1, max = 128))]
     #[schema(example = "notes.notes")]
     pub(super) exporter: String,
+    /// Filters of the exporter (its `filters`), by name: only rows matching all of them are written. One value each (text,
+    /// `true` / `false`), or a list where the filter takes `many`. Leave a filter out not to filter by it.
+    #[serde(default)]
+    #[schema(example = json!({"q": "invoice"}))]
+    pub(super) filters: BTreeMap<String, serde_json::Value>,
 }
 
 /// List the exporters you may run.
 ///
 /// Any signed-in caller: the exporters of the installed modules whose permission you have, by key, with the columns
-/// each writes.
+/// each writes and the filters it takes.
 #[utoipa::path(
     get,
     path = "/exports/exporters",
@@ -61,8 +67,8 @@ async fn list_exporters(
 /// Needs the permission of the exporter. Writes the rows you may see into a CSV file (UTF-8 with a BOM, `,` between
 /// cells, column names in the first row) in the background, at most `AUTOXIDE_EXPORT_MAX_ROWS` rows: follow it with
 /// `GET /kernel/exports/{id}`, then download the file. Your permissions are checked again while it runs. A text cell a
-/// spreadsheet would run as a formula starts with `'`; bulk import takes it off again. Retry safely with an
-/// `Idempotency-Key` header.
+/// spreadsheet would run as a formula starts with `'`; bulk import takes it off again. `filters` narrow the file and never
+/// widen it: a unit you may not see gives no row. Retry safely with an `Idempotency-Key` header.
 #[utoipa::path(
     post,
     path = "/exports",
@@ -76,7 +82,7 @@ async fn list_exporters(
         (status = 403, description = "Missing the permission of the exporter (`permission_denied`), the plan of your tenant leaves its module out (`module_not_enabled`), or the run could not check you again later (`actor_revoked`: you entered from another tenant, or the server has no account module).", body = Problem),
         (status = 404, description = "No installed module offers this exporter; code `export_exporter_not_found`.", body = Problem),
         (status = 409, description = "You already have three exports queued or running; code `export_too_many_open`.", body = Problem),
-        (status = 422, description = "The body is invalid; see `errors`.", body = Problem),
+        (status = 422, description = "The body is invalid, or a filter is unknown or has a wrong value (`filters.<name>`); every problem in `errors`.", body = Problem),
         (status = 503, description = "The server has no file storage; code `kernel.export_storage_unavailable`.", body = Problem),
     )
 )]
@@ -87,7 +93,7 @@ async fn create_export(
     language: Language,
     ValidJson(input): ValidJson<CreateExport>,
 ) -> Result<Created<ExportView>, Error> {
-    let export = service.create(&tenant, &principal, &input.exporter, language).await?;
+    let export = service.create(&tenant, &principal, &input, language).await?;
     Ok(Created::new(format!("/kernel/exports/{}", export.id), export))
 }
 

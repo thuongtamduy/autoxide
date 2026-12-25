@@ -1,12 +1,14 @@
 //! Test của module `privacy`, trên database gate đang chọn (chạy cả SQLite và Postgres). `TestApp` dựng module như
 //! binary dựng; gọi qua REST và qua client MCP thật.
 
+mod agent_consent;
 mod birth_date;
 mod breaches;
 mod children;
 mod consent;
 mod consent_batch;
 mod consent_proof;
+mod consent_races;
 mod contact_confirm;
 mod contact_races;
 mod contact_staff_confirm;

@@ -13,5 +13,6 @@
   "field:there is no list of administrative units for `{country}`": "chưa có danh mục đơn vị hành chính cho `{country}`",
   "field:there is no province `{code}`": "không có tỉnh / thành mã `{code}`",
   "field:{problem}": "{problem}",
-  "text:A new official list of administrative units was imported (`dataset`: source, effective date, counts, units opened and closed).": "Một danh mục đơn vị hành chính chính thức mới được nhập (`dataset`: nguồn, ngày hiệu lực, số đơn vị, đơn vị mở và đóng)."
+  "text:A new official list of administrative units was imported (`dataset`: source, effective date, counts, units opened and closed).": "Một danh mục đơn vị hành chính chính thức mới được nhập (`dataset`: nguồn, ngày hiệu lực, số đơn vị, đơn vị mở và đóng).",
+  "text:The official list of provinces and communes, the same for every tenant: nobody types content here.": "Danh mục tỉnh, xã chính thức, dùng chung cho mọi khách: không ai nhập nội dung ở đây."
 }

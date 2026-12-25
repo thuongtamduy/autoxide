@@ -188,7 +188,6 @@ pub struct ProblemField {
 }
 
 // Hạng thử nghiệm: trả trạng thái chọn lúc chạy (`autoxide_kernel::unstable::response::WithStatus`).
-#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod with_status;
 
 /// Content type of an RFC 9457 error body.

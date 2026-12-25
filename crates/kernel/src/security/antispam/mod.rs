@@ -79,14 +79,12 @@
 //! ```
 
 mod altcha;
-#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod config;
 mod errors;
 pub(crate) mod module;
 mod nonce;
 mod submission;
 mod token;
-#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod verifier;
 
 use std::sync::Arc;

@@ -90,6 +90,8 @@ pub struct Modules {
     imports: crate::ops::imports::ImportRegistry,
     /// Exporters of every module (`Manifest::exporters`) and the handlers modules register at start.
     exports: crate::ops::exports::ExportRegistry,
+    /// What every module lets a content scanner read (`UnstableManifest::content`), and the sources modules contribute.
+    contents: crate::contracts::content::Contents,
     /// The DNS lookup for a tenant's custom domains: the one a module publishes (`dyn DnsTxtLookup`),
     /// otherwise the operating system's resolver; filled in after every module has started.
     dns: crate::tenancy::domains::DnsSlot,
@@ -278,6 +280,15 @@ impl Modules {
             modules.iter().map(|module| (module.name(), module.manifest().exporters)).collect();
         let (exports, export_problems) = crate::ops::exports::ExportRegistry::build(declared);
         problems.extend(export_problems);
+        let declared =
+            modules.iter().map(|module| (module.name(), module.manifest().unstable.content));
+        let (contents, content_problems) = crate::contracts::content::Contents::build(
+            declared.collect(),
+            &events,
+            &permissions,
+            entitlements.clone(),
+        );
+        problems.extend(content_problems);
         for module in &modules {
             for deprecation in module.manifest().deprecations {
                 problems.extend(deprecation.problems(module.name()));
@@ -340,6 +351,7 @@ impl Modules {
                 flags,
                 imports,
                 exports,
+                contents,
                 dns,
                 orgs,
                 moves,
@@ -473,6 +485,12 @@ impl Modules {
         self.entitlements.clone()
     }
 
+    /// What the modules declare as content, as a scanner gets it (`context.kernel::<Contents>()`).
+    #[autoxide_macros::unstable_pub]
+    pub fn contents(&self) -> crate::contracts::content::Contents {
+        self.contents.clone()
+    }
+
     /// The database registry used at startup; `None` before [`start`](Self::start).
     pub fn tenancy(&self) -> Option<crate::tenancy::DatabaseRegistry> {
         self.tenancy.clone()
@@ -539,6 +557,7 @@ impl Drop for Modules {
         self.processors.release();
         self.imports.release();
         self.exports.release();
+        self.contents.release();
     }
 }
 

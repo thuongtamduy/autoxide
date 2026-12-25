@@ -475,9 +475,9 @@ fn truncated(mut name: String) -> String {
     name
 }
 
-// Hết một số bắt đầu ở `start` như database đọc: `0x…` (cả hai), Postgres 16 thêm `0o…` / `0b…`; chữ số (có `_` ngăn
-// cách), phần thập phân, số mũ `e[+-]…`. Chữ dính sau số (`0or`) không thuộc số: Postgres ≤ 14 đọc `0 or`, Postgres 15+
-// và SQLite báo lỗi — tách ra để `or` vẫn được thấy.
+// Hết một số bắt đầu ở `start` như database đọc: `0x…` (cả hai), Postgres thêm `0o…` / `0b…`; chữ số (có `_` ngăn
+// cách), phần thập phân, số mũ `e[+-]…`. Chữ dính sau số (`0or`) không thuộc số: cả hai
+// database báo lỗi — tách ra để `or` vẫn được thấy.
 fn number_end(characters: &[char], start: usize) -> usize {
     let at = |index: usize| characters.get(index).copied();
     let digits = |mut index: usize, radix: u32| {

@@ -1,5 +1,8 @@
-//! The table of bulk export, built by the kernel's `m0011` (tenant level, in each tenant's database).
+//! The table of bulk export, built by the kernel's `m0011` and `m0012` (tenant level, in each tenant's database).
 
+use std::collections::BTreeMap;
+
+use serde_json::Value;
 use uuid::Uuid;
 
 use crate::db::TenantKey;
@@ -17,6 +20,9 @@ pub(crate) struct ExportRunRow {
     /// `queued`, `running`, `succeeded`, `failed`.
     pub status: String,
     pub created_by: Uuid,
+    /// JSON: the filters given, by name; `None` without any. The values may be personal data: they live and go with this
+    /// row, and are in no event, job or log.
+    pub filters: Option<String>,
     /// The run of the job that owns the export now, and the name of its file: a job started again takes a new one, so
     /// an earlier one still running can neither end the export nor touch its file.
     pub attempt: Option<Uuid>,
@@ -36,4 +42,11 @@ pub(crate) struct ExportRunRow {
     pub finished_at: Option<Timestamp>,
     /// From this moment the file is refused, and the run and its file are deleted.
     pub expires_at: Timestamp,
+}
+
+impl ExportRunRow {
+    /// The filters given, by name; `None` when what is stored cannot be read (not the same as "no filter").
+    pub(crate) fn given_filters(&self) -> Option<BTreeMap<String, Value>> {
+        serde_json::from_str(self.filters.as_deref().unwrap_or("{}")).ok()
+    }
 }

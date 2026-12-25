@@ -1,6 +1,6 @@
 //! Test nâng cấp từ bản phát hành trước.
 //!
-//! Bản cũ chạy bằng image Docker của nó (`TEST_UPGRADE_IMAGE`), ghi dữ liệu mẫu qua API thật, dừng
+//! Bản cũ chạy bằng binary dựng từ tag của nó (`TEST_UPGRADE_BINARY`), ghi dữ liệu mẫu qua API thật, dừng
 //! êm; rồi bản hiện tại (binary vừa build) chạy trên **cùng database và cùng thư mục dữ liệu**:
 //! `backup`, `upgrade`, `doctor`, `serve`, đọc lại mọi bản ghi, dùng lại token cũ, ghi thêm vài thứ, chạy
 //! một `task`, rồi `rollback --to <bản cũ>` và bản cũ chạy lại.
@@ -9,12 +9,9 @@
 //! module mà bản này đã bỏ (từ 09/12/2026 core chỉ giữ module nền): bảng của chúng còn trong database, và bản này phải
 //! nâng, phục vụ, lùi mà không chạm vào chúng (`leftover_tables`).
 //!
-//! Chưa đặt `TEST_UPGRADE_IMAGE` thì test in "skipped" và qua (giống test S3 với
-//! `TEST_S3_ENDPOINT`): nó cần Docker và một image đã build, nên không chạy trong `./gate.sh`.
-//! `cargo xtask upgrade-test` chuẩn bị image rồi chạy test này trên SQLite và Postgres.
-//!
-//! Container chạy với `--network host` (chỉ Linux): bản cũ gọi được Postgres của test và test gọi
-//! được bản cũ ở `127.0.0.1` mà không cần ánh xạ port.
+//! Chưa đặt `TEST_UPGRADE_BINARY` thì test in "skipped" và qua (giống test S3 với
+//! `TEST_S3_ENDPOINT`): dựng binary của tag cũ lâu, nên không chạy trong `./gate.sh`.
+//! `cargo xtask upgrade-test` chuẩn bị binary rồi chạy test này trên SQLite và Postgres.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -42,7 +39,7 @@ use modules::{
 use serde_json::{Value, json};
 use tokens::{assert_old_release_keeps_session, tokens_after_upgrade};
 
-const IMAGE_VARIABLE: &str = "TEST_UPGRADE_IMAGE";
+const BINARY_VARIABLE: &str = "TEST_UPGRADE_BINARY";
 const EMAIL: &str = "admin@example.com";
 const PASSWORD: &str = "correct horse battery staple";
 /// `AUTOXIDE_AUTH_TOKEN_SECRET` chung của hai bản. Không phải secret thật: chỉ sống trong lần chạy test này.
@@ -50,8 +47,7 @@ const TOKEN_SECRET: &str = "upgrade-test-upgrade-test-upgrade-test-upgrade-test-
 /// Nội dung file mẫu của module `files`: vài byte nhị phân (không phải UTF-8), để so từng byte sau khi nâng.
 const CONTENT: &[u8] = b"\x89autoxide upgrade sample\x00\xff\r\n";
 
-/// Thư mục làm việc của một lần chạy: `data/` của nó là `/var/lib/autoxide/data` trong container,
-/// và binary hiện tại chạy với thư mục này làm thư mục hiện tại — hai bản thấy cùng `data/`.
+/// Thư mục làm việc của một lần chạy: cả hai bản chạy với thư mục này làm thư mục hiện tại nên thấy cùng `data/`.
 struct WorkDir(PathBuf);
 
 impl WorkDir {
@@ -72,22 +68,61 @@ impl Drop for WorkDir {
     }
 }
 
-/// Container của bản cũ đang chạy; bị gỡ khi ra khỏi phạm vi (cả lúc test hỏng giữa chừng).
-struct Container(String);
-
-impl Drop for Container {
-    fn drop(&mut self) {
-        let _ = Command::new("docker").args(["rm", "-f", &self.0]).output();
-    }
-}
-
-/// Tiến trình `serve` của bản hiện tại; bị dừng khi ra khỏi phạm vi.
+/// Tiến trình `serve` của một bản; bị dừng khi ra khỏi phạm vi (cả lúc test hỏng giữa chừng).
 struct Server(Child);
 
 impl Drop for Server {
     fn drop(&mut self) {
         let _ = self.0.kill();
         let _ = self.0.wait();
+    }
+}
+
+/// `serve` của bản cũ, log ghi ra file để in khi test hỏng.
+struct OldServer {
+    server: Server,
+    log: PathBuf,
+}
+
+impl OldServer {
+    fn start(binary: &Path, directory: &Path, environment: &[(String, String)]) -> Self {
+        let log = directory.join(format!("old-serve-{}.log", uuid::Uuid::now_v7()));
+        let output = std::fs::File::create(&log).unwrap();
+        let child = Command::new(binary)
+            .arg("serve")
+            .current_dir(directory)
+            .env_clear()
+            .envs(environment.iter().map(|(key, value)| (key.as_str(), value.as_str())))
+            .stdin(Stdio::null())
+            .stdout(output.try_clone().unwrap())
+            .stderr(output)
+            .spawn()
+            .unwrap();
+        OldServer { server: Server(child), log }
+    }
+
+    fn logs(&self) -> String {
+        std::fs::read_to_string(&self.log).unwrap_or_default()
+    }
+
+    /// Dừng êm (SIGTERM) như khi triển khai bản mới: tiến trình phải tự thoát với mã 0 trong 30 giây.
+    async fn stop(mut self) {
+        // `Child::kill` chỉ gửi SIGKILL, còn gọi thẳng `kill(2)` thì cần `unsafe`: dùng lệnh `kill`.
+        let pid = self.server.0.id().to_string();
+        assert!(Command::new("kill").args(["-TERM", &pid]).status().unwrap().success());
+        let started = Instant::now();
+        let status = loop {
+            if let Some(status) = self.server.0.try_wait().unwrap() {
+                break status;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(30),
+                "the old release did not stop:\n{}",
+                self.logs()
+            );
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        };
+        assert_eq!(status.code(), Some(0), "{}", self.logs());
     }
 }
 
@@ -134,11 +169,6 @@ fn text(output: &Output) -> String {
     )
 }
 
-fn id(flag: &str) -> String {
-    let output = Command::new("id").arg(flag).output().unwrap();
-    String::from_utf8(output.stdout).unwrap().trim().to_owned()
-}
-
 /// Số dòng của `table` trong database `url`; `None` khi bảng không có (module chưa có ở bản cũ).
 async fn rows(url: &str, table: &str) -> Option<i64> {
     use sea_orm::ConnectionTrait as _;
@@ -156,31 +186,21 @@ async fn rows(url: &str, table: &str) -> Option<i64> {
     count
 }
 
-/// `docker run` image cũ với cấu hình chung. `detach` thì chạy nền với tên `name`.
-fn docker(
-    image: &str,
+/// Chạy một lệnh của bản cũ trong `directory`, chỉ với các biến `environment`; `input` đi vào stdin.
+fn old_release(
+    binary: &Path,
     directory: &Path,
     environment: &[(String, String)],
     arguments: &[&str],
     input: Option<&str>,
-    name: Option<&str>,
 ) -> Output {
     use std::io::Write;
 
-    let mut command = Command::new("docker");
-    command.arg("run").args(["--network", "host"]);
-    // Image chạy bằng uid 10001; dùng uid của máy để file trong thư mục gắn vào ghi được và xoá được.
-    command.args(["--user", &format!("{}:{}", id("-u"), id("-g"))]);
-    command.args(["-v", &format!("{}:/var/lib/autoxide/data", directory.join("data").display())]);
-    match name {
-        Some(name) => command.args(["-d", "--name", name]),
-        None => command.args(["--rm", "-i"]),
-    };
-    for (key, value) in environment {
-        command.args(["-e", &format!("{key}={value}")]);
-    }
-    command.arg(image).args(arguments);
-    let mut child = command
+    let mut child = Command::new(binary)
+        .args(arguments)
+        .current_dir(directory)
+        .env_clear()
+        .envs(environment.iter().map(|(key, value)| (key.as_str(), value.as_str())))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -498,15 +518,14 @@ fn on_host(directory: &Path, url: &str) -> String {
 
 #[tokio::test]
 async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
-    let Ok(image) = std::env::var(IMAGE_VARIABLE) else {
-        eprintln!("skipped: set {IMAGE_VARIABLE} (cargo xtask upgrade-test does it)");
+    let Some(binary) = std::env::var_os(BINARY_VARIABLE).map(PathBuf::from) else {
+        eprintln!("skipped: set {BINARY_VARIABLE} (cargo xtask upgrade-test does it)");
         return;
     };
     TestDatabase::run(async |test| {
         let directory = WorkDir::new();
         // SQLite: một file trong thư mục dữ liệu chung, đường dẫn tương đối như mặc định của
-        // chương trình — container (`/var/lib/autoxide/data`) và máy (`<thư mục>/data`) cùng
-        // thấy nó. Postgres: database trống của test.
+        // chương trình. Postgres: database trống của test.
         let database_url = match test.backend() {
             DatabaseBackend::Sqlite => "sqlite://data/autoxide.sqlite".to_owned(),
             DatabaseBackend::Postgres => test.url().to_owned(),
@@ -517,29 +536,23 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         let api = Api::new(port);
 
         // --- bản cũ ---
-        let version = docker(&image, directory.path(), &environment, &["--version"], None, None);
+        let version = old_release(&binary, directory.path(), &environment, &["--version"], None);
         assert!(version.status.success(), "{}", text(&version));
         let old_version = parse_version(String::from_utf8_lossy(&version.stdout).trim());
         let old_environment = environment.clone();
         let migrated =
-            docker(&image, directory.path(), &old_environment, &["migrate", "up"], None, None);
+            old_release(&binary, directory.path(), &old_environment, &["migrate", "up"], None);
         assert!(migrated.status.success(), "old `migrate up`: {}", text(&migrated));
-        let user = docker(
-            &image,
+        let user = old_release(
+            &binary,
             directory.path(),
             &old_environment,
             &["user", "create", "--email", EMAIL, "--name", "Admin", "--admin", "--password-stdin"],
             Some(PASSWORD),
-            None,
         );
         assert!(user.status.success(), "old `user create`: {}", text(&user));
-        let name = format!("autoxide-upgrade-{}", uuid::Uuid::now_v7());
-        let started =
-            docker(&image, directory.path(), &old_environment, &["serve"], None, Some(&name));
-        assert!(started.status.success(), "old `serve`: {}", text(&started));
-        let container = Container(name);
-        let logs = || text(&Command::new("docker").args(["logs", &container.0]).output().unwrap());
-        api.wait_ready(logs).await;
+        let old_server = OldServer::start(&binary, directory.path(), &old_environment);
+        api.wait_ready(|| old_server.logs()).await;
 
         let (access, refresh) = api.login().await;
         let old_requires_mfa = old_requires_admin_mfa(old_version);
@@ -564,15 +577,7 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
             before.push(answer.body);
         }
 
-        // Dừng êm (SIGTERM) như khi triển khai bản mới.
-        let stop = Command::new("docker").args(["stop", "--time", "30", &container.0]).output().unwrap();
-        assert!(stop.status.success(), "{}", text(&stop));
-        let stopped = Command::new("docker")
-            .args(["inspect", "--format", "{{.State.ExitCode}}", &container.0])
-            .output()
-            .unwrap();
-        assert_eq!(String::from_utf8_lossy(&stopped.stdout).trim(), "0", "{}", logs());
-        drop(container);
+        old_server.stop().await;
 
         // --- bảng của module binary hiện tại không có ---
         // Bản cũ có thể còn module bản này đã bỏ (bảng của chúng nằm lại trong database); thêm một module "đã bỏ" tự
@@ -639,12 +644,11 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
             .collect();
         restore_environment.push(("DATABASE_URL".to_owned(), restored_url.clone()));
         restore_environment.push(("AUTOXIDE_FILES_DIR".to_owned(), "data/restored-files".to_owned()));
-        let restored = docker(
-            &image,
+        let restored = old_release(
+            &binary,
             directory.path(),
             &restore_environment,
-            &["restore", "/var/lib/autoxide/data/before-upgrade"],
-            None,
+            &["restore", "data/before-upgrade"],
             None,
         );
         assert!(restored.status.success(), "old `restore` of the new binary's backup: {}", text(&restored));
@@ -764,13 +768,8 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         );
         assert!(rollback.status.success(), "new `rollback --to {old}`: {}", text(&rollback));
         assert_leftovers_untouched(&host_url, &known, &leftovers, "after the rollback").await;
-        let name = format!("autoxide-rollback-{}", uuid::Uuid::now_v7());
-        let started =
-            docker(&image, directory.path(), &old_environment, &["serve"], None, Some(&name));
-        assert!(started.status.success(), "old `serve` after the rollback: {}", text(&started));
-        let container = Container(name);
-        let logs = || text(&Command::new("docker").args(["logs", &container.0]).output().unwrap());
-        api.wait_ready(logs).await;
+        let old_server = OldServer::start(&binary, directory.path(), &old_environment);
+        api.wait_ready(|| old_server.logs()).await;
         // Người dùng đăng nhập ở bản mới không bị đăng xuất vì lùi bản.
         assert_old_release_keeps_session(&api, old_version, &new_access, &new_refresh).await;
         let (access, _) = api.login().await;
@@ -787,7 +786,7 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         }
         assert!(problems.is_empty(), "{} difference(s) after the rollback:\n{}", problems.len(), problems.join("\n"));
         assert_eq!(api.download(&sample.file, &access).await, (200, CONTENT.to_vec()), "the file after the rollback");
-        drop(container);
+        drop(old_server);
     })
     .await
     .unwrap();

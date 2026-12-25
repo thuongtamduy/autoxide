@@ -213,7 +213,7 @@ fn check_postgres() {
             "  optional postgres       tests run on SQLite only (Postgres is optional for local tests)"
         );
         println!(
-            "           fix: start one (`docker run -d -e POSTGRES_PASSWORD=autoxide -p 5432:5432 postgres:16-alpine`) \
+            "           fix: start one (`docker run -d -e POSTGRES_PASSWORD=autoxide -p 5432:5432 postgres:19-alpine`) \
              and set TEST_DATABASE_URL=postgres://postgres:autoxide@127.0.0.1:5432/postgres"
         );
         return;

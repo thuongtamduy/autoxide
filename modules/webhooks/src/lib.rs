@@ -48,6 +48,7 @@ use autoxide_kernel::job::{JobRegistration, Schedule};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
 use autoxide_kernel::tenancy::Relocation;
+use autoxide_kernel::unstable::content::ContentField;
 use autoxide_kernel::unstable::module::navigation::{
     MobilePlacement, NavGroup, NavItem, Navigation,
 };
@@ -101,6 +102,16 @@ impl Module for WebhooksModule {
         .cross_tenant([BENCH_SEED, cleanup::CLEANUP_REASON])
         .events(events::all())
         .translation("vi", include_str!("../locales/vi.json"))
+        // Không trường nào cho bộ quét nội dung đọc (docs/DECISIONS.md, "Sáu thứ mỗi module phủ đủ").
+        .unstable(|unstable| {
+            unstable.content(
+                [],
+                [ContentField::never_the_rest(
+                    "Addresses, secret headers and notes of integrations, seen only by the \
+                     administrators who set them up.",
+                )],
+            )
+        })
         .schedules([Schedule::new(CLEANUP_KIND, CLEANUP_KIND, Duration::from_secs(24 * 3600))])
         .retention([RetentionPolicy::new(
             "webhooks.deliveries",

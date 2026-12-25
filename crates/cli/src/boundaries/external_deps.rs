@@ -6,7 +6,7 @@ use super::Violation;
 use crate::workspace::{DepKind, Package, Role};
 
 /// Luật `dependency` và `wrapped-libraries` cho MỘT module ngoài repo (`cargo autoxide check`): crate của core
-/// được khai theo tên đã đăng crates.io (không có trong workspace của người dùng), nên tra vai theo tên. Module ngoài
+/// được khai theo tên crate (không có trong workspace của người dùng), nên tra vai theo tên. Module ngoài
 /// không có ngoại lệ `bench-seed`: testkit chỉ ở `[dev-dependencies]`.
 pub fn check_external_dependencies(package: &Package) -> Vec<Violation> {
     let location = format!("{}/Cargo.toml", package.dir);
@@ -55,7 +55,7 @@ pub fn check_external_dependencies(package: &Package) -> Vec<Violation> {
     violations
 }
 
-/// Vai của crate core theo tên đăng crates.io (module ngoài khai theo tên, không theo thư mục).
+/// Vai của crate core theo tên crate (module ngoài khai theo tên, không theo thư mục).
 fn core_role(name: &str) -> Option<Role> {
     match name {
         "autoxide-kernel" => Some(Role::Kernel),

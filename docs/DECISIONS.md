@@ -62,14 +62,16 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Tra cứu API Rust trên website tài liệu.** `scripts/build-docs-site.py --api` dựng rustdoc của `autoxide-kernel`,
   `autoxide-testkit`, `autoxide`, `autoxide-files`, `autoxide-notifications` vào `/<tag>/api/` (feature mặc định, không dựng phần phụ thuộc);
   `latest/api/` theo bản mới nhất.
-  Vì: người viết module ở repo riêng chỉ phụ thuộc các crate này (chưa đăng crates.io nên không có docs.rs).
+  Vì: người viết module ở repo riêng chỉ phụ thuộc các crate này (không đăng crates.io nên không có docs.rs).
   Link doc hỏng (`rustdoc::broken_intra_doc_links`) làm đỏ lần dựng, kể cả trên PR chạm các crate đó.
   Giới hạn: module `unstable` bật bằng feature nên không hiện trong bản dựng mặc định (kernel `//!` nói rõ).
 - **Pháp lý do AI rà** (chủ dự án 03/12/2026): luật ở `CLAUDE.md`; nhãn cũ "cần đối chiếu văn bản gốc / người có
   chuyên môn pháp lý" còn trong tài liệu nghĩa là "do AI rà", không phải việc chờ người.
-- **Chỉ phát hành trên GitHub** (chủ dự án, 09/12/2026): Release kèm tệp, image `ghcr.io`; chưa đăng npm / crates.io /
-  PyPI (`PUBLISH_PACKAGES` tắt, tài liệu cài đặt trỏ git tag). Khi mở lại: Trusted Publishing (OIDC) trước, không được
-  thì token trong GitHub secret, không bao giờ trong repo hay chat (chủ dự án).
+- **Phát hành = tag git + ghi chú** (chủ dự án, 25/12/2026): một bản phát hành là tag `vX.Y.Z` trên `main` và trang GitHub
+  Release chỉ có chữ lấy từ `CHANGELOG.md`. Không image, binary, SBOM, chữ ký, gói npm / PyPI / crates.io, không file đính
+  kèm. Vì: core đứng một mình không phải sản phẩm; ai dùng cũng ghép module của mình rồi tự dựng, và module ở repo riêng
+  lấy core theo tag git. Hệ quả: mọi hướng dẫn cài đặt dựng từ mã nguồn ở một tag; Dockerfile và file triển khai vẫn giữ.
+  Giới hạn: lần cài đầu mất 20 phút tới hơn một giờ; tag không ký; Scorecard không chấm được Signed-Releases.
 
 ### Agent và người mới
 - **Chế độ công khai của repo:** agent không tự đổi; trước khi công khai quét gitleaks toàn lịch sử (chủ dự án).
@@ -158,20 +160,18 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Luật cho mọi module**, module nền lẫn module ở repo riêng: phủ đủ sáu thứ dưới, hay ghi lý do "không cần" trong tài
   liệu của module. Thiếu mà không có lý do là chưa xong. (chủ dự án, 24/12/2026)
   1. **MCP:** việc làm được qua REST có tool cùng permission, cùng service (gate `mcp-parity`).
-  2. **AI:** mỗi trường người dùng nhập được khai một trong ba: AI quét, chỉ quét từ khoá, không quét kèm lý do (dữ liệu
-     cá nhân, secret, không phải chữ hay ảnh). Phủ đủ là trường nào cũng đã xét, không phải trường nào cũng gửi cho AI.
+  2. **AI:** mỗi trường người dùng nhập được khai cách đọc trong `unstable.content(…)`: được gửi ra ngoài, chỉ đọc trên máy
+     chủ (gồm dữ liệu cá nhân), hay không đọc kèm lý do (secret, giấy tờ, không phải chữ hay ảnh). Phủ đủ là trường nào
+     cũng đã xét, không phải trường nào cũng gửi cho AI. Cách khai: `docs/guides/content-scanning.md`.
   3. **Thông báo:** việc quan trọng tự xảy ra hay cần người xử lý thì báo đúng người có quyền (module `notifications`).
   4. **Nhập / xuất file:** dữ liệu chính nhập được và lấy ra được bằng file, đúng quyền; nhập qua khung `imports`, xuất qua khung `exports`.
   5. **Tìm kiếm chung:** khai `FinderSource` cho thứ người dùng hay tìm (`GET /kernel/find`).
   6. **Số liệu tổng quan:** khai `FigureSource` cho vài con số chính, đúng quyền và đúng nút tổ chức (`GET /kernel/figures`).
-- **Có hiệu lực theo chỗ cắm:** MCP, thông báo, nhập / xuất file, tìm kiếm chung, số liệu tổng quan đã có chỗ cắm nên áp dụng
-  ngay với module mới. Chỉ AI chưa có chỗ cắm chung; thêm vào kernel khi chủ dự án giao và có module thật cần.
-  Mọi module nền đã rà (24/12/2026): phần không làm và lý do ở các mục dưới; còn thiếu duy nhất nhập lời mời bằng file của `auth`.
-- **Phần không làm của `organizations`, `privacy`, `audit`, `idempotency`** (24/12/2026, do AI chọn; phần không nêu là đã có). Lý do chung cho **AI**: kernel
-  chưa có chỗ khai; khi có, xét như ghi ở từng dòng.
+- **Cả sáu đã có chỗ cắm** nên áp dụng ngay với module mới (chỗ khai cho AI: hạng thử nghiệm). Mọi module nền đã rà (24/12/2026): phần không làm và lý do ở các mục dưới; còn thiếu duy nhất nhập lời mời bằng file của `auth`.
+- **Phần không làm của `organizations`, `privacy`, `audit`, `idempotency`** (24/12/2026, do AI chọn; phần không nêu là đã có):
   - `organizations`: **nhập file** — cây phải tạo cha trước con, mỗi nút giữ hạn mức và có thể chờ duyệt, nên tạo qua
     `POST /units` theo thứ tự; khách có vài chục tới vài trăm nút, tạo một lần. **AI** — tên, mã nút và nhóm do nhân
-    sự đặt, không công khai: chỉ quét từ khoá.
+    sự đặt, không công khai: chỉ đọc trên máy chủ.
   - `privacy`: **tìm kiếm chung** — yêu cầu, sự cố, chủ thể là dữ liệu cá nhân và chỉ người phụ trách đọc; tìm qua ô chung
     làm lộ ai đang khiếu nại điều gì, đã có bộ lọc ở danh sách. **Nhập file** — đồng ý và yêu cầu là bằng chứng của từng lần
     (lúc nào, bản thông báo nào, ai ghi); nhập hàng loạt là chép lời khai không kiểm được. **AI** — nội dung yêu cầu,
@@ -208,8 +208,30 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Phủ AI là việc bắt buộc khi làm module; bật là quyền của từng khách** (chủ dự án, 24/12/2026). Khách chưa bật thì phần AI
   nằm yên, mọi việc khác của module chạy đủ. Khách bật và gắn tài khoản của mình là dùng được ngay, cả với dữ liệu đã có,
   không phải viết thêm code. Có test cho cả hai trạng thái, và cho lúc nhà cung cấp lỗi (việc chính không hỏng theo).
-- **AI không đổi quyết định "Không gọi nhà cung cấp AI":** core chỉ giữ luật và (sau này) chỗ khai; lời gọi mô hình nằm ở
-  module ngoài repo này.
+- **AI không đổi quyết định "Không gọi nhà cung cấp AI":** core chỉ giữ luật và chỗ khai; lời gọi mô hình nằm ở module ở repo
+  riêng.
+- **Hợp đồng nội dung cho bộ quét: `unstable::content`** (25/12/2026, do AI chọn, chủ dự án giao). Thử nghiệm tới khi module
+  kiểm duyệt ở repo riêng chạy thật trên nó.
+  - Phần khai (loại bản ghi, trường) là dữ liệu tĩnh nên ở `Manifest`; phần nạp (`ContentSource`) đóng góp ở `start`. Vì vậy
+    bên quét biết đủ loại và event ngay ở `start`, không phải đăng ký cuối cùng.
+  - Bên quét chỉ chạm nội dung qua handle `Contents`, nên luật nằm ở kernel, không ở từng bên quét: trường không khai thì
+    lỗi; `outside(…)` là chỗ duy nhất cho biết phần được gửi ra ngoài (trường khai `outside`, của bản ghi và đoạn chữ đang công
+    khai); `may_read(…)` kiểm quyền đọc của module gốc, cả quyền xem không che, vì người thấy bản che ở module gốc không được
+    đọc bản đủ qua đoạn trích của bộ quét.
+  - Quét chạy sau khi lưu, từ event có sẵn: bộ quét hỏng không chặn ai. Module chủ muốn hỏi trước khi lưu thì tự gọi
+    `ContentChecker` và tự quyết lỗi nghĩa là gì. Kết luận trả về module chủ kèm dấu băm của nội dung đã đọc; nội dung đã đổi
+    thì bỏ, tránh ẩn nhầm bài người ta vừa sửa.
+  - Tên trường kiểu mật khẩu, mã OTP, khoá, thẻ, giấy tờ tuỳ thân: khai đọc là không khởi động được; email, điện thoại, địa chỉ:
+    không khai gửi ra ngoài được. Chỉ xét được tên, nên người viết và người xem lại vẫn phải tự thấy.
+  - Dấu băm gồm cả trạng thái công khai, và kết luận rỗng kèm `not_sent` không gỡ kết luận cũ: bài vừa bị ẩn thì không gửi ra
+    ngoài nữa nên lượt sau luôn rỗng; tự hiện lại theo nó là ẩn / hiện lặp mãi.
+  - Xoá tài khoản: bên quét tự nghe `USER_DELETED` và bỏ dòng theo `owner_id`. Module chủ xoá dữ liệu người đó không ghi event
+    từng bản ghi (payload của `files` mang ID và tên file của người vừa xoá).
+  - Không có bảng, job hay cài đặt nào ở core: bật / tắt, hàng chờ, trần chi phí, khoá của khách là việc của bên quét.
+- **Cách khai của module nền** (25/12/2026, do AI chọn): `notes` (tiêu đề, nội dung) và `files` (tên file) là `personal`: chữ riêng
+  của một người nên không gửi ra ngoài kể cả khi khách bật AI. `organizations` (tên, mã nút, nhóm) là `here`. `address`, `audit`,
+  `auth`, `idempotency`, `mail`, `notifications`, `privacy`, `webhooks` không đọc trường nào; lý do nằm trong phần khai, xem được
+  ở `GET /kernel/modules`. Nội dung file không khai ở `files`: ảnh được đọc cùng bản ghi nó gắn vào, do module của bản ghi khai.
 
 ### Hợp đồng công khai và cô lập thư viện
 - **Thư viện bên thứ ba chỉ qua lớp kernel** (chủ dự án); kiểu thư viện không ở chữ ký ổn định. Gate `wrapped-libraries`
@@ -314,8 +336,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   phụ thuộc crate nào của core để cài nhanh, không cần mã nguồn core; luật module nằm ở thư viện này, `xtask` gọi lại.
   Khuôn một nguồn là `examples/external-module`; repo sinh ra ghim core bằng tag `v<phiên bản CLI>` vì CLI và core
   phát hành cùng phiên bản.
-- **Sẵn sàng đóng gói crates.io** mọi crate trừ `xtask` và `notes` (luật `publish-ready`), vì `autoxide` là thư viện
-  module ngoài ghép vào và phụ thuộc mọi module.
+- **Không crate nào đăng lên kho gói** (chủ dự án, 25/12/2026): `[workspace.package] publish = false`, crate nào cũng thừa
+  hưởng. Crate nội bộ chỉ khai `path`, không ghim `version`: cargo lấy cả bộ từ cùng một tag git nên bản ghim không bảo vệ
+  gì. Giữ `description`, `license`, `repository`: `cargo about`, `cargo metadata` và `doctor` (kiểm bản mới) đọc chúng.
 
 ### Tiện ích kernel
 - **Một ngôn ngữ mẫu:** `TemplateEngine` (`minijinja` hộp cát), vì mẫu khách sửa là dữ liệu không tin cậy; không có
@@ -334,9 +357,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ## Database, dữ liệu, job, event
 
 ### Database và kết nối
-- **Database hỗ trợ.** SQLite (dev, test, bản cài nhỏ một máy) và PostgreSQL 16, 18, 19 (production), đổi bằng
-  `DATABASE_URL`; khuyến nghị PostgreSQL 19 hoặc SQLite (chủ dự án). MySQL không cam kết, MongoDB ngoài phạm vi (chủ dự
-  án).
+- **Database hỗ trợ.** SQLite (dev, test, bản cài nhỏ một máy) và PostgreSQL 19 (production), đổi bằng `DATABASE_URL`
+  (chủ dự án, 25/12/2026: chỉ hỗ trợ và chỉ test bản 19). MySQL không cam kết, MongoDB ngoài phạm vi (chủ dự án).
+  Giới hạn: người chạy bản cũ hơn phải nâng PostgreSQL trước; `doctor` chỉ cảnh báo, máy chủ vẫn chạy. Luật không dùng
+  tính năng chỉ PostgreSQL có giữ nguyên.
 - **UUIDv7.** Thứ tự ID = thứ tự tạo, dùng được cho pagination; đổi lại ID lộ thời điểm tạo (chủ dự án).
 - **Tách đọc / ghi.** Phía ghi SQLite đúng một kết nối (WAL, `synchronous=NORMAL`, foreign key bật); kết nối đọc bị
   database cấm ghi (SQLite read-only, Postgres `default_transaction_read_only=on`). SQLite `begin_write()` là
@@ -984,7 +1008,19 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ### Xuất dữ liệu hàng loạt
 - **Một khung chung ở kernel** (`autoxide_kernel::exports`, `ops/exports/`, hạng ổn định; chủ dự án duyệt đợt 24/12/2026), đối xứng với
   khung nhập: module khai `Exporter` trong `Manifest::exporters`, đăng ký `ExportHandler` trả từng trang bằng chính hàm danh
-  sách REST dùng. Hướng dẫn: `docs/guides/bulk-export.md`. Chỉ CSV; chưa có bộ lọc (thêm được sau mà không phá hợp đồng).
+  sách REST dùng. Hướng dẫn: `docs/guides/bulk-export.md`. Chỉ CSV.
+- **Bộ lọc do exporter khai, kernel kiểm** (25/12/2026, thiết kế do AI chọn; `ops/exports/filter.rs`): năm kiểu (`text`, `uuid`, `choice`, `date`,
+  `boolean`), `many` cho danh sách, khoảng ngày là hai bộ lọc nối bằng `not_before`. Tham số lạ, sai kiểu, `null`, rỗng đều 422:
+  bỏ qua lặng lẽ là ra file rộng hơn ý người xuất. Cùng lý do: handler đọc tên không khai, hay trả dòng mà chưa đọc bộ lọc đã gửi, là lỗi; lượt có bộ lọc chạy bằng loại job
+  riêng (`kernel.run_filtered_export`) để bản cũ chạy cùng lúc nâng cấp không giành được; lùi migration xoá lượt còn mở có bộ lọc; và lượt đang chờ mà exporter
+  không còn nhận bộ lọc của nó thì hỏng (`export_filters_changed`).
+  Bộ lọc không quyết quyền: phạm vi vẫn do hàm danh sách của module áp; kernel không biết cột nào là đơn vị nên không kiểm thay được.
+  Giá trị lọc coi như dữ liệu cá nhân: chỉ ở dòng của lượt (`kernel_exports.filters`), mất cùng dòng; không ra event, job, log;
+  chỉ người xuất còn quyền của exporter thấy, còn lại (quản lý lượt xuất, người "xem như") thấy `null`; bản xuất dữ liệu khách bỏ cột này; bản xuất dữ liệu cá nhân chỉ nêu tên bộ lọc (giá trị có thể nói về người khác).
+  Giới hạn: tên người đã xoá gõ trong bộ lọc của người khác còn tới khi lượt hết hạn, như trong file; câu trả lời lưu theo
+  `Idempotency-Key` chép bộ lọc tới 24 giờ, cả khi lượt bị xoá sớm hơn (bảng đó không vào bản xuất dữ liệu khách); hai bản
+  chạy chung quá khoảng nửa giờ thì bản cũ có thể dùng hết lượt thử của lượt có bộ lọc: lượt đứng ở `queued` tới khi hết hạn hay
+  người xuất xoá, không ra file sai.
 - **File nằm ở nơi lưu file chung** (`dyn Storage`, `row-exports/<lượt>/<lần chạy>.csv` dưới tiền tố của khách), không phải bảng khối
   như file nhập: không phình database và backup, không giữ bên ghi duy nhất của SQLite. Đổi lại phải tự lo file mồ côi: mỗi lần
   chạy ghi một tên riêng, ghi tên đó vào dòng trước khi ghi file; job dọn của khách xoá file không còn lượt nào cần.
@@ -1159,6 +1195,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Một lượt duyệt chạy nhiều nhất một lần:** đánh `used` TRƯỚC khi handler chạy, transaction riêng. Tiến trình chết ở
   giữa thì lệnh có thể chưa chạy, agent xin lại. Vì: kernel không biết handler đã commit chưa; chạy sót thì xin lại
   được, chạy hai lần thì không gỡ được. Lời từ chối của chính lớp duyệt không giữ theo `Idempotency-Key`.
+- **Lệnh chỉ rủi ro với một số thân** khai thêm `approval_unless(granted = false)` (`x-approval-unless`; tool:
+  `requires_approval_for_agent_unless`): thân là object JSON có đúng các giá trị đó thì chạy ngay, mọi thân khác, kể cả thân không
+  đọc được, chờ duyệt. Lệnh đã duyệt mang `Principal::approval` (yêu cầu, người duyệt, lúc xin) để module ghi vào bản ghi.
+  Vì: tách endpoint chỉ để tách bước duyệt thì "đồng ý" và "rút" thành hai đường khác nhau cho giao diện.
 - **Agent không tự duyệt;** lệnh không cần permission do chính chủ agent duyệt.
 - **Người duyệt phải với tới ít nhất bằng agent lúc xin:** giữ MỌI permission của lệnh mà agent giữ, mỗi cái phủ mọi
   grant của agent (`access::covered`, `ops/approvals/who.rs`); thiếu → 403 `kernel.approval_out_of_scope`.
@@ -3229,6 +3269,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Quyết định giao đọc bản mới nhất**: bộ nhận event (tạo / bỏ qua lần gửi, tạm dừng endpoint) và bộ gửi đều xét cây tổ
   chức, chia sẻ, quyền chủ qua `read_latest`, không qua bản sao đọc.
   Vì: quyết định dẫn tới một lần ghi; bản sao trễ chưa thấy nút con vừa tạo thì event bị bỏ qua mà không ai thử lại.
+- **Thân lần gửi che theo quyền dữ liệu cá nhân của event** (25/12/2026, chủ dự án; cách chặn do AI chọn): người quản lý webhook thiếu
+  `personal_permission` ở nút của event thì chi tiết lần gửi trả `payload` và `response_body` (bên nhận có thể chép lại thân) là
+  `null`, kèm `withheld` nêu lý do; trạng thái, giờ, mã phản hồi, loại event vẫn thấy. Cùng một quy tắc với `audit`:
+  `EventCatalog::payload_readers`; event không module nào khai thì không ai thấy thân. Hộp thư giả của sandbox chỉ giữ ID lần gửi.
+  Bản xuất toàn khách (`kernel.data.export`) vẫn đủ mọi bảng, như với bảng của `audit`: quyền riêng, đủ mọi dữ liệu.
+  Đường vòng "trỏ webhook về máy mình" chặn ở chỗ trao luồng event, không chặn lúc gửi: tạo, đổi `url` / `events`, bật lại đòi
+  quyền đó cho mọi event endpoint nhận; lần gửi cũ xét lại chủ hiện tại, và không gửi khi event không còn module nào khai.
+  Vì: không thêm cờ hay bước duyệt riêng cho webhook, và endpoint đang chạy của người đủ quyền không đổi gì.
 - **Đăng ký `<module>.*`** (mọi event của module, kể cả event thêm sau) bên cạnh tên đúng và `*`; lúc lưu đòi quyền của
   mọi event mẫu phủ, lúc giao xét từng event như với `*`: endpoint nhánh xét `stream_permission` và quyền dữ liệu cá nhân
   của chủ; endpoint cả khách (cấu hình của nút gốc, sống qua việc người tạo nghỉ) chỉ xét lại quyền dữ liệu cá nhân. Mẫu
@@ -3677,7 +3725,7 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   `autoxide_kernel::privacy::SubjectConsents` (`privacy` cài; chủ dự án, 22/12/2026: cập nhật mục này theo hợp đồng
   kernel của 0.3.0, vì module ở repo riêng chỉ dựa vào phần ổn định, không dựa `privacy::api`). Rút không cần tài khoản: token
   ký HMAC theo khách trong link thư, `POST /privacy/withdrawals` công khai, không hết hạn, chỉ rút được; không còn gì
-  để rút thì không ghi (bấm lại không làm phình sổ, không bắn event). Xuất / xoá theo
+  để rút thì không thêm dòng sổ hay event (bấm lại không làm phình sổ). Xuất / xoá theo
   chủ thể (xoá bỏ mã băm, ngày sinh, trạng thái; sổ đồng ý giữ dưới ID trần; event `privacy.subject_erased`) gọi cả phần
   của mọi module qua `autoxide_kernel::privacy::SubjectData` — mục ngay dưới.
   Giới hạn: `privacy` không phụ thuộc `auth` nên không kiểm một ID
@@ -3856,6 +3904,17 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   Index (`m0012_request_lists`) cho các cách dùng hằng ngày: sắp theo hạn (cả khi lọc `status` hay `due_before`), lọc
   người xử lý, lọc chủ thể + trạng thái. Lọc `kind` (8 giá trị) và các tổ hợp hiếm khác chạy trong thứ tự của index
   đã chọn, không thêm index riêng: bảng ít dòng mỗi khách, thêm index cho mọi tổ hợp chỉ làm chậm lần ghi.
+- **Agent ghi "đồng ý" thay người khác phải có người duyệt; rút thì không bao giờ chờ** (chủ dự án, 25/12/2026). Chốt ở
+  `PrivacyService::append`, một chỗ cho REST, MCP, GraphQL: `granted: true` của agent, hay của bất kỳ lời gọi nào qua MCP, mà không
+  kèm lượt duyệt thì từ chối. `/me/consents` cũng vậy (agent không phải là chủ của nó; chính chủ duyệt). Sổ đồng ý ghi credential
+  của agent, yêu cầu duyệt, người duyệt; chủ thể chỉ thấy là có agent ghi. Người đó rút, phản đối, hay gửi yêu cầu rút sau lúc
+  agent xin (yêu cầu rút lúc xin còn mở cũng tính, dù sau đó đã đóng) thì lượt duyệt không ghi được (`privacy.refused_since_asked`): ý chí mới
+  nhất thắng. Vì thế bấm link rút khi chưa từng trả lời ghi một lần từ chối; đã rút rồi thì chỉ làm mới `refused_at`.
+  Căn cứ: Luật 91/2025/QH15 Điều 9 khoản 1, 2 (đồng ý là của chính chủ thể, tự nguyện, biết rõ), Điều 10 (rút đồng ý); NĐ 356/2025
+  Điều 6 khoản 1–2 (kiểm chứng được ai đồng ý) — nguồn ở mục căn cứ.
+  Giới hạn: "sau lúc xin" so đồng hồ của các máy chủ, không có biên lệch giờ; đóng `completed` một yêu cầu rút vẫn cần duyệt như mọi lần agent đóng yêu cầu (ghi rút thẳng vào sổ thì không);
+  người dùng credential của mình qua MCP không ghi đồng ý bằng tool được, phải qua REST; module khác ghi qua
+  `SubjectConsents` thì tự khai `approval` ở endpoint của nó (kernel không biết ai gọi).
 - **Hỏi đồng ý theo lô** (`Consents::has_consent_many`): cùng quy tắc, bốn câu mỗi 1000 người; hàm mặc định của trait
   hỏi từng người (bản giả của module khác trong test không phải sửa).
 - **Người thành niên có người đại diện theo pháp luật**: nhân sự (`privacy.consents.record`) ghi căn cứ
@@ -4255,6 +4314,9 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   MCP OAuth, test nâng cấp (luôn chạy), và giữ đủ để `auto-release` dùng CI xanh của đúng commit. Chạy tay mặc định chỉ SQLite.
   Vì: các job bỏ ở bản nhanh chỉ cần trước phát hành (`scripts/ci-full-run.sh`); chỉ dời lúc kiểm Postgres, không bỏ
   yêu cầu chạy trên cả hai database.
+- **Dựng thử image chỉ ở lượt đêm** (và chạy tay), không trên PR hay push (chủ dự án, 25/12/2026): job `image-build` của
+  `ci.yml` dựng Dockerfile rồi đi hết Quickstart của README (`scripts/quickstart-check.sh`). Vì: không bản phát hành nào
+  đăng image nữa, job ~25 phút. Giới hạn: Dockerfile hỏng lộ ra sau tối đa một ngày, có thể sau khi tag đã gắn.
 - **Không nhãn `full-ci`:** PR luôn mức 2; kiểm đủ một nhánh thì chạy tay `databases` = `all`.
 - **Chọn test:** PR chỉ test crate bị sửa + crate phụ thuộc (`cargo xtask test-filter`, không doc-test); push `main` chạy
   mọi test kèm doc-test. Danh sách test lạ thì đỏ (fail-closed).
@@ -4277,12 +4339,12 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   `cancel-on-failure` (không checkout, không chạy code repo) hỏi API jobs của chính lần chạy mỗi 30 giây, thấy job nào
   `failure` thì `gh run cancel`; dừng khi `ci-ok` xong. Nó là job DUY NHẤT có `actions: write`: bước huỷ gắn vào từng job
   (chạy build script / test của PR) bị loại vì token đó gọi được workflow_dispatch, re-run, xoá run và artifact. Thấy cả job
-  con của `gate.yml` (`gate / …`) và từng phần tử ma trận, nên không đụng `gate.yml` / `release.yml`, và job mới tự được
+  con của `gate.yml` (`gate / …`) và từng phần tử ma trận, nên không đụng `gate.yml`, và job mới tự được
   canh. Bỏ qua job tổng hợp (`gate (…)`, `ci-ok`, semver, `nightly-report`). Ma trận bỏ `fail-fast: false`.
   Vì: bản đủ trên `main` rất lâu, chờ hết mới thấy lỗi thì phí máy và thời gian. Run tự huỷ vẫn ĐỎ: job canh không nằm
   trong `needs` của `ci-ok`; `superseded()` của `gate`, `semver`, `ci-ok` chỉ cho xanh khi đầu PR / `develop` đã là commit
   khác, nên huỷ mà đầu nhánh vẫn là commit này thì đỏ, và push `main` không bao giờ được coi là bị thay. Run bị huỷ có kết
-  luận `cancelled`, không `success`, nên `plan` (lần xanh gần nhất), `auto-release` và `release.yml` không dùng nó.
+  luận `cancelled`, không `success`, nên `plan` (lần xanh gần nhất) và `auto-release` không dùng nó.
   Hệ quả: chỉ thấy lỗi đầu tiên (trong 30 giây có thể thấy vài job); "re-run failed jobs" chạy lại cả job bị huỷ và job
   canh (nó thoát đỏ sau khi huỷ); chiếm một runner suốt lần chạy (chỉ ngủ giữa các lần hỏi); PR từ fork có token chỉ đọc
   nên không huỷ được (cảnh báo, run chạy hết như trước).
@@ -4290,7 +4352,7 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   tải `results.jsonl`); lấy lại `~/.cargo/bin` nên `oha` không cài lại. Đo run 49276600851 (lạnh) → 49280843455 (ấm): job
   sqlite 1472 → 1203 s, postgres 1363 → 1131 s (build bản phát hành −120–150 s, `cargo install oha` ~120 s → 0).
   Vì: phần lớn build là crate của workspace (LTO thin, 1 codegen unit), cache chỉ cứu phần thư viện ngoài.
-  Giới hạn: không thêm cache vào workflow phát hành (docs-site, release): zizmor báo cache-poisoning.
+  Giới hạn: không thêm cache vào workflow chạy trên tag (docs-site): zizmor báo cache-poisoning.
 - **mold không có tác dụng** với toolchain ghim: từ Rust 1.90 `x86_64-unknown-linux-gnu` mặc định `-fuse-ld=lld`, và bước link
   một chương trình test của kernel chỉ ~0,7 s với cả lld lẫn mold (đo máy cloud). Bước cần thời gian là rustc (frontend), không phải linker.
 - **Chuỗi cung ứng:** mọi `uses:` ghim SHA kèm comment phiên bản; công cụ cài qua `taiki-e/install-action` ghi phiên bản;
@@ -4306,26 +4368,22 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
 
 ### Phát hành
 - **Tự phát hành:** `auto-release.yml` thấy CI push `main` xanh, `version` mới và mục `## [X.Y.Z]` trong CHANGELOG thì tạo
-  tag và gọi Release (chủ dự án).
+  tag, trang ghi chú rồi gọi `docs-site.yml` (chủ dự án). Tag đã có trên chính commit đó mà thiếu trang thì tạo nốt trang; tag
+  đẩy tay (vá dòng cũ) cũng được tạo trang. Đỏ chứ không xanh im lặng khi: tag thiếu trang nằm ở commit khác, tag đẩy tay
+  thiếu mục trong CHANGELOG, commit không còn trên `main`. Chỉ bản chính thức cao nhất nhận nhãn `latest` (`doctor` đọc `/releases/latest`).
 - **Phiên bản:** SemVer, một số cho cả workspace, `0.x` tới khi chủ dự án tuyên bố ổn định; bản thử chỉ `X.Y.Z-rc.N`
-  (không thẻ `X.Y` / `latest`); mở rc và lên bản ổn định do chủ dự án quyết.
+  (pre-release, không bao giờ `latest`); mở rc và lên bản ổn định do chủ dự án quyết.
 - **Đánh số lại từ `0.0.1`:** không hỗ trợ nâng cấp từ các bản `v0.1.0`–`v0.21.0` đã xoá (chủ dự án, 09/12/2026).
-- **Image** `linux/amd64` + `linux/arm64` (máy ARM gốc), thẻ `X.Y.Z`, `X.Y`; chỉ bản chính thức cao nhất nhận `latest`.
-- **Ký không khoá** (Sigstore OIDC): chứng thực SLSA + SBOM + cosign cho image; binary, SDK, SBOM có chứng thực,
-  `SHA256SUMS` ký `cosign sign-blob` (`docs/VERIFYING.md`).
-- **Ký chịu lỗi tạm thời của Sigstore:** Rekor thỉnh thoảng trả HTTP 500. Bước `cosign` (`release.yml`,
-  `release-image.yml`) bọc trong vòng thử lại tối đa 5 lần, chờ 15s → 2 phút; bước `actions/attest` (không có input
-  thử lại ở v4.2.2) lặp tối đa 3 lần bằng `continue-on-error` + `if: steps.<id>.outcome == 'failure'`, lần cuối không
-  `continue-on-error` nên hết lượt thì job đỏ. Ký lại cùng digest/file chỉ thêm một chữ ký, không đổi gì đã có.
-- **Binary:** Linux x86_64 / aarch64, macOS arm64 / x86_64, Windows x86_64; job `native` không chặn phát hành.
-  Giới hạn: chưa ký chứng chỉ Apple / Microsoft (cần chứng chỉ trả phí của chủ dự án).
-- **Giấy phép bên thứ ba:** `THIRD-PARTY-LICENSES.html` (`cargo-about`, cùng danh sách với `deny.toml`) trong tarball,
-  image và Release; SDK npm không có `dependencies`.
-- **Test nâng cấp** từ bản trước (`cargo xtask upgrade-test`, image của tag cũ; `previous` / `oldest` × hai database) chạy
+- **Giấy phép bên thứ ba:** `THIRD-PARTY-LICENSES.html` (`cargo-about`, cùng danh sách với `deny.toml`) nằm trong image do
+  Dockerfile dựng; SDK không có dependency lúc chạy.
+- **Test nâng cấp** từ bản trước (`cargo xtask upgrade-test`, binary dựng từ tag cũ; `previous` / `oldest` × hai database) chạy
   ở CI bản đủ, ở PR vào `main` khi PR chạm dạng dữ liệu đã lưu (chủ dự án, 17/12/2026; cả `previous` / `oldest` trên hai
   database, như mức 3; push `develop` không chạy) và trước phát hành, ngoài gate. Job `gate`/`ci-ok` coi `upgrade` bị bỏ
-  qua là đạt, đỏ thì ci-ok đỏ (`upgrade` nằm trong `needs` của `ci-ok`). `publish-check` (`cargo package`) xanh rồi mới merge PR phát hành.
-- **Test nâng cấp của một module** (không cần image cũ, chạy cùng test thường trên hai database):
+  qua là đạt, đỏ thì ci-ok đỏ (`upgrade` nằm trong `needs` của `ci-ok`).
+- **Binary của bản cũ dựng từ tag**, một cách cho mọi bản kể cả bản từng có image (chủ dự án, 25/12/2026): job
+  `upgrade-binary` dựng bằng toolchain của chính tag đó và giữ trong cache Actions theo tên tag và commit của nó, nên
+  mỗi bản chỉ dựng một lần; mất cache thì tự dựng lại. `--version` của binary phải khớp tag; không tìm thấy bản cũ thì đỏ. Giới hạn: lần đầu sau mỗi bản phát hành chậm thêm một lần dựng (~25 phút).
+- **Test nâng cấp của một module** (không cần binary cũ, chạy cùng test thường trên hai database):
   `TestDatabase::run_upgrade(module, released, seed, check)`. `released` là tên migration của bản đã phát hành do test
   ghi tay (module repo ngoài không có bảng `migration-releases.json`); lùi bằng đúng hàm của `autoxide rollback --to`,
   so schema với lúc dựng (phải khớp hẳn), rồi nâng lại và `check` lần hai, nên `down` hỏng trên dữ liệu thật cũng lộ.
@@ -4333,10 +4391,6 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   chưa có trên cả bảng phụ của kernel — hai chiều dùng một vị từ.
 - **Website tài liệu:** mdBook từ Markdown có sẵn (tiếng Anh), mỗi tag một thư mục + `/latest/`, nhánh `gh-pages`; bật
   Pages là việc của chủ dự án.
-- **Đăng gói** (npm, PyPI, crates.io) chỉ khi `PUBLISH_PACKAGES` = `true` (đang tắt, xem "Chỉ phát hành trên GitHub"). Khi
-  mở lại: sau job `publish`, chỉ trên tag, mỗi job một GitHub environment, Trusted Publishing (OIDC), token chỉ cho
-  lần đầu rồi xoá; bản thử npm dist-tag `next`, bản vá dòng cũ `release-X.Y` (chủ dự án, 03/12).
-- **Kho gói khác, App Store…** chờ tài khoản / secret của chủ dự án: dừng hỏi (chủ dự án).
 
 ### Test và build
 - **Mẫu database cho test:** testkit chép database mẫu đã migrate; `TEST_DATABASE_TEMPLATE=off` tắt,
@@ -4344,7 +4398,9 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
 - **Mọi response trong test kiểm với OpenAPI** (`TestRequest::send`); `.unchecked()` chỉ cho test cố ý lệch.
 - **Stack 8 MiB** cho thread test (`RUST_MIN_STACK`) và thread tokio của binary: request qua ~20 lớp middleware, bản
   debug tốn sát 2 MiB nên e2e từng tràn stack ngẫu nhiên. Không vá từng test bằng `Box::pin`.
-- **Postgres trong test:** tối đa 16 test cùng lúc, `max_connections` ≥ 300.
+- **Postgres trong test:** tối đa 16 test cùng lúc, `max_connections` 800 (`gate.sh`, `gate.yml`, `cloud-setup.sh` cùng một số).
+  Đo 25/12/2026 trên PostgreSQL 16, 4 nhân: 45 bài e2e tách / gộp khách, 16 bài cùng lúc, đỉnh 513 kết nối tới 49 database;
+  trần 300 cũ từng hết chỗ trên CI. Thêm nhóm bài nặng hơn thì đo lại (`pg_stat_activity`), không thêm retry.
 - **Profile release** `overflow-checks = true` (tràn số thành lỗi 500 thay vì sai lặng lẽ), `lto = "thin"`,
   `codegen-units = 1`, không `panic = "abort"`; dev: thư viện ngoài `opt-level = 1` (`argon2`, `blake2` = 3).
 - **Khuôn module ngoài** (`examples/external-module`, `cargo autoxide new`) build mọi thư viện kể cả core `opt-level = 0`
@@ -4383,7 +4439,7 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   không cần Node; cam kết TypeScript ≥ 5.0.
 - **SDK Python:** cùng lệnh sinh `schema.py` (`TypedDict`) và `operations.py`; `client.py` viết tay, chỉ thư viện chuẩn,
   đồng bộ — client async cần thư viện ngoài, chưa đáng. Python ≥ 3.11 (3.10 hết hỗ trợ 10/2026; 3.11 có `NotRequired` và
-  `TypedDict` generic). Kiểm mypy `--strict`, `unittest` 3.11 và 3.14. Wheel kèm Release GitHub, chưa đăng PyPI.
+  `TypedDict` generic). Kiểm mypy `--strict`, `unittest` 3.11 và 3.14. Cài từ tag git, không đăng PyPI.
 - **Hướng dẫn `docs/guides/`:** ví dụ `curl` chạy như test, ví dụ TypeScript kiểm bằng `tsc`, bảng tool của `mcp.md`
   so với code.
 - Tìm code bằng `grep` / `rg`; không dùng CodeGraph.
@@ -4400,7 +4456,7 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
 - **Rust** edition 2024, toolchain ghim 1.100.1 (máy dev, CI, Docker cùng bản); MSRV `1.99`, nâng khi code cần.
 - **Máy cloud:** `scripts/cloud-setup.sh` là nguồn duy nhất cài toolchain và công cụ gate (binary dựng sẵn, ghim phiên
   bản + SHA-256, khớp CI); gọi từ setup script môi trường và hook SessionStart.
-- **`.devcontainer`:** docker compose với `postgres:16-alpine`, gọi `cloud-setup.sh --warm`.
+- **`.devcontainer`:** docker compose với `postgres:19-alpine`, gọi `cloud-setup.sh --warm`.
 - **Docker:** multi-stage với cargo-chef, chạy `debian:trixie-slim` không root (uid 10001), dữ liệu ở volume
   `/var/lib/autoxide/data`; `compose.yml` có service `upgrade` chạy trước `app` (`serve` không tự migrate), chỉ mở cổng
   trên `127.0.0.1`.

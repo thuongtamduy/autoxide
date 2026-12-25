@@ -32,8 +32,8 @@ impl Mode {
 }
 
 /// Chia [`POSTGRES_CONCURRENT_TESTS`] suất cho các chương trình test theo số test của từng chương
-/// trình. Mỗi test giữ tới vài kết nối; đo được 16 test cùng lúc ≈ 141 kết nối đỉnh, dưới
-/// trần 300 của gate. Trước đây mỗi file test là một chương trình và suất chia đều; nay test tích
+/// trình. Mỗi test giữ tới vài chục kết nối (e2e tách / gộp khách: nhiều database mỗi bài); 16 bài
+/// nặng nhất cùng lúc đo được đỉnh 513 kết nối, dưới trần 800 của gate (docs/DECISIONS.md, "Postgres trong test"). Trước đây mỗi file test là một chương trình và suất chia đều; nay test tích
 /// hợp của một crate gộp thành một chương trình hàng trăm test, chia đều thì nó chỉ được một hai
 /// suất và chạy gần như tuần tự. [`run_parallel`] chỉ cho chạy cùng lúc các chương trình có tổng
 /// suất không vượt trần, nên số test chạy cùng lúc vẫn không vượt trần.

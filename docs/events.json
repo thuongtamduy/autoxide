@@ -13413,6 +13413,17 @@
               "after": {
                 "description": "One consent or withdrawal.",
                 "properties": {
+                  "agent": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/ConsentAgentSnapshot",
+                        "description": "Set when an AI agent recorded it; `null` otherwise."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "channel": {
                     "type": "string",
                     "x-autoxide-untrusted": true
@@ -13478,6 +13489,17 @@
               "before": {
                 "description": "One consent or withdrawal.",
                 "properties": {
+                  "agent": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/ConsentAgentSnapshot",
+                        "description": "Set when an AI agent recorded it; `null` otherwise."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "channel": {
                     "type": "string",
                     "x-autoxide-untrusted": true
@@ -13539,6 +13561,36 @@
                   "channel"
                 ],
                 "type": "object"
+              }
+            },
+            "type": "object"
+          },
+          "ConsentAgentSnapshot": {
+            "description": "The AI agent that recorded a consent or withdrawal, and who approved it.",
+            "properties": {
+              "approval_id": {
+                "description": "The approval request; `null` when it ran without one, as a withdrawal does.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "approved_by": {
+                "description": "The person who approved it.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "credential_id": {
+                "description": "The agent's API key or OAuth grant; `null` for a call through MCP with a person's own session.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "type": "object"

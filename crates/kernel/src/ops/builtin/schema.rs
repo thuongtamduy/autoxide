@@ -17,7 +17,7 @@ use crate::time::Timestamp;
 
 use super::NAME;
 
-pub(crate) use bulk::{ImportErrorParams, RowExports};
+pub(crate) use bulk::{ImportErrorParams, RowExportFilters, RowExports};
 
 /// Helper tables of the kernel module itself: `kernel.setting_changed` and the other kernel events, the kernel's jobs
 /// (`kernel.verify_domains`…), the shared rate-limit counters.

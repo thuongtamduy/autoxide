@@ -38,6 +38,9 @@ impl Module for AntispamModule {
             "Spam protection shared by public forms: form tokens, proof-of-work challenges and \
              rate limits.",
         )
+        .no_content(crate::contracts::content::ContentField::never_the_rest(
+            "Tokens and answers to challenges, which are not text people write.",
+        ))
     }
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {

@@ -76,15 +76,36 @@ impl PrivacyService {
     }
 
     /// Rút đồng ý theo token của link (không đăng nhập). Rút cả đồng ý của người đó lẫn của cha mẹ / người giám hộ:
-    /// không biết ai bấm. Trả mục đích và lúc rút. Không còn gì để rút (đã rút, chưa từng đồng ý, chủ thể đã xoá) thì
-    /// không ghi gì: bấm lại link không làm phình sổ hay bắn thêm event.
+    /// không biết ai bấm. Trả mục đích và lúc rút (bấm lại: lúc rút trước đó). Đã rút rồi thì chỉ làm mới `refused_at`, không thêm dòng sổ hay event
+    /// (bấm lại link không làm phình sổ) — đủ để lần đồng ý agent xin trước đó không được ghi nữa. Chưa từng trả lời thì ghi
+    /// một lần từ chối. Chủ thể hay tài khoản đã xoá thì không ghi gì.
     pub(crate) async fn withdraw_by_token(
         &self,
         tenant: &TenantContext,
         token: &str,
     ) -> Result<(Purpose, Timestamp), Error> {
         let (subject_id, purpose_id) = self.verify(tenant, token).await?;
+        // Người đã từng trả lời thì không cần tra tài khoản: lỗi hay độ trễ ở module tài khoản không được cản lần rút.
+        let answered = tenant
+            .db()
+            .read_latest()
+            .find::<ConsentState>()
+            .filter(ConsentState::USER_ID.eq(subject_id))
+            .filter(ConsentState::PURPOSE_ID.eq(purpose_id))
+            .one()
+            .await?
+            .is_some();
+        // Hỏi trước transaction ghi: module tài khoản tự đọc database của nó. Đã trả lời mà dòng trạng thái biến mất trước
+        // khi khoá được (vừa bị xoá) thì cũng là "không biết": không ghi lại gì về người đó.
+        let known = !answered
+            && match self.require_someone(tenant, subject_id).await {
+                Ok(()) => true,
+                Err(error) if error.code() == "privacy.subject_not_found" => false,
+                Err(error) => return Err(error),
+            };
         let transaction = tenant.db().begin_write().await?;
+        // Chưa có dòng trạng thái thì không có gì để khoá: nhiều lần bấm đầu tiên cùng lúc xếp hàng ở đây.
+        transaction.lock_key(&crate::consent::answer_key(subject_id)).await?;
         let purpose = transaction
             .find::<Purpose>()
             .filter(Purpose::ID.eq(purpose_id))
@@ -101,11 +122,20 @@ impl PrivacyService {
             .for_update()
             .one()
             .await?;
-        let active = state.as_ref().is_some_and(|state| state.granted || state.guardian_granted);
-        if erased || !active {
-            let at =
-                state.map_or_else(autoxide_kernel::time::Timestamp::now, |state| state.updated_at);
-            return Ok((purpose, at));
+        // Tài khoản đã xoá (dòng trạng thái đã dọn): link cũ không được tạo lại dữ liệu của người đó. Còn trạng thái thì vẫn
+        // rút như thường, dù lần tra tài khoản trả gì.
+        if erased || (state.is_none() && !known) {
+            return Ok((purpose, state.map_or_else(Timestamp::now, |state| state.updated_at)));
+        }
+        if let Some(state) = state.filter(|state| !state.granted && !state.guardian_granted) {
+            transaction
+                .update::<ConsentState>()
+                .set(ConsentState::REFUSED_AT, Some(Timestamp::now()))
+                .filter(ConsentState::ID.eq(state.id))
+                .exec()
+                .await?;
+            transaction.commit().await?;
+            return Ok((purpose, state.updated_at));
         }
         let input = ConsentInput {
             purpose_id,

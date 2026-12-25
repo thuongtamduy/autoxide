@@ -94,6 +94,14 @@ pub(crate) struct Consent {
     /// Người đó đã bị xoá: `guardian_name` và `evidence` giữ tới lúc này rồi bị bỏ (`consent_proof.rs`). `None`: chưa xoá,
     /// hay không còn gì để bỏ.
     pub proof_until: Option<Timestamp>,
+    /// AI agent ghi dòng này: credential loại agent, client OAuth, hay lời gọi qua MCP.
+    pub by_agent: bool,
+    /// API key hay grant OAuth của agent (`recorded_by` là chủ của nó); `None`: gọi qua MCP bằng phiên đăng nhập.
+    pub agent_credential_id: Option<Uuid>,
+    /// Yêu cầu duyệt mà lần đồng ý do agent ghi chạy theo (`kernel_approval_requests`); lần rút không cần duyệt.
+    pub approval_id: Option<Uuid>,
+    /// Người đã duyệt yêu cầu đó.
+    pub approved_by: Option<Uuid>,
 }
 
 /// Trạng thái đồng ý HIỆN TẠI của một người với một mục đích: bản tóm của sổ [`Consent`], cập nhật cùng transaction,
@@ -115,6 +123,9 @@ pub(crate) struct ConsentState {
     pub guardian_granted: bool,
     pub guardian_notice_version: Option<i32>,
     pub guardian_updated_at: Option<Timestamp>,
+    /// Lần nói "không" gần nhất (từ chối, rút, bấm link rút), của bất kỳ bên nào; lần đồng ý không đổi cột này. Lần đồng ý
+    /// agent xin trước mốc này thì không được ghi. `None`: chưa từng, hay trước khi có cột.
+    pub refused_at: Option<Timestamp>,
 }
 
 /// Một yêu cầu của chủ thể dữ liệu (Luật 91/2025 Điều 4 khoản 1, Nghị định 356/2025 Điều 5).

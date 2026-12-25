@@ -143,6 +143,10 @@
   "field:must hold 1 to {max} writes": "phải có từ 1 tới {max} lệnh ghi",
   "field:must match `{other}`": "phải khớp với `{other}`",
   "field:must not be empty": "không được để trống",
+  "field:must be a list of 1 to {max} values": "phải là một danh sách gồm 1 đến {max} giá trị",
+  "field:must not be earlier than `{filter}`": "không được sớm hơn `{filter}`",
+  "field:exporter `{exporter}` takes no filter": "exporter `{exporter}` không nhận bộ lọc nào",
+  "field:is not a filter of `{exporter}`, which takes: {filters}": "không phải bộ lọc của `{exporter}`; exporter này nhận: {filters}",
   "field:must use `{name}`: this kind of template needs it": "phải dùng `{name}`: loại mẫu này cần biến đó",
   "field:the placement `main` keeps its files where the `files` module settings say": "vị trí dữ liệu `main` lưu file ở nơi cấu hình của module `files` chỉ định",
   "field:the platform tenant cannot be deleted": "không thể xoá khách nền tảng",
@@ -166,6 +170,7 @@
   "export_access_narrowed": "Phiên đăng nhập hay API key này được xem ít hơn lúc file được tạo. Hãy xuất lại để có file đúng với những gì bạn được xem bây giờ.",
   "export_expired": "File của lượt xuất `{id}` không còn được giữ. Hãy xuất lại.",
   "export_exporter_not_found": "Không module nào đang cài có exporter `{key}`; xem danh sách ở `GET /api/v1/kernel/exports/exporters`.",
+  "export_filters_changed": "Exporter không còn nhận các bộ lọc của lượt xuất này. Hãy xuất lại với những bộ lọc exporter đang có.",
   "export_job_failed": "Lượt xuất dừng sau nhiều lần máy chủ gặp lỗi; hãy bắt đầu lại.",
   "export_not_found": "Không có lượt xuất `{id}` mà bạn được xem.",
   "export_not_ready": "Lượt xuất `{id}` chưa có file (`{status}`): chờ tới khi `succeeded`, hoặc bắt đầu lại nếu đã hỏng.",
@@ -529,5 +534,7 @@
   "text:Turn the feature flags of the installed modules on or off for your tenant.": "Bật hay tắt feature flag của các module đã cài cho khách của bạn.",
   "text:See the feature flags of the installed modules, their platform-wide rollout and your tenant's overrides.": "Xem feature flag của các module đã cài, rollout toàn hệ thống và ghi đè của khách bạn.",
   "tenant_provisioning_busy": "Một lượt dựng (hay gieo lại) khác của khách này đang chạy. Hãy thử lại khi lượt đó xong; lượt dừng giữa chừng trả khách sau 10 phút kể từ lần cuối nó tiến triển.",
-  "tenant_provisioning_lost": "Lượt dựng không giữ được khách (không tới được database để gia hạn kịp) nên đã dừng. Hãy chạy lại: dựng khách chạy lại an toàn."
+  "tenant_provisioning_lost": "Lượt dựng không giữ được khách (không tới được database để gia hạn kịp) nên đã dừng. Hãy chạy lại: dựng khách chạy lại an toàn.",
+  "text:Settings of the installation and its tenants, and commands passed on to other modules, which declare what they keep.": "Cài đặt của bản cài và của các khách, cùng lệnh chuyển tiếp cho module khác (module đó tự khai thứ nó giữ).",
+  "text:Tokens and answers to challenges, which are not text people write.": "Token và lời giải thử thách, không phải chữ người dùng viết."
 }

@@ -41,7 +41,7 @@ contracts themselves. The core keeps the general ones (mail, SMS, push, file sto
 <!-- modules:end -->
 
 The sample module `notes` (in `modules/notes`) is a teaching example for module authors, not a product module: it is
-not in the release binary or the image, so `AUTOXIDE_MODULES` cannot turn it on there. To try it, build from source
+not in the `autoxide` binary, so `AUTOXIDE_MODULES` cannot turn it on there. To try it, build from source
 ([`DEPLOY.md`](DEPLOY.md#building-from-source)) with `autoxide_notes::module()` added to `all()` in
 `crates/app/src/modules.rs` and `autoxide-notes` moved to `[dependencies]` in `crates/app/Cargo.toml`. Its manifest
 declares no tier, so in such a build `autoxide modules` lists it as `official` and `AUTOXIDE_MODULES=official` runs it;

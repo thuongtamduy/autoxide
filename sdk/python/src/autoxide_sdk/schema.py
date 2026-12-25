@@ -1152,11 +1152,28 @@ class ConnectionWebhook(TypedDict):
     url: NotRequired[str | None]
 
 
+class ConsentAgentResponse(TypedDict):
+    """The AI agent that recorded a consent or withdrawal, and who approved it. In what the person themselves reads, the ids
+    are `null` unless the agent, or the approval, is their own.
+    """
+
+    #: The approval request (`GET /api/v1/kernel/approvals/{id}`); `null` when it ran without one, as a withdrawal does.
+    approval_id: NotRequired[str | None]
+
+    #: The person who approved the consent.
+    approved_by: NotRequired[str | None]
+
+    #: The agent's API key or OAuth grant; `null` for a call through MCP with a person's own session.
+    credential_id: NotRequired[str | None]
+
+
 class ConsentRecordResponse(TypedDict):
     """One entry of the consent history. Entries are never removed, nor changed while the person's data is kept: once it is
     erased, `guardian_name` and `evidence` are cleared after the period of `consents` in `GET /api/v1/privacy/rules` (for a
     withdrawal, at once).
     """
+
+    agent: NotRequired[ConsentAgentResponse | None]
 
     #: Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail).
     channel: str
@@ -1441,6 +1458,10 @@ class CreateExport(TypedDict):
 
     #: Key of the exporter, `<module>.<kind>` (see `GET /kernel/exports/exporters`).
     exporter: str
+
+    #: Filters of the exporter (its `filters`), by name: only rows matching all of them are written. One value each (text,
+    #: `true` / `false`), or a list where the filter takes `many`. Leave a filter out not to filter by it.
+    filters: NotRequired[dict[str, Any]]
 
 
 class CreateGroupRequest(TypedDict):
@@ -3018,14 +3039,17 @@ class DeliveryDetailResponse(TypedDict):
     #: `POST /api/v1/webhooks/{id}/replay-skipped`).
     status: str
 
-    #: The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` once removed,
-    #: `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for good or was
-    #: skipped.
+    #: The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` when `withheld`, and
+    #: once removed, `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for
+    #: good or was skipped.
     payload: NotRequired[dict[str, Any] | None]
 
     #: The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it
-    #: answered nothing, could not be reached, or once removed with `payload`.
+    #: answered nothing, could not be reached, when `withheld` (it may repeat the payload), or once removed with
+    #: `payload`.
     response_body: NotRequired[str | None]
+
+    withheld: NotRequired[WithheldResponse | None]
 
 
 class DeliveryResponse(TypedDict):
@@ -3410,6 +3434,10 @@ class Export(TypedDict):
     #: Bytes of the file, once made.
     file_size: NotRequired[int | None]
 
+    #: The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still
+    #: have the permission of its exporter, and always for an API key limited to chosen records.
+    filters: NotRequired[dict[str, Any] | None]
+
     finished_at: NotRequired[str | None]
 
     id: str
@@ -3452,11 +3480,14 @@ class ExportItem(TypedDict):
 
 
 class Exporter(TypedDict):
-    """An exporter you may run: what it exports, the permission it needs, the columns it writes."""
+    """An exporter you may run: what it exports, the permission it needs, the columns it writes, the filters it takes."""
 
     columns: list[ExporterColumn]
 
     description: str
+
+    #: The filters it takes; empty: it always writes every row you may see.
+    filters: list[ExporterFilter]
 
     #: `<module>.<kind>`.
     key: str
@@ -3477,6 +3508,30 @@ class ExporterColumn(TypedDict):
     name: str
 
     #: `text`, `integer`, `boolean`, `date` (`YYYY-MM-DD`), `timestamp` (RFC 3339) or `uuid`.
+    type: str
+
+
+class ExporterFilter(TypedDict):
+    """A filter an exporter takes; always optional."""
+
+    #: The values a `choice` takes.
+    choices: NotRequired[list[str] | None]
+
+    description: str
+
+    #: `true`: give a list of 1 to 100 values; rows matching any of them are written.
+    many: bool
+
+    #: Most characters of a `text`.
+    max_length: NotRequired[int | None]
+
+    #: Its key in `filters` of `POST /kernel/exports`.
+    name: str
+
+    #: The date filter this one may not be earlier than: together they are a range.
+    not_before: NotRequired[str | None]
+
+    #: `text`, `uuid`, `choice` (one of `choices`), `date` (`YYYY-MM-DD`) or `boolean`.
     type: str
 
 
@@ -4666,6 +4721,62 @@ class MobileView(TypedDict):
     placement: str
 
 
+class ModuleContent(TypedDict):
+    """What a content scanner (a module that looks for banned goods, insults…) may read of the module. The server itself
+    scans nothing and calls no AI service. An input named nowhere here is never read.
+    """
+
+    #: Kinds of records whose fields may be read; empty when nothing of the module is.
+    kinds: list[ModuleContentKind]
+
+    #: Inputs that are never read, and why.
+    never_read: list[ModuleContentNeverRead]
+
+
+class ModuleContentField(TypedDict):
+    """A field that may be read."""
+
+    #: Inputs that end in it, `<schema>.<property>` of the OpenAPI document.
+    inputs: list[str]
+
+    name: str
+
+    #: `outside`: read on this server, and sent to a service outside it once the tenant turned that on; `here`: read on
+    #: this server only; `personal`: personal data, read on this server only.
+    reading: str
+
+
+class ModuleContentKind(TypedDict):
+    """A kind of records whose content may be read."""
+
+    #: Events after which a record is read again.
+    changed_by: list[str]
+
+    fields: list[ModuleContentField]
+
+    key: str
+
+    label: str
+
+    #: Only people who hold this permission at the unit of a record are shown what a scanner found in it.
+    permission: str
+
+    #: They need this one too, unless the record is their own; `null`: the kind has no personal field.
+    personal_permission: NotRequired[str | None]
+
+    #: Events after which a record is gone for good.
+    removed_by: list[str]
+
+
+class ModuleContentNeverRead(TypedDict):
+    """Inputs that are never read."""
+
+    #: `<schema>.<property>` of the OpenAPI document; `*`: every input of the module not named elsewhere.
+    inputs: list[str]
+
+    reason: str
+
+
 class ModuleDeprecation(TypedDict):
     """A deprecated endpoint."""
 
@@ -4722,6 +4833,8 @@ class ModuleInfo(TypedDict):
     #: `true` when no plan can turn the module off (sign-in, files, audit…). Otherwise a tenant
     #: whose plan does not include the module gets `403 module_not_enabled` from its endpoints.
     always_enabled: bool
+
+    content: NotRequired[ModuleContent | None]
 
     #: Endpoints of the module that are deprecated.
     deprecations: list[ModuleDeprecation]
@@ -10015,6 +10128,18 @@ class WithdrawalTokenResponse(TypedDict):
     #: `POST /api/v1/privacy/withdrawals`. Always the same for the same subject and purpose; it never expires and can
     #: only withdraw.
     token: str
+
+
+class WithheldResponse(TypedDict):
+    """Why the payload of a delivery is kept from the caller."""
+
+    #: The permission that shows it, held at the event's unit (`personal_permission` in
+    #: `GET /api/v1/kernel/modules`); `null` for `event_not_declared`.
+    permission: NotRequired[str | None]
+
+    #: `personal_data`: the payload carries personal data and you lack `permission`; `event_not_declared`: no running
+    #: module declares the event (its module is turned off), so nobody sees the payload.
+    reason: str
 
 
 class WorkCounts(TypedDict):

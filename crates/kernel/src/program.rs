@@ -37,7 +37,6 @@ fn command_of(program: &str, arguments: &str) -> String {
 
 /// Names the running program, once, when it starts. Later calls change nothing; returns whether this call set it.
 // Chỉ binary gọi (qua `autoxide_kernel::host::program`).
-#[cfg_attr(not(feature = "host"), allow(dead_code))]
 pub(crate) fn set_name(name: &'static str) -> bool {
     NAME.set(name).is_ok()
 }

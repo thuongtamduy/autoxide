@@ -928,11 +928,25 @@ export type ConnectionWebhook = {
 };
 
 /**
+ * The AI agent that recorded a consent or withdrawal, and who approved it. In what the person themselves reads, the ids
+ * are `null` unless the agent, or the approval, is their own.
+ */
+export type ConsentAgentResponse = {
+  /** The approval request (`GET /api/v1/kernel/approvals/{id}`); `null` when it ran without one, as a withdrawal does. */
+  approval_id?: string | null;
+  /** The person who approved the consent. */
+  approved_by?: string | null;
+  /** The agent's API key or OAuth grant; `null` for a call through MCP with a person's own session. */
+  credential_id?: string | null;
+};
+
+/**
  * One entry of the consent history. Entries are never removed, nor changed while the person's data is kept: once it is
  * erased, `guardian_name` and `evidence` are cleared after the period of `consents` in `GET /api/v1/privacy/rules` (for a
  * withdrawal, at once).
  */
 export type ConsentRecordResponse = {
+  agent?: ConsentAgentResponse | null;
   /** Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail). */
   channel: string;
   /**
@@ -1194,6 +1208,13 @@ export type CreateEndpointRequest = {
 export type CreateExport = {
   /** Key of the exporter, `<module>.<kind>` (see `GET /kernel/exports/exporters`). */
   exporter: string;
+  /**
+   * Filters of the exporter (its `filters`), by name: only rows matching all of them are written. One value each (text,
+   * `true` / `false`), or a list where the filter takes `many`. Leave a filter out not to filter by it.
+   */
+  filters?: {
+    [key: string]: unknown;
+  };
 };
 
 /** A new unit group. */
@@ -2111,16 +2132,18 @@ export type Data_DeliveryDetailResponse = {
   /** One delivery with what was sent and the start of the last answer. */
   data: DeliveryResponse & {
     /**
-     * The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` once removed,
-     * `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for good or was
-     * skipped.
+     * The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` when `withheld`, and
+     * once removed, `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for
+     * good or was skipped.
      */
     payload?: Record<string, unknown> | null;
     /**
      * The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it
-     * answered nothing, could not be reached, or once removed with `payload`.
+     * answered nothing, could not be reached, when `withheld` (it may repeat the payload), or once removed with
+     * `payload`.
      */
     response_body?: string | null;
+    withheld?: WithheldResponse | null;
   };
 };
 
@@ -2345,6 +2368,13 @@ export type Data_Export = {
     exporter: string;
     /** Bytes of the file, once made. */
     file_size?: number | null;
+    /**
+     * The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still
+     * have the permission of its exporter, and always for an API key limited to chosen records.
+     */
+    filters?: {
+      [key: string]: unknown;
+    } | null;
     finished_at?: string | null;
     id: string;
     /** Rows in the file so far. */
@@ -2880,6 +2910,7 @@ export type Data_ModuleInfo = {
      * whose plan does not include the module gets `403 module_not_enabled` from its endpoints.
      */
     always_enabled: boolean;
+    content?: ModuleContent | null;
     /** Endpoints of the module that are deprecated. */
     deprecations: ModuleDeprecation[];
     /** One sentence about what the module does; empty when the module gives none. */
@@ -4985,16 +5016,18 @@ export type DeleteAccountRequest = {
 /** One delivery with what was sent and the start of the last answer. */
 export type DeliveryDetailResponse = DeliveryResponse & {
   /**
-   * The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` once removed,
-   * `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for good or was
-   * skipped.
+   * The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` when `withheld`, and
+   * once removed, `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for
+   * good or was skipped.
    */
   payload?: Record<string, unknown> | null;
   /**
    * The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it
-   * answered nothing, could not be reached, or once removed with `payload`.
+   * answered nothing, could not be reached, when `withheld` (it may repeat the payload), or once removed with
+   * `payload`.
    */
   response_body?: string | null;
+  withheld?: WithheldResponse | null;
 };
 
 /** One attempt to deliver one event to one endpoint, with its retries. */
@@ -5308,6 +5341,13 @@ export type Export = {
   exporter: string;
   /** Bytes of the file, once made. */
   file_size?: number | null;
+  /**
+   * The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still
+   * have the permission of its exporter, and always for an API key limited to chosen records.
+   */
+  filters?: {
+    [key: string]: unknown;
+  } | null;
   finished_at?: string | null;
   id: string;
   /** Rows in the file so far. */
@@ -5337,10 +5377,12 @@ export type ExportItem = {
   value: unknown;
 };
 
-/** An exporter you may run: what it exports, the permission it needs, the columns it writes. */
+/** An exporter you may run: what it exports, the permission it needs, the columns it writes, the filters it takes. */
 export type Exporter = {
   columns: ExporterColumn[];
   description: string;
+  /** The filters it takes; empty: it always writes every row you may see. */
+  filters: ExporterFilter[];
   /** `<module>.<kind>`. */
   key: string;
   /** The module whose data it exports. */
@@ -5355,6 +5397,23 @@ export type ExporterColumn = {
   /** The header of the column in the file. */
   name: string;
   /** `text`, `integer`, `boolean`, `date` (`YYYY-MM-DD`), `timestamp` (RFC 3339) or `uuid`. */
+  type: string;
+};
+
+/** A filter an exporter takes; always optional. */
+export type ExporterFilter = {
+  /** The values a `choice` takes. */
+  choices?: string[] | null;
+  description: string;
+  /** `true`: give a list of 1 to 100 values; rows matching any of them are written. */
+  many: boolean;
+  /** Most characters of a `text`. */
+  max_length?: number | null;
+  /** Its key in `filters` of `POST /kernel/exports`. */
+  name: string;
+  /** The date filter this one may not be earlier than: together they are a range. */
+  not_before?: string | null;
+  /** `text`, `uuid`, `choice` (one of `choices`), `date` (`YYYY-MM-DD`) or `boolean`. */
   type: string;
 };
 
@@ -6314,6 +6373,51 @@ export type MobileView = {
   placement: string;
 };
 
+/**
+ * What a content scanner (a module that looks for banned goods, insults…) may read of the module. The server itself
+ * scans nothing and calls no AI service. An input named nowhere here is never read.
+ */
+export type ModuleContent = {
+  /** Kinds of records whose fields may be read; empty when nothing of the module is. */
+  kinds: ModuleContentKind[];
+  /** Inputs that are never read, and why. */
+  never_read: ModuleContentNeverRead[];
+};
+
+/** A field that may be read. */
+export type ModuleContentField = {
+  /** Inputs that end in it, `<schema>.<property>` of the OpenAPI document. */
+  inputs: string[];
+  name: string;
+  /**
+   * `outside`: read on this server, and sent to a service outside it once the tenant turned that on; `here`: read on
+   * this server only; `personal`: personal data, read on this server only.
+   */
+  reading: string;
+};
+
+/** A kind of records whose content may be read. */
+export type ModuleContentKind = {
+  /** Events after which a record is read again. */
+  changed_by: string[];
+  fields: ModuleContentField[];
+  key: string;
+  label: string;
+  /** Only people who hold this permission at the unit of a record are shown what a scanner found in it. */
+  permission: string;
+  /** They need this one too, unless the record is their own; `null`: the kind has no personal field. */
+  personal_permission?: string | null;
+  /** Events after which a record is gone for good. */
+  removed_by: string[];
+};
+
+/** Inputs that are never read. */
+export type ModuleContentNeverRead = {
+  /** `<schema>.<property>` of the OpenAPI document; `*`: every input of the module not named elsewhere. */
+  inputs: string[];
+  reason: string;
+};
+
 /** A deprecated endpoint. */
 export type ModuleDeprecation = {
   method: string;
@@ -6366,6 +6470,7 @@ export type ModuleInfo = {
    * whose plan does not include the module gets `403 module_not_enabled` from its endpoints.
    */
   always_enabled: boolean;
+  content?: ModuleContent | null;
   /** Endpoints of the module that are deprecated. */
   deprecations: ModuleDeprecation[];
   /** One sentence about what the module does; empty when the module gives none. */
@@ -7850,6 +7955,7 @@ export type Page_ConnectionWebhook = {
 export type Page_ConsentRecordResponse = {
   /** The items of this page, in the requested order. */
   data: {
+    agent?: ConsentAgentResponse | null;
     /** Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail). */
     channel: string;
     /**
@@ -8175,6 +8281,13 @@ export type Page_Export = {
     exporter: string;
     /** Bytes of the file, once made. */
     file_size?: number | null;
+    /**
+     * The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still
+     * have the permission of its exporter, and always for an API key limited to chosen records.
+     */
+    filters?: {
+      [key: string]: unknown;
+    } | null;
     finished_at?: string | null;
     id: string;
     /** Rows in the file so far. */
@@ -8193,6 +8306,8 @@ export type Page_Exporter = {
   data: {
     columns: ExporterColumn[];
     description: string;
+    /** The filters it takes; empty: it always writes every row you may see. */
+    filters: ExporterFilter[];
     /** `<module>.<kind>`. */
     key: string;
     /** The module whose data it exports. */
@@ -8728,6 +8843,7 @@ export type Page_ModuleInfo = {
      * whose plan does not include the module gets `403 module_not_enabled` from its endpoints.
      */
     always_enabled: boolean;
+    content?: ModuleContent | null;
     /** Endpoints of the module that are deprecated. */
     deprecations: ModuleDeprecation[];
     /** One sentence about what the module does; empty when the module gives none. */
@@ -13265,6 +13381,20 @@ export type WithdrawalTokenResponse = {
    * only withdraw.
    */
   token: string;
+};
+
+/** Why the payload of a delivery is kept from the caller. */
+export type WithheldResponse = {
+  /**
+   * The permission that shows it, held at the event's unit (`personal_permission` in
+   * `GET /api/v1/kernel/modules`); `null` for `event_not_declared`.
+   */
+  permission?: string | null;
+  /**
+   * `personal_data`: the payload carries personal data and you lack `permission`; `event_not_declared`: no running
+   * module declares the event (its module is turned off), so nobody sees the payload.
+   */
+  reason: string;
 };
 
 /** Counts for the menu. */
@@ -19491,12 +19621,14 @@ export interface paths {
       requestBody: ConsentRequest;
       responses: {
         200: Data_ConsentStateResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
         409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -19979,12 +20111,14 @@ export interface paths {
       requestBody: SubjectConsentRequest;
       responses: {
         200: Data_ConsentStateResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
         409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -20108,12 +20242,14 @@ export interface paths {
       requestBody: ConsentRequest;
       responses: {
         200: Data_ConsentStateResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
         409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };

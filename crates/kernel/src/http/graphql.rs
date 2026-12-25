@@ -25,7 +25,6 @@ use crate::error::{Error, ErrorKind};
 use crate::graphql::{Caller, GraphqlConfig, classify_errors, root_fields};
 use crate::response::Problem;
 
-#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 impl super::Api {
     /// The GraphQL schema projected from the OpenAPI document, in SDL (kept in `docs/schema.graphql`). An error
     /// lists what could not be projected (a relation naming an unknown type or operation).

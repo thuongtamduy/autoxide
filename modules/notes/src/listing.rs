@@ -18,7 +18,7 @@ use crate::permissions::{NOTE_SHARES, NOTES_READ};
 use crate::service::{Note, NoteService};
 
 /// Độ dài tối đa của `q`: bằng tiêu đề (không tiêu đề nào dài hơn).
-const SEARCH_MAX_LENGTH: usize = 200;
+pub(crate) const SEARCH_MAX_LENGTH: usize = 200;
 
 /// Column to sort the list by.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Schema)]
@@ -66,6 +66,11 @@ pub(crate) struct NoteListing {
 }
 
 impl NoteListing {
+    /// Theo lúc tạo, chỉ ghi chú có tiêu đề chứa `q` (đã kiểm: không rỗng, không quá `SEARCH_MAX_LENGTH`).
+    pub(crate) fn search(q: Option<&str>) -> Self {
+        NoteListing { sort: NoteSort::Created, q: q.map(str::to_owned) }
+    }
+
     /// Kiểm `sort` / `q` và đổi tham số trang thành `PageRequest` theo cách sắp đã chọn (thứ tự mặc định của `order`
     /// phụ thuộc `sort`, nên hai việc đi cùng nhau: quên cái này thì không có `PageRequest`). Mọi lỗi báo một lần.
     pub(crate) fn parse(

@@ -19,8 +19,8 @@ services:
         condition: service_healthy
 
   db:
-    # Bản thấp nhất được hỗ trợ (docs/STACK.md); CI chạy thêm bản mới nhất.
-    image: postgres:16-alpine
+    # Bản duy nhất được hỗ trợ (docs/STACK.md), cùng bản với CI.
+    image: postgres:19-alpine
     restart: unless-stopped
     environment:
       POSTGRES_PASSWORD: autoxide

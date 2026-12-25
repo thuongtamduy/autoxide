@@ -3,6 +3,7 @@
 //! Hợp đồng:
 //! - `x-public: true` (gọi không cần đăng nhập), `x-end-users: true` (người dùng cuối gọi được): mất là phá vỡ.
 //! - `x-approval` (agent phải chờ người duyệt): thêm là phá vỡ (agent chạy một mình nhận `approval_required`).
+//! - `x-approval-unless` (thân nào chạy ngay, đi cùng `x-approval`): bỏ hay đổi là phá vỡ (thân đó nay phải chờ).
 //! - `x-idempotency: "required"`: thêm là phá vỡ (client cũ không gửi `Idempotency-Key`).
 //! - `x-stability: "experimental"`: operation ổn định chuyển sang thử nghiệm là phá vỡ; operation vốn thử nghiệm thì
 //!   mọi thay đổi chỉ là cảnh báo ([`relax_experimental`]) — ngoài cam kết (`docs/COMPATIBILITY.md`).
@@ -52,6 +53,17 @@ pub(super) fn diff_extensions(report: &mut Report, label: &str, old: &Value, new
             format!("`x-approval` changed from {before} to {after}; review before releasing"),
         ),
         _ => {}
+    }
+    if let (Some(before), Some(_)) = (old.get("x-approval-unless"), new.get("x-approval"))
+        && new.get("x-approval-unless") != Some(before)
+    {
+        report.breaking_at(
+            "operation.approval_widened",
+            label,
+            format!(
+                "Agents' calls with {before} ran at once (`x-approval-unless`) and may now wait"
+            ),
+        );
     }
     let required = |operation: &Value| {
         operation.get("x-idempotency").and_then(Value::as_str) == Some("required")
@@ -119,6 +131,13 @@ mod tests {
     fn them_duyet_hay_bat_buoc_idempotency_la_pha_vo() {
         assert_eq!(rules(json!({}), json!({"x-approval": "agent"})), ["operation.approval_added"]);
         assert!(rules(json!({"x-approval": "agent"}), json!({})).is_empty());
+        let spared = json!({"x-approval": "agent", "x-approval-unless": {"granted": false}});
+        assert_eq!(
+            rules(spared.clone(), json!({"x-approval": "agent"})),
+            ["operation.approval_widened"]
+        );
+        assert!(rules(json!({"x-approval": "agent"}), spared.clone()).is_empty());
+        assert!(rules(spared, json!({})).is_empty());
         assert_eq!(
             rules(json!({}), json!({"x-idempotency": "required"})),
             ["operation.idempotency_required"]

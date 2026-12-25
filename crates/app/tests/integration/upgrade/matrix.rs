@@ -1,5 +1,5 @@
 //! Ma trận nâng cấp của CI: các kịch bản chỉ hứa cho MỘT bước nâng, nên chỉ
-//! chạy khi image là bản phát hành ngay trước (`TEST_UPGRADE_PREVIOUS=true`, `cargo xtask upgrade-test` đặt):
+//! chạy khi binary cũ là bản phát hành ngay trước (`TEST_UPGRADE_PREVIOUS=true`, `cargo xtask upgrade-test` đặt):
 //!
 //! - bản cũ đang chạy trong lúc `autoxide upgrade` nâng database (migration mở rộng), rồi bản cũ và bản mới cùng phục
 //!   vụ một lúc, mỗi bên đọc được thứ bên kia ghi;
@@ -13,24 +13,24 @@ use super::*;
 /// Khoá gốc chỉ cho test (chế độ `multi` bắt buộc có).
 const SECRET_KEY: &str = "dGVzdC1vbmx5LXNlY3JldC1rZXktZm9yLXVwZ3JhZGUtdGVzdHMtMDEyMzQ1Njc4OQ";
 
-/// Image của bản trước; `None` (test in "skipped" rồi qua) khi chưa đặt image hay image không phải bản ngay trước.
-fn previous_image() -> Option<String> {
-    let Ok(image) = std::env::var(IMAGE_VARIABLE) else {
-        eprintln!("skipped: set {IMAGE_VARIABLE} (cargo xtask upgrade-test does it)");
+/// Binary của bản trước; `None` (test in "skipped" rồi qua) khi chưa đặt binary hay nó không phải bản ngay trước.
+fn previous_binary() -> Option<PathBuf> {
+    let Some(binary) = std::env::var_os(BINARY_VARIABLE).map(PathBuf::from) else {
+        eprintln!("skipped: set {BINARY_VARIABLE} (cargo xtask upgrade-test does it)");
         return None;
     };
     if std::env::var("TEST_UPGRADE_PREVIOUS").as_deref() != Ok("true") {
         eprintln!("skipped: this scenario is promised from the previous release only");
         return None;
     }
-    Some(image)
+    Some(binary)
 }
 
 type Variables = Vec<(String, String)>;
 
 /// Cấu hình của bản cũ và của bản mới (cùng database; module mặc định `official` ở cả hai bản: module mẫu thuộc nó).
 fn environments(
-    image: &str,
+    binary: &Path,
     directory: &Path,
     database_url: &str,
     port: u16,
@@ -38,7 +38,7 @@ fn environments(
 ) -> (Variables, Variables, (u64, u64, u64)) {
     let mut base = environment(database_url, port);
     base.extend(extra.iter().map(|(key, value)| ((*key).to_owned(), (*value).to_owned())));
-    let version = docker(image, directory, &base, &["--version"], None, None);
+    let version = old_release(binary, directory, &base, &["--version"], None);
     assert!(version.status.success(), "{}", text(&version));
     let old_version = parse_version(String::from_utf8_lossy(&version.stdout).trim());
     let old = base.clone();
@@ -48,7 +48,7 @@ fn environments(
     (old, new, old_version)
 }
 
-/// Địa chỉ database của test: SQLite là file trong thư mục dữ liệu chung (container và máy cùng thấy).
+/// Địa chỉ database của test: SQLite là file trong thư mục dữ liệu chung (hai bản cùng thấy).
 fn database_url(test: &TestDatabase) -> String {
     match test.backend() {
         DatabaseBackend::Sqlite => "sqlite://data/autoxide.sqlite".to_owned(),
@@ -80,34 +80,28 @@ fn role_names(answer: &Answer) -> Vec<String> {
 /// cũ, và đọc được thứ bên kia ghi sau khi nâng.
 #[tokio::test]
 async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
-    let Some(image) = previous_image() else { return };
+    let Some(binary) = previous_binary() else { return };
     TestDatabase::run(async |test| {
         let directory = WorkDir::new();
         let database_url = database_url(test);
         let old_port = free_port();
         let (old_environment, new_environment, old_version) =
-            environments(&image, directory.path(), &database_url, old_port, &[]);
+            environments(&binary, directory.path(), &database_url, old_port, &[]);
         let old_api = Api::new(old_port);
 
         let migrated =
-            docker(&image, directory.path(), &old_environment, &["migrate", "up"], None, None);
+            old_release(&binary, directory.path(), &old_environment, &["migrate", "up"], None);
         assert!(migrated.status.success(), "old `migrate up`: {}", text(&migrated));
-        let user = docker(
-            &image,
+        let user = old_release(
+            &binary,
             directory.path(),
             &old_environment,
             &["user", "create", "--email", EMAIL, "--name", "Admin", "--admin", "--password-stdin"],
             Some(PASSWORD),
-            None,
         );
         assert!(user.status.success(), "old `user create`: {}", text(&user));
-        let name = format!("autoxide-side-by-side-{}", uuid::Uuid::now_v7());
-        let started =
-            docker(&image, directory.path(), &old_environment, &["serve"], None, Some(&name));
-        assert!(started.status.success(), "old `serve`: {}", text(&started));
-        let container = Container(name);
-        let logs = || text(&Command::new("docker").args(["logs", &container.0]).output().unwrap());
-        old_api.wait_ready(logs).await;
+        let old_server = OldServer::start(&binary, directory.path(), &old_environment);
+        old_api.wait_ready(|| old_server.logs()).await;
         let (access, refresh) = old_api.login().await;
         let old_requires_mfa = old_requires_admin_mfa(old_version);
         if old_requires_mfa {
@@ -215,7 +209,7 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
             tokens::refreshed(&new_api, &new_refresh, "on the new release").await;
         assert_old_release_keeps_session(&old_api, old_version, &new_access, &new_refresh).await;
         drop(server);
-        drop(container);
+        drop(old_server);
     })
     .await
     .unwrap();
@@ -225,7 +219,7 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
 /// `p1` khi nó còn migration chờ), `rollback --to` lùi cả hai, bản cũ chạy lại được và còn thấy khách.
 #[tokio::test]
 async fn nhieu_khach_co_database_rieng() {
-    let Some(image) = previous_image() else { return };
+    let Some(binary) = previous_binary() else { return };
     TestDatabase::run(async |test| {
         let directory = WorkDir::new();
         let database_url = database_url(test);
@@ -235,9 +229,9 @@ async fn nhieu_khach_co_database_rieng() {
         };
         let extra = [("AUTOXIDE_TENANCY_MODE", "multi"), ("AUTOXIDE_SECRET_KEY", SECRET_KEY)];
         let (old_environment, new_environment, old_version) =
-            environments(&image, directory.path(), &database_url, free_port(), &extra);
+            environments(&binary, directory.path(), &database_url, free_port(), &extra);
         let old = |arguments: &[&str]| {
-            let output = docker(&image, directory.path(), &old_environment, arguments, None, None);
+            let output = old_release(&binary, directory.path(), &old_environment, arguments, None);
             assert!(output.status.success(), "old `{}`: {}", arguments.join(" "), text(&output));
             String::from_utf8_lossy(&output.stdout).into_owned()
         };

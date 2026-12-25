@@ -20,6 +20,14 @@
 //! changelog. This reference is generated with default features, so the module is not rendered here; read its
 //! source on GitHub or build the docs with `--features unstable`. Everything outside `unstable` is the stable tier.
 
+// Phần chỉ module (`unstable`) hay chỉ binary (`host`) gọi thì ở bản thiếu feature đó là "không ai gọi" — không phải mã
+// chết. Tắt ba lint này cho riêng bản thiếu feature, ở MỘT chỗ; bản dựng đủ (binary, `clippy --workspace`) có cả hai feature
+// nên mã chết thật vẫn báo. Không gắn `cfg_attr` lẻ ở từng mục.
+#![cfg_attr(
+    not(all(feature = "unstable", feature = "host")),
+    allow(dead_code, unused_imports, unreachable_pub)
+)]
+
 // `#[derive(Record)]` sinh mã gọi `::autoxide_kernel::…`; dòng này cho chính kernel dùng được derive đó.
 extern crate self as autoxide_kernel;
 
@@ -30,54 +38,47 @@ mod security;
 mod untrusted;
 mod values;
 
-#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use contracts::{accounts, provider, push, resource, sms, storage};
 pub use contracts::{mail, privacy};
-#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use data::sync;
 pub use data::{database, db, migration, pagination, search, tenancy, version};
 // Hạng thử nghiệm: `unstable::version`.
 pub(crate) use data::precondition;
 // Hạng nội bộ: chính kernel chạy `backup` (backup theo lịch) và `transfer` (dời / tách / xuất khách) nên code ở đây,
 // nhưng chỉ binary dùng — bên ngoài đi qua `autoxide_kernel::host::…` khi bật feature `host` (chỉ `autoxide-host`
-// bật). Tắt feature thì phần chỉ binary gọi thành "không ai gọi": `allow` là vì thế, không phải mã chết.
+// bật).
 pub(crate) use data::{backup, transfer};
 // Khoá dòng trên câu SeaORM: chỉ kernel dùng (module dùng `for_update`, `Tx::lock_key` của `db`).
 pub(crate) use data::rows;
 // `telemetry`: nối trace W3C. `propagate` ở hạng thử nghiệm (`unstable::telemetry`), `trust_caller_trace` ở hạng nội
 // bộ (`host::telemetry`); trong kernel vẫn viết `crate::telemetry::…`.
 pub(crate) use ops::telemetry;
-#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use ops::work;
 pub(crate) use ops::{builtin, module_catalog, user_flags};
-#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use ops::{doctor, task};
 pub use ops::{figures, find};
 pub use security::{access, antispam, secret, throttle};
 // `tls`: cài provider của rustls trước khi dựng HTTP client — hạng thử nghiệm (`unstable::tls`).
-#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use security::tls;
-#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use security::{entitlement, idempotency, ip_hash, net};
-#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use values::email;
 pub use values::{currency, public_url, time};
 // Hạng thử nghiệm: các mô-đun trên ở `pub(crate) use` chỉ cho mã bên trong kernel
-// (`crate::blocks::…`); bên ngoài đi qua `autoxide_kernel::unstable::…` khi bật feature `unstable`. Tắt feature thì
-// phần mà chỉ module dùng thành "không ai gọi" — `allow` ở trên và ở chỗ khai mô-đun là vì thế, không phải mã chết.
+// (`crate::blocks::…`); bên ngoài đi qua `autoxide_kernel::unstable::…` khi bật feature `unstable`.
 
 pub mod config;
 pub mod error;
 pub mod event;
 /// Bulk export to CSV files, the counterpart of [`imports`]: a module declares an [`Exporter`](exports::Exporter) in
-/// [`Manifest::exporters`](crate::module::Manifest::exporters) (its columns and the permission it needs) and registers an
+/// [`Manifest::exporters`](crate::module::Manifest::exporters) (its columns, the filters it takes and the permission it needs) and registers an
 /// [`ExportHandler`](exports::ExportHandler) with
 /// [`StartContext::export_handler`](crate::module::StartContext::export_handler) (read one page of rows as the person
 /// exporting). The job, the permission checks, the file, its download and its deletion are the kernel's
 /// (`/api/v1/kernel/exports`). Column types are [`imports::ColumnKind`].
 pub mod exports {
     pub use crate::ops::exports::{
-        ExportColumn, ExportContext, ExportHandler, ExportRow, ExportValue, Exporter,
+        ExportColumn, ExportContext, ExportFilter, ExportFilters, ExportHandler, ExportRow,
+        ExportValue, Exporter, FilterKind,
     };
 }
 pub mod graphql;
@@ -106,7 +107,6 @@ pub mod stream;
 pub mod template {
     pub use crate::values::template_variable::Variable;
 
-    #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
     pub(crate) use crate::values::template::{TemplateEngine, read_setting};
 }
 #[cfg(feature = "unstable")]

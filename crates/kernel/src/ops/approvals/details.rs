@@ -227,6 +227,29 @@ fn masked(schema: &BodySchema, name: &str, value: Value) -> Value {
     }
 }
 
+/// Whether the body `schema` (in the OpenAPI document `document`) itself has a field `name`: `$ref` and `allOf` followed,
+/// fields of nested objects not counted.
+pub(super) fn has_field(document: &Value, schema: &Value, name: &str) -> bool {
+    fn look(document: &Value, schema: &Value, name: &str, depth: usize) -> bool {
+        if depth > 8 {
+            return false;
+        }
+        let target = schema
+            .get("$ref")
+            .and_then(Value::as_str)
+            .and_then(|reference| document.pointer(reference.strip_prefix('#')?));
+        if let Some(target) = target {
+            return look(document, target, name, depth + 1);
+        }
+        schema.get("properties").is_some_and(|all| all.get(name).is_some())
+            || schema
+                .get("allOf")
+                .and_then(Value::as_array)
+                .is_some_and(|parts| parts.iter().any(|part| look(document, part, name, depth + 1)))
+    }
+    look(document, schema, name, 0)
+}
+
 fn collect(
     document: &Value,
     schema: &Value,

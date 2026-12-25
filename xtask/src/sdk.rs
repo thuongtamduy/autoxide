@@ -360,19 +360,21 @@ pub fn run(root: &Path, check: bool, workspace_version: &str) -> Result<bool, St
             ok = false;
         }
     }
-    // Lệnh chạy nhanh của README kéo image mặc định của compose.quickstart.yml: ghim đúng bản đang phát hành
-    // (không dùng `latest`) nên số đó phải đổi cùng `version` của workspace.
-    if let Ok(compose) = std::fs::read_to_string(root.join(QUICKSTART)) {
-        match quickstart_image_version(&compose) {
-            Some(version) if version == workspace_version => {}
-            other => {
-                eprintln!(
-                    "sdk: {QUICKSTART} pulls image version {} by default but the workspace is {workspace_version}; \
-                     set `${{AUTOXIDE_IMAGE:-ghcr.io/<owner>/autoxide:{workspace_version}}}` (docs/RELEASING.md, step 2)",
-                    other.unwrap_or_else(|| "none".to_owned())
-                );
-                ok = false;
-            }
+    // Lệnh cài của README dựng từ một tag viết thẳng ra để người lạ chép chạy được ngay: nó phải là bản đang phát hành.
+    for file in READMES {
+        let Ok(readme) = std::fs::read_to_string(root.join(file)) else {
+            continue;
+        };
+        let tags = install_tags(&readme);
+        if tags.is_empty()
+            || tags.iter().any(|tag| tag.strip_prefix('v') != Some(workspace_version))
+        {
+            eprintln!(
+                "sdk: {file} installs {} but the workspace is {workspace_version}; write \
+                 `TAG=v{workspace_version}` (docs/RELEASING.md, step 2)",
+                if tags.is_empty() { "no tag".to_owned() } else { tags.join(", ") }
+            );
+            ok = false;
         }
     }
     if ok {
@@ -381,7 +383,7 @@ pub fn run(root: &Path, check: bool, workspace_version: &str) -> Result<bool, St
     Ok(ok)
 }
 
-const QUICKSTART: &str = "deploy/compose.quickstart.yml";
+const READMES: [&str; 2] = ["README.md", "README.vi.md"];
 const PYPROJECT: &str = "sdk/python/pyproject.toml";
 
 /// `version = "…"` của bảng `[project]` trong `pyproject.toml` (đủ cho file do repo viết).
@@ -399,14 +401,12 @@ fn pyproject_version(text: &str) -> Option<String> {
     None
 }
 
-/// Phiên bản trong giá trị mặc định `${AUTOXIDE_IMAGE:-<repo>/autoxide:<phiên bản>}` của dòng `image:`.
-fn quickstart_image_version(text: &str) -> Option<String> {
-    let line = text.lines().find(|line| {
-        line.trim_start().starts_with("image:") && line.contains("AUTOXIDE_IMAGE:-")
-    })?;
-    let default = line.split("AUTOXIDE_IMAGE:-").nth(1)?.split('}').next()?;
-    let (_, version) = default.rsplit_once(':')?;
-    Some(version.trim().to_owned())
+/// Tag ở các dòng lệnh `TAG=vX.Y.Z   # …` của README.
+fn install_tags(text: &str) -> Vec<&str> {
+    text.lines()
+        .filter_map(|line| line.strip_prefix("TAG="))
+        .filter_map(|value| value.split_whitespace().next())
+        .collect()
 }
 
 /// Các khối ```ts của `docs/guides/*.md`, ghi ra `<dir>/<hướng dẫn>-<số>.ts`.
@@ -585,16 +585,10 @@ mod tests {
     }
 
     #[test]
-    fn doc_phien_ban_image_cua_quickstart() {
-        let text =
-            "services:\n  autoxide:\n    image: ${AUTOXIDE_IMAGE:-ghcr.io/o/autoxide:1.2.3}\n";
-        assert_eq!(quickstart_image_version(text).as_deref(), Some("1.2.3"));
-        assert_eq!(
-            quickstart_image_version("    image: ${AUTOXIDE_IMAGE:-ghcr.io/o/autoxide:latest}")
-                .as_deref(),
-            Some("latest")
-        );
-        assert_eq!(quickstart_image_version("    image: postgres:18"), None);
+    fn doc_tag_cai_dat_cua_readme() {
+        let text = "Text TAG=v9\n```bash\nTAG=v1.2.3   # newest\ngit clone\n```\nTAG=v1.2.4\n";
+        assert_eq!(install_tags(text), ["v1.2.3", "v1.2.4"]);
+        assert!(install_tags("no tag").is_empty());
     }
 
     #[test]

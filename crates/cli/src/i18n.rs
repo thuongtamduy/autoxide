@@ -187,6 +187,10 @@ pub fn descriptions(text: &str) -> Vec<(usize, FieldMessage)> {
     // Nhãn của số liệu tổng quan.
     found.extend(call_arguments(text, "Figure::count(", 1));
     found.extend(call_arguments(text, "Figure::money(", 1));
+    // Tên loại nội dung và lý do không đọc một trường (sổ module cho người vận hành).
+    found.extend(call_arguments(text, "ContentKind::new(", 1));
+    found.extend(call_arguments(text, "ContentField::never(", 0));
+    found.extend(call_arguments(text, "ContentField::never_the_rest(", 0));
     // Câu "hoạt động gần đây" của event.
     found.extend(call_arguments(text, ".activity(", 0));
     found.retain(

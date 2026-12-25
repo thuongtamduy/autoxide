@@ -242,8 +242,10 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
         .read_only(),
         Tool::new(
             "record_subject_consent",
-            "Record a consent or withdrawal of a data subject given on paper, by phone, sms or email; with `guardian`, \
-             a parent or guardian answers for a child. A withdrawal ends both answers.",
+            "Record a withdrawal or refusal (`granted: false`) of a data subject given on paper, by phone, sms or \
+             email; it ends both the person's and the guardian's consent. A consent (`granted: true`) is not recorded \
+             through MCP: send it to `PUT /api/v1/privacy/subjects/{id}/consents/{purpose_id}`, where an AI agent's \
+             call waits for a person's approval.",
             move |tenant: TenantContext, principal: Principal, input: RecordSubjectConsentInput| {
                 let service = record.clone();
                 async move {
@@ -267,6 +269,7 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                 }
             },
         )
+        .requires_approval_for_agent_unless("granted", false)
         .requires(CONSENTS_RECORD),
         Tool::new(
             "get_subject_withdrawal_token",

@@ -61,6 +61,19 @@ pub(crate) struct ConsentSnapshot {
     pub party: String,
     pub notice_version: i32,
     pub channel: String,
+    /// Set when an AI agent recorded it; `null` otherwise.
+    pub agent: Option<ConsentAgentSnapshot>,
+}
+
+/// The AI agent that recorded a consent or withdrawal, and who approved it.
+#[derive(Debug, Clone, Serialize, Schema)]
+pub(crate) struct ConsentAgentSnapshot {
+    /// The agent's API key or OAuth grant; `null` for a call through MCP with a person's own session.
+    pub credential_id: Option<Uuid>,
+    /// The approval request; `null` when it ran without one, as a withdrawal does.
+    pub approval_id: Option<Uuid>,
+    /// The person who approved it.
+    pub approved_by: Option<Uuid>,
 }
 
 impl ConsentSnapshot {
@@ -76,6 +89,11 @@ impl ConsentSnapshot {
             party: record.party.clone(),
             notice_version: record.notice_version,
             channel: record.channel.clone(),
+            agent: record.by_agent.then_some(ConsentAgentSnapshot {
+                credential_id: record.agent_credential_id,
+                approval_id: record.approval_id,
+                approved_by: record.approved_by,
+            }),
         }
     }
 }

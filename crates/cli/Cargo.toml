@@ -6,9 +6,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-readme.workspace = true
-keywords.workspace = true
-categories.workspace = true
 publish.workspace = true
 
 # Binary `cargo-autoxide`: cargo chạy nó khi gõ `cargo autoxide …` (cargo tìm `cargo-<tên>` trên PATH). Không đặt tên

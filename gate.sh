@@ -97,8 +97,8 @@
 #   GATE_POSTGRES_URL    dùng Postgres có sẵn thay vì dựng container, dạng
 #                        postgres://user:password@host:port/postgres — người dùng
 #                        phải có quyền CREATE DATABASE. CI dùng biến này.
-#   GATE_POSTGRES_IMAGE  image cho container (mặc định là phiên bản Postgres tối
-#                        thiểu được hỗ trợ, xem docs/STACK.md).
+#   GATE_POSTGRES_IMAGE  image cho container (mặc định là bản Postgres được hỗ
+#                        trợ, xem docs/STACK.md).
 #   GATE_S3_ENDPOINT     dùng dịch vụ tương thích S3 có sẵn thay vì dựng container,
 #                        dạng http://host:port — phải có sẵn bucket `autoxide-test` (hoặc
 #                        TEST_S3_BUCKET) và nhận TEST_S3_ACCESS_KEY_ID /
@@ -203,7 +203,7 @@ fi
 # được chạy trước, gate dùng phần CPU còn thừa. Không có `renice` thì chạy bình thường.
 renice -n 10 -p $$ >/dev/null 2>&1 || true
 
-POSTGRES_IMAGE="${GATE_POSTGRES_IMAGE:-postgres:16-alpine}"
+POSTGRES_IMAGE="${GATE_POSTGRES_IMAGE:-postgres:19-alpine}"
 S3_IMAGE="${GATE_S3_IMAGE:-motoserver/moto:5.2.5}"
 # Image gitleaks ghim theo digest ở một chỗ, CI đọc cùng dòng này: máy và CI không lệch phiên bản.
 GITLEAKS_IMAGE="${GATE_GITLEAKS_IMAGE:-$(sed -n 's/^FROM //p' .github/gitleaks/Dockerfile)}"
@@ -751,7 +751,7 @@ start_postgres() {
     --publish 127.0.0.1::5432 \
     "$POSTGRES_IMAGE" \
     -c fsync=off -c synchronous_commit=off -c full_page_writes=off \
-    -c max_connections=300 >/dev/null
+    -c max_connections=800 >/dev/null
 
   # Image khởi động một máy chủ tạm (chỉ nghe unix socket) để khởi tạo rồi mới
   # chạy máy chủ thật; hỏi qua TCP (-h 127.0.0.1) để chỉ nhận máy chủ thật.
@@ -777,7 +777,7 @@ else
   start_postgres
 fi
 if [ -n "$ARCHIVE" ]; then
-  # 16: như POSTGRES_CONCURRENT_TESTS của `cargo xtask test-all` — dưới trần 300 kết nối.
+  # 16: như POSTGRES_CONCURRENT_TESTS của `cargo xtask test-all` — dưới trần 800 kết nối.
   run_archive 16 TEST_DATABASE_URL="$POSTGRES_URL"
   tree_unchanged
   printf '\n\033[32mgate%s --only postgres --archive: green — tests on Postgres\033[0m\n' "$([ "$PR" = 1 ] && echo ' --pr')"

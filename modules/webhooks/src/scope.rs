@@ -142,6 +142,8 @@ pub(crate) struct Owners {
     pub stream: HashMap<&'static str, Permission>,
     /// Tên event → quyền dữ liệu cá nhân của payload (`EventInfo::personal`).
     pub personal: HashMap<&'static str, Permission>,
+    /// Mọi event đang được khai: event lạ (module đã tắt) thì không biết payload có dữ liệu cá nhân không.
+    pub catalog: EventCatalog,
 }
 
 impl Owners {
@@ -156,7 +158,7 @@ impl Owners {
                 info.personal_permission().map(|permission| (info.name(), permission))
             })
             .collect();
-        Owners { recheck, stream, personal }
+        Owners { recheck, stream, personal, catalog: catalog.clone() }
     }
 
     /// Endpoint `endpoint` có được nhận event `name` xảy ra ở nút `event_org` không, theo chủ HIỆN TẠI của nó (nhánh:

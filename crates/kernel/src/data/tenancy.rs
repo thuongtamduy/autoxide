@@ -26,7 +26,6 @@ pub(crate) mod config;
 pub(crate) mod country;
 mod current;
 pub(crate) mod directory;
-#[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub(crate) mod domains;
 pub(crate) mod dormant_seeds;
 pub(crate) mod erasure;
@@ -36,18 +35,15 @@ pub(crate) mod lease;
 pub(crate) mod link_token;
 pub(crate) mod migration_runs;
 mod moved_links;
-#[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub(crate) mod moves;
 pub(crate) mod org_settings;
 pub(crate) mod org_tree;
 mod placement_health;
-#[cfg_attr(not(feature = "host"), allow(dead_code))]
 pub(crate) mod placements;
 pub(crate) mod registry;
 pub(crate) mod relocate;
 pub(crate) mod request;
 mod request_domain;
-#[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub(crate) mod sandbox;
 pub(crate) mod settings;
 pub(crate) mod status;

@@ -30,6 +30,15 @@ texts. A request or breach keeps the version in force on the day it was received
    `evidence`) and read anyone's with `privacy.consents.read`. The person reads the evidence of their own answers, not
    that of answers a parent or guardian gave for them (it describes the guardian's papers), nor which member of staff
    recorded an answer.
+   **An AI agent never gives consent alone.** `granted: true` sent by an agent (an API key of kind `agent`, an OAuth
+   client) waits for a person ([flow](guides/mcp.md#commands-that-wait-for-a-person)), for staff records and for
+   `/me/consents` alike: a holder of `privacy.consents.record` approves the first, the agent's owner the second. The MCP
+   tools record no consent for anyone, also with a person's own credential: send it to REST. The entry's `agent` (also in
+   the event) names the agent's credential, the approval and who approved it; the person sees that an agent recorded it,
+   not which. If the person withdrew (also through a mail link), or asked to restrict, object or withdraw, after the
+   agent asked, or a request of theirs to withdraw was open when the agent asked, the approved consent is refused
+   (`409 privacy.refused_since_asked`). **A withdrawal never waits**, whoever records it. A module that records a
+   consent through `SubjectConsents` because an agent called it puts `approval = "agent"` on its own endpoint.
 5. Other modules ask before processing:
 
    ```rust

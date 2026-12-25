@@ -1,12 +1,11 @@
 # Phần dùng chung của gate trên CI: lint, build test MỘT lần thành archive nextest, rồi test chia shard
-# trên nhiều máy. Hai nơi gọi: `ci.yml` (push develop, pull request, push main, mỗi đêm, chạy tay) và `release.yml`
-# (đẩy tag), để cả hai chạy đúng một cách chia và không lặp cấu hình.
+# trên nhiều máy. `ci.yml` gọi (push develop, pull request, push main, mỗi đêm, chạy tay).
 #
 # Input `databases` = `sqlite` (push develop, chạy tay mặc định của ci.yml): chỉ shard SQLite, ví dụ module ngoài không chạy phần Postgres;
 # mặc định `all` giữ đúng hành vi cũ cho mọi nơi gọi khác.
 #
 # Gọi bằng `uses: ./.github/workflows/gate.yml`; ngữ cảnh `github` là của workflow gọi (`event_name`,
-# `ref`, `event.pull_request.title`…), nên pull request vẫn chạy `--pr`, còn push, tag và chạy tay chạy
+# `ref`, `event.pull_request.title`…), nên pull request vẫn chạy `--pr`, còn push và chạy tay chạy
 # gate đầy đủ. Điều kiện "repo công khai" và "PR ghép lô" do workflow gọi kiểm (ở job gọi), không ở đây.
 #
 # Cache (Swatinem/rust-cache): chỉ main ghi (`save-if`), pull request và tag chỉ đọc (tag đọc được cache
@@ -18,19 +17,15 @@
 # mức BƯỚC — job vẫn chạy và báo xong cùng tên, không chặn check bắt buộc (`paths:` ở trigger thì job biến
 # mất). Job `tests` (các shard) bỏ qua ở mức JOB — không xin máy — khi `build tests` không build hay không test nào được
 # chọn. `lint` vẫn chạy phần rẻ (fmt,
-# `cargo xtask check`, api-diff, `sdk --check`, cargo-deny, gitleaks), chỉ bỏ clippy và cache của nó. Push, tag và
+# `cargo xtask check`, api-diff, `sdk --check`, cargo-deny, gitleaks), chỉ bỏ clippy và cache của nó. Push và
 # chạy tay luôn chạy đủ. `GATE_BASE` = nhánh gốc của PR (không phải luôn `main`), để gate.sh cùng một mốc.
 name: Gate (reusable)
 
 on:
   workflow_call:
     inputs:
-      postgres-newer:
-        description: "Also run the tests on the newer supported PostgreSQL versions 18 and 19 (besides the minimum supported 16)"
-        type: boolean
-        default: false
       databases:
-        description: "Databases the tests run on: all (SQLite and PostgreSQL) or sqlite (no PostgreSQL shard and no PostgreSQL in the external module example; `postgres-newer` is then ignored)"
+        description: "Databases the tests run on: all (SQLite and PostgreSQL) or sqlite (no PostgreSQL shard and no PostgreSQL in the external module example)"
         type: string
         default: all
 
@@ -86,7 +81,7 @@ jobs:
     timeout-minutes: 45
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_PASSWORD: postgres
         ports: ["5432:5432"]
@@ -115,7 +110,7 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
         run: |
-          # Ví dụ dựng lại cả core (~11–13 phút, một máy): chỉ ở lần chạy đầy đủ (push `main`, mỗi đêm, tag, chạy tay).
+          # Ví dụ dựng lại cả core (~11–13 phút, một máy): chỉ ở lần chạy đầy đủ (push `main`, mỗi đêm, chạy tay).
           run="$(scripts/ci-full-run.sh "$EVENT_NAME" "$GITHUB_REF")"
           echo "run=$run" >> "$GITHUB_OUTPUT"
           [ "$run" = true ] || echo "Fast run (pull request or push to develop): the external module example is built on the push to main and nightly."
@@ -227,7 +222,7 @@ jobs:
         if: steps.changed.outputs.run == 'true'
       - run: sccache --show-stats || true
         if: always() && steps.changed.outputs.run == 'true'
-      # Số máy chạy test: gate đầy đủ chia cố định (SQLite 4, Postgres 6 mỗi bản); pull
+      # Số máy chạy test: gate đầy đủ chia cố định (SQLite 4, Postgres 6); pull
       # request chia theo chi phí ước lượng của các test được chọn (`tests.json` do `gate.sh --pr --only build` ghi), tối
       # đa SQLite 4, Postgres 8 — PR chạm vài crate không giữ nhiều máy. `[]` (job `tests` bỏ qua) chỉ khi filterset là `none()`;
       # JSON lạ hay 0 test khớp một filterset khác thì bước này đỏ (fail-closed).
@@ -237,17 +232,12 @@ jobs:
         if: steps.changed.outputs.run == 'true'
         env:
           EVENT_NAME: ${{ github.event_name }}
-          POSTGRES_NEWER: ${{ inputs.postgres-newer }}
           DATABASES: ${{ inputs.databases }}
         run: |
           args=()
           [ "$EVENT_NAME" = pull_request ] && args+=(--tests target/gate-archive/tests.json --filter target/gate-archive/filter)
-          # `sqlite`: không shard PostgreSQL nào (`--sqlite-only` loại trừ `--postgres-newer`).
-          if [ "$DATABASES" = sqlite ]; then
-            args+=(--sqlite-only)
-          elif [ "$POSTGRES_NEWER" = true ]; then
-            args+=(--postgres-newer)
-          fi
+          # `sqlite`: không shard PostgreSQL nào.
+          if [ "$DATABASES" = sqlite ]; then args+=(--sqlite-only); fi
           matrix="$(cargo xtask test-shards "${args[@]}")"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           echo "$matrix" | jq -r '.[].name'
@@ -276,15 +266,13 @@ jobs:
         # `--partition count:k/n`). Không build nên chia thêm máy rẻ: mỗi máy chỉ tải archive rồi chạy.
         # Danh sách do `cargo xtask test-shards` ở job `build tests` lập (xem `xtask/src/test_shards.rs`): gate đầy đủ
         # chia SQLite 4 phần, Postgres 6 phần (Postgres chậm hơn — mỗi test một database thật — nên nhiều phần hơn); pull request chia theo các test được chọn, tối đa SQLite 4, Postgres 8.
-        # Postgres được hỗ trợ (docs/STACK.md): 16 (thấp nhất), 18, 19. `postgres-newer` tắt thì chỉ chạy bản thấp
-        # nhất (dễ hỏng nhất) để có kết quả sớm — pull request và phát hành; push lên main và lần chạy
-        # hằng đêm (ci.yml) thì chạy cả ba. `databases` = sqlite (push develop, chạy tay mặc định): không shard Postgres nào.
+        # `databases` = sqlite (push develop, chạy tay mặc định): không shard Postgres nào.
         target: ${{ fromJSON(needs.build.outputs.matrix) }}
     services:
       # Job SQLite cũng có service Postgres (khởi động song song với checkout, không tốn thời gian)
       # cho matrix khỏi rẽ nhánh; nó không dùng tới.
       postgres:
-        image: postgres:${{ matrix.target.postgres }}-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_PASSWORD: postgres
         ports: ["5432:5432"]
@@ -317,7 +305,7 @@ jobs:
           name: test-archive
           path: target/gate-archive
       # Service container không nhận tham số `-c` của postgres, nên cấu hình như container của
-      # gate.sh (max_connections=300, bỏ fsync) bằng ALTER SYSTEM rồi khởi động lại. Mặc định 100
+      # gate.sh (max_connections=800, bỏ fsync) bằng ALTER SYSTEM rồi khởi động lại. Mặc định 100
       # kết nối không đủ cho test chạy song song: test đỏ hàng loạt "too many clients".
       - name: Configure the PostgreSQL service like gate.sh
         if: ${{ matrix.target.part == 'postgres' }}
@@ -327,7 +315,7 @@ jobs:
         run: |
           container="$CONTAINER"
           docker exec "$container" psql -U postgres -q \
-            -c "ALTER SYSTEM SET max_connections = 300" \
+            -c "ALTER SYSTEM SET max_connections = 800" \
             -c "ALTER SYSTEM SET fsync = off" \
             -c "ALTER SYSTEM SET synchronous_commit = off" \
             -c "ALTER SYSTEM SET full_page_writes = off"
@@ -368,7 +356,7 @@ jobs:
           retention-days: 1
 
   # Độ phủ API: mọi endpoint trong `docs/openapi.json` và tool trong `docs/mcp-tools.json` phải được một test gọi
-  # thành công. Chỉ ở lần chạy đủ mọi test (push `main`, tag, chạy tay): pull request chỉ chạy test của crate bị sửa nên
+  # thành công. Chỉ ở lần chạy đủ mọi test (push `main`, mỗi đêm, chạy tay): pull request chỉ chạy test của crate bị sửa nên
   # độ phủ đo được không đầy đủ. Không biên dịch (chỉ cần `cargo xtask` nhỏ).
   api-coverage:
     name: api coverage

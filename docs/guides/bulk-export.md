@@ -2,7 +2,7 @@
 
 Read when: getting many records out as a CSV file, or offering an exporter in a module.
 
-A module declares an **exporter** (key `<module>.<kind>`, columns, permission); the core reads its rows in the
+A module declares an **exporter** (key `<module>.<kind>`, columns, filters, permission); the core reads its rows in the
 background as the person who asked, keeps the file, serves it to that person and deletes it. The counterpart of
 [bulk import](bulk-import.md): an exporter and an importer with the same column names make files that import again. `GET
 /api/v1/kernel/exports/exporters` lists those you may use; a standard server has `organizations.units`,
@@ -21,6 +21,14 @@ and `auth.users.read`, which cover every unit of the tenant). The examples use `
   (`actor_revoked`) or credential (`credential_revoked`), or narrower access than when the file was started
   (`export_access_narrowed`), fails the export and no file is kept. Access gained while
   it runs does not reach the file.
+- **Filters:** `{"exporter": "…", "filters": {"status": "active"}}`; each exporter lists those it takes in `filters` of `GET
+  …/exports/exporters` (`name`, `type` `text` / `uuid` / `choice` / `date` / `boolean`, `choices`, `max_length`, `not_before`).
+  One value each, or a list of 1 to 100 where `many` is `true` (rows matching any). Rows match all the filters given. Leave a
+  filter out not to filter by it: `null`, blank text (accent marks alone included) and an empty list are refused. An unknown filter or a wrong value answers
+  `422 validation_failed` with every problem at once, on `filters.<name>`. A filter only narrows the file: a unit you may
+  not see gives no row, not an error. The export keeps its `filters` until it is deleted and shows them to the person who
+  started it while they have its permission (`null` otherwise, and always for an API key limited to chosen records); no event, log or tenant
+  data export has them. An export still waiting when an upgrade changes the filters of its exporter fails with `export_filters_changed`.
 - **Format:** CSV in UTF-8 with a BOM, `,`, CRLF, column names in the first row; money in the smallest unit, dates
   `YYYY-MM-DD`, moments RFC 3339 in UTC.
 - **Formulas:** a text cell a spreadsheet would run as a formula (`=`, `+`, `-`, `@`, their full-width forms, tab or carriage
@@ -68,6 +76,14 @@ curl -sS "$API/api/v1/auth/login/mfa" \
 curl -sS "$API/api/v1/kernel/exports/exporters" -H "Authorization: Bearer $TOKEN"
 ```
 
+Only the active units below one unit:
+
+```bash
+curl -sS -X POST "$API/api/v1/kernel/exports" \
+  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  --json '{"exporter":"organizations.units","filters":{"under":"'"$UNIT"'","status":"active"}}'
+```
+
 With `notes` registered:
 
 ```bash
@@ -93,6 +109,26 @@ and registered with `context.export_handler(…)` in `start` (`modules/notes/src
   `context.principal()` and `page`, then `.map(…)` each item to
   `ExportRow::new().with("title", note.title).with("qty", 3)`. Never read rows around that function: the kernel cannot
   see that a row is out of the person's scope.
+- **Filters:** `.filters(&FILTERS)` on the `Exporter`, with `ExportFilter::text` / `uuid` / `choice` / `date` / `boolean`, then
+  `.many()`, `.max_length(n)`, `.not_before("created_from")` (the end of a range of days). The kernel checks the values;
+  read them in `page` with `context.filters()`: `text`, `texts`, `uuid`, `uuids`, `date`, `boolean`, each `None` when not given.
+  A name the exporter does not declare, or another type, is an error.
+  - Pass them to the service function of the list, **next to** the person's scope, never instead of it: a filter by unit is a
+    second condition. A filter that includes sub-categories or sub-units is resolved there too.
+  - An unknown id gives no row. Do not answer that it exists or not: the person may not see it.
+  - Say in the description what the filter means: whether the unit's branch counts, whether the last day counts, the time zone.
+  - Never log the values: they may be personal data. Test each filter: a page with rows
+    fails the export when a filter that was given was not read, but the core cannot see one that was read and not applied.
+
+  ```rust
+  const FILTERS: [ExportFilter; 4] = [
+      ExportFilter::uuid("category_id", "Only items of these categories and the ones below them.").many(),
+      ExportFilter::choice("status", &["draft", "active"], "Only items in this status."),
+      ExportFilter::date("created_from", "Only items created on this day (UTC) or later."),
+      ExportFilter::date("created_to", "Only items created on this day (UTC) or earlier.").not_before("created_from"),
+  ];
+  // In `page`: let categories = context.filters().uuids("category_id")?;
+  ```
 - Pages are asked in ascending order until `next_cursor` is `None`. An error below 500 ends the export with its code; a
   server error makes the job start the file again.
 - `with` takes text, whole numbers, `bool`, `Date`, `Timestamp`, `Uuid` and `Option` of them. A column left out is empty; a
