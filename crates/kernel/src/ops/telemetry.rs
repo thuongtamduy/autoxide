@@ -26,7 +26,6 @@ static TRUST_CALLER_TRACE: AtomicBool = AtomicBool::new(false);
 /// Whether a request's `traceparent` becomes the parent of the request's span (`AUTOXIDE_OTEL_TRUST_TRACEPARENT`).
 /// Off (the default), the span starts a new trace and only links to the caller's context: an outside client cannot
 /// choose trace ids or force sampling. The binary sets it when it turns on trace export.
-#[cfg_attr(not(feature = "host"), allow(dead_code))]
 pub fn trust_caller_trace(trust: bool) {
     TRUST_CALLER_TRACE.store(trust, Ordering::Relaxed);
 }

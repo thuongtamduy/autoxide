@@ -10,13 +10,10 @@
 //! `AUTOXIDE_` prefix (docs/DECISIONS.md).
 
 pub(crate) mod database;
-#[cfg_attr(not(feature = "host"), allow(dead_code))]
 pub(crate) mod env_example;
 pub(crate) mod http;
-#[cfg_attr(not(all(feature = "unstable", feature = "host")), allow(dead_code))]
 pub(crate) mod kernel;
 pub(crate) mod log;
-#[cfg_attr(not(feature = "host"), allow(dead_code))]
 pub(crate) mod manifest;
 mod process;
 pub(crate) mod reader;
@@ -31,7 +28,6 @@ pub use setting::Setting;
 
 // Phần còn lại mở ra ngoài ở `crate::unstable::config` (thử nghiệm: đọc cấu hình của kernel, dựng nguồn biến) và
 // `crate::host::config` (chỉ binary dùng: log, trace, in `.env.example`); trong kernel vẫn viết `crate::config::X`.
-#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use database::{DatabaseConfig, DatabaseUrl};
 pub(crate) use http::{CorsOrigins, HttpConfig, IpRange, RateLimit, RateLimitStore};
 pub(crate) use http::{RequestLogReads, SecurityHeaders};
@@ -39,6 +35,5 @@ pub(crate) use http::{RequestLogReads, SecurityHeaders};
 #[cfg(test)]
 pub(crate) use kernel::Config;
 pub(crate) use process::ProcessConfig;
-#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use reader::{ConfigError, ConfigErrors, SettingValue};
 pub(crate) use source::ConfigSource;

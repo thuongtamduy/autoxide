@@ -288,7 +288,6 @@ impl StreamHub {
     /// (graceful shutdown), so the server does not wait for connections that never end on their own. Clients
     /// reconnect to another server with `Last-Event-ID`.
     // Chỉ binary gọi (qua `crate::unstable::event`): tắt feature `unstable` thì không ai gọi.
-    #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
     pub fn close(&self) {
         let _ = self.0.closed.send(true);
     }
@@ -304,7 +303,6 @@ impl StreamHub {
 
     /// Number of streams open in this process.
     // Chỉ binary gọi (qua `crate::unstable::event`): tắt feature `unstable` thì không ai gọi.
-    #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
     pub fn open_streams(&self) -> usize {
         lock(&self.0.counts).total
     }
