@@ -317,7 +317,7 @@ jobs:
           name: test-archive
           path: target/gate-archive
       # Service container không nhận tham số `-c` của postgres, nên cấu hình như container của
-      # gate.sh (max_connections=300, bỏ fsync) bằng ALTER SYSTEM rồi khởi động lại. Mặc định 100
+      # gate.sh (max_connections=600, bỏ fsync) bằng ALTER SYSTEM rồi khởi động lại. Mặc định 100
       # kết nối không đủ cho test chạy song song: test đỏ hàng loạt "too many clients".
       - name: Configure the PostgreSQL service like gate.sh
         if: ${{ matrix.target.part == 'postgres' }}
@@ -327,7 +327,7 @@ jobs:
         run: |
           container="$CONTAINER"
           docker exec "$container" psql -U postgres -q \
-            -c "ALTER SYSTEM SET max_connections = 300" \
+            -c "ALTER SYSTEM SET max_connections = 600" \
             -c "ALTER SYSTEM SET fsync = off" \
             -c "ALTER SYSTEM SET synchronous_commit = off" \
             -c "ALTER SYSTEM SET full_page_writes = off"
