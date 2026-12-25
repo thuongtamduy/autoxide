@@ -4701,6 +4701,62 @@ class MobileView(TypedDict):
     placement: str
 
 
+class ModuleContent(TypedDict):
+    """What a content scanner (a module that looks for banned goods, insults…) may read of the module. The server itself
+    scans nothing and calls no AI service. An input named nowhere here is never read.
+    """
+
+    #: Kinds of records whose fields may be read; empty when nothing of the module is.
+    kinds: list[ModuleContentKind]
+
+    #: Inputs that are never read, and why.
+    never_read: list[ModuleContentNeverRead]
+
+
+class ModuleContentField(TypedDict):
+    """A field that may be read."""
+
+    #: Inputs that end in it, `<schema>.<property>` of the OpenAPI document.
+    inputs: list[str]
+
+    name: str
+
+    #: `outside`: read on this server, and sent to a service outside it once the tenant turned that on; `here`: read on
+    #: this server only; `personal`: personal data, read on this server only.
+    reading: str
+
+
+class ModuleContentKind(TypedDict):
+    """A kind of records whose content may be read."""
+
+    #: Events after which a record is read again.
+    changed_by: list[str]
+
+    fields: list[ModuleContentField]
+
+    key: str
+
+    label: str
+
+    #: Only people who hold this permission at the unit of a record are shown what a scanner found in it.
+    permission: str
+
+    #: They need this one too, unless the record is their own; `null`: the kind has no personal field.
+    personal_permission: NotRequired[str | None]
+
+    #: Events after which a record is gone for good.
+    removed_by: list[str]
+
+
+class ModuleContentNeverRead(TypedDict):
+    """Inputs that are never read."""
+
+    #: `<schema>.<property>` of the OpenAPI document; `*`: every input of the module not named elsewhere.
+    inputs: list[str]
+
+    reason: str
+
+
 class ModuleDeprecation(TypedDict):
     """A deprecated endpoint."""
 
@@ -4757,6 +4813,8 @@ class ModuleInfo(TypedDict):
     #: `true` when no plan can turn the module off (sign-in, files, audit…). Otherwise a tenant
     #: whose plan does not include the module gets `403 module_not_enabled` from its endpoints.
     always_enabled: bool
+
+    content: NotRequired[ModuleContent | None]
 
     #: Endpoints of the module that are deprecated.
     deprecations: list[ModuleDeprecation]

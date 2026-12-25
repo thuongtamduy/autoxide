@@ -187,6 +187,7 @@ kernel_handles! {
     crate::privacy::RetentionCatalog => |context| Ok(context.retention_catalog());
     crate::resource::ResourceDirectory => |context| Ok(context.resources());
     crate::ops::connections::ConnectionStatus => |context| Ok(context.connection_status());
+    crate::contracts::content::Contents => |context| Ok(context.contents());
 }
 
 /// A module in the registry: the module itself, its name, and what it registered on [`StartContext`] in `start`.

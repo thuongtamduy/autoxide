@@ -151,6 +151,8 @@ pub struct StartContext<'a> {
     work: &'a crate::ops::work::WorkSources,
     finders: &'a crate::ops::find::FinderSources,
     figures: &'a crate::ops::figures::FigureSources,
+    /// What every module lets a content scanner read, and the sources registered at start.
+    contents: &'a crate::contracts::content::Contents,
     probes: &'a crate::ops::connections::ConnectionProbes,
     shareables: &'a crate::ops::shares::Shareables,
     resource_events: &'a [crate::resource::ResourceEvent],
@@ -411,6 +413,11 @@ impl StartContext<'_> {
         self.shareables.register(self.module, kind, target, self.permissions, sync)
     }
 
+    /// What every module declares as content, for a scanner.
+    pub(crate) fn contents(&self) -> crate::contracts::content::Contents {
+        self.contents.clone()
+    }
+
     /// The registry of shareable kinds (the kernel's share service holds it).
     pub(crate) fn shareables(&self) -> crate::ops::shares::Shareables {
         self.shareables.clone()
@@ -544,6 +551,7 @@ impl StartContext<'_> {
     /// (`dyn PersonalData`, `dyn SubjectData`), data processors (`dyn DataProcessors`), checks of a setting's
     /// new value (`dyn SettingGuard`), relocation switch hooks (`dyn SwitchHook`),
     /// the answer to "is this queued mail still wanted" (`dyn MailRecheck`),
+    /// what a content scanner may read (`dyn ContentSource`),
     /// work inbox, find and connection probes — see the table in the `module::contribute` source,
     /// and `docs/MODULE_GUIDE.md`.
     ///

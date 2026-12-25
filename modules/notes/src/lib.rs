@@ -8,6 +8,7 @@
 
 pub mod api;
 mod config;
+mod content;
 mod entity;
 mod events;
 mod export;
@@ -24,6 +25,8 @@ mod tools;
 
 #[cfg(test)]
 mod branch_tests;
+#[cfg(test)]
+mod content_tests;
 #[cfg(test)]
 mod export_tests;
 #[cfg(test)]
@@ -72,6 +75,7 @@ use autoxide_kernel::privacy::{DataCategory, Keep, PersonalData, RetentionPolicy
 use autoxide_kernel::tenancy::CrossTenant;
 // Nâng cao, hạng thử nghiệm (feature `unstable`): dời / tách dữ liệu khách theo đơn vị (docs/MODULE_GUIDE.md, "Experimental parts of the sample").
 use autoxide_kernel::tenancy::Relocation;
+use autoxide_kernel::unstable::content::ContentSource;
 
 use crate::service::NoteService;
 
@@ -144,7 +148,12 @@ impl Module for NotesModule {
         .relocation(Relocation::new().by_org(&["notes_note", "notes_changes"]))
         // Ghi chú đồng bộ được với app ngoại tuyến: luồng thay đổi ở `GET /api/v1/notes/changes`, ghi
         // qua lô `POST /api/v1/kernel/sync/batch`. Đồng bộ còn ở hạng thử nghiệm nên khai trong `unstable`.
-        .unstable(|unstable| unstable.sync_resources([service::NOTES_SYNC]))
+        .unstable(|unstable| {
+            unstable
+                .sync_resources([service::NOTES_SYNC])
+                // Trường nào bộ quét nội dung (module ở repo riêng) được đọc; phần nạp đăng ký ở `start`.
+                .content(content::KINDS.iter().copied(), content::FIELDS.iter().copied())
+        })
     }
 
     // `configure` chạy trước `start`: đọc biến cấu hình của module ở đây, lỗi thì khởi động báo nêu tên biến.
@@ -181,6 +190,8 @@ impl Module for NotesModule {
         context.contribute::<dyn FigureSource>(Arc::new(figures::NoteCount))?;
         // Tìm ghi chú từ ô tìm chung (`GET /api/v1/kernel/find`).
         context.contribute::<dyn FinderSource>(Arc::new(find::NoteFinder))?;
+        // Nội dung ghi chú cho bộ quét, theo đúng phần khai trong `manifest`.
+        context.contribute::<dyn ContentSource>(Arc::new(content::NoteContent))?;
         // Tài khoản bị xoá: xoá ghi chú của người đó.
         context.subscribe(Subscription::new(
             autoxide_kernel::privacy::USER_DELETED,

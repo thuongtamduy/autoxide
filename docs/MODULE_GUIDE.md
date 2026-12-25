@@ -81,7 +81,7 @@ impl Module for NotesModule {
   `ControlPlane`, `DatabaseRegistry`, `unstable::privacy::PersonalDataExport`… (types that implement `KernelHandle`).
 - **Kernel extension points**: `context.contribute::<dyn Trait>(Arc::new(…))?` for `TenantSeed`, `SandboxCopy`,
   `SwitchHook`, `RelocationCheck`, `PersonalData`, `SubjectData`, `DataProcessors`, `SettingGuard`, `WorkSource`,
-  `FinderSource`, `FigureSource`, `ConnectionProbe`, `MailRecheck`. Always name the trait: without `::<dyn Trait>` the concrete type is contributed, nobody reads it, and start fails.
+  `FinderSource`, `FigureSource`, `ConnectionProbe`, `MailRecheck`, `ContentSource` ([content scanning](guides/content-scanning.md)). Always name the trait: without `::<dyn Trait>` the concrete type is contributed, nobody reads it, and start fails.
 - The contract grows only by new `Manifest` and `StartContext` functions; a module written for an older release keeps
   compiling.
 
@@ -1396,6 +1396,7 @@ release. A module without them needs no `unstable` feature in `[dependencies]`.
 | Sharing a record with people and groups | `unstable::access` (`Shares`, `ShareTarget`, `ShareKind`, `ShareRelation`) | `permissions.rs`, `service.rs` |
 | [Plans: limits](#plans-features-and-limits) | `unstable::entitlement` (`Limit`, `EntitlementsHandle`, `UsageCounter`) | `service.rs` |
 | Feature flags | `unstable::flags` (`Flag`, `FeatureFlags`) | `service.rs` |
+| [Content a scanner may read](guides/content-scanning.md) | `unstable::content` (`ContentKind`, `ContentField`, `ContentSource`), `Manifest::unstable(…).content` | `content.rs`, `lib.rs` |
 
 Its tests reach further into the experimental tier than a module's tests need to: `unstable::tenancy::DEFAULT_TENANT`,
 `unstable::db::SqlQueries` (reading tables directly), `unstable::migration::Migrator`, `unstable::http::lint`,
@@ -1409,7 +1410,7 @@ A module is finished when it covers each row, or its docs say why it does not ne
 | Area | Covered when | Extension point |
 | --- | --- | --- |
 | MCP | What REST can do has a tool with the same permission and service | [MCP tools](#mcp-tools) |
-| AI | Each field a user fills in is marked: scanned by AI, by keywords only, or not scanned and why (personal data, secrets) | none yet: keep the list in the module docs |
+| AI | Each field a user fills in is declared: may go to an outside AI service, read on this server only, or never read and why | [content scanning](guides/content-scanning.md) (experimental) |
 | Notifications | Important automatic changes, and work waiting for someone, reach the people allowed to act | the `notifications` module |
 | Files | Main records can be imported from a file and exported again, within the caller's permissions | [bulk import](guides/bulk-import.md), [bulk export](guides/bulk-export.md) |
 | Global search | Records people look for are found, within the caller's permissions | [`FinderSource`](#global-search) |

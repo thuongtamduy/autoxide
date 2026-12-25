@@ -158,20 +158,18 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Luật cho mọi module**, module nền lẫn module ở repo riêng: phủ đủ sáu thứ dưới, hay ghi lý do "không cần" trong tài
   liệu của module. Thiếu mà không có lý do là chưa xong. (chủ dự án, 24/12/2026)
   1. **MCP:** việc làm được qua REST có tool cùng permission, cùng service (gate `mcp-parity`).
-  2. **AI:** mỗi trường người dùng nhập được khai một trong ba: AI quét, chỉ quét từ khoá, không quét kèm lý do (dữ liệu
-     cá nhân, secret, không phải chữ hay ảnh). Phủ đủ là trường nào cũng đã xét, không phải trường nào cũng gửi cho AI.
+  2. **AI:** mỗi trường người dùng nhập được khai cách đọc trong `unstable.content(…)`: được gửi ra ngoài, chỉ đọc trên máy
+     chủ (gồm dữ liệu cá nhân), hay không đọc kèm lý do (secret, giấy tờ, không phải chữ hay ảnh). Phủ đủ là trường nào
+     cũng đã xét, không phải trường nào cũng gửi cho AI. Cách khai: `docs/guides/content-scanning.md`.
   3. **Thông báo:** việc quan trọng tự xảy ra hay cần người xử lý thì báo đúng người có quyền (module `notifications`).
   4. **Nhập / xuất file:** dữ liệu chính nhập được và lấy ra được bằng file, đúng quyền; nhập qua khung `imports`, xuất qua khung `exports`.
   5. **Tìm kiếm chung:** khai `FinderSource` cho thứ người dùng hay tìm (`GET /kernel/find`).
   6. **Số liệu tổng quan:** khai `FigureSource` cho vài con số chính, đúng quyền và đúng nút tổ chức (`GET /kernel/figures`).
-- **Có hiệu lực theo chỗ cắm:** MCP, thông báo, nhập / xuất file, tìm kiếm chung, số liệu tổng quan đã có chỗ cắm nên áp dụng
-  ngay với module mới. Chỉ AI chưa có chỗ cắm chung; thêm vào kernel khi chủ dự án giao và có module thật cần.
-  Mọi module nền đã rà (24/12/2026): phần không làm và lý do ở các mục dưới; còn thiếu duy nhất nhập lời mời bằng file của `auth`.
-- **Phần không làm của `organizations`, `privacy`, `audit`, `idempotency`** (24/12/2026, do AI chọn; phần không nêu là đã có). Lý do chung cho **AI**: kernel
-  chưa có chỗ khai; khi có, xét như ghi ở từng dòng.
+- **Cả sáu đã có chỗ cắm** nên áp dụng ngay với module mới (chỗ khai cho AI: hạng thử nghiệm). Mọi module nền đã rà (24/12/2026): phần không làm và lý do ở các mục dưới; còn thiếu duy nhất nhập lời mời bằng file của `auth`.
+- **Phần không làm của `organizations`, `privacy`, `audit`, `idempotency`** (24/12/2026, do AI chọn; phần không nêu là đã có):
   - `organizations`: **nhập file** — cây phải tạo cha trước con, mỗi nút giữ hạn mức và có thể chờ duyệt, nên tạo qua
     `POST /units` theo thứ tự; khách có vài chục tới vài trăm nút, tạo một lần. **AI** — tên, mã nút và nhóm do nhân
-    sự đặt, không công khai: chỉ quét từ khoá.
+    sự đặt, không công khai: chỉ đọc trên máy chủ.
   - `privacy`: **tìm kiếm chung** — yêu cầu, sự cố, chủ thể là dữ liệu cá nhân và chỉ người phụ trách đọc; tìm qua ô chung
     làm lộ ai đang khiếu nại điều gì, đã có bộ lọc ở danh sách. **Nhập file** — đồng ý và yêu cầu là bằng chứng của từng lần
     (lúc nào, bản thông báo nào, ai ghi); nhập hàng loạt là chép lời khai không kiểm được. **AI** — nội dung yêu cầu,
@@ -208,8 +206,30 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Phủ AI là việc bắt buộc khi làm module; bật là quyền của từng khách** (chủ dự án, 24/12/2026). Khách chưa bật thì phần AI
   nằm yên, mọi việc khác của module chạy đủ. Khách bật và gắn tài khoản của mình là dùng được ngay, cả với dữ liệu đã có,
   không phải viết thêm code. Có test cho cả hai trạng thái, và cho lúc nhà cung cấp lỗi (việc chính không hỏng theo).
-- **AI không đổi quyết định "Không gọi nhà cung cấp AI":** core chỉ giữ luật và (sau này) chỗ khai; lời gọi mô hình nằm ở
-  module ngoài repo này.
+- **AI không đổi quyết định "Không gọi nhà cung cấp AI":** core chỉ giữ luật và chỗ khai; lời gọi mô hình nằm ở module ở repo
+  riêng.
+- **Hợp đồng nội dung cho bộ quét: `unstable::content`** (25/12/2026, do AI chọn, chủ dự án giao). Thử nghiệm tới khi module
+  kiểm duyệt ở repo riêng chạy thật trên nó.
+  - Phần khai (loại bản ghi, trường) là dữ liệu tĩnh nên ở `Manifest`; phần nạp (`ContentSource`) đóng góp ở `start`. Vì vậy
+    bên quét biết đủ loại và event ngay ở `start`, không phải đăng ký cuối cùng.
+  - Bên quét chỉ chạm nội dung qua handle `Contents`, nên luật nằm ở kernel, không ở từng bên quét: trường không khai thì
+    lỗi; `outside(…)` là chỗ duy nhất cho biết phần được gửi ra ngoài (trường khai `outside`, của bản ghi và đoạn chữ đang công
+    khai); `may_read(…)` kiểm quyền đọc của module gốc, cả quyền xem không che, vì người thấy bản che ở module gốc không được
+    đọc bản đủ qua đoạn trích của bộ quét.
+  - Quét chạy sau khi lưu, từ event có sẵn: bộ quét hỏng không chặn ai. Module chủ muốn hỏi trước khi lưu thì tự gọi
+    `ContentChecker` và tự quyết lỗi nghĩa là gì. Kết luận trả về module chủ kèm dấu băm của nội dung đã đọc; nội dung đã đổi
+    thì bỏ, tránh ẩn nhầm bài người ta vừa sửa.
+  - Tên trường kiểu mật khẩu, mã OTP, khoá, thẻ, giấy tờ tuỳ thân: khai đọc là không khởi động được; email, điện thoại, địa chỉ:
+    không khai gửi ra ngoài được. Chỉ xét được tên, nên người viết và người xem lại vẫn phải tự thấy.
+  - Dấu băm gồm cả trạng thái công khai, và kết luận rỗng kèm `not_sent` không gỡ kết luận cũ: bài vừa bị ẩn thì không gửi ra
+    ngoài nữa nên lượt sau luôn rỗng; tự hiện lại theo nó là ẩn / hiện lặp mãi.
+  - Xoá tài khoản: bên quét tự nghe `USER_DELETED` và bỏ dòng theo `owner_id`. Module chủ xoá dữ liệu người đó không ghi event
+    từng bản ghi (payload của `files` mang ID và tên file của người vừa xoá).
+  - Không có bảng, job hay cài đặt nào ở core: bật / tắt, hàng chờ, trần chi phí, khoá của khách là việc của bên quét.
+- **Cách khai của module nền** (25/12/2026, do AI chọn): `notes` (tiêu đề, nội dung) và `files` (tên file) là `personal`: chữ riêng
+  của một người nên không gửi ra ngoài kể cả khi khách bật AI. `organizations` (tên, mã nút, nhóm) là `here`. `address`, `audit`,
+  `auth`, `idempotency`, `mail`, `notifications`, `privacy`, `webhooks` không đọc trường nào; lý do nằm trong phần khai, xem được
+  ở `GET /kernel/modules`. Nội dung file không khai ở `files`: ảnh được đọc cùng bản ghi nó gắn vào, do module của bản ghi khai.
 
 ### Hợp đồng công khai và cô lập thư viện
 - **Thư viện bên thứ ba chỉ qua lớp kernel** (chủ dự án); kiểu thư viện không ở chữ ký ổn định. Gate `wrapped-libraries`

@@ -4,7 +4,7 @@
 //! [`PersonalData`](crate::privacy::PersonalData), [`SubjectData`](crate::privacy::SubjectData),
 //! [`DataProcessors`](crate::privacy::DataProcessors), [`SettingGuard`](crate::tenancy::SettingGuard), `WorkSource`,
 //! [`FinderSource`](crate::find::FinderSource),
-//! [`FigureSource`](crate::figures::FigureSource), `ConnectionProbe`.
+//! [`FigureSource`](crate::figures::FigureSource), `ConnectionProbe`, `ContentSource` (experimental).
 
 // Cài đặt: `contribute::<T>` là hàm generic, `T` biết lúc biên dịch. `Arc<T>` được xem như `dyn Any` rồi thử ép
 // về từng `Arc<dyn Trait>` của kernel (`downcast_ref` so `TypeId`, sai kiểu trả `None` — không có gì không an
@@ -45,6 +45,7 @@ impl StartContext<'_> {
             dyn crate::ops::find::FinderSource => self.finders;
             dyn crate::ops::figures::FigureSource => self.figures;
             dyn crate::ops::connections::ConnectionProbe => self.probes;
+            dyn crate::contracts::content::ContentSource => self.contents;
         }
         None
     }

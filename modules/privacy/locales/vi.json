@@ -124,5 +124,6 @@
   "text:A data subject request was made with an email address that is not the subject's own address on record (a parent or guardian, staff recording it). Carries no address and no token: the mailing module gets both from `ContactConfirmations` and asks the owner to confirm; until then no outcome is mailed there.": "Một yêu cầu về dữ liệu được gửi kèm địa chỉ email không phải địa chỉ của chính chủ thể trong sổ (cha mẹ hay người giám hộ, nhân sự ghi thay). Không mang địa chỉ hay token: module gửi thư lấy cả hai từ `ContactConfirmations` và xin chủ nhân xác nhận; trước đó không thư kết quả nào gửi tới địa chỉ này.",
   "privacy.request_contact_missing": "Yêu cầu `{id}` không có địa chỉ email nào đang chờ xác nhận: không ai để lại, địa chỉ đã bị gỡ, hoặc đã quá hạn xác nhận. Hãy ghi lại yêu cầu kèm địa chỉ để gửi tin tới đó.",
   "text:Open personal data requests": "Yêu cầu về dữ liệu cá nhân chưa xong",
-  "text:Open personal data breaches": "Sự cố dữ liệu cá nhân chưa đóng"
+  "text:Open personal data breaches": "Sự cố dữ liệu cá nhân chưa đóng",
+  "text:Consents, requests of data subjects, incidents and legal files: personal data kept as evidence.": "Sự đồng ý, yêu cầu của chủ thể dữ liệu, sự cố và hồ sơ pháp lý: dữ liệu cá nhân giữ làm bằng chứng."
 }

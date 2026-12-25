@@ -35,9 +35,10 @@ use crate::mcp::Tool;
 use crate::migration::{Migrator, ModuleMigrations};
 use crate::response::{Data, Problem};
 
-/// Permission to view the module registry.
+mod content;
 mod describe;
 
+/// Permission to view the module registry.
 pub(crate) const MODULES_READ: Permission = Permission::new(
     "kernel.modules.read",
     "See the installed modules and what each declares: permissions, events, jobs, schedules, \
@@ -239,6 +240,8 @@ pub(crate) struct ModuleInfo {
     always_enabled: bool,
     /// Modules this module uses; a plan that turns this module on must turn them on too.
     requires: Vec<String>,
+    /// What a content scanner may read of the module; `null`: the module does not say, so nothing is read.
+    content: Option<content::ModuleContent>,
     /// `official`, or `experimental`: the module's API and data may still change between
     /// releases, and it only runs where the installation turns it on (`AUTOXIDE_MODULES`).
     stability: String,
@@ -439,6 +442,9 @@ impl ModuleInfo {
         }
         for event in &mut self.events {
             event.description = translations.describe(&event.description, language);
+        }
+        if let Some(content) = &mut self.content {
+            content.localize(translations, language);
         }
         self
     }

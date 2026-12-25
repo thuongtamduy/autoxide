@@ -18,7 +18,7 @@
 // Hợp đồng của bộ nối nhà cung cấp.
 pub use crate::contracts::{provider, push, sms};
 // Hợp đồng giữa module với module và dịch vụ dùng chung chưa chốt hình dạng.
-pub use crate::contracts::{accounts, resource, storage};
+pub use crate::contracts::{accounts, content, resource, storage};
 pub use crate::ops::{doctor, task};
 pub use crate::security::{entitlement, idempotency, ip_hash, net, tls, tokens};
 pub use crate::values::{email, phone, template};

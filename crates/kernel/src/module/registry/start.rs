@@ -76,6 +76,7 @@ impl Modules {
                 finders: &finders,
                 figures: &figures,
                 probes: &probes,
+                contents: &self.contents,
                 shareables: &shareables,
                 resource_events: &self.resource_events,
                 tenancy: registry,
@@ -113,6 +114,13 @@ impl Modules {
             module.started(registered, later);
         }
         apis.fill_later();
+        // Khai loại nội dung mà không có phần nạp: bên quét chỉ biết lúc chạy, nên báo ngay lúc khởi động.
+        if let Some(module) = self.contents.without_source().first() {
+            return Err(ModuleError(format!(
+                "module `{module}` declares content kinds (`unstable.content(…)`) but contributes no `ContentSource` \
+                 in `start`"
+            )));
+        }
         // Module đang tắt (chế độ "nghỉ"): chỉ phần dữ liệu cá nhân, sau khi mọi module bật
         // đã khởi động — chúng chỉ thấy thứ module bật công bố.
         let dormant_started = crate::module::dormant::start(

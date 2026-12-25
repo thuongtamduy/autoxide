@@ -7593,6 +7593,17 @@
                 "description": "`true` when no plan can turn the module off (sign-in, files, audit…). Otherwise a tenant\nwhose plan does not include the module gets `403 module_not_enabled` from its endpoints.",
                 "type": "boolean"
               },
+              "content": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ModuleContent",
+                    "description": "What a content scanner may read of the module; `null`: the module does not say, so nothing is read."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "deprecations": {
                 "description": "Endpoints of the module that are deprecated.",
                 "items": {
@@ -17001,6 +17012,149 @@
         ],
         "type": "object"
       },
+      "ModuleContent": {
+        "description": "What a content scanner (a module that looks for banned goods, insults…) may read of the module. The server itself\nscans nothing and calls no AI service. An input named nowhere here is never read.",
+        "properties": {
+          "kinds": {
+            "description": "Kinds of records whose fields may be read; empty when nothing of the module is.",
+            "items": {
+              "$ref": "#/components/schemas/ModuleContentKind"
+            },
+            "type": "array"
+          },
+          "never_read": {
+            "description": "Inputs that are never read, and why.",
+            "items": {
+              "$ref": "#/components/schemas/ModuleContentNeverRead"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "kinds",
+          "never_read"
+        ],
+        "type": "object"
+      },
+      "ModuleContentField": {
+        "description": "A field that may be read.",
+        "properties": {
+          "inputs": {
+            "description": "Inputs that end in it, `<schema>.<property>` of the OpenAPI document.",
+            "example": [
+              "CreateNoteRequest.body"
+            ],
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          },
+          "name": {
+            "example": "body",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "reading": {
+            "description": "`outside`: read on this server, and sent to a service outside it once the tenant turned that on; `here`: read on\nthis server only; `personal`: personal data, read on this server only.",
+            "example": "personal",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "name",
+          "reading",
+          "inputs"
+        ],
+        "type": "object"
+      },
+      "ModuleContentKind": {
+        "description": "A kind of records whose content may be read.",
+        "properties": {
+          "changed_by": {
+            "description": "Events after which a record is read again.",
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/ModuleContentField"
+            },
+            "type": "array"
+          },
+          "key": {
+            "example": "notes.note",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "label": {
+            "example": "note",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "permission": {
+            "description": "Only people who hold this permission at the unit of a record are shown what a scanner found in it.",
+            "example": "notes.read",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "personal_permission": {
+            "description": "They need this one too, unless the record is their own; `null`: the kind has no personal field.",
+            "example": "notes.read_personal",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "removed_by": {
+            "description": "Events after which a record is gone for good.",
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "permission",
+          "fields",
+          "changed_by",
+          "removed_by"
+        ],
+        "type": "object"
+      },
+      "ModuleContentNeverRead": {
+        "description": "Inputs that are never read.",
+        "properties": {
+          "inputs": {
+            "description": "`<schema>.<property>` of the OpenAPI document; `*`: every input of the module not named elsewhere.",
+            "example": [
+              "*"
+            ],
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          },
+          "reason": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "reason",
+          "inputs"
+        ],
+        "type": "object"
+      },
       "ModuleDeprecation": {
         "description": "A deprecated endpoint.",
         "properties": {
@@ -17113,6 +17267,17 @@
           "always_enabled": {
             "description": "`true` when no plan can turn the module off (sign-in, files, audit…). Otherwise a tenant\nwhose plan does not include the module gets `403 module_not_enabled` from its endpoints.",
             "type": "boolean"
+          },
+          "content": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ModuleContent",
+                "description": "What a content scanner may read of the module; `null`: the module does not say, so nothing is read."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "deprecations": {
             "description": "Endpoints of the module that are deprecated.",
@@ -24113,6 +24278,17 @@
                 "always_enabled": {
                   "description": "`true` when no plan can turn the module off (sign-in, files, audit…). Otherwise a tenant\nwhose plan does not include the module gets `403 module_not_enabled` from its endpoints.",
                   "type": "boolean"
+                },
+                "content": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ModuleContent",
+                      "description": "What a content scanner may read of the module; `null`: the module does not say, so nothing is read."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "deprecations": {
                   "description": "Endpoints of the module that are deprecated.",

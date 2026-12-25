@@ -9,6 +9,7 @@ pub mod api;
 #[cfg(any(test, feature = "bench-seed"))]
 mod bench_seed;
 mod config;
+mod content;
 mod entity;
 mod events;
 mod export;
@@ -114,6 +115,9 @@ impl Module for OrganizationsModule {
         .events(events::all())
         .exporters([export::UNITS_EXPORT])
         .translation("vi", include_str!("../locales/vi.json"))
+        .unstable(|unstable| {
+            unstable.content(content::KINDS.iter().copied(), content::FIELDS.iter().copied())
+        })
     }
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
@@ -151,6 +155,9 @@ impl Module for OrganizationsModule {
             figures::PendingUnits,
         ))?;
         context.contribute::<dyn autoxide_kernel::find::FinderSource>(Arc::new(find::Units))?;
+        context.contribute::<dyn autoxide_kernel::unstable::content::ContentSource>(Arc::new(
+            content::OrgContent,
+        ))?;
         context.export_handler(
             &export::UNITS_EXPORT,
             Arc::new(export::UnitsExport(service.clone())),
