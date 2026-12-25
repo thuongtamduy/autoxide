@@ -1,9 +1,14 @@
 // Test đơn vị của phần thuần (ô theo kiểu, chặn công thức đi về đủ cặp, khoá file, khai báo); phần chạm database ở
 // `tests/integration/exports.rs`, trên cả SQLite và Postgres.
 
+use std::collections::BTreeMap;
+
+use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{ExportColumn, ExportRegistry, ExportRow, Exporter, files};
+use super::{
+    ExportColumn, ExportFilter, ExportFilters, ExportRegistry, ExportRow, Exporter, files,
+};
 use crate::access::Permission;
 use crate::imports::ColumnKind;
 use crate::ops::imports::csv::{cell, unguarded};
@@ -104,4 +109,148 @@ fn khai_exporter_sai_bi_bao() {
     ] {
         assert!(text.contains(expected), "missing `{expected}` in:\n{text}");
     }
+}
+
+const FILTERS: [ExportFilter; 6] = [
+    ExportFilter::text("q", "Q.").max_length(5),
+    ExportFilter::uuid("org_id", "Units.").many(),
+    ExportFilter::choice("status", &["draft", "active"], "Status."),
+    ExportFilter::date("from", "From."),
+    ExportFilter::date("to", "To.").not_before("from"),
+    ExportFilter::boolean("late", "Late."),
+];
+
+// `cfg(test)` thừa: như `khai_exporter_sai_bi_bao`.
+#[cfg(test)]
+const FILTERED: Exporter =
+    Exporter::new("lab.items", "Items.", Permission::new("lab.read", "Read."), &COLUMNS)
+        .filters(&FILTERS);
+
+fn read(given: Value) -> Result<ExportFilters, Vec<(String, String)>> {
+    let given: BTreeMap<String, Value> = serde_json::from_value(given).unwrap();
+    ExportFilters::read(&FILTERED, &given).map_err(|error| {
+        assert_eq!(error.code(), "validation_failed");
+        error.fields().iter().map(|field| (field.field.clone(), field.code.clone())).collect()
+    })
+}
+
+#[test]
+fn bo_loc_dung_kieu_doc_duoc_va_di_ve_nguyen_ven() {
+    let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    let given = json!({
+        "q": "  Áo ấm ", "org_id": [a, b.to_string().to_uppercase(), a], "status": "active",
+        "from": "2026-12-01", "to": "2026-12-01", "late": false,
+    });
+    let filters = read(given).unwrap();
+    assert_eq!(filters.text("q").unwrap(), Some("Áo ấm"));
+    assert_eq!(filters.uuids("org_id").unwrap(), Some(vec![a, b]));
+    assert_eq!(filters.text("status").unwrap(), Some("active"));
+    assert_eq!(filters.date("to").unwrap(), Some("2026-12-01".parse::<Date>().unwrap()));
+    assert_eq!(filters.boolean("late").unwrap(), Some(false));
+    let kept = serde_json::to_value(filters.to_json()).unwrap();
+    assert_eq!(kept["org_id"], json!([a, b]));
+    assert_eq!(
+        read(kept.clone()).unwrap().to_json(),
+        filters.to_json(),
+        "bản lưu đọc lại ra đúng bộ lọc cũ"
+    );
+    assert!(!format!("{filters:?}").contains("Áo"), "`Debug` không lộ giá trị");
+
+    let two = read(json!({"q": "a", "late": true})).unwrap();
+    two.text("q").unwrap();
+    assert_eq!(two.unread(), Some("late"));
+    two.clone().boolean("late").unwrap();
+    assert_eq!(two.unread(), None);
+
+    let none = read(json!({})).unwrap();
+    assert!(none.is_empty() && none.uuids("org_id").unwrap().is_none());
+}
+
+#[test]
+fn doc_bo_loc_khong_khai_hay_sai_kieu_la_loi_cua_module() {
+    let filters = read(json!({"q": "a"})).unwrap();
+    for wrong in [
+        filters.text("typo").map(|_| ()),
+        filters.uuid("q").map(|_| ()),
+        filters.uuid("org_id").map(|_| ()),
+        filters.texts("q").map(|_| ()),
+    ] {
+        assert_eq!(wrong.unwrap_err().code(), "internal_error");
+    }
+}
+
+#[test]
+fn bo_loc_sai_bao_het_mot_lan_khong_chep_gia_tri() {
+    let found = |given: Value| {
+        let mut found = read(given).unwrap_err();
+        found.sort();
+        found
+    };
+    let pair = |field: &str, code: &str| (format!("filters.{field}"), code.to_owned());
+    let given = json!({
+        "q": "bí mật", "org_id": ["x", Uuid::nil(), 3], "status": "Draft", "from": "2026-13-01",
+        "late": "true", "nope": 1,
+    });
+    assert_eq!(
+        found(given.clone()),
+        [
+            pair("from", "date"),
+            pair("late", "boolean"),
+            pair("nope", "unknown_filter"),
+            pair("org_id[0]", "uuid"),
+            pair("org_id[2]", "string"),
+            pair("q", "length"),
+            pair("status", "one_of"),
+        ]
+    );
+    let given: BTreeMap<String, Value> = serde_json::from_value(given).unwrap();
+    let error = ExportFilters::read(&FILTERED, &given).unwrap_err();
+    assert!(error.fields().iter().all(|field| !field.message.contains("bí mật")));
+
+    // Ô bỏ trống không có nghĩa "không lọc"; một giá trị trần không thay được danh sách.
+    let many: Vec<Uuid> = (0..101).map(Uuid::from_u128).collect();
+    for (given, field, code) in [
+        (json!({"q": "  "}), "q", "required"),
+        (json!({"q": "\u{301}"}), "q", "required"),
+        (json!({"status": null}), "status", "required"),
+        (json!({"late": null}), "late", "boolean"),
+        (json!({"org_id": []}), "org_id", "list"),
+        (json!({"org_id": null}), "org_id", "list"),
+        (json!({"org_id": many}), "org_id", "list"),
+        (json!({"org_id": Uuid::nil()}), "org_id", "list"),
+        (json!({"status": ["draft"]}), "status", "string"),
+        (json!({"from": "2026-12-02", "to": "2026-12-01"}), "to", "range"),
+    ] {
+        assert_eq!(found(given.clone()), [pair(field, code)], "{given}");
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn khai_bo_loc_sai_bi_bao() {
+    const WRONG: [ExportFilter; 8] = [
+        ExportFilter::text("Name", "N."),
+        ExportFilter::text("blank", ""),
+        ExportFilter::text("blank", "Again."),
+        ExportFilter::choice("status", &["a", "a"], "S."),
+        ExportFilter::boolean("late", "L.").many(),
+        ExportFilter::uuid("id", "I.").max_length(3),
+        ExportFilter::date("to", "T.").not_before("late"),
+        ExportFilter::choice("none", &[], "N."),
+    ];
+    let problems = super::filter::problems("lab.items", &WRONG).join("\n");
+    for expected in [
+        "`Name` with a wrong name",
+        "`blank` without a description",
+        "`blank` declared twice",
+        "`status` whose choices",
+        "`none` whose choices",
+        "`late` taking many",
+        "`id` with a wrong `max_length`",
+        "`to` with a wrong `not_before`",
+    ] {
+        assert!(problems.contains(expected), "missing `{expected}` in:\n{problems}");
+    }
+    let (_, problems) = ExportRegistry::build(vec![("lab", vec![FILTERED])]);
+    assert_eq!(problems, Vec::<String>::new());
 }

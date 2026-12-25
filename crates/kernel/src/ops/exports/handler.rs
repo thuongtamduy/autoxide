@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use uuid::Uuid;
 
-use super::ExportColumn;
+use super::{ExportColumn, ExportFilters};
 use crate::access::Principal;
 use crate::error::Error;
 use crate::imports::ColumnKind;
@@ -22,8 +22,9 @@ use crate::time::{Date, Precision, Timestamp};
 #[async_trait::async_trait]
 pub trait ExportHandler: Send + Sync + 'static {
     /// One page of the rows [`ExportContext::principal`] may see, no more: call the same service function as the
-    /// module's REST list, with that person and `page`, and convert each item (`Page::map`). Mask what that list masks. A
-    /// row created while the export runs may be missing.
+    /// module's REST list, with that person, `page` and the values of [`ExportContext::filters`], and convert each item
+    /// (`Page::map`). Mask what that list masks. A filter narrows what the person may see, it never replaces that check.
+    /// A row created while the export runs may be missing.
     async fn page(
         &self,
         context: &ExportContext,
@@ -31,17 +32,23 @@ pub trait ExportHandler: Send + Sync + 'static {
     ) -> Result<Page<ExportRow>, Error>;
 }
 
-/// The run an exporter works for: the tenant and the person who started it.
+/// The run an exporter works for: the tenant, the person who started it, and the filters they gave.
 #[derive(Debug, Clone)]
 pub struct ExportContext {
     tenant: TenantContext,
     principal: Principal,
     export_id: Uuid,
+    filters: ExportFilters,
 }
 
 impl ExportContext {
-    pub(crate) fn new(tenant: TenantContext, principal: Principal, export_id: Uuid) -> Self {
-        ExportContext { tenant, principal, export_id }
+    pub(crate) fn new(
+        tenant: TenantContext,
+        principal: Principal,
+        export_id: Uuid,
+        filters: ExportFilters,
+    ) -> Self {
+        ExportContext { tenant, principal, export_id, filters }
     }
 
     pub fn tenant(&self) -> &TenantContext {
@@ -56,6 +63,11 @@ impl ExportContext {
 
     pub fn export_id(&self) -> Uuid {
         self.export_id
+    }
+
+    /// The filters the person gave, checked against what the exporter declares; the same for every page of the run.
+    pub fn filters(&self) -> &ExportFilters {
+        &self.filters
     }
 }
 

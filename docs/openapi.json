@@ -3091,6 +3091,17 @@
             "example": "notes.notes",
             "type": "string",
             "x-autoxide-untrusted": true
+          },
+          "filters": {
+            "additionalProperties": {},
+            "description": "Filters of the exporter (its `filters`), by name: only rows matching all of them are written. One value each (text,\n`true` / `false`), or a list where the filter takes `many`. Leave a filter out not to filter by it.",
+            "example": {
+              "q": "invoice"
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
           }
         },
         "required": [
@@ -6145,6 +6156,17 @@
                 "format": "int64",
                 "type": [
                   "integer",
+                  "null"
+                ]
+              },
+              "filters": {
+                "additionalProperties": {},
+                "description": "The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still\nhave the permission of its exporter.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": [
+                  "object",
                   "null"
                 ]
               },
@@ -14218,6 +14240,17 @@
               "null"
             ]
           },
+          "filters": {
+            "additionalProperties": {},
+            "description": "The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still\nhave the permission of its exporter.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
           "finished_at": {
             "format": "date-time",
             "type": [
@@ -14317,7 +14350,7 @@
         "type": "object"
       },
       "Exporter": {
-        "description": "An exporter you may run: what it exports, the permission it needs, the columns it writes.",
+        "description": "An exporter you may run: what it exports, the permission it needs, the columns it writes, the filters it takes.",
         "properties": {
           "columns": {
             "items": {
@@ -14328,6 +14361,13 @@
           "description": {
             "type": "string",
             "x-autoxide-untrusted": true
+          },
+          "filters": {
+            "description": "The filters it takes; empty: it always writes every row you may see.",
+            "items": {
+              "$ref": "#/components/schemas/ExporterFilter"
+            },
+            "type": "array"
           },
           "key": {
             "description": "`<module>.<kind>`.",
@@ -14351,7 +14391,8 @@
           "module",
           "description",
           "permission",
-          "columns"
+          "columns",
+          "filters"
         ],
         "type": "object"
       },
@@ -14378,6 +14419,65 @@
           "name",
           "type",
           "description"
+        ],
+        "type": "object"
+      },
+      "ExporterFilter": {
+        "description": "A filter an exporter takes; always optional.",
+        "properties": {
+          "choices": {
+            "description": "The values a `choice` takes.",
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "description": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "many": {
+            "description": "`true`: give a list of 1 to 100 values; rows matching any of them are written.",
+            "type": "boolean"
+          },
+          "max_length": {
+            "description": "Most characters of a `text`.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "Its key in `filters` of `POST /kernel/exports`.",
+            "example": "status",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "not_before": {
+            "description": "The date filter this one may not be earlier than: together they are a range.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "type": {
+            "description": "`text`, `uuid`, `choice` (one of `choices`), `date` (`YYYY-MM-DD`) or `boolean`.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "description",
+          "many"
         ],
         "type": "object"
       },
@@ -22292,6 +22392,17 @@
                     "null"
                   ]
                 },
+                "filters": {
+                  "additionalProperties": {},
+                  "description": "The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still\nhave the permission of its exporter.",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
                 "finished_at": {
                   "format": "date-time",
                   "type": [
@@ -22356,7 +22467,7 @@
           "data": {
             "description": "The items of this page, in the requested order.",
             "items": {
-              "description": "An exporter you may run: what it exports, the permission it needs, the columns it writes.",
+              "description": "An exporter you may run: what it exports, the permission it needs, the columns it writes, the filters it takes.",
               "properties": {
                 "columns": {
                   "items": {
@@ -22367,6 +22478,13 @@
                 "description": {
                   "type": "string",
                   "x-autoxide-untrusted": true
+                },
+                "filters": {
+                  "description": "The filters it takes; empty: it always writes every row you may see.",
+                  "items": {
+                    "$ref": "#/components/schemas/ExporterFilter"
+                  },
+                  "type": "array"
                 },
                 "key": {
                   "description": "`<module>.<kind>`.",
@@ -22390,7 +22508,8 @@
                 "module",
                 "description",
                 "permission",
-                "columns"
+                "columns",
+                "filters"
               ],
               "type": "object"
             },
@@ -65731,7 +65850,7 @@
         "x-permissions": []
       },
       "post": {
-        "description": "Needs the permission of the exporter. Writes the rows you may see into a CSV file (UTF-8 with a BOM, `,` between\ncells, column names in the first row) in the background, at most `AUTOXIDE_EXPORT_MAX_ROWS` rows: follow it with\n`GET /kernel/exports/{id}`, then download the file. Your permissions are checked again while it runs. A text cell a\nspreadsheet would run as a formula starts with `'`; bulk import takes it off again. Retry safely with an\n`Idempotency-Key` header.",
+        "description": "Needs the permission of the exporter. Writes the rows you may see into a CSV file (UTF-8 with a BOM, `,` between\ncells, column names in the first row) in the background, at most `AUTOXIDE_EXPORT_MAX_ROWS` rows: follow it with\n`GET /kernel/exports/{id}`, then download the file. Your permissions are checked again while it runs. A text cell a\nspreadsheet would run as a formula starts with `'`; bulk import takes it off again. `filters` narrow the file and never\nwiden it: a unit you may not see gives no row. Retry safely with an `Idempotency-Key` header.",
         "operationId": "kernel_create_export",
         "parameters": [
           {
@@ -65837,7 +65956,7 @@
                 }
               }
             },
-            "description": "The body is invalid; see `errors`."
+            "description": "The body is invalid, or a filter is unknown or has a wrong value (`filters.<name>`); every problem in `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -65965,7 +66084,7 @@
     },
     "/api/v1/kernel/exports/exporters": {
       "get": {
-        "description": "Any signed-in caller: the exporters of the installed modules whose permission you have, by key, with the columns\neach writes.",
+        "description": "Any signed-in caller: the exporters of the installed modules whose permission you have, by key, with the columns\neach writes and the filters it takes.",
         "operationId": "kernel_list_exporters",
         "parameters": [
           {

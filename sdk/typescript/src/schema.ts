@@ -1194,6 +1194,13 @@ export type CreateEndpointRequest = {
 export type CreateExport = {
   /** Key of the exporter, `<module>.<kind>` (see `GET /kernel/exports/exporters`). */
   exporter: string;
+  /**
+   * Filters of the exporter (its `filters`), by name: only rows matching all of them are written. One value each (text,
+   * `true` / `false`), or a list where the filter takes `many`. Leave a filter out not to filter by it.
+   */
+  filters?: {
+    [key: string]: unknown;
+  };
 };
 
 /** A new unit group. */
@@ -2345,6 +2352,13 @@ export type Data_Export = {
     exporter: string;
     /** Bytes of the file, once made. */
     file_size?: number | null;
+    /**
+     * The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still
+     * have the permission of its exporter.
+     */
+    filters?: {
+      [key: string]: unknown;
+    } | null;
     finished_at?: string | null;
     id: string;
     /** Rows in the file so far. */
@@ -5308,6 +5322,13 @@ export type Export = {
   exporter: string;
   /** Bytes of the file, once made. */
   file_size?: number | null;
+  /**
+   * The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still
+   * have the permission of its exporter.
+   */
+  filters?: {
+    [key: string]: unknown;
+  } | null;
   finished_at?: string | null;
   id: string;
   /** Rows in the file so far. */
@@ -5337,10 +5358,12 @@ export type ExportItem = {
   value: unknown;
 };
 
-/** An exporter you may run: what it exports, the permission it needs, the columns it writes. */
+/** An exporter you may run: what it exports, the permission it needs, the columns it writes, the filters it takes. */
 export type Exporter = {
   columns: ExporterColumn[];
   description: string;
+  /** The filters it takes; empty: it always writes every row you may see. */
+  filters: ExporterFilter[];
   /** `<module>.<kind>`. */
   key: string;
   /** The module whose data it exports. */
@@ -5355,6 +5378,23 @@ export type ExporterColumn = {
   /** The header of the column in the file. */
   name: string;
   /** `text`, `integer`, `boolean`, `date` (`YYYY-MM-DD`), `timestamp` (RFC 3339) or `uuid`. */
+  type: string;
+};
+
+/** A filter an exporter takes; always optional. */
+export type ExporterFilter = {
+  /** The values a `choice` takes. */
+  choices?: string[] | null;
+  description: string;
+  /** `true`: give a list of 1 to 100 values; rows matching any of them are written. */
+  many: boolean;
+  /** Most characters of a `text`. */
+  max_length?: number | null;
+  /** Its key in `filters` of `POST /kernel/exports`. */
+  name: string;
+  /** The date filter this one may not be earlier than: together they are a range. */
+  not_before?: string | null;
+  /** `text`, `uuid`, `choice` (one of `choices`), `date` (`YYYY-MM-DD`) or `boolean`. */
   type: string;
 };
 
@@ -8175,6 +8215,13 @@ export type Page_Export = {
     exporter: string;
     /** Bytes of the file, once made. */
     file_size?: number | null;
+    /**
+     * The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still
+     * have the permission of its exporter.
+     */
+    filters?: {
+      [key: string]: unknown;
+    } | null;
     finished_at?: string | null;
     id: string;
     /** Rows in the file so far. */
@@ -8193,6 +8240,8 @@ export type Page_Exporter = {
   data: {
     columns: ExporterColumn[];
     description: string;
+    /** The filters it takes; empty: it always writes every row you may see. */
+    filters: ExporterFilter[];
     /** `<module>.<kind>`. */
     key: string;
     /** The module whose data it exports. */

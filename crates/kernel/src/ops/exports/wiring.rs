@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use super::clean::{CLEAN_EXPORT_FILES, CleanExports};
 use super::run::ExportRunner;
-use super::service::{ExportService, RUN_EXPORT};
+use super::service::{ExportService, RUN_EXPORT, RUN_FILTERED_EXPORT};
 use crate::config::{ConfigReader, Invalid, Setting};
 use crate::error::Error;
 use crate::job::JobRegistration;
@@ -114,9 +114,13 @@ impl Wiring {
 
     pub(crate) fn jobs(&self) -> Vec<JobRegistration> {
         let Some(service) = &self.service else { return Vec::new() };
+        let run = |kind| {
+            JobRegistration::new(kind, Arc::new(ExportRunner(service.clone())))
+                .timeout(std::time::Duration::from_secs(3600))
+        };
         vec![
-            JobRegistration::new(RUN_EXPORT, Arc::new(ExportRunner(service.clone())))
-                .timeout(std::time::Duration::from_secs(3600)),
+            run(RUN_EXPORT),
+            run(RUN_FILTERED_EXPORT),
             JobRegistration::new(
                 CLEAN_EXPORT_FILES,
                 Arc::new(CleanExports(service.databases.clone())),

@@ -38,8 +38,16 @@ async fn staff(app: &TestApp, services: &Services, name: &str, permissions: &[&s
 
 /// Xuất bằng phiên `session`: trạng thái của lệnh, hay của lượt xuất và nội dung file.
 async fn export(app: &TestApp, session: &str) -> Result<(Value, String), StatusCode> {
+    export_with(app, session, json!({})).await
+}
+
+async fn export_with(
+    app: &TestApp,
+    session: &str,
+    filters: Value,
+) -> Result<(Value, String), StatusCode> {
     const BASE: &str = "/api/v1/kernel/exports";
-    let body = json!({"exporter": "auth.members"});
+    let body = json!({"exporter": "auth.members", "filters": filters});
     let created = app.post(BASE).header("authorization", session).json(body).send().await.unwrap();
     if created.status_code() != StatusCode::CREATED {
         return Err(created.status_code());
@@ -82,6 +90,17 @@ async fn xuat_thanh_vien_role_va_don_vi() {
         assert!(hr.contains(",hr-role,false,false,"), "{hr}");
         // Ada không giữ role nào; Eve ở khách khác.
         assert!(!file.contains("ada@example.com") && !file.contains("eve@example.com"), "{file}");
+
+        // Theo đơn vị và role: chỉ hẹp đi. Đơn vị lạ hay của khách khác: không dòng nào.
+        let role = hr.split(',').nth(7).unwrap();
+        for (filters, rows) in [
+            (json!({"org_id": root}), 3),
+            (json!({"org_id": root, "role_id": role}), 1),
+            (json!({"org_id": other.id().as_uuid()}), 0),
+        ] {
+            let (run, file) = export_with(&app, &both, filters.clone()).await.unwrap();
+            assert_eq!(run["rows_written"], rows, "{filters}: {file}");
+        }
 
         // Màn hình cho xem danh sách với email che; file thì không có bản che.
         let headers = [("authorization", list_only.as_str())];

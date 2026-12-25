@@ -199,6 +199,9 @@ autoxide_kernel::exports::ExportHandler
 autoxide_kernel::exports::ExportContext
 autoxide_kernel::exports::ExportRow
 autoxide_kernel::exports::ExportValue
+autoxide_kernel::exports::ExportFilter
+autoxide_kernel::exports::FilterKind
+autoxide_kernel::exports::ExportFilters
 
 # ---- event, job ----
 autoxide_kernel::event::Outbox

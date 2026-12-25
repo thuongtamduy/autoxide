@@ -1442,6 +1442,10 @@ class CreateExport(TypedDict):
     #: Key of the exporter, `<module>.<kind>` (see `GET /kernel/exports/exporters`).
     exporter: str
 
+    #: Filters of the exporter (its `filters`), by name: only rows matching all of them are written. One value each (text,
+    #: `true` / `false`), or a list where the filter takes `many`. Leave a filter out not to filter by it.
+    filters: NotRequired[dict[str, Any]]
+
 
 class CreateGroupRequest(TypedDict):
     """A new unit group."""
@@ -3410,6 +3414,10 @@ class Export(TypedDict):
     #: Bytes of the file, once made.
     file_size: NotRequired[int | None]
 
+    #: The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still
+    #: have the permission of its exporter.
+    filters: NotRequired[dict[str, Any] | None]
+
     finished_at: NotRequired[str | None]
 
     id: str
@@ -3452,11 +3460,14 @@ class ExportItem(TypedDict):
 
 
 class Exporter(TypedDict):
-    """An exporter you may run: what it exports, the permission it needs, the columns it writes."""
+    """An exporter you may run: what it exports, the permission it needs, the columns it writes, the filters it takes."""
 
     columns: list[ExporterColumn]
 
     description: str
+
+    #: The filters it takes; empty: it always writes every row you may see.
+    filters: list[ExporterFilter]
 
     #: `<module>.<kind>`.
     key: str
@@ -3477,6 +3488,30 @@ class ExporterColumn(TypedDict):
     name: str
 
     #: `text`, `integer`, `boolean`, `date` (`YYYY-MM-DD`), `timestamp` (RFC 3339) or `uuid`.
+    type: str
+
+
+class ExporterFilter(TypedDict):
+    """A filter an exporter takes; always optional."""
+
+    #: The values a `choice` takes.
+    choices: NotRequired[list[str] | None]
+
+    description: str
+
+    #: `true`: give a list of 1 to 100 values; rows matching any of them are written.
+    many: bool
+
+    #: Most characters of a `text`.
+    max_length: NotRequired[int | None]
+
+    #: Its key in `filters` of `POST /kernel/exports`.
+    name: str
+
+    #: The date filter this one may not be earlier than: together they are a range.
+    not_before: NotRequired[str | None]
+
+    #: `text`, `uuid`, `choice` (one of `choices`), `date` (`YYYY-MM-DD`) or `boolean`.
     type: str
 
 

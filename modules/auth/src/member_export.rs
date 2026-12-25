@@ -10,7 +10,9 @@ use std::sync::Arc;
 
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::exports::{ExportColumn, ExportContext, ExportHandler, ExportRow, Exporter};
+use autoxide_kernel::exports::{
+    ExportColumn, ExportContext, ExportFilter, ExportHandler, ExportRow, Exporter,
+};
 use autoxide_kernel::imports::ColumnKind;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::OrgId;
@@ -51,6 +53,15 @@ const COLUMNS: [ExportColumn; 12] = [
     ExportColumn::new("since", ColumnKind::Timestamp, "When the role was given."),
 ];
 
+/// Cùng nghĩa với tham số cùng tên của `GET /memberships`.
+const FILTERS: [ExportFilter; 2] = [
+    ExportFilter::uuid(
+        "org_id",
+        "Only roles held on this unit itself, not on the units above or below it.",
+    ),
+    ExportFilter::uuid("role_id", "Only this role."),
+];
+
 /// Exporter `auth.members`.
 pub(crate) const MEMBERS_EXPORT: Exporter = Exporter::new(
     "auth.members",
@@ -58,7 +69,8 @@ pub(crate) const MEMBERS_EXPORT: Exporter = Exporter::new(
      in it; a person whose roles are replaced while the file is written may be in it twice. Also needs `auth.users.read`.",
     READ_PERSONAL,
     &COLUMNS,
-);
+)
+.filters(&FILTERS);
 
 /// Phần của `auth` cho exporter `auth.members`.
 pub(crate) struct MembersExport {
@@ -77,7 +89,12 @@ impl ExportHandler for MembersExport {
         let tenant = context.tenant();
         context.principal().require(&USERS_READ)?;
         context.principal().require(&READ_PERSONAL)?;
-        let rows = self.roles.list_memberships(tenant, &MembershipFilter::default(), page).await?;
+        let filter = MembershipFilter {
+            org_id: context.filters().uuid("org_id")?,
+            role_id: context.filters().uuid("role_id")?,
+            ..MembershipFilter::default()
+        };
+        let rows = self.roles.list_memberships(tenant, &filter, page).await?;
         let people: BTreeSet<Uuid> = rows.data.iter().map(|row| row.user_id).collect();
         let people: HashMap<Uuid, UserRow> = tenant
             .db()
