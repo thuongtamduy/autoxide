@@ -2880,6 +2880,7 @@ export type Data_ModuleInfo = {
      * whose plan does not include the module gets `403 module_not_enabled` from its endpoints.
      */
     always_enabled: boolean;
+    content?: ModuleContent | null;
     /** Endpoints of the module that are deprecated. */
     deprecations: ModuleDeprecation[];
     /** One sentence about what the module does; empty when the module gives none. */
@@ -6314,6 +6315,51 @@ export type MobileView = {
   placement: string;
 };
 
+/**
+ * What a content scanner (a module that looks for banned goods, insults…) may read of the module. The server itself
+ * scans nothing and calls no AI service. An input named nowhere here is never read.
+ */
+export type ModuleContent = {
+  /** Kinds of records whose fields may be read; empty when nothing of the module is. */
+  kinds: ModuleContentKind[];
+  /** Inputs that are never read, and why. */
+  never_read: ModuleContentNeverRead[];
+};
+
+/** A field that may be read. */
+export type ModuleContentField = {
+  /** Inputs that end in it, `<schema>.<property>` of the OpenAPI document. */
+  inputs: string[];
+  name: string;
+  /**
+   * `outside`: read on this server, and sent to a service outside it once the tenant turned that on; `here`: read on
+   * this server only; `personal`: personal data, read on this server only.
+   */
+  reading: string;
+};
+
+/** A kind of records whose content may be read. */
+export type ModuleContentKind = {
+  /** Events after which a record is read again. */
+  changed_by: string[];
+  fields: ModuleContentField[];
+  key: string;
+  label: string;
+  /** Only people who hold this permission at the unit of a record are shown what a scanner found in it. */
+  permission: string;
+  /** They need this one too, unless the record is their own; `null`: the kind has no personal field. */
+  personal_permission?: string | null;
+  /** Events after which a record is gone for good. */
+  removed_by: string[];
+};
+
+/** Inputs that are never read. */
+export type ModuleContentNeverRead = {
+  /** `<schema>.<property>` of the OpenAPI document; `*`: every input of the module not named elsewhere. */
+  inputs: string[];
+  reason: string;
+};
+
 /** A deprecated endpoint. */
 export type ModuleDeprecation = {
   method: string;
@@ -6366,6 +6412,7 @@ export type ModuleInfo = {
    * whose plan does not include the module gets `403 module_not_enabled` from its endpoints.
    */
   always_enabled: boolean;
+  content?: ModuleContent | null;
   /** Endpoints of the module that are deprecated. */
   deprecations: ModuleDeprecation[];
   /** One sentence about what the module does; empty when the module gives none. */
@@ -8728,6 +8775,7 @@ export type Page_ModuleInfo = {
      * whose plan does not include the module gets `403 module_not_enabled` from its endpoints.
      */
     always_enabled: boolean;
+    content?: ModuleContent | null;
     /** Endpoints of the module that are deprecated. */
     deprecations: ModuleDeprecation[];
     /** One sentence about what the module does; empty when the module gives none. */

@@ -81,5 +81,8 @@
   "text:Upload files, and see, download and delete the files you uploaded.": "Tải tệp lên, và xem, tải xuống, xoá các tệp bạn đã tải lên.",
   "text:A file was made public: anyone may download it at its public address, without signing in.": "Một file được công khai: ai cũng tải được ở địa chỉ công khai của nó, không cần đăng nhập.",
   "text:Files quarantined or not scanned after errors": "File bị cách ly hoặc quét hỏng",
-  "text:The virus scan of a file failed for good (every attempt failed, the scanner refused the file, or the scan did not finish in time); nobody can download the file until someone with `files.manage` scans it again or deletes it.": "Quét virus một file hỏng hẳn (mọi lần thử đều lỗi, máy quét từ chối file, hoặc quét không xong đúng hạn); không ai tải được file tới khi người có `files.manage` quét lại hay xoá nó."
+  "text:The virus scan of a file failed for good (every attempt failed, the scanner refused the file, or the scan did not finish in time); nobody can download the file until someone with `files.manage` scans it again or deletes it.": "Quét virus một file hỏng hẳn (mọi lần thử đều lỗi, máy quét từ chối file, hoặc quét không xong đúng hạn); không ai tải được file tới khi người có `files.manage` quét lại hay xoá nó.",
+  "text:file": "file",
+  "text:The content of a file: a picture is read with the record that shows it, declared by the module of that record.": "Nội dung của file: ảnh được đọc cùng bản ghi hiện nó, do module giữ bản ghi đó khai.",
+  "text:A type, a checksum or a fixed choice: not text people write.": "Loại file, mã kiểm hay lựa chọn cố định: không phải chữ người dùng viết."
 }

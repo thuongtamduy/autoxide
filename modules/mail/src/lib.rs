@@ -77,6 +77,7 @@ use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
 use autoxide_kernel::tenancy::Relocation;
 use autoxide_kernel::unstable::connections::ConnectionProbe;
+use autoxide_kernel::unstable::content::ContentField;
 
 use crate::config::MailConfig;
 use crate::sender::Sender;
@@ -221,6 +222,15 @@ impl Module for MailModule {
         ])
         .limits([rate::PLAN_PER_MINUTE, rate::PLAN_PER_HOUR])
         .translation("vi", include_str!("../locales/vi.json"))
+        // Không trường nào cho bộ quét nội dung đọc (docs/DECISIONS.md, "Sáu thứ mỗi module phủ đủ").
+        .unstable(|unstable| {
+            unstable.content(
+                [],
+                [ContentField::never_the_rest(
+                    "Email addresses and what mail servers reported about them: personal data.",
+                )],
+            )
+        })
     }
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {

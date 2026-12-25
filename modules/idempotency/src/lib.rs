@@ -21,6 +21,7 @@ use autoxide_kernel::job::JobRegistration;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
 use autoxide_kernel::tenancy::Relocation;
+use autoxide_kernel::unstable::content::ContentField;
 use autoxide_kernel::unstable::idempotency::IdempotencyStore;
 
 /// Lệnh người vận hành gieo dữ liệu đo vào khách nêu theo tên (chỉ có khi bật feature `bench-seed`; khai luôn để
@@ -52,6 +53,16 @@ impl Module for IdempotencyModule {
         .migrations(migration::all)
         .records([RecordInfo::of::<entity::IdempotencyRecord>()])
         .translation("vi", include_str!("../locales/vi.json"))
+        // Không trường nào cho bộ quét nội dung đọc (docs/DECISIONS.md, "Sáu thứ mỗi module phủ đủ").
+        .unstable(|unstable| {
+            unstable.content(
+                [],
+                [ContentField::never_the_rest(
+                    "Keys and stored answers of the HTTP layer: nobody types them, and an answer \
+                     may hold personal data.",
+                )],
+            )
+        })
         .schedules([store::cleanup_schedule()])
         .cross_tenant(cross_tenant::ALL.into_iter().chain([BENCH_SEED]))
         // Tách / gộp khách: key là dữ liệu tạm, không chép.

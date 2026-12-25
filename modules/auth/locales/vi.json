@@ -459,5 +459,6 @@
   "text:See whether and how the identity of other users (staff and end users) was verified: method, provider and time, never an identification number or a name.": "Xem danh tính của người dùng khác (nhân sự và người dùng cuối) đã được xác thực chưa và bằng cách nào: phương thức, nhà cung cấp, thời điểm, không bao giờ có số định danh hay tên.",
   "text:Remove identity verifications of other users (staff and end users): their account counts as not verified by that method until they verify again.": "Gỡ xác thực danh tính của người dùng khác (nhân sự và người dùng cuối): tài khoản của họ coi như chưa xác thực bằng phương thức đó cho tới khi xác thực lại.",
   "text:Record that you compared the identity documents of another user (staff or end user) with the person. Give it only to staff trained to check documents.": "Ghi rằng bạn đã đối chiếu giấy tờ tuỳ thân của người dùng khác (nhân sự hay người dùng cuối) với chính người đó. Chỉ cấp cho nhân viên đã được hướng dẫn kiểm giấy tờ.",
-  "text:API keys waiting for approval": "API key chờ duyệt"
+  "text:API keys waiting for approval": "API key chờ duyệt",
+  "text:Accounts: names, emails, phone numbers, passwords, keys, identity papers and who may do what.": "Tài khoản: tên, email, số điện thoại, mật khẩu, khoá, giấy tờ tuỳ thân và quyền của từng người."
 }

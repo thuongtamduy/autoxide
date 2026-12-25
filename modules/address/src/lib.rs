@@ -25,6 +25,7 @@ use std::sync::Arc;
 use autoxide_kernel::db::RecordInfo;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
+use autoxide_kernel::unstable::content::ContentField;
 
 use crate::service::AddressService;
 
@@ -63,6 +64,16 @@ impl Module for AddressModule {
         .schedules([import::schedule()])
         .cross_tenant(cross_tenant::ALL)
         .translation("vi", include_str!("../locales/vi.json"))
+        // Không trường nào cho bộ quét nội dung đọc (docs/DECISIONS.md, "Sáu thứ mỗi module phủ đủ").
+        .unstable(|unstable| {
+            unstable.content(
+                [],
+                [ContentField::never_the_rest(
+                    "The official list of provinces and communes, the same for every tenant: \
+                     nobody types content here.",
+                )],
+            )
+        })
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {

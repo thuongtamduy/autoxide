@@ -39,6 +39,8 @@ mod clock;
 // ổn định của testkit.
 #[cfg(feature = "unstable")]
 pub mod bench_seed;
+#[cfg(feature = "unstable")]
+mod content;
 mod contract;
 mod coverage;
 mod dns;

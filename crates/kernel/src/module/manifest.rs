@@ -569,6 +569,15 @@ impl Manifest {
         self
     }
 
+    /// Why nothing people type into one of the kernel's own modules is read by a content scanner
+    /// ([`UnstableManifest::content`] for every other module).
+    pub(crate) fn no_content(mut self, why: crate::contracts::content::ContentField) -> Self {
+        let fields = vec![why];
+        self.unstable.content =
+            Some(crate::contracts::content::ContentDeclaration { kinds: Vec::new(), fields });
+        self
+    }
+
     /// Declarations of the experimental tier: their shape may change in a minor
     /// release. Needs the feature `unstable`.
     #[cfg(feature = "unstable")]
@@ -592,6 +601,8 @@ impl std::fmt::Debug for Manifest {
 #[derive(Clone, Default)]
 pub struct UnstableManifest {
     pub(crate) sync_resources: Vec<crate::sync::SyncResource>,
+    /// What the module lets a content scanner read; `None`: it says nothing, so nothing is read.
+    pub(crate) content: Option<crate::contracts::content::ContentDeclaration>,
 }
 
 // Chỉ có khi bật `unstable`: tắt feature thì module không khai được gì ở đây, kernel vẫn đọc các trường (rỗng).
@@ -604,6 +615,23 @@ impl UnstableManifest {
         resources: impl IntoIterator<Item = crate::sync::SyncResource>,
     ) -> Self {
         self.sync_resources.extend(resources);
+        self
+    }
+
+    /// What people type into this module, for a content scanner: the kinds of records and how each input field may be
+    /// read ([`crate::unstable::content`]). A module with nothing to read says why, with no kinds and
+    /// `[ContentField::never_the_rest("…")]`. With kinds, the module contributes a
+    /// [`ContentSource`](crate::unstable::content::ContentSource) in `start`. Once per module: a second call replaces the
+    /// first.
+    pub fn content(
+        mut self,
+        kinds: impl IntoIterator<Item = crate::contracts::content::ContentKind>,
+        fields: impl IntoIterator<Item = crate::contracts::content::ContentField>,
+    ) -> Self {
+        self.content = Some(crate::contracts::content::ContentDeclaration {
+            kinds: kinds.into_iter().collect(),
+            fields: fields.into_iter().collect(),
+        });
         self
     }
 }
