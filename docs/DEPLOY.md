@@ -148,10 +148,10 @@ in the `backups` volume). `compose.yml` runs `upgrade --keep 3`: after a success
 `upgrade-…` folders stay (only folders of that name holding a `backup.json` are ever removed); change the number, or
 drop `--keep` to delete none.
 
-**Before you update PostgreSQL to a new major version** (for example 18 to 19, step 7): the new server starts with an
-**empty** database, and `upgrade` then installs a brand-new, empty Autoxide there. It does not fail: it prints a
-warning when the `backups` volume already holds earlier `upgrade-…` backups, but that is all it can tell. Move the data
-first, as in step 7.
+**PostgreSQL major.** Autoxide supports PostgreSQL 19 only. The container of a new major does not read the data of an
+older one and starts **empty**, and `upgrade` then installs a new, empty Autoxide there: move the data first, with a
+backup before the change and a restore after it (step 6), or with
+[`pg_upgrade`](https://www.postgresql.org/docs/19/pgupgrade.html).
 
 ### 6. Back up and restore
 
@@ -170,25 +170,6 @@ docker compose up -d
 ```
 
 Restore only backups you made. Details: [Backups](OPERATIONS.md#backups-and-recovery).
-
-### 7. Move from an older PostgreSQL to 19
-
-Autoxide supports PostgreSQL 19 only. It does not read the data of an older major (for 18, `/var/lib/postgresql/18/` in
-the `postgres` volume) and starts empty beside it. To move with Compose:
-
-1. With the old version still running (before checking out the new tag), back up as in step 6.
-2. Check out the new tag, then:
-
-   ```bash
-   docker compose stop app
-   docker compose up -d --wait postgres
-   docker compose run --rm --no-deps -v "$PWD/backups:/backups" app restore /backups/<date>
-   docker compose up -d
-   ```
-
-3. Check the data, then `docker compose exec postgres rm -rf /var/lib/postgresql/18`.
-
-A PostgreSQL you run yourself: [`pg_upgrade`](https://www.postgresql.org/docs/19/pgupgrade.html), or dump and restore.
 
 ## B. One binary with SQLite
 

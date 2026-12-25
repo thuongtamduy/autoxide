@@ -151,35 +151,16 @@ elif [ "$WARM" = 1 ]; then
 fi
 
 # --- 6. PostgreSQL cục bộ cho test (chỉ máy cloud) ------------------------------------------------------
-# Core chỉ hỗ trợ PostgreSQL 19 (docs/STACK.md); máy cloud chỉ có sẵn bản 16 và không có Docker daemon. Thiếu bản 19 thì cài
-# từ kho của dự án PostgreSQL (khoá ký kiểm theo vân tay ghim ở đây), bật cụm `19/main` ở cổng 5432, đặt mật khẩu cho role
-# `postgres` (chỉ nghe loopback trong container dùng xong bỏ), để chạy bài test trên Postgres ngay.
-# Không đủ quyền hay mạng chặn thì bỏ qua, không làm hỏng script.
-POSTGRES_VERSION=19
-PGDG_KEY_FINGERPRINT=B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8
+# PostgreSQL 19, bản duy nhất core hỗ trợ (docs/STACK.md), do setup script của môi trường cloud cài; máy không có Docker
+# daemon. Bật cụm có sẵn, đặt mật khẩu cho role `postgres` (chỉ nghe loopback trong container dùng xong bỏ), để chạy bài
+# test trên Postgres ngay. Thiếu cụm hay không đủ quyền thì bỏ qua, không làm hỏng script.
 POSTGRES_TEST_URL="postgres://postgres:autoxide@127.0.0.1:5432/postgres"
-install_postgres() {
-  [ "$(id -u)" = 0 ] || return 1
-  local key=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc codename
-  codename="$(. /etc/os-release && echo "$VERSION_CODENAME")"
-  mkdir -p "$(dirname "$key")"
-  curl -fsS --max-time 30 -o "$key" https://www.postgresql.org/media/keys/ACCC4CF8.asc || return 1
-  # Đúng một khoá chính, đúng vân tay: file có thêm khoá lạ thì apt cũng sẽ tin khoá đó.
-  [ "$(gpg --show-keys --with-colons "$key" 2>/dev/null | awk -F: '$1 == "pub" {n = 1; next} n && $1 == "fpr" {print $10; n = 0}')" = "$PGDG_KEY_FINGERPRINT" ] || return 1
-  echo "deb [signed-by=$key] https://apt.postgresql.org/pub/repos/apt $codename-pgdg main" > /etc/apt/sources.list.d/pgdg.list
-  apt-get update -q >/dev/null 2>&1 || true # kho khác lỗi thì vẫn thử cài
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends "postgresql-$POSTGRES_VERSION" >/dev/null 2>&1
-}
-cluster_is() { pg_lsclusters --no-header 2>/dev/null | awk -v v="$1" -v s="$2" '$1 == v && $2 == "main" && (s == "" || $4 == s) {found=1} END {exit !found}'; }
 if [ "${CLAUDE_CODE_REMOTE:-}" = true ] && command -v pg_lsclusters >/dev/null 2>&1 && command -v pg_ctlcluster >/dev/null 2>&1; then
-  pg_version="$POSTGRES_VERSION"
-  # Cụm bản 16 của máy (bản cũ của script này từng bật) giữ cổng 5432: không dùng nữa thì tắt.
-  if cluster_is 16 online; then pg_ctlcluster 16 main stop >/dev/null 2>&1 || true; fi
-  if [ ! -x "/usr/lib/postgresql/$pg_version/bin/postgres" ] && ! install_postgres; then
-    log "postgres $pg_version: không cài được (cần root, mạng tới www.postgresql.org và apt.postgresql.org), bỏ qua"
-  elif ! cluster_is "$pg_version" "" && ! pg_createcluster "$pg_version" main -p 5432 >/dev/null 2>&1; then
-    log "postgres $pg_version: không tạo được cụm 'main', bỏ qua"
-  elif cluster_is "$pg_version" online || pg_ctlcluster "$pg_version" main start >/dev/null 2>&1; then
+  pg_version=19
+  pg_status="$(pg_lsclusters --no-header 2>/dev/null | awk -v v="$pg_version" '$1 == v && $2 == "main" {print $4; exit}' || true)"
+  if [ -z "$pg_status" ]; then
+    log "postgres $pg_version: máy không có cụm '$pg_version/main', bỏ qua (xem .claude/CLOUD-SESSIONS.md)"
+  elif [ "$pg_status" = online ] || pg_ctlcluster "$pg_version" main start >/dev/null 2>&1; then
     # `su` chạy được khi script chạy bằng root (máy cloud); không thì chỉ báo.
     if su postgres -c "psql -qtAc \"alter user postgres password 'autoxide'\"" >/dev/null 2>&1 &&
       PGPASSWORD=autoxide psql -h 127.0.0.1 -U postgres -qtAc 'select 1' >/dev/null 2>&1; then
