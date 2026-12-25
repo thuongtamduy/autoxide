@@ -73,7 +73,7 @@ ghi chú từ `CHANGELOG.md` và gọi `Docs site`, trong vài giây.
 
 1. `git fetch origin && git rebase origin/main`. Tag `vX.Y.Z` đã có (`git ls-remote --tags origin vX.Y.Z`) thì phiên khác
    vừa phát hành số đó: lấy số kế tiếp, làm lại từ bước 2.
-2. Trong `Cargo.toml` gốc đổi `version` của `[workspace.package]`, `cargo check` để cập nhật `Cargo.lock`. Đổi theo:
+2. Trong `Cargo.toml` gốc đổi `version` của `[workspace.package]`, `cargo update --workspace` để cập nhật `Cargo.lock`. Đổi theo:
    `docs/openapi.json` `"version"`, `sdk/typescript/package.json` + `package-lock.json`, `sdk/python/pyproject.toml`, các
    dòng `TAG=vX.Y.Z` của `README.md` và `README.vi.md` (`cargo xtask sdk --check` kiểm).
 3. `cargo xtask migration-releases record X.Y.Z` → `crates/app/migration-releases.json` (cho `autoxide rollback --to`);

@@ -1328,7 +1328,7 @@ Rules that do **not** apply to a module in its own repository:
 | `exhaustive`, `deprecated-note`, `stable-*`, `api-*`, `mcp-*`, `arazzo`, `event-payload`, `setting-tier`, `cross-tenant` | The compatibility promises, generated catalogs and audit lists of the core's own API; your module's contract and versioning are yours |
 | `migration-safety` | Compares migrations with the list of released migrations of the core (`crates/app/migration-releases.json`) |
 | `doc-language`, `docs-*`, `doc-links`, `conflict-markers`, `changelog-fragment` | Language and documentation policy of the core repository |
-| `toolchain`, `osv-ignores`, `single-copy`, `generated-file`, `rust-free-paths`, `rust-readers`, `site-links`, `deploy-metrics` | Release, supply-chain and generated files of the core repository |
+| `toolchain`, `feature-set`, `osv-ignores`, `single-copy`, `generated-file`, `rust-free-paths`, `rust-readers`, `site-links`, `deploy-metrics` | Release, supply-chain and generated files of the core repository |
 
 ## Deploying a server with your module
 

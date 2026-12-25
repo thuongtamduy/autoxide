@@ -73,7 +73,7 @@ hữu trí tuệ.
 - **Chia agent** được, bao nhiêu tuỳ máy và độ khó — chạy skill `split-work` trước. Phần chạm bảo mật / tiền / thuế /
   cách ly khách / migration và kiểm độc lập giao effort cao; còn lại trung bình.
 - **Không đoán API thư viện:** thư viện ở đây mới hơn kiến thức của model (SeaORM 2, utoipa 6, sqlx 0.9…). API chưa dùng
-  trong repo thì tra đúng bản đang ghim bằng skill `check-library-api` và để `cargo check` xác nhận.
+  trong repo thì tra đúng bản đang ghim bằng skill `check-library-api` và để trình biên dịch xác nhận.
 
 ## Thân thiện với AI
 
@@ -90,6 +90,8 @@ hữu trí tuệ.
 Quy trình (công tắc `GATE_LOCAL`, nhánh, gộp `develop` → `main`, phát hành): skill `ship`.
 
 - `./gate.sh --quick` xanh trước mỗi commit (hay CI xanh khi `GATE_LOCAL=off`); `./gate.sh` đầy đủ xanh trước phát hành.
+- Lệnh gõ tay luôn kèm `--all-targets`: `cargo clippy -p <crate> --all-targets -- -D warnings`; không chạy `cargo check`
+  trước nó. Luật `feature-set` đỏ thì thêm feature vào `crates/features/Cargo.toml`.
 - Gate đỏ thì sửa code — không nới gate, không tắt lint, không bỏ qua test. Ngoại lệ thật cần thì ghi `docs/DECISIONS.md`.
 - Code mới phải có test. Thứ ghi đồng thời (job, idempotency, refresh token) có test đồng thời trên cả hai database.
 - Test chạm database dùng `TestDatabase::run(async |database| { … })` (`autoxide-testkit`); test qua REST / MCP dựng app
@@ -103,6 +105,7 @@ Quy trình (công tắc `GATE_LOCAL`, nhánh, gộp `develop` → `main`, phát 
 | Thư mục          | Crate              | Vai                                                        |
 | ---------------- | ------------------ | ---------------------------------------------------------- |
 | `crates/kernel`  | `autoxide-kernel`  | Nền mọi module dựa vào; không phụ thuộc module nào         |
+| `crates/features` | `autoxide-features` | Không có mã: bộ feature chung của thư viện ngoài, để mọi lệnh `-p` dùng lại bản đã dựng |
 | `crates/testkit` | `autoxide-testkit` | Đồ dùng cho test; chỉ khai ở `[dev-dependencies]`          |
 | `crates/host`    | `autoxide-host`    | Phần chỉ binary dùng (log, số đo, trace); chỉ `autoxide` khai |
 | `crates/app`     | `autoxide`         | Binary; nơi duy nhất đăng ký module                        |

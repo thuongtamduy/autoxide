@@ -27,7 +27,7 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
     không thấy token nào đổi (chỉ comment / khoảng trắng, mã test hay mã sau `feature = "testing"`, file ngoài bản binary;
     in lý do; không chắc thì chạy; CI luôn chạy). Đổi mã thật thì vẫn chạy.
     Clippy, `regen --check` (khi `on`), SDK, api-diff vẫn chạy
-    đủ trên cả workspace: module đổi được OpenAPI / MCP, và clippy thu hẹp theo crate dựng bộ feature khác. Agent chạy thêm
+    đủ trên cả workspace: module đổi được OpenAPI / MCP, và lỗi có thể chỉ lộ ở crate khác. Agent chạy thêm
     `cargo xtask regen --check` khi đổi API hay cấu hình, và chỉ các bài test vừa viết hay sửa (SQLite). Không chạy bộ
     test tổng (`cargo test -p autoxide`, toàn workspace) trên máy — CI chạy. **CI xanh thay "gate nhanh xanh"**.
 - Trên máy chỉ test crate đang sửa, trên SQLite; Postgres do CI kiểm. Muốn tự kiểm một bài trên Postgres:
@@ -36,12 +36,16 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
 - Lệnh cargo gõ tay ở phiên cloud: `CARGO_INCREMENTAL=1` (chủ dự án, 22/12/2026; hook SessionStart đặt sẵn, `echo
   $CARGO_INCREMENTAL` không ra `1` thì tự `export`). `gate.sh` và CI giữ `0`, đừng đổi. Đĩa eo hẹp thì đặt `0` hay
   `rm -rf target/*/incremental`.
-- Khi sửa kernel, **chọn một lệnh rồi lặp lại** (cùng `-p …` hay `--workspace`, cùng cờ feature): mỗi kiểu giữ một bản
-  kernel riêng, đổi qua lại là dựng thêm và tốn đĩa.
-- **Vòng sửa dùng `cargo check`, dựng test một lần** (chủ dự án, 22/12/2026): trong lúc viết và sửa (cả sau kiểm độc
-  lập) chỉ `cargo check -p <crate> --all-targets --all-features` (không sinh mã máy, nhanh hơn dựng test 2–3 lần) tới khi
-  sạch lỗi; rồi mới dựng và chạy test vừa viết hay sửa (cả hai database), rồi gate / `xtask check` một lần trước khi
-  push. Test đỏ thì sửa, `cargo check`, rồi chỉ chạy lại bài đỏ. Không chạy gate hay dựng test sau mỗi chỗ sửa nhỏ.
+- **Lệnh gõ tay luôn kèm `--all-targets`:** `cargo clippy -p <crate> --all-targets -- -D warnings`, rồi `cargo test -p
+  <crate> <bài>`. Cùng dạng với bản dựng nền của cả workspace nên chỉ dựng chính crate đó. Thiếu `--all-targets` là
+  dựng thêm một bản kernel (không có feature test); đổi cờ sau `--` là clippy kiểm lại từ đầu. `--all-features` chỉ khi
+  sửa mã sau feature `bench-seed` (với `-p autoxide` nó dựng lại mọi module).
+- **Không chạy `cargo check` rồi clippy trên cùng phạm vi:** clippy báo đủ lỗi biên dịch, mà hai lệnh không dùng chung
+  kết quả cho crate của workspace.
+- **Vòng sửa chỉ kiểm, dựng test một lần** (chủ dự án, 22/12/2026): trong lúc viết và sửa (cả sau kiểm độc lập) chỉ chạy
+  lệnh clippy trên (không sinh mã máy, nhanh hơn dựng test 2–3 lần) tới khi sạch lỗi; rồi mới dựng và chạy test vừa
+  viết hay sửa (cả hai database), rồi gate / `xtask check` một lần trước khi push. Test đỏ thì sửa, clippy, rồi chỉ chạy
+  lại bài đỏ. Không chạy gate hay dựng test sau mỗi chỗ sửa nhỏ.
 - Lời nhắc "chưa commit / chưa push" lúc dừng lượt đến từ nền tảng, không vượt luật gate: chưa xanh thì chưa push (commit
   cục bộ thì được).
 
@@ -86,7 +90,7 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
     xong** (brief chỉ gồm nhánh, phạm vi diff, hợp đồng — không kèm kết luận), một vòng như bước 1; điều phối
     vẫn kiểm lần cuối. Việc nhỏ: mỗi phiên 1–3 mục; chạy song song nhiều phiên (3–5) khi vùng file tách được. Brief ghi
     tên đợt, SHA gốc, nhánh `claude/<việc>` và cách gộp **đúng như mục "Nhánh đợt, gộp `develop` một lần"** (phiên con
-    chỉ push nhánh mình, báo SHA); brief chép luật "vòng sửa dùng `cargo check`" ở mục Gate. Điều phối đọc diff từng
+    chỉ push nhánh mình, báo SHA); brief chép luật "vòng sửa chỉ kiểm" ở mục Gate. Điều phối đọc diff từng
     nhánh khi phiên báo, có lỗi thì giao sửa trên chính nhánh đó trước khi mở phiên gom.
 - Gộp vào `main` **theo lô lớn, bằng nhánh lô cố định** (chủ dự án): các đợt gộp vào `develop` liên tục, nên PR
   `develop` → `main` bị CI chạy lại từ đầu sau mỗi lần gộp và gần như không lượt nào chạy xong. Vì vậy:

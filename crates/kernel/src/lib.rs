@@ -31,6 +31,9 @@
 // `#[derive(Record)]` sinh mã gọi `::autoxide_kernel::…`; dòng này cho chính kernel dùng được derive đó.
 extern crate self as autoxide_kernel;
 
+// Crate chỉ bật feature của thư viện ngoài (lý do ở `Cargo.toml` của nó); nhắc tên để cargo không báo là thừa.
+use autoxide_features as _;
+
 mod contracts;
 mod data;
 mod ops;

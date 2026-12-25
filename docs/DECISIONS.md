@@ -4290,8 +4290,7 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   Giới hạn: feature dev THÊM vào output thì đỏ; output chỉ bản phát hành có (`cfg(not(feature = "testing"))`) thì gate
   không thấy, như các bài test so file sinh — hiện không có (so bảy output hai bản giống từng byte, 14/12/2026). Chỉ
   xtask / cli đổi trên `target/` lạnh thì bước này dựng cả bộ test workspace.
-  Không thu hẹp clippy theo crate: đo 4 nhân, `-p autoxide-notes -p autoxide` 234 s so với cả workspace 278 s, nhưng dựng
-  bộ feature khác (lượt workspace sau đó thêm 150 s) và có thể sót lỗi chỉ lộ khi gộp feature.
+  Không thu hẹp clippy theo crate: có thể sót lỗi ở crate phụ thuộc vào crate vừa sửa.
 - **Chỉ sửa mô tả PR** thì sửa qua API, không push (chủ dự án).
 - **Tài nguyên:** gate chạy `renice -n 10`, `CARGO_INCREMENTAL=0`; `target/` vượt `GATE_TARGET_MAX_GB` (40) thì dọn.
   Vì 40: bản của gate và bản incremental cùng tồn tại đo 25 GB sau một vòng (tới ~31 GB); nâng cao hơn thì phần gate
@@ -4302,6 +4301,9 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   162–191 → 40 giây; check kernel 155 → 29 giây.
   Giới hạn: `target/` thêm ~20 GB (tới ~31 GB); lần dựng đầu chậm hơn (701 so với 514 giây); thêm hàm `pub` vào kiểu cả
   repo dùng (vd `Error`) thì không nhanh hơn; không dùng chung với gate (gate vẫn dựng lại một lần, ~8 phút).
+- **Dựng nền đầu phiên cloud** (`prebuild_steps` trong `scripts/cloud-setup.sh`): clippy rồi bản build test của cả
+  workspace với `CARGO_INCREMENTAL=1`, sau đó clippy với `0` cho gate. Vì: crate của workspace dựng với hai giá trị là hai
+  bản riêng, nên dựng nền chỉ bằng `0` thì lệnh gõ tay đầu tiên vẫn dựng lại kernel và mọi module.
 - **Cây mã sạch:** gate chặn file mới chưa theo dõi (không gitignore) sinh ra lúc chạy — test không ghi vào cây mã nguồn.
 - **gitleaks** quét lịch sử tới HEAD, thay đổi chưa commit và file untracked; image ghim digest ở `.github/gitleaks/Dockerfile`
   (gate và CI đọc cùng dòng).
@@ -4406,8 +4408,15 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
 - **Khuôn module ngoài** (`examples/external-module`, `cargo autoxide new`) build mọi thư viện kể cả core `opt-level = 0`
   (`argon2`, `blake2` = 3), vì lần đầu biên dịch cả core: đo 4 lõi, lần chạy đầu 1094 s → 664 s, test chỉ chậm 1,7 → 3,0 s.
   `check.sh` có `cargo build --workspace` để `cargo run` sau đó không biên dịch lại core (11/12/2026).
-- **Không cargo-hakari:** `test-affected` build cả workspace rồi chọn test, vì `cargo test -p` lẻ build lại thư viện do
-  hợp feature khác.
+- **Một bộ feature cho mọi lệnh cargo.** `crates/features` (không có mã, kernel phụ thuộc nó) bật hợp các feature của thư
+  viện ngoài, nên `-p <crate>` dùng lại bản đã dựng của `--workspace`; phần của `xtask` / `crates/cli` nằm ở
+  `[workspace.dependencies]` và `crates/cli/Cargo.toml`. Chỉ ghi feature binary phát hành đã bật sẵn, nên binary không
+  đổi. Feature test của crate trong repo thì bật ở `[dev-dependencies]` của crate cần nó. Luật `feature-set` của `cargo
+  xtask check` giữ cho đủ và báo dòng thừa.
+  Vì: `feature-unification` của cargo chỉ có ở nightly; cargo-hakari làm cùng việc nhưng thêm một công cụ phải cài và
+  file sinh tự động, trong khi ở đây chỉ khoảng 20 dòng.
+  Giới hạn: binary phát hành, `cargo autoxide check` và clippy `-p autoxide` vẫn dựng kernel cùng module một lần riêng, vì
+  chúng cố ý không có feature `testing`.
 - **Thử phá:** `proptest` (256 ca trong gate, 20 000 ca hằng đêm ở `property.yml`) — đích nhận dữ liệu ngoài không panic,
   sửa một byte thì từ chối, mã hoá rồi đọc lại nguyên vẹn; tiền không âm, không tràn. `cargo-fuzz` chạy hằng tuần
   (`fuzz.yml`, `fuzz/README.md`), không chặn PR.
@@ -4454,6 +4463,9 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
 
 ### Môi trường phát triển
 - **Rust** edition 2024, toolchain ghim 1.100.1 (máy dev, CI, Docker cùng bản); MSRV `1.99`, nâng khi code cần.
+- **Phân tích song song trong một crate** (`--jobs-frontend` của rustc) để sẵn mà tắt: chỗ bật duy nhất là
+  `.cargo/config.toml`. Vì: ở 1.100.1 cờ còn đòi `-Z unstable-options`. Khi nâng toolchain mà cờ đã lên stable thì bật và
+  đo lại (thử mở khoá: dựng lạnh nhanh hơn 25–30%, vòng ấm không lợi, RAM đỉnh thêm 0,1 GB).
 - **Máy cloud:** `scripts/cloud-setup.sh` là nguồn duy nhất cài toolchain và công cụ gate (binary dựng sẵn, ghim phiên
   bản + SHA-256, khớp CI); gọi từ setup script môi trường và hook SessionStart.
 - **`.devcontainer`:** docker compose với `postgres:19-alpine`, gọi `cloud-setup.sh --warm`.

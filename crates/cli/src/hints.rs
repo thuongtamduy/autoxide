@@ -110,6 +110,10 @@ const FIXES: &[(&str, &str)] = &[
         "exhaustive",
         "Add `#[non_exhaustive]` and a constructor (a type built by struct literal or matched exhaustively in another crate gets the constructor first); a type closed by nature goes in xtask/exhaustive-allow.txt as `<file> <Type> # <one-line reason>`.",
     ),
+    (
+        "feature-set",
+        "Add the missing feature to the line of that library in crates/features/Cargo.toml (new line if it has none; for xtask or autoxide-cli: [workspace.dependencies] or crates/cli/Cargo.toml). A feature of a workspace crate or one only tests need: turn it on under [dev-dependencies] of the crates named.",
+    ),
     ("file-length", "Split the file by responsibility into child modules (move code only)."),
     (
         "generated-file",
@@ -268,7 +272,7 @@ const FIXES: &[(&str, &str)] = &[
     ),
     (
         "toolchain",
-        "Change the Rust version in rust-toolchain.toml, `rust-version` in the root Cargo.toml, examples/external-module (channel and rust-version) and the Dockerfile `ARG RUST_VERSION` together.",
+        "Change the Rust version in rust-toolchain.toml, `rust-version` in the root Cargo.toml, examples/external-module (channel and rust-version) and the Dockerfile `ARG RUST_VERSION` together; once rustc has `--jobs-frontend` on stable, turn it on in .cargo/config.toml and measure again.",
     ),
     (
         "unstable-feature",

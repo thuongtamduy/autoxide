@@ -82,7 +82,7 @@ cargo add <crate> --features <a>,<b>
 Viết đoạn nhỏ nhất dùng API vừa tra, rồi:
 
 ```bash
-cargo check
+cargo clippy -p <crate> --all-targets -- -D warnings
 ```
 
 Xanh rồi mới viết tiếp phần dựa vào nó. Đừng viết vài trăm dòng theo một API chưa

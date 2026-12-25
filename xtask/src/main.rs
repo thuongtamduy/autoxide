@@ -71,6 +71,7 @@ mod doctor;
 mod error_catalog;
 mod event_payload;
 mod exhaustive;
+mod feature_set;
 mod lengths;
 mod mcp_contract;
 mod mcp_parity;
@@ -427,6 +428,8 @@ fn check() -> ExitCode {
         // Permission theo nút phải được kiểm theo nút của dữ liệu (không baseline: chỗ cố ý ghi `// scoped-check: …`).
         violations.extend(scoped_check::check(&workspace.root)?);
         violations.extend(toolchain::check(&workspace.root)?);
+        // Lệnh `-p <crate>` dựng thư viện với cùng bộ feature như `--workspace`.
+        violations.extend(feature_set::check(&workspace)?);
         violations.extend(osv_ignores::check(&workspace.root)?);
         // Khuôn nhúng của `cargo autoxide new` khớp `examples/external-module` (rẻ: chỉ đọc file).
         if regen::template_bundle(&workspace.root, true)? {

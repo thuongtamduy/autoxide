@@ -11,6 +11,8 @@ publish.workspace = true
 [dependencies]
 async-trait.workspace = true
 async-graphql.workspace = true
+# Không có mã: giữ cùng một bộ feature của thư viện ngoài ở mọi lệnh cargo (xem `crates/features/Cargo.toml`).
+autoxide-features.workspace = true
 autoxide-macros.workspace = true
 axum.workspace = true
 matchit.workspace = true

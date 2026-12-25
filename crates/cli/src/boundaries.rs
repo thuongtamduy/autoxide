@@ -365,6 +365,10 @@ pub(super) fn forbidden_dependency(from: Role, to: Role, kind: DepKind) -> Optio
             "autoxide-host is internal to the binary, not a contract; log with `tracing`, record with \
              `metrics`, and take everything else from `autoxide_kernel`",
         ),
+        (Role::Features, _) => Some("it only turns on features of third-party libraries"),
+        (from, Role::Features) if from != Role::Kernel => {
+            Some("it comes with `autoxide-kernel`; it has no code to use")
+        }
         (Role::Macros, _) => Some("the macro crate depends on no workspace crate"),
         (from, Role::Macros) if from != Role::Kernel => Some(
             "use the macros through `autoxide_kernel` (`autoxide_kernel::db::Record`), not this crate",

@@ -6,10 +6,10 @@
 #   scripts/cloud-setup.sh --warm    thêm `cargo fetch` và build sẵn `xtask` (làm nóng cache; vài chục giây)
 #   scripts/cloud-setup.sh --prebuild  thêm build sẵn test của cả workspace (~13 phút, ~12 GB): KHÔNG đặt trong setup script
 #                                    của môi trường (có giới hạn thời gian), chạy nền sau khi phiên mở
-#   scripts/cloud-setup.sh --prebuild-bg  thêm biên dịch NỀN đúng hai thứ gate nhẹ (GATE_LOCAL=off) cần: clippy cả
-#                                    workspace và binary `autoxide`; script thoát ngay. Hook SessionStart dùng cờ này
+#   scripts/cloud-setup.sh --prebuild-bg  thêm biên dịch NỀN cho lệnh gõ tay và gate nhẹ (hàm `prebuild_steps`): clippy và
+#                                    bản build test của cả workspace; script thoát ngay. Hook SessionStart dùng cờ này
 #
-#   scripts/cloud-setup.sh --prebuild-budget=GIÂY  dựng chính hai thứ đó NGAY (không nền) nhưng dừng khi cả script chạy
+#   scripts/cloud-setup.sh --prebuild-budget=GIÂY  dựng chính các thứ đó NGAY (không nền) nhưng dừng khi cả script chạy
 #                                    đủ GIÂY; phần đã dựng xong được giữ. Setup script của môi trường dùng cờ này để
 #                                    `target/` vào snapshot mà không vượt giới hạn thời gian
 #
@@ -72,7 +72,7 @@ SEMVER_CHECKS_SHA256="396c8508d973c83de52660943a057e971b586f7511c3ba695762373452
 # Nơi đặt binary: `~/.cargo/bin` đã nằm trong PATH cùng cargo, không cần quyền root.
 BIN_DIR="${CARGO_HOME:-$HOME/.cargo}/bin"
 
-# Khoá của biên dịch nền (bước 9): lần gọi sau (vd resume phiên) thấy khoá đang giữ thì không gọi cargo, để hook không
+# Khoá của biên dịch nền (bước 9b): lần gọi sau (vd resume phiên) thấy khoá đang giữ thì không gọi cargo, để hook không
 # đứng chờ khoá `target/`.
 PREBUILD_LOCK=/tmp/autoxide-prebuild.lock
 
@@ -183,7 +183,7 @@ fi
 # --- 7. CARGO_INCREMENTAL=1 cho lệnh gõ tay, và đĩa (chỉ máy cloud) ----------------------------------------
 # Lệnh cargo gõ tay (vòng `cargo check` / `cargo test` khi sửa code) bật incremental: sửa thân một hàm kernel thì dựng
 # lại nhanh hơn nhiều, đổi lại `target/` to thêm (docs/DECISIONS.md, mục "Gate trên máy"). `./gate.sh`, CI và các bước
-# dựng trước của script này (8, 9) vẫn tự đặt 0: chúng dựng đúng thứ gate dùng.
+# dựng trước của script này (8, 9) tự đặt giá trị của riêng chúng.
 # Hook SessionStart được nền tảng cho `CLAUDE_ENV_FILE`: ghi biến vào đó thì mọi lệnh Bash sau đó có nó, kể cả đè giá trị
 # môi trường đã đặt sẵn. Không có biến (chạy ngoài hook) thì chỉ nhắc.
 if [ "${CLAUDE_CODE_REMOTE:-}" = true ]; then
@@ -225,19 +225,49 @@ if [ "$PREBUILD" = 1 ]; then
   fi
 fi
 
-# --- 9a. Dựng trước có hạn giờ (chỉ khi có --prebuild-budget) --------------------------------------------------
-# Cho setup script của môi trường: snapshot lưu cả `target/`, nên dựng được bao nhiêu thì các phiên sau có sẵn bấy nhiêu.
-# Dừng (SIGTERM) khi cả script đã chạy đủ số giây cho phép; cargo giữ mọi crate đã dựng xong (mỗi crate ghi fingerprint khi
-# xong), lần sau chỉ dựng phần còn thiếu. Cùng lệnh và CARGO_INCREMENTAL=0 với gate.sh.
+# --- 9. Dựng trước cho lệnh gõ tay và gate ----------------------------------------------------------------------
+# Các lệnh, theo thứ tự dùng tới. Lệnh gõ tay chạy với CARGO_INCREMENTAL=1 (mục 7) còn gate với 0, và crate của workspace
+# của hai giá trị là hai bản riêng (thư viện ngoài thì chung): dựng trước bằng 0 thì lệnh gõ tay đầu tiên vẫn dựng lại
+# kernel và mọi module. Vì vậy hai lệnh đầu dùng 1. Luôn là `--workspace`: sau chúng, lệnh `-p <crate>` chỉ dựng chính
+# crate đó (luật `feature-set` của `cargo xtask check`). Cờ `-- -D warnings` phải giống hệt lệnh gõ tay và gate: đổi cờ
+# là clippy kiểm lại mọi crate.
+# Không dựng binary riêng: bản build test đã có binary `autoxide`; bản phát hành chỉ `cargo xtask regen` cần.
+# $1: số giây tối đa cho cả hàm (0: không giới hạn). Hết giờ thì dừng; cargo giữ mọi crate đã dựng xong.
+prebuild_steps() {
+  local budget="$1" start="$SECONDS" step left
+  local steps=(
+    "1 clippy --workspace --all-targets --locked -- -D warnings"
+    "1 test --workspace --no-run --locked"
+    "0 clippy --workspace --all-targets --locked -- -D warnings"
+  )
+  for step in "${steps[@]}"; do
+    local limit=()
+    if [ "$budget" -gt 0 ]; then
+      left=$((budget - (SECONDS - start)))
+      [ "$left" -gt 0 ] || return 1
+      limit=(timeout "$left")
+    fi
+    # Bản build test chiếm nhiều đĩa nhất (~18 GB): đĩa eo hẹp thì bỏ, clippy vẫn chạy.
+    if [[ "$step" == *" test "* ]] && [ "$(df -Pk . | awk 'NR==2 {print int($4 / 1048576)}')" -lt 30 ]; then
+      echo "bỏ qua 'cargo ${step#* }': đĩa trống dưới 30 GB"
+      continue
+    fi
+    echo "$(date -u +%FT%TZ) CARGO_INCREMENTAL=${step%% *} cargo ${step#* }"
+    # Không để trong nháy: tách chuỗi thành các tham số (không tham số nào có dấu cách).
+    # shellcheck disable=SC2086
+    CARGO_INCREMENTAL="${step%% *}" nice -n 10 ${limit[@]+"${limit[@]}"} cargo ${step#* } || return 1
+  done
+}
+
+# 9a. Có hạn giờ (--prebuild-budget), cho setup script của môi trường: snapshot lưu cả `target/`, nên dựng được bao nhiêu
+# thì các phiên sau có sẵn bấy nhiêu, lần sau chỉ dựng phần còn thiếu.
 if [ "$PREBUILD_BUDGET" -gt 0 ]; then
   left=$((PREBUILD_BUDGET - SECONDS))
   if [ "$left" -lt 20 ]; then
     log "bỏ qua dựng trước: còn ${left} giây trong hạn ${PREBUILD_BUDGET} giây"
   else
-    log "dựng trước clippy + binary autoxide, tối đa ${left} giây"
-    if CARGO_INCREMENTAL=0 timeout "$left" cargo clippy --workspace --all-targets --locked --quiet -- -D warnings &&
-      CARGO_INCREMENTAL=0 timeout "$((PREBUILD_BUDGET - SECONDS > 1 ? PREBUILD_BUDGET - SECONDS : 1))" \
-        cargo build --locked --quiet -p autoxide --bin autoxide; then
+    log "dựng trước clippy + test của workspace, tối đa ${left} giây"
+    if prebuild_steps "$left"; then
       log "dựng trước: xong trọn"
     else
       log "dựng trước: dừng ở giây ${SECONDS} (hết hạn hay lỗi); phần đã dựng được giữ, hook làm nốt"
@@ -245,12 +275,10 @@ if [ "$PREBUILD_BUDGET" -gt 0 ]; then
   fi
 fi
 
-# --- 9. Biên dịch nền cho gate (chỉ khi có --prebuild-bg) -----------------------------------------------------
-# Hook SessionStart gọi cờ này ở MỌI phiên cloud, kể cả phiên mở từ snapshot (setup script của môi trường không chạy
-# lại ở các phiên đó, nên tiến trình nền khởi động từ setup script chỉ có ở phiên dựng snapshot). Dựng đúng hai thứ gate nhẹ cần, cùng lệnh và cùng CARGO_INCREMENTAL=0 với
-# gate.sh, nên lần gate đầu chỉ dựng phần đã sửa: `cargo clippy --workspace --all-targets` và binary `autoxide`
-# (`cargo xtask regen --check`). `target/` đã nóng thì hai lệnh xong trong vài giây.
-# Cái giá: cargo khoá `target/` suốt lúc dựng (vài phút trên máy lạnh); lệnh cargo gõ trong lúc đó chờ khoá rồi
+# 9b. Chạy nền (--prebuild-bg). Hook SessionStart gọi cờ này ở MỌI phiên cloud, kể cả phiên mở từ snapshot (setup script của
+# môi trường không chạy lại ở các phiên đó, nên tiến trình nền khởi động từ setup script chỉ có ở phiên dựng snapshot).
+# `target/` đã nóng thì xong trong vài giây.
+# Cái giá: cargo khoá `target/` suốt lúc dựng (nhiều phút trên máy lạnh); lệnh cargo gõ trong lúc đó chờ khoá rồi
 # dùng lại kết quả, không dựng hai lần. `flock` giữ cho chỉ một bản chạy (resume phiên gọi lại hook).
 if [ "$PREBUILD_BG" = 1 ]; then
   PREBUILD_LOG=/tmp/autoxide-prebuild.log
@@ -264,16 +292,17 @@ if [ "$PREBUILD_BG" = 1 ]; then
   else
     # setsid + chuyển hết stdin/stdout/stderr: tiến trình tách khỏi hook, hook không chờ nó. Ghi nối (>>) để bản
     # thứ hai lỡ khởi động (flock -n thoát ngay) không xoá log của bản đang chạy.
+    export -f prebuild_steps
     # shellcheck disable=SC2016
     setsid nohup flock -n "$PREBUILD_LOCK" bash -c '
-      export CARGO_INCREMENTAL=0
       echo "biên dịch nền bắt đầu: $(date -u +%FT%TZ)"
-      nice -n 10 cargo clippy --workspace --all-targets --locked -- -D warnings &&
-        nice -n 10 cargo build --locked -p autoxide --bin autoxide &&
-        echo "biên dịch nền xong: $(date -u +%FT%TZ)" ||
+      if prebuild_steps 0; then
+        echo "biên dịch nền xong: $(date -u +%FT%TZ)"
+      else
         echo "biên dịch nền lỗi (gate sẽ báo lại khi chạy): $(date -u +%FT%TZ)"
+      fi
     ' >>"$PREBUILD_LOG" 2>&1 </dev/null &
-    log "biên dịch nền đã bắt đầu (clippy + binary autoxide), log: $PREBUILD_LOG; lệnh cargo gõ lúc này sẽ chờ tới khi xong"
+    log "biên dịch nền đã bắt đầu (clippy + test của workspace), log: $PREBUILD_LOG; lệnh cargo gõ lúc này sẽ chờ tới khi xong"
   fi
 fi
 

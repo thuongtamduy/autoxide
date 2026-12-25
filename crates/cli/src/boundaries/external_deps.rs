@@ -63,6 +63,7 @@ fn core_role(name: &str) -> Option<Role> {
         "autoxide" => Some(Role::App),
         "autoxide-host" => Some(Role::Host),
         "autoxide-macros" => Some(Role::Macros),
+        "autoxide-features" => Some(Role::Features),
         "autoxide-cli" => Some(Role::Cli),
         "xtask" => Some(Role::Tool),
         _ => None,

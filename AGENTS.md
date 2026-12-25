@@ -21,8 +21,9 @@ cargo run -p autoxide -- demo           # a running server with an admin passwor
 
 Read [`docs/GETTING-STARTED.md`](docs/GETTING-STARTED.md), [`docs/STACK.md`](docs/STACK.md),
 [`docs/MODULE_GUIDE.md`](docs/MODULE_GUIDE.md), [`.github/CONTRIBUTING.md`](.github/CONTRIBUTING.md). The pinned
-libraries are newer than most models know: read the pinned version's docs, never guess an API, let `cargo check`
-confirm.
+libraries are newer than most models know: read the pinned version's docs, never guess an API, let the
+compiler confirm. While editing, run `cargo clippy -p <crate> --all-targets -- -D warnings` (no `cargo check` before
+it): with `--all-targets` it reuses what a `--workspace` build compiled.
 
 ## Rules that decide most reviews
 

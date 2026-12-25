@@ -34,8 +34,9 @@ tracing-subscriber.workspace = true
 # Test của host dựng route bằng `AppRouter::into_axum` (hạng `unstable`): bật ở đây để `cargo test -p autoxide-host`
 # chạy riêng cũng biên dịch, không nhờ feature unification của cả workspace.
 autoxide-kernel = { workspace = true, features = ["unstable"] }
-# Bộ xuất số đo trong bộ nhớ, để test cầu nối `metrics` → OpenTelemetry không cần collector.
-opentelemetry_sdk = { workspace = true, features = ["testing"] }
+# Không gọi trong mã: testkit bật feature test của kernel, để `cargo test -p autoxide-host` dùng cùng bản kernel với cả
+# workspace thay vì dựng một bản riêng.
+autoxide-testkit = { workspace = true, features = ["unstable"] }
 tower.workspace = true
 
 [lints]

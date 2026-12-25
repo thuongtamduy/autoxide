@@ -24,5 +24,15 @@ serde.workspace = true
 serde_json.workspace = true
 syn.workspace = true
 
+# Không gọi trong mã, chỉ bật feature: lệnh `-p autoxide-cli` / `-p xtask` khi đó dùng lại thư viện đã dựng cho cả
+# workspace (luật `feature-set` của `cargo xtask check`; phần của máy chủ ở `crates/features/Cargo.toml`).
+memchr = "2.8"
+proc-macro2.workspace = true
+serde_core = "1.0"
+
+# Phía máy dựng (macro thủ tục) có bộ feature riêng; `build.rs` không làm gì khác.
+[build-dependencies]
+syn.workspace = true
+
 [lints]
 workspace = true

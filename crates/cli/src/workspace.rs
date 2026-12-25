@@ -20,6 +20,8 @@ pub enum Role {
     App,
     /// `crates/macros` — macro thủ tục của kernel; module dùng qua `autoxide_kernel`, không khai trực tiếp.
     Macros,
+    /// `crates/features` — bộ feature chung của thư viện ngoài, không có mã; kernel kéo nó vào mọi cây.
+    Features,
     /// `crates/host` — phần chỉ binary dùng (log, bộ thu số đo, xuất trace); không phải hợp đồng.
     Host,
     /// `modules/<tên>` — một module.
@@ -40,6 +42,7 @@ impl Role {
             "crates/testkit" => Role::Testkit,
             "crates/app" => Role::App,
             "crates/macros" => Role::Macros,
+            "crates/features" => Role::Features,
             "crates/host" => Role::Host,
             "xtask" => Role::Tool,
             "crates/cli" => Role::Cli,

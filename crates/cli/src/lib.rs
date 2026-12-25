@@ -7,6 +7,12 @@
 
 // Luật của `cargo xtask check` (chuyển từ `xtask` sang đây để binary `cargo-autoxide` dùng chung mà không cần mã
 // nguồn core). Chú thích bên trong viết tiếng Việt như phần còn lại của xtask.
+
+// Ba thư viện chỉ khai để bật feature (lý do ở `Cargo.toml`); nhắc tên để cargo không báo là thừa.
+use memchr as _;
+use proc_macro2 as _;
+use serde_core as _;
+
 pub mod address_keys;
 pub mod boundaries;
 pub mod check;
