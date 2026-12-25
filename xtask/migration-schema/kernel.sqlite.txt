@@ -847,3 +847,28 @@
     index kernel_exports_creator_idx (tenant_id, created_by, id)
     index kernel_exports_expires_idx (tenant_id, expires_at, id)
     index kernel_exports_tenant_idx (tenant_id, id)
+
+## m0012_row_export_filters
+~ table kernel_exports
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column exporter varchar(128) NOT NULL
+    column status varchar(16) NOT NULL
+    column created_by uuid_text NOT NULL
+    column attempt uuid_text NULL
+    column reach text NULL
+    column rows_written integer NOT NULL
+    column file_size integer NULL
+    column error_code varchar(128) NULL
+    column error_message text NULL
+    column error_params text NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    column started_at timestamp_with_timezone_text NULL
+    column finished_at timestamp_with_timezone_text NULL
+    column expires_at timestamp_with_timezone_text NOT NULL
+    column filters text NULL
+    UNIQUE index (auto) (id)
+    index kernel_exports_creator_idx (tenant_id, created_by, id)
+    index kernel_exports_expires_idx (tenant_id, expires_at, id)
+    index kernel_exports_tenant_idx (tenant_id, id)

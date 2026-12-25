@@ -996,7 +996,7 @@ Device batches go through `POST /api/v1/kernel/sync/batch` with no extra code. E
   (`modules/address/src/import.rs`).
 - **Bulk import**: `Manifest::importers` + `context.import_handler` ([guide](guides/bulk-import.md)).
 - **Bulk export** to a CSV file built in the background: `Manifest::exporters` + `context.export_handler`
-  ([guide](guides/bulk-export.md)). The core runs the job, checks the person again, keeps, serves and deletes the file.
+  ([guide](guides/bulk-export.md)), with the filters it takes. The core checks them, runs the job, checks the person again, keeps, serves and deletes the file.
 - **Work that runs later as a person** (a post scheduled for 8:00 tomorrow): store `principal.snapshot()`
   (`PrincipalSnapshot`, JSON) with the job; call `context.recheck()` in `start` and keep the `Recheck` in the job
   handler. When the job runs, `snapshot.recheck(&tenant, &recheck, Rights::Acting, &[&POSTS_PUBLISH])` returns the

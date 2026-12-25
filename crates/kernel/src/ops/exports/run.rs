@@ -13,7 +13,7 @@ use super::rows::ExportRunRow;
 use super::service::{
     ExportFinished, ExportService, RunExport, exporter_not_found, open_states, subject,
 };
-use super::{CatalogExporter, ExportContext, ExportHandler, files};
+use super::{CatalogExporter, ExportContext, ExportFilters, ExportHandler, files};
 use crate::db::Queries as _;
 use crate::error::Error;
 use crate::event::Actor;
@@ -89,11 +89,7 @@ impl JobHandler for ExportRunner {
         else {
             return;
         };
-        let reason = Error::unavailable(
-            "export_job_failed",
-            "The export stopped after repeated errors on the server; start it again.",
-        );
-        let ended = match Failure::of(&reason) {
+        let ended = match Failure::of(&server_failed()) {
             Ok(failure) => fail(&self.0, &tenant, &payload, &failure, None).await,
             Err(error) => Err(error),
         };
@@ -101,6 +97,14 @@ impl JobHandler for ExportRunner {
             tracing::warn!(export_id = %payload.export_id, error = %error, "cannot mark a failed export");
         }
     }
+}
+
+/// The run failed because of the server or the module, not of the person.
+fn server_failed() -> Error {
+    Error::unavailable(
+        "export_job_failed",
+        "The export stopped after repeated errors on the server; start it again.",
+    )
 }
 
 /// Marks the export of `payload` failed (if it has not ended, and still belongs to `attempt` when given), records the
@@ -193,6 +197,7 @@ async fn run(
         .exporters
         .get(&row.exporter)?
         .ok_or_else(|| failed(&exporter_not_found(&row.exporter)))?;
+    let filters = filters(&found, &row)?;
     plan_allows(service, tenant, &found).await?;
     // Lấy giờ TRƯỚC khi kiểm: thứ mất đi đúng lúc này vẫn bị thấy ở lần kiểm sau.
     let now = Timestamp::now();
@@ -225,7 +230,7 @@ async fn run(
     {
         tracing::warn!(export_id = %id, error = %error, "cannot delete the file of an earlier attempt");
     }
-    let context = ExportContext::new(tenant.clone(), person, id);
+    let context = ExportContext::new(tenant.clone(), person, id, filters);
     let mut running =
         Attempt { service, payload, found, handler, reach, started: now, context, attempt };
     match running.go().await {
@@ -235,6 +240,20 @@ async fn run(
         }
         other => other,
     }
+}
+
+/// The filters `row` was started with, checked again: the exporter may have changed since (an upgrade while the run waited).
+/// One it no longer takes ends the run, as leaving it out would write a wider file than the person asked for.
+fn filters(found: &CatalogExporter, row: &ExportRunRow) -> Result<ExportFilters, Stop> {
+    let changed = || {
+        failed(&Error::conflict(
+            "export_filters_changed",
+            "The exporter no longer takes the filters this export was started with. Start it again with the filters \
+             the exporter has now.",
+        ))
+    };
+    let given = row.given_filters().ok_or_else(changed)?;
+    ExportFilters::read(&found.declared, &given).map_err(|_| changed())
 }
 
 /// The tenant's plan still has the exporter's module; a blocked run is put off without counting an attempt.
@@ -316,6 +335,16 @@ impl Attempt<'_> {
                 .page(&self.context, &PageRequest::try_from(query)?)
                 .await
                 .map_err(refused)?;
+            // Handler quên áp một bộ lọc thì file rộng hơn điều người xuất xin mà trông như đúng. Trang rỗng thì thôi: handler có thể
+            // biết trước là không có dòng nào.
+            if let Some(name) = self.context.filters().unread().filter(|_| !page.data.is_empty()) {
+                // Lỗi của module, chạy lại vẫn thế: kết thúc ngay, không bắt người xuất chờ hết lượt thử.
+                tracing::error!(
+                    export_id = %self.payload.export_id, exporter = self.found.declared.key(), filter = name,
+                    "an export handler gave rows without reading a filter the person asked for"
+                );
+                return Err(failed(&server_failed()));
+            }
             empty = if page.data.is_empty() { empty + 1 } else { 0 };
             rows = rows.saturating_add(i64::try_from(page.data.len()).unwrap_or(i64::MAX));
             if u64::try_from(rows).unwrap_or(u64::MAX) > max {

@@ -5,9 +5,10 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::reach::Reach;
+use super::rest::CreateExport;
 use super::rows::ExportRunRow;
 use super::views::{ExportView, ExporterView};
-use super::{CatalogExporter, ExportRegistry, ExportSettings, files};
+use super::{CatalogExporter, ExportFilters, ExportRegistry, ExportSettings, files};
 use crate::access::{Permission, Principal, PrincipalSnapshot, Recheck, Rights};
 use crate::db::{Cond, Queries as _, TenantKey};
 use crate::entitlement::EntitlementsHandle;
@@ -44,8 +45,16 @@ pub(crate) const EXPORT_DELETED: EventInfo = EventInfo::of::<ExportDeleted>(
 /// The job that runs an export.
 pub(crate) const RUN_EXPORT: &str = "kernel.run_export";
 
+/// The job that runs an export with filters: a kind of its own, so that a server of a version without filters, running beside
+/// this one during an upgrade, cannot take it and write a file of every row.
+pub(crate) const RUN_FILTERED_EXPORT: &str = "kernel.run_filtered_export";
+
 /// Runs of the export job: a failed run starts the file again, until the last one, which marks the export `failed`.
 const RUN_ATTEMPTS: i32 = 5;
+
+/// Runs of the export job with filters: a server without them fails it at once, so the waits (2 s doubling) should outlast the
+/// time both versions run: 12 runs span 34 to 68 minutes.
+const RUN_FILTERED_ATTEMPTS: i32 = 12;
 
 /// Exports one person may have queued or running.
 const MAX_OPEN: i64 = 3;
@@ -112,6 +121,15 @@ pub(crate) struct RunExport {
 
 impl Job for RunExport {
     const KIND: &'static str = RUN_EXPORT;
+}
+
+/// Payload of the job `kernel.run_filtered_export`. The filters themselves stay in the row of the run.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(transparent)]
+pub(crate) struct RunFilteredExport(RunExport);
+
+impl Job for RunFilteredExport {
+    const KIND: &'static str = RUN_FILTERED_EXPORT;
 }
 
 /// The subject of the events of export `id`.
@@ -300,15 +318,20 @@ impl ExportService {
         page_of(views, |view: &ExporterView| view.key.clone(), page)
     }
 
-    /// Starts an export of what `principal` may see with exporter `key`.
+    /// Starts an export of what `principal` may see with the exporter and the filters of `input`.
     pub(crate) async fn create(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-        key: &str,
+        input: &CreateExport,
         language: Language,
     ) -> Result<ExportView, Error> {
-        let (found, _) = self.exporter(tenant, principal, key).await?;
+        let (found, _) = self.exporter(tenant, principal, &input.exporter).await?;
+        let filters = ExportFilters::read(&found.declared, &input.filters)?;
+        let filters = (!filters.is_empty())
+            .then(|| serde_json::to_string(&filters.to_json()))
+            .transpose()
+            .map_err(Error::internal)?;
         // Không có nơi lưu file thì từ chối ngay, không xếp một lượt chắc chắn hỏng.
         files::store(&self.databases, tenant)?;
         // Mỗi lượt giữ một worker tới một giờ: một người không chiếm hết. Kiểm mềm (hai lệnh cùng lúc có thể vượt một lượt).
@@ -334,6 +357,7 @@ impl ExportService {
             exporter: found.declared.key().to_owned(),
             status: "queued".to_owned(),
             created_by: principal.user_id(),
+            filters,
             attempt: None,
             reach: None,
             rows_written: 0,
@@ -349,12 +373,20 @@ impl ExportService {
         };
         let job = RunExport { export_id: row.id, principal: principal.snapshot() };
         let options = EnqueueOptions {
-            max_attempts: Some(RUN_ATTEMPTS),
+            max_attempts: Some(if row.filters.is_some() {
+                RUN_FILTERED_ATTEMPTS
+            } else {
+                RUN_ATTEMPTS
+            }),
             ..EnqueueOptions::default().unique_key(format!("export:{}", row.id))
         };
         let transaction = tenant.db().begin_write().await?;
         transaction.insert(row.clone()).exec().await?;
-        self.jobs.enqueue(&transaction, tenant, &job, options).await?;
+        if row.filters.is_some() {
+            self.jobs.enqueue(&transaction, tenant, &RunFilteredExport(job), options).await?;
+        } else {
+            self.jobs.enqueue(&transaction, tenant, &job, options).await?;
+        }
         // Job dọn của khách (một job mỗi khách, tự hoãn): xếp cùng lượt đầu tiên.
         let clean = super::clean::CleanExportFiles::default();
         self.jobs.enqueue(&transaction, tenant, &clean, super::clean::options()).await?;
@@ -364,11 +396,23 @@ impl ExportService {
             .await?;
         transaction.commit().await?;
         tracing::info!(export_id = %row.id, exporter = %row.exporter, "export created");
-        Ok(self.view(row, language))
+        Ok(self.view(row, principal, language))
     }
 
-    fn view(&self, row: ExportRunRow, language: Language) -> ExportView {
-        ExportView::new(row, &self.translations, language)
+    fn view(&self, row: ExportRunRow, viewer: &Principal, language: Language) -> ExportView {
+        // Giá trị lọc đi cùng luật với file: chính người xuất, không phải người đang "xem như" họ, và còn quyền của exporter (một
+        // API key hẹp của họ thì không).
+        let owner = row.created_by == viewer.user_id()
+            && viewer.viewer().is_none()
+            && !viewer.has_record_fence();
+        let allowed = owner
+            && self
+                .exporters
+                .ready()
+                .iter()
+                .find(|found| found.declared.key() == row.exporter)
+                .is_some_and(|found| viewer.has(&found.declared.permission()));
+        ExportView::new(row, allowed, &self.translations, language)
     }
 
     /// Run `id` if `principal` may see it: they started it, or they manage the tenant's exports.
@@ -396,7 +440,7 @@ impl ExportService {
         id: Uuid,
         language: Language,
     ) -> Result<ExportView, Error> {
-        Ok(self.view(self.visible(tenant, principal, id).await?, language))
+        Ok(self.view(self.visible(tenant, principal, id).await?, principal, language))
     }
 
     /// One page of the runs `principal` may see, newest first: their own, or every one with `kernel.exports.manage`.
@@ -412,7 +456,7 @@ impl ExportService {
         if !principal.has(&EXPORTS_MANAGE) {
             find = find.filter(ExportRunRow::CREATED_BY.eq(principal.user_id()));
         }
-        Ok(find.page(ExportRunRow::ID, page).await?.map(|row| self.view(row, language)))
+        Ok(find.page(ExportRunRow::ID, page).await?.map(|row| self.view(row, principal, language)))
     }
 
     /// Deletes run `id` and its file; a run still going stops before its next page.

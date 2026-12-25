@@ -10,7 +10,9 @@ use autoxide_kernel::access::{ActorKind, Permission, Principal};
 use autoxide_kernel::db::{Queries as _, Record, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Event, EventInfo, Outbox};
-use autoxide_kernel::exports::{ExportColumn, ExportContext, ExportHandler, ExportRow, Exporter};
+use autoxide_kernel::exports::{
+    ExportColumn, ExportContext, ExportFilter, ExportHandler, ExportRow, Exporter,
+};
 use autoxide_kernel::imports::{
     ColumnKind, ImportColumn, ImportContext, ImportHandler, ImportRow, Importer,
 };
@@ -37,7 +39,14 @@ const EXPORT_COLUMNS: [ExportColumn; 3] = [
     ExportColumn::new("qty", ColumnKind::Integer, "How many."),
     ExportColumn::new("cost", ColumnKind::Integer, "What it costs."),
 ];
-const LAB_EXPORT: Exporter = Exporter::new("lab.items", "Items.", LAB_READ, &EXPORT_COLUMNS);
+const EXPORT_FILTERS: [ExportFilter; 3] = [
+    ExportFilter::text("name", "Only items with one of these names.").many(),
+    ExportFilter::choice("stock", &["some", "none"], "Only items with or without a quantity."),
+    // `LabItems` cố ý quên đọc.
+    ExportFilter::boolean("forgotten", "A filter the handler does not apply."),
+];
+const LAB_EXPORT: Exporter =
+    Exporter::new("lab.items", "Items.", LAB_READ, &EXPORT_COLUMNS).filters(&EXPORT_FILTERS);
 
 const IMPORT_COLUMNS: [ImportColumn; 2] = [
     ImportColumn::text("name", "Name.").required(),
@@ -71,7 +80,17 @@ impl ExportHandler for LabItems {
         let principal = context.principal();
         principal.require(&LAB_READ)?;
         let cost = principal.has(&LAB_COST);
-        let page = context.tenant().db().read().find::<Item>().page(Item::ID, page).await?;
+        let read = context.tenant().db().read();
+        let mut find = read.find::<Item>();
+        if let Some(names) = context.filters().texts("name")? {
+            find = find.filter(Item::NAME.is_in(names.into_iter().map(str::to_owned)));
+        }
+        match context.filters().text("stock")? {
+            Some("some") => find = find.filter(Item::QTY.is_not_null()),
+            Some(_) => find = find.filter(Item::QTY.is_null()),
+            None => {}
+        }
+        let page = find.page(Item::ID, page).await?;
         let hook = self.0.lock().unwrap().take();
         if let Some(hook) = hook {
             hook.await;
@@ -161,6 +180,7 @@ impl Module for Accounts {
 const ADA: u128 = 2;
 const KEY: Uuid = Uuid::from_u128(0x4e7);
 
+mod filters;
 mod life;
 mod reach;
 
@@ -191,6 +211,12 @@ async fn bench(test: &TestDatabase) -> Bench {
         .user_in("acme", "boss", 4, &["lab.read", "lab.cost", "kernel.exports.manage"])
         .user_in("acme", "guest", 5, &[])
         .principal_in("acme", "ada-key", person(ADA, &["lab.read"]).via_api_key(KEY))
+        .principal_in("acme", "ada-weak", person(ADA, &[]).via_api_key(Uuid::from_u128(10)))
+        .principal_in(
+            "acme",
+            "ada-viewed",
+            person(ADA, &["lab.read"]).viewed_by(Uuid::from_u128(4)),
+        )
         .principal_in(
             "acme",
             "robot",

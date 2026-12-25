@@ -71,6 +71,8 @@ impl<T: PersonalData + 'static> PersonalData for WithExports<T> {
                 json!({
                     "id": row.id,
                     "exporter": row.exporter,
+                    // Chỉ tên bộ lọc: giá trị có thể nói về người khác (tên gõ vào ô tìm).
+                    "filters": row.given_filters().map(|given| given.into_keys().collect::<Vec<_>>()),
                     "status": row.status,
                     "rows_written": row.rows_written,
                     "created_at": row.created_at,

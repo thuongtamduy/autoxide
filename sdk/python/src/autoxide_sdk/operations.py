@@ -4134,8 +4134,8 @@ class Operations:
         Needs the permission of the exporter. Writes the rows you may see into a CSV file (UTF-8 with a BOM, `,` between
         cells, column names in the first row) in the background, at most `AUTOXIDE_EXPORT_MAX_ROWS` rows: follow it with
         `GET /kernel/exports/{id}`, then download the file. Your permissions are checked again while it runs. A text cell a
-        spreadsheet would run as a formula starts with `'`; bulk import takes it off again. Retry safely with an
-        `Idempotency-Key` header.
+        spreadsheet would run as a formula starts with `'`; bulk import takes it off again. `filters` narrow the file and never
+        widen it: a unit you may not see gives no row. Retry safely with an `Idempotency-Key` header.
         """
         return cast(
             'Export',
@@ -4899,7 +4899,7 @@ class Operations:
         """`GET /api/v1/kernel/exports/exporters`: List the exporters you may run.
 
         Any signed-in caller: the exporters of the installed modules whose permission you have, by key, with the columns
-        each writes.
+        each writes and the filters it takes.
         """
         return cast(
             'Page_Exporter',

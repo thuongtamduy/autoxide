@@ -984,7 +984,19 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ### Xuất dữ liệu hàng loạt
 - **Một khung chung ở kernel** (`autoxide_kernel::exports`, `ops/exports/`, hạng ổn định; chủ dự án duyệt đợt 24/12/2026), đối xứng với
   khung nhập: module khai `Exporter` trong `Manifest::exporters`, đăng ký `ExportHandler` trả từng trang bằng chính hàm danh
-  sách REST dùng. Hướng dẫn: `docs/guides/bulk-export.md`. Chỉ CSV; chưa có bộ lọc (thêm được sau mà không phá hợp đồng).
+  sách REST dùng. Hướng dẫn: `docs/guides/bulk-export.md`. Chỉ CSV.
+- **Bộ lọc do exporter khai, kernel kiểm** (25/12/2026, thiết kế do AI chọn; `ops/exports/filter.rs`): năm kiểu (`text`, `uuid`, `choice`, `date`,
+  `boolean`), `many` cho danh sách, khoảng ngày là hai bộ lọc nối bằng `not_before`. Tham số lạ, sai kiểu, `null`, rỗng đều 422:
+  bỏ qua lặng lẽ là ra file rộng hơn ý người xuất. Cùng lý do: handler đọc tên không khai, hay trả dòng mà chưa đọc bộ lọc đã gửi, là lỗi; lượt có bộ lọc chạy bằng loại job
+  riêng (`kernel.run_filtered_export`) để bản cũ chạy cùng lúc nâng cấp không giành được; lùi migration xoá lượt còn mở có bộ lọc; và lượt đang chờ mà exporter
+  không còn nhận bộ lọc của nó thì hỏng (`export_filters_changed`).
+  Bộ lọc không quyết quyền: phạm vi vẫn do hàm danh sách của module áp; kernel không biết cột nào là đơn vị nên không kiểm thay được.
+  Giá trị lọc coi như dữ liệu cá nhân: chỉ ở dòng của lượt (`kernel_exports.filters`), mất cùng dòng; không ra event, job, log;
+  chỉ người xuất còn quyền của exporter thấy, còn lại (quản lý lượt xuất, người "xem như") thấy `null`; bản xuất dữ liệu khách bỏ cột này; bản xuất dữ liệu cá nhân chỉ nêu tên bộ lọc (giá trị có thể nói về người khác).
+  Giới hạn: tên người đã xoá gõ trong bộ lọc của người khác còn tới khi lượt hết hạn, như trong file; câu trả lời lưu theo
+  `Idempotency-Key` chép bộ lọc tới 24 giờ, cả khi lượt bị xoá sớm hơn; hai bản
+  chạy chung quá khoảng nửa giờ thì bản cũ có thể dùng hết lượt thử của lượt có bộ lọc: lượt đứng ở `queued` tới khi hết hạn hay
+  người xuất xoá, không ra file sai.
 - **File nằm ở nơi lưu file chung** (`dyn Storage`, `row-exports/<lượt>/<lần chạy>.csv` dưới tiền tố của khách), không phải bảng khối
   như file nhập: không phình database và backup, không giữ bên ghi duy nhất của SQLite. Đổi lại phải tự lo file mồ côi: mỗi lần
   chạy ghi một tên riêng, ghi tên đó vào dòng trước khi ghi file; job dọn của khách xoá file không còn lượt nào cần.

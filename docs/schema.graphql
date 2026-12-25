@@ -1995,6 +1995,11 @@ input CreateExportInput {
 	Key of the exporter, `<module>.<kind>` (see `GET /kernel/exports/exporters`).
 	"""
 	exporter: String!
+	"""
+	Filters of the exporter (its `filters`), by name: only rows matching all of them are written. One value each (text,
+	`true` / `false`), or a list where the filter takes `many`. Leave a filter out not to filter by it.
+	"""
+	filters: JSON
 }
 
 """
@@ -2976,6 +2981,11 @@ type Export {
 	Bytes of the file, once made.
 	"""
 	file_size: Int64
+	"""
+	The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still
+	have the permission of its exporter.
+	"""
+	filters: JSON
 	finished_at: String
 	id: ID
 	"""
@@ -3046,11 +3056,15 @@ type ExportItem {
 }
 
 """
-An exporter you may run: what it exports, the permission it needs, the columns it writes.
+An exporter you may run: what it exports, the permission it needs, the columns it writes, the filters it takes.
 """
 type Exporter {
 	columns: [ExporterColumn]
 	description: String
+	"""
+	The filters it takes; empty: it always writes every row you may see.
+	"""
+	filters: [ExporterFilter]
 	"""
 	`<module>.<kind>`.
 	"""
@@ -3102,6 +3116,37 @@ type ExporterEdge {
 	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
 	"""
 	cursor: String
+}
+
+"""
+A filter an exporter takes; always optional.
+"""
+type ExporterFilter {
+	"""
+	The values a `choice` takes.
+	"""
+	choices: [String]
+	description: String
+	"""
+	`true`: give a list of 1 to 100 values; rows matching any of them are written.
+	"""
+	many: Boolean
+	"""
+	Most characters of a `text`.
+	"""
+	max_length: Int
+	"""
+	Its key in `filters` of `POST /kernel/exports`.
+	"""
+	name: String
+	"""
+	The date filter this one may not be earlier than: together they are a range.
+	"""
+	not_before: String
+	"""
+	`text`, `uuid`, `choice` (one of `choices`), `date` (`YYYY-MM-DD`) or `boolean`.
+	"""
+	type: String
 }
 
 """
@@ -7659,8 +7704,8 @@ type Mutation {
 	Needs the permission of the exporter. Writes the rows you may see into a CSV file (UTF-8 with a BOM, `,` between
 	cells, column names in the first row) in the background, at most `AUTOXIDE_EXPORT_MAX_ROWS` rows: follow it with
 	`GET /kernel/exports/{id}`, then download the file. Your permissions are checked again while it runs. A text cell a
-	spreadsheet would run as a formula starts with `'`; bulk import takes it off again. Retry safely with an
-	`Idempotency-Key` header.
+	spreadsheet would run as a formula starts with `'`; bulk import takes it off again. `filters` narrow the file and never
+	widen it: a unit you may not see gives no row. Retry safely with an `Idempotency-Key` header.
 	
 	REST: `POST /api/v1/kernel/exports`.
 	"""
@@ -14993,7 +15038,7 @@ type Query {
 	List the exporters you may run.
 	
 	Any signed-in caller: the exporters of the installed modules whose permission you have, by key, with the columns
-	each writes.
+	each writes and the filters it takes.
 	
 	REST: `GET /api/v1/kernel/exports/exporters`.
 	"""
