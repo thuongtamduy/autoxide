@@ -16,7 +16,7 @@
 //!   mốc so được với nhau.
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::db::{Queries as _, TenantLatest, TenantTx};
+use autoxide_kernel::db::{Cond, Queries as _, TenantLatest, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::tenancy::TenantContext;
@@ -45,12 +45,37 @@ pub(crate) async fn restrictions(
     read: &TenantLatest<'_>,
     user_id: Uuid,
 ) -> Result<Vec<Request>, Error> {
-    read.find::<Request>()
+    read.find::<Request>().filter(Request::USER_ID.eq(user_id)).filter(restricting()).all().await
+}
+
+/// `user_id` có yêu cầu nào nói "dừng" với mục đích `purpose_id` mà một lần đồng ý người khác ghi thay, xin từ lúc `since`,
+/// không được vượt qua: yêu cầu hạn chế / phản đối / rút đồng ý ghi từ lúc đó (dù đã bị từ chối hay gỡ: đó vẫn là lời của
+/// chính họ, sau lúc xin), hay yêu cầu rút còn đang mở (sổ chưa có dòng rút nào).
+pub(crate) async fn stops_since(
+    transaction: &TenantTx,
+    user_id: Uuid,
+    purpose_id: Uuid,
+    since: Timestamp,
+) -> Result<bool, Error> {
+    let requests = transaction
+        .find::<Request>()
         .filter(Request::USER_ID.eq(user_id))
-        .filter(Request::KIND.is_in(RESTRICTING_KINDS.map(str::to_owned)))
-        .filter(Request::STATUS.is_in(RESTRICTING_STATUSES.map(str::to_owned)))
+        .filter(Request::KIND.is_in(crate::intake::STOP_KINDS.map(str::to_owned)))
         .all()
-        .await
+        .await?;
+    let open = requests.iter().any(|request| {
+        !is_restricting(request)
+            && request.closed_at.is_none()
+            && request.purpose_id.is_none_or(|id| id == purpose_id)
+    });
+    Ok(open || restricts(&requests, purpose_id, Some(since)))
+}
+
+/// Yêu cầu hạn chế / phản đối còn hiệu lực.
+fn restricting() -> Cond<Request> {
+    Cond::all()
+        .with(Request::KIND.is_in(RESTRICTING_KINDS.map(str::to_owned)))
+        .with(Request::STATUS.is_in(RESTRICTING_STATUSES.map(str::to_owned)))
 }
 
 /// Như [`restrictions`], cho nhiều chủ thể một câu (`consent_batch.rs`).
@@ -60,8 +85,7 @@ pub(crate) async fn restrictions_of(
 ) -> Result<Vec<Request>, Error> {
     read.find::<Request>()
         .filter(Request::USER_ID.is_in(user_ids))
-        .filter(Request::KIND.is_in(RESTRICTING_KINDS.map(str::to_owned)))
-        .filter(Request::STATUS.is_in(RESTRICTING_STATUSES.map(str::to_owned)))
+        .filter(restricting())
         .all()
         .await
 }

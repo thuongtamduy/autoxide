@@ -261,7 +261,9 @@ pub mod access {
     pub use crate::security::access::share::{
         RecordAccess, ShareKind, ShareRelation, ShareSubject, ShareTarget,
     };
-    pub use crate::security::access::step_up::{ACR_MULTI_FACTOR, ACR_SINGLE_FACTOR, StepUp};
+    pub use crate::security::access::step_up::{
+        ACR_MULTI_FACTOR, ACR_SINGLE_FACTOR, CommandApproval, StepUp,
+    };
 }
 
 /// The experimental part of MCP: tools that run in the background (MCP tasks), deprecated tools, the media type of

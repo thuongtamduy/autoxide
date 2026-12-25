@@ -1159,6 +1159,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Một lượt duyệt chạy nhiều nhất một lần:** đánh `used` TRƯỚC khi handler chạy, transaction riêng. Tiến trình chết ở
   giữa thì lệnh có thể chưa chạy, agent xin lại. Vì: kernel không biết handler đã commit chưa; chạy sót thì xin lại
   được, chạy hai lần thì không gỡ được. Lời từ chối của chính lớp duyệt không giữ theo `Idempotency-Key`.
+- **Lệnh chỉ rủi ro với một số thân** khai thêm `approval_unless(granted = false)` (`x-approval-unless`; tool:
+  `requires_approval_for_agent_unless`): thân là object JSON có đúng các giá trị đó thì chạy ngay, mọi thân khác, kể cả thân không
+  đọc được, chờ duyệt. Lệnh đã duyệt mang `Principal::approval` (yêu cầu, người duyệt, lúc xin) để module ghi vào bản ghi.
+  Vì: tách endpoint chỉ để tách bước duyệt thì "đồng ý" và "rút" thành hai đường khác nhau cho giao diện.
 - **Agent không tự duyệt;** lệnh không cần permission do chính chủ agent duyệt.
 - **Người duyệt phải với tới ít nhất bằng agent lúc xin:** giữ MỌI permission của lệnh mà agent giữ, mỗi cái phủ mọi
   grant của agent (`access::covered`, `ops/approvals/who.rs`); thiếu → 403 `kernel.approval_out_of_scope`.
@@ -3685,7 +3689,7 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   `autoxide_kernel::privacy::SubjectConsents` (`privacy` cài; chủ dự án, 22/12/2026: cập nhật mục này theo hợp đồng
   kernel của 0.3.0, vì module ở repo riêng chỉ dựa vào phần ổn định, không dựa `privacy::api`). Rút không cần tài khoản: token
   ký HMAC theo khách trong link thư, `POST /privacy/withdrawals` công khai, không hết hạn, chỉ rút được; không còn gì
-  để rút thì không ghi (bấm lại không làm phình sổ, không bắn event). Xuất / xoá theo
+  để rút thì không thêm dòng sổ hay event (bấm lại không làm phình sổ). Xuất / xoá theo
   chủ thể (xoá bỏ mã băm, ngày sinh, trạng thái; sổ đồng ý giữ dưới ID trần; event `privacy.subject_erased`) gọi cả phần
   của mọi module qua `autoxide_kernel::privacy::SubjectData` — mục ngay dưới.
   Giới hạn: `privacy` không phụ thuộc `auth` nên không kiểm một ID
@@ -3864,6 +3868,17 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   Index (`m0012_request_lists`) cho các cách dùng hằng ngày: sắp theo hạn (cả khi lọc `status` hay `due_before`), lọc
   người xử lý, lọc chủ thể + trạng thái. Lọc `kind` (8 giá trị) và các tổ hợp hiếm khác chạy trong thứ tự của index
   đã chọn, không thêm index riêng: bảng ít dòng mỗi khách, thêm index cho mọi tổ hợp chỉ làm chậm lần ghi.
+- **Agent ghi "đồng ý" thay người khác phải có người duyệt; rút thì không bao giờ chờ** (chủ dự án, 25/12/2026). Chốt ở
+  `PrivacyService::append`, một chỗ cho REST, MCP, GraphQL: `granted: true` của agent, hay của bất kỳ lời gọi nào qua MCP, mà không
+  kèm lượt duyệt thì từ chối. `/me/consents` cũng vậy (agent không phải là chủ của nó; chính chủ duyệt). Sổ đồng ý ghi credential
+  của agent, yêu cầu duyệt, người duyệt; chủ thể chỉ thấy là có agent ghi. Người đó rút, phản đối, hay gửi yêu cầu rút sau lúc
+  agent xin (yêu cầu rút còn mở từ trước cũng tính) thì lượt duyệt không ghi được (`privacy.refused_since_asked`): ý chí mới
+  nhất thắng. Vì thế bấm link rút khi chưa từng trả lời ghi một lần từ chối; đã rút rồi thì chỉ làm mới `refused_at`.
+  Căn cứ: Luật 91/2025/QH15 Điều 9 khoản 1, 2 (đồng ý là của chính chủ thể, tự nguyện, biết rõ), Điều 10 (rút đồng ý); NĐ 356/2025
+  Điều 6 khoản 1–2 (kiểm chứng được ai đồng ý) — nguồn ở mục căn cứ.
+  Giới hạn: đóng `completed` một yêu cầu rút vẫn cần duyệt như mọi lần agent đóng yêu cầu (ghi rút thẳng vào sổ thì không);
+  người dùng credential của mình qua MCP không ghi đồng ý bằng tool được, phải qua REST; module khác ghi qua
+  `SubjectConsents` thì tự khai `approval` ở endpoint của nó (kernel không biết ai gọi).
 - **Hỏi đồng ý theo lô** (`Consents::has_consent_many`): cùng quy tắc, bốn câu mỗi 1000 người; hàm mặc định của trait
   hỏi từng người (bản giả của module khác trong test không phải sửa).
 - **Người thành niên có người đại diện theo pháp luật**: nhân sự (`privacy.consents.record`) ghi căn cứ

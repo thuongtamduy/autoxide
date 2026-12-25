@@ -307,6 +307,10 @@ async fn write_consents(
             guardian_relation: None,
             guardian_name: None,
             proof_until: None,
+            by_agent: false,
+            agent_credential_id: None,
+            approval_id: None,
+            approved_by: None,
         }
     })
     .await?;
@@ -331,6 +335,7 @@ async fn write_states(
         guardian_granted: false,
         guardian_notice_version: None,
         guardian_updated_at: None,
+        refused_at: None,
     });
     loop {
         let batch: Vec<ConsentState> =

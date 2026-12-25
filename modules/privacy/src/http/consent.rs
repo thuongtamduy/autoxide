@@ -491,11 +491,14 @@ pub(super) async fn list_my_consent_history(
 ///
 /// `granted: true` consents to the notice version you read, which must be the one in use; `granted: false`
 /// refuses or withdraws (always allowed, also for a purpose turned off). Withdrawing does not undo processing done
-/// before. Withdrawing also works while the tenant is read-only. Any signed-in user, for themselves.
+/// before. Withdrawing also works while the tenant is read-only. Any signed-in user, for themselves. An AI agent's
+/// consent waits for its owner's approval (202); a withdrawal never waits.
 #[endpoint(
     put,
     path = "/me/consents/{purpose_id}",
     signed_in,
+    approval = "agent",
+    approval_unless(granted = false),
     params(("purpose_id" = Uuid, Path, description = "Id of the purpose.")),
     request_body = ConsentRequest,
     responses(
@@ -503,7 +506,7 @@ pub(super) async fn list_my_consent_history(
         (status = 401, description = "Not signed in.", body = Problem),
         (status = 403, description = "The caller is a service account, which has no personal data of its own; code `privacy.not_a_person`. Or consent was given while the tenant is read-only; code `tenant_read_only`.", body = Problem),
         (status = 404, description = "No purpose with this id; code `privacy.purpose_not_found`.", body = Problem),
-        (status = 409, description = "The notice changed since you read it (`privacy.notice_outdated`: read the new version), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), or its key changed since the notice was published (`privacy.notice_required`).", body = Problem),
+        (status = 409, description = "The notice changed since you read it (`privacy.notice_outdated`: read the new version), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), or its key changed since the notice was published (`privacy.notice_required`). For an approved AI agent: the person withdrew or objected after the agent asked (`privacy.refused_since_asked`), or the approval cannot be used (`kernel.approval_invalid`).", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
 )]
@@ -580,18 +583,21 @@ pub(super) async fn list_user_consent_history(
 ///
 /// For answers given on paper, by phone, text message or email: `channel` is required, `evidence` recommended.
 /// Recording a withdrawal also works while the tenant is read-only.
-/// Requires `privacy.consents.record` for the whole tenant.
+/// Requires `privacy.consents.record` for the whole tenant. An AI agent's consent waits for a person's approval (202),
+/// and the entry names both (`agent`); a withdrawal never waits.
 #[endpoint(
     put,
     path = "/users/{user_id}/consents/{purpose_id}",
     permission = "privacy.consents.record",
+    approval = "agent",
+    approval_unless(granted = false),
     params(("user_id" = Uuid, Path, description = "Id of the person."), ("purpose_id" = Uuid, Path, description = "Id of the purpose.")),
     request_body = ConsentRequest,
     responses(
         (status = 200, description = "The person's consent to the purpose now.", body = Data<ConsentStateResponse>),
         (status = 403, description = "Missing permission `privacy.consents.record` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). Or consent was given while the tenant is read-only; code `tenant_read_only`.", body = Problem),
         (status = 404, description = "No purpose with this id (`privacy.purpose_not_found`), or no account or registered subject with this `user_id` — never there or deleted (`privacy.subject_not_found`).", body = Problem),
-        (status = 409, description = "The notice changed (`privacy.notice_outdated`), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), or its key changed since the notice was published (`privacy.notice_required`).", body = Problem),
+        (status = 409, description = "The notice changed (`privacy.notice_outdated`), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), or its key changed since the notice was published (`privacy.notice_required`). For an approved AI agent: the person withdrew or objected after the agent asked (`privacy.refused_since_asked`), or the approval cannot be used (`kernel.approval_invalid`).", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
 )]

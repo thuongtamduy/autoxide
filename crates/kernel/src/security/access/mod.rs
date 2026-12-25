@@ -70,7 +70,7 @@ pub(crate) use share::SelfShare;
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use share::{ShareKind, ShareRelation, ShareSubject, ShareTarget};
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
-pub(crate) use step_up::StepUp;
+pub(crate) use step_up::{CommandApproval, StepUp};
 pub use types::{
     AccessPath, ActorKind, Grant, OrgTarget, Permission, Realm, Risk, Scope, ScopedPermission,
 };
@@ -133,7 +133,7 @@ pub struct Principal {
     session: Option<Uuid>,
     /// An agent's command a person approved (approval layer): the approver confirmed it was them, so the command's
     /// own re-confirmation ([`Principal::require_fresh`]) does not refuse the agent's credential.
-    approved: bool,
+    approved: Option<CommandApproval>,
     /// The call came through the MCP endpoint ([`Principal::via_mcp`]); set by the kernel's MCP layer only.
     via_mcp: bool,
 }
@@ -219,7 +219,7 @@ impl Principal {
             restored: false,
             unconfirmed: false,
             session: None,
-            approved: false,
+            approved: None,
             via_mcp: false,
         }
     }

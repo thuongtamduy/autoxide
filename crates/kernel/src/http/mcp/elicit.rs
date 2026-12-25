@@ -93,7 +93,8 @@ impl McpServer {
         // Lời gọi đằng nào cũng bị từ chối (permission, step-up, gói, khách chỉ đọc, cần người duyệt): báo ngay,
         // không bắt người dùng điền form vô ích.
         if let Err(error) =
-            super::precheck(&self.entitlements, tool, &caller.tenant, &caller.principal).await
+            super::precheck(&self.entitlements, tool, &caller.tenant, &caller.principal, arguments)
+                .await
         {
             return Ok(Next::Refused(error));
         }

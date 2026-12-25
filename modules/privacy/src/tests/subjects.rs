@@ -348,10 +348,10 @@ async fn tool_mcp_chu_the() {
         assert_eq!(birth["data"]["requires"], "subject", "{birth}");
         let recorded = call(
             "record_subject_consent",
-            json!({"id": id, "purpose_id": purpose_id, "granted": true, "notice_version": 1, "channel": "sms"}),
+            json!({"id": id, "purpose_id": purpose_id, "granted": false, "notice_version": 1, "channel": "sms"}),
         )
         .await;
-        assert_eq!(recorded["data"]["effective"], true, "{recorded}");
+        assert_eq!(recorded["data"]["granted"], false, "{recorded}");
         let listed = call("list_subject_consents", json!({"id": id})).await;
         assert_eq!(listed["data"].as_array().unwrap().len(), 1, "{listed}");
         let history = call("list_subject_consent_history", json!({"id": id})).await;

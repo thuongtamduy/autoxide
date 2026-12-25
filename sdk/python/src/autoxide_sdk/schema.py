@@ -1152,11 +1152,28 @@ class ConnectionWebhook(TypedDict):
     url: NotRequired[str | None]
 
 
+class ConsentAgentResponse(TypedDict):
+    """The AI agent that recorded a consent or withdrawal, and who approved it. In what the person themselves reads, the ids
+    are `null` unless the agent, or the approval, is their own.
+    """
+
+    #: The approval request (`GET /api/v1/kernel/approvals/{id}`); `null` when it ran without one, as a withdrawal does.
+    approval_id: NotRequired[str | None]
+
+    #: The person who approved the consent.
+    approved_by: NotRequired[str | None]
+
+    #: The agent's API key or OAuth grant; `null` for a call through MCP with a person's own session.
+    credential_id: NotRequired[str | None]
+
+
 class ConsentRecordResponse(TypedDict):
     """One entry of the consent history. Entries are never removed, nor changed while the person's data is kept: once it is
     erased, `guardian_name` and `evidence` are cleared after the period of `consents` in `GET /api/v1/privacy/rules` (for a
     withdrawal, at once).
     """
+
+    agent: NotRequired[ConsentAgentResponse | None]
 
     #: Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail).
     channel: str

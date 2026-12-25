@@ -3,6 +3,7 @@
 //! HTTP request and calls these.
 
 use super::*;
+use crate::access::CommandApproval;
 
 /// The command an agent asked to run, as the gate read it.
 pub(super) struct Asked<'a> {
@@ -189,15 +190,15 @@ async fn pending_of(
 }
 
 /// Uses approval `id` for the command with hash `hash` of `user_id` through `credential`: once, within the
-/// deadline. The agent's reach kept when it asked (`requester`, empty for an older request) when it could be used
-/// (a conditional update: of two simultaneous sends only one gets through).
+/// deadline. The agent's reach kept when it asked (`requester`, empty for an older request) and who approved it, when it
+/// could be used (a conditional update: of two simultaneous sends only one gets through).
 pub(super) async fn consume(
     tenant: &TenantContext,
     id: Uuid,
     user_id: Uuid,
     credential: Option<Uuid>,
     hash: &str,
-) -> Result<Option<String>, Error> {
+) -> Result<Option<(String, CommandApproval)>, Error> {
     // Chỉ đúng credential đã xin (API key / grant OAuth): key agent khác của cùng người không dùng được bản đã duyệt.
     let same_credential = match credential {
         Some(id) => Expr::col(Alias::new("api_key_id")).eq(id),
@@ -218,15 +219,18 @@ pub(super) async fn consume(
         return Ok(None);
     }
     let select = SqlQuery::select()
-        .column(Alias::new("requester"))
+        .columns(["requester", "decided_by", "created_at"])
         .from(Alias::new(TABLE))
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
         .and_where(Expr::col(Alias::new("id")).eq(id))
         .to_owned();
     let row = tenant.database().write().query_one(&select).await?;
-    let requester = match row {
-        Some(row) => row.try_get::<Option<String>>("", "requester")?,
-        None => None,
+    let row = row.ok_or_else(|| Error::internal("an approval vanished while it was being used"))?;
+    let requester = row.try_get::<Option<String>>("", "requester")?.unwrap_or_default();
+    let approval = CommandApproval {
+        id,
+        approved_by: row.try_get("", "decided_by")?,
+        requested_at: row.try_get("", "created_at")?,
     };
-    Ok(Some(requester.unwrap_or_default()))
+    Ok(Some((requester, approval)))
 }

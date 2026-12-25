@@ -52,8 +52,9 @@ async fn tool_mcp_muc_dich_va_dong_y() {
         assert!(rules["data"][0]["effective_from"].is_string());
         assert!(rules["pagination"].is_object());
 
-        let set = call(&ada, "set_my_consent", json!({"purpose_id": id, "granted": true, "notice_version": 2})).await;
-        assert_eq!(set["data"]["granted"], true);
+        // MCP chỉ ghi lần rút (`agent_consent.rs`): đồng ý đi qua REST.
+        let set = call(&ada, "set_my_consent", json!({"purpose_id": id, "granted": false, "notice_version": 2})).await;
+        assert_eq!(set["data"]["granted"], false, "{set}");
         let mine = call(&ada, "list_my_consent_history", json!({})).await;
         assert_eq!(mine["data"].as_array().unwrap().len(), 1);
 
@@ -61,12 +62,12 @@ async fn tool_mcp_muc_dich_va_dong_y() {
         let recorded = call(
             &dpo,
             "record_user_consent",
-            json!({"user_id": bob_id, "purpose_id": id, "granted": true, "notice_version": 2, "channel": "paper", "evidence": "form-7"}),
+            json!({"user_id": bob_id, "purpose_id": id, "granted": false, "notice_version": 2, "channel": "paper", "evidence": "form-7"}),
         )
         .await;
         assert_eq!(recorded["data"]["channel"], "paper", "{recorded}");
         let states = call(&dpo, "list_user_consents", json!({"user_id": bob_id})).await;
-        assert_eq!(states["data"][0]["granted"], true);
+        assert_eq!(states["data"][0]["granted"], false);
         let history = call(&dpo, "list_user_consent_history", json!({"user_id": bob_id})).await;
         assert_eq!(history["data"][0]["evidence"], "form-7", "{history}");
         let ada_id = Uuid::from_u128(ADA).to_string();

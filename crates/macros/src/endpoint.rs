@@ -4,6 +4,8 @@
 //! - who may call, declared on every endpoint (a missing declaration is a compile error):
 //!   `permission = "notes.read"` (or a list), `signed_in` (any signed-in caller), `public` (no sign-in);
 //! - `approval = "agent"`: an AI agent's call waits for a person's approval (`x-approval`);
+//! - `approval_unless(granted = false)`, with `approval`: a body holding exactly these literal values runs at once
+//!   (`x-approval-unless`);
 //! - `operation_id` defaults to the function name;
 //! - `etag` inside a response adds the standard `ETag` header;
 //! - the standard 401 / 403 responses are added when the module does not write its own;
@@ -183,10 +185,11 @@ fn expand_responses(item: TokenStream, access: &Access) -> syn::Result<TokenStre
 }
 
 /// Phần mở rộng mà chỉ macro được sinh: tác giả viết thì sai lệch với kiểm quyền lúc chạy.
-const RESERVED_EXTENSIONS: [(&str, &str); 3] = [
+const RESERVED_EXTENSIONS: [(&str, &str); 4] = [
     ("x-permissions", "`permission = …` / `signed_in`"),
     ("x-public", "`public`"),
     ("x-approval", "`approval = \"agent\"`"),
+    ("x-approval-unless", "`approval_unless(field = value)`"),
 ];
 
 // `extensions(("x-a" = …), ("x-b" = …))` → từng mục `("x-a" = …)`; từ chối mục dành riêng cho macro.
@@ -250,6 +253,30 @@ fn approval_of(item: TokenStream) -> syn::Result<syn::LitStr> {
     Ok(value)
 }
 
+// `approval_unless(granted = false)`: thân có đúng các giá trị (literal) này thì không chờ duyệt (`x-approval-unless`).
+fn approval_unless_of(item: TokenStream) -> syn::Result<TokenStream> {
+    let expected =
+        "expected `approval_unless(field = literal, …)`, e.g. `approval_unless(granted = false)`";
+    let tokens: Vec<TokenTree> = item.clone().into_iter().collect();
+    let [_, TokenTree::Group(group)] = tokens.as_slice() else {
+        return Err(syn::Error::new_spanned(item, expected));
+    };
+    let mut values = Vec::new();
+    for entry in split_commas(group.stream()) {
+        let pair: syn::MetaNameValue =
+            syn::parse2(entry.clone()).map_err(|_| syn::Error::new_spanned(&entry, expected))?;
+        let (Some(field), syn::Expr::Lit(value)) = (pair.path.get_ident(), &pair.value) else {
+            return Err(syn::Error::new_spanned(entry, expected));
+        };
+        let field = field.to_string();
+        values.push(quote!(#field: #value));
+    }
+    if values.is_empty() {
+        return Err(syn::Error::new_spanned(item, expected));
+    }
+    Ok(quote!(("x-approval-unless" = json!({ #(#values),* }))))
+}
+
 // Kiểu `T` của tham số `ValidJson<T>` (hay `Option<ValidJson<T>>`) của handler, nếu có: tài liệu nêu trần số phần
 // tử mảng của `T` (`x-max-items`) khi khác mặc định. Nhận theo tên đoạn cuối của đường kiểu, như utoipa nhận `Json`.
 fn json_body_type(function: &ItemFn) -> Option<syn::Type> {
@@ -284,6 +311,7 @@ pub(crate) fn expand(args: TokenStream, function: ItemFn) -> syn::Result<TokenSt
     // cùng các mục nó sinh — nếu để hai nhóm, `x-permissions` (mà permission gate dựa vào) mất lặng lẽ.
     let mut extensions: Vec<TokenStream> = Vec::new();
     let mut approval = None;
+    let mut approval_unless = None;
     for item in split_commas(args) {
         let ident = leading_ident(&item);
         let mut set_access = |value: Access, item: &TokenStream| {
@@ -321,6 +349,15 @@ pub(crate) fn expand(args: TokenStream, function: ItemFn) -> syn::Result<TokenSt
             }
             Some("extensions") => extensions.extend(extension_entries(item)?),
             Some("approval") => approval = Some(approval_of(item)?),
+            Some("approval_unless") => {
+                if json_body_type(&function).is_none() {
+                    return Err(syn::Error::new_spanned(
+                        item,
+                        "`approval_unless` reads the JSON body: the handler must take `ValidJson<T>`",
+                    ));
+                }
+                approval_unless = Some((approval_unless_of(item.clone())?, item));
+            }
             _ => rest.push(item),
         }
     }
@@ -348,8 +385,18 @@ pub(crate) fn expand(args: TokenStream, function: ItemFn) -> syn::Result<TokenSt
         Access::SignedIn => vec![quote!(("x-permissions" = json!([])))],
         Access::Public => vec![quote!(("x-public" = json!(true)))],
     };
-    if let Some(approval) = approval {
-        generated.push(quote!(("x-approval" = json!(#approval))));
+    match (approval, approval_unless) {
+        (None, Some((_, item))) => {
+            return Err(syn::Error::new_spanned(
+                item,
+                "`approval_unless` narrows `approval = \"agent\"`: declare both",
+            ));
+        }
+        (Some(approval), unless) => {
+            generated.push(quote!(("x-approval" = json!(#approval))));
+            generated.extend(unless.map(|(unless, _)| unless));
+        }
+        (None, None) => {}
     }
     generated.extend(extensions);
     all.push(quote!(extensions(#(#generated),*)));

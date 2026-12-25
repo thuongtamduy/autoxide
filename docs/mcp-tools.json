@@ -45498,9 +45498,50 @@
       "name": "privacy.export_subject",
       "output_schema": {
         "$defs": {
+          "ConsentAgentResponse": {
+            "description": "The AI agent that recorded a consent or withdrawal, and who approved it. In what the person themselves reads, the ids\nare `null` unless the agent, or the approval, is their own.",
+            "properties": {
+              "approval_id": {
+                "description": "The approval request (`GET /api/v1/kernel/approvals/{id}`); `null` when it ran without one, as a withdrawal does.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "approved_by": {
+                "description": "The person who approved the consent.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "credential_id": {
+                "description": "The agent's API key or OAuth grant; `null` for a call through MCP with a person's own session.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          },
           "ConsentRecordResponse": {
             "description": "One entry of the consent history. Entries are never removed, nor changed while the person's data is kept: once it is\nerased, `guardian_name` and `evidence` are cleared after the period of `consents` in `GET /api/v1/privacy/rules` (for a\nwithdrawal, at once).",
             "properties": {
+              "agent": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ConsentAgentResponse",
+                    "description": "Set when an AI agent recorded it (`recorded_by` is then the owner of the agent's credential); `null` otherwise."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "channel": {
                 "description": "Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail).",
                 "type": "string"
@@ -48526,9 +48567,50 @@
       "name": "privacy.list_my_consent_history",
       "output_schema": {
         "$defs": {
+          "ConsentAgentResponse": {
+            "description": "The AI agent that recorded a consent or withdrawal, and who approved it. In what the person themselves reads, the ids\nare `null` unless the agent, or the approval, is their own.",
+            "properties": {
+              "approval_id": {
+                "description": "The approval request (`GET /api/v1/kernel/approvals/{id}`); `null` when it ran without one, as a withdrawal does.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "approved_by": {
+                "description": "The person who approved the consent.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "credential_id": {
+                "description": "The agent's API key or OAuth grant; `null` for a call through MCP with a person's own session.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          },
           "ConsentRecordResponse": {
             "description": "One entry of the consent history. Entries are never removed, nor changed while the person's data is kept: once it is\nerased, `guardian_name` and `evidence` are cleared after the period of `consents` in `GET /api/v1/privacy/rules` (for a\nwithdrawal, at once).",
             "properties": {
+              "agent": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ConsentAgentResponse",
+                    "description": "Set when an AI agent recorded it (`recorded_by` is then the owner of the agent's credential); `null` otherwise."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "channel": {
                 "description": "Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail).",
                 "type": "string"
@@ -50557,9 +50639,50 @@
       "name": "privacy.list_subject_consent_history",
       "output_schema": {
         "$defs": {
+          "ConsentAgentResponse": {
+            "description": "The AI agent that recorded a consent or withdrawal, and who approved it. In what the person themselves reads, the ids\nare `null` unless the agent, or the approval, is their own.",
+            "properties": {
+              "approval_id": {
+                "description": "The approval request (`GET /api/v1/kernel/approvals/{id}`); `null` when it ran without one, as a withdrawal does.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "approved_by": {
+                "description": "The person who approved the consent.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "credential_id": {
+                "description": "The agent's API key or OAuth grant; `null` for a call through MCP with a person's own session.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          },
           "ConsentRecordResponse": {
             "description": "One entry of the consent history. Entries are never removed, nor changed while the person's data is kept: once it is\nerased, `guardian_name` and `evidence` are cleared after the period of `consents` in `GET /api/v1/privacy/rules` (for a\nwithdrawal, at once).",
             "properties": {
+              "agent": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ConsentAgentResponse",
+                    "description": "Set when an AI agent recorded it (`recorded_by` is then the owner of the agent's credential); `null` otherwise."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "channel": {
                 "description": "Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail).",
                 "type": "string"
@@ -50957,9 +51080,50 @@
       "name": "privacy.list_user_consent_history",
       "output_schema": {
         "$defs": {
+          "ConsentAgentResponse": {
+            "description": "The AI agent that recorded a consent or withdrawal, and who approved it. In what the person themselves reads, the ids\nare `null` unless the agent, or the approval, is their own.",
+            "properties": {
+              "approval_id": {
+                "description": "The approval request (`GET /api/v1/kernel/approvals/{id}`); `null` when it ran without one, as a withdrawal does.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "approved_by": {
+                "description": "The person who approved the consent.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "credential_id": {
+                "description": "The agent's API key or OAuth grant; `null` for a call through MCP with a person's own session.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          },
           "ConsentRecordResponse": {
             "description": "One entry of the consent history. Entries are never removed, nor changed while the person's data is kept: once it is\nerased, `guardian_name` and `evidence` are cleared after the period of `consents` in `GET /api/v1/privacy/rules` (for a\nwithdrawal, at once).",
             "properties": {
+              "agent": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ConsentAgentResponse",
+                    "description": "Set when an AI agent recorded it (`recorded_by` is then the owner of the agent's credential); `null` otherwise."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "channel": {
                 "description": "Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail).",
                 "type": "string"
@@ -52543,16 +52707,19 @@
     },
     {
       "annotations": {
+        "approval_unless": {
+          "granted": false
+        },
         "destructive": false,
         "idempotent": false,
         "open_world": false,
         "read_only": false,
-        "requires_approval_for_agent": false,
+        "requires_approval_for_agent": true,
         "returns_secret": false
       },
       "background": null,
       "deprecation": null,
-      "description": "Record a consent or withdrawal of a data subject given on paper, by phone, sms or email; with `guardian`, a parent or guardian answers for a child. A withdrawal ends both answers.",
+      "description": "Record a withdrawal or refusal (`granted: false`) of a data subject given on paper, by phone, sms or email; it ends both the person's and the guardian's consent. A consent (`granted: true`) is not recorded through MCP: send it to `PUT /api/v1/privacy/subjects/{id}/consents/{purpose_id}`, where an AI agent's call waits for a person's approval.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A consent or withdrawal of a data subject, or of a child's parent or guardian.",
@@ -52698,16 +52865,19 @@
     },
     {
       "annotations": {
+        "approval_unless": {
+          "granted": false
+        },
         "destructive": false,
         "idempotent": false,
         "open_world": false,
         "read_only": false,
-        "requires_approval_for_agent": false,
+        "requires_approval_for_agent": true,
         "returns_secret": false
       },
       "background": null,
       "deprecation": null,
-      "description": "Record a consent or withdrawal a person gave on another channel (paper, call, sms, email); `channel` is required, `evidence` recommended.",
+      "description": "Record a withdrawal or refusal (`granted: false`) a person gave on another channel (paper, call, sms, email); `channel` is required, `evidence` recommended. A consent (`granted: true`) is not recorded through MCP: send it to `PUT /api/v1/privacy/users/{user_id}/consents/{purpose_id}`, where an AI agent's call waits for a person's approval.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A consent or withdrawal a person gave on another channel.",
@@ -53241,16 +53411,19 @@
     },
     {
       "annotations": {
+        "approval_unless": {
+          "granted": false
+        },
         "destructive": false,
         "idempotent": false,
         "open_world": false,
         "read_only": false,
-        "requires_approval_for_agent": false,
+        "requires_approval_for_agent": true,
         "returns_secret": false
       },
       "background": null,
       "deprecation": null,
-      "description": "Give or withdraw your consent to a purpose. Consent must name the notice version in use.",
+      "description": "Withdraw your consent to a purpose, or refuse it (`granted: false`). Consent (`granted: true`) is not recorded through MCP: send it to `PUT /api/v1/privacy/me/consents/{purpose_id}`, where an AI agent's call waits for its owner's approval.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Your answer to one purpose.",

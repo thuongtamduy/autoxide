@@ -11,7 +11,7 @@
 
 use std::collections::HashMap;
 
-use autoxide_kernel::access::Principal;
+use autoxide_kernel::access::{ActorKind, Principal};
 use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change};
@@ -95,12 +95,24 @@ pub(crate) enum Recorder<'a> {
     Public,
 }
 
-impl Recorder<'_> {
+impl<'a> Recorder<'a> {
     fn actor(self) -> Actor {
         match self {
             Recorder::Principal(principal) => Actor::from(principal),
             Recorder::Module => Actor::system(),
             Recorder::Public => Actor::public(),
+        }
+    }
+
+    /// AI agent đang ghi: client gọi qua MCP (dù bằng credential của người) hay credential loại agent.
+    pub(crate) fn agent(self) -> Option<&'a Principal> {
+        match self {
+            Recorder::Principal(principal)
+                if principal.via_mcp() || principal.actor_kind() == ActorKind::Agent =>
+            {
+                Some(principal)
+            }
+            _ => None,
         }
     }
 
@@ -251,7 +263,11 @@ impl PrivacyService {
     /// `subject_id` là chủ thể đã đăng ký, hay một tài khoản còn đó. Tài khoản đã xoá thì 404: ghi thêm cho ID ấy là lưu tên
     /// và giấy tờ không có hạn (`consent_proof.rs` đã chạy xong lúc xoá). App không có module tài khoản thì không hỏi được.
     /// Chỉ hỏi cho nhân sự: module khác hay ghi đồng ý ngay sau khi tạo tài khoản, bản sao đọc trễ sẽ báo nhầm.
-    async fn require_someone(&self, tenant: &TenantContext, subject_id: Uuid) -> Result<(), Error> {
+    pub(crate) async fn require_someone(
+        &self,
+        tenant: &TenantContext,
+        subject_id: Uuid,
+    ) -> Result<(), Error> {
         const ACCOUNT: &str = "auth.user";
         if !self.resources.knows(ACCOUNT) {
             return Ok(());
@@ -308,6 +324,18 @@ impl PrivacyService {
         subject_id: Uuid,
         input: ConsentInput,
     ) -> Result<CurrentConsent, Error> {
+        let agent = by.agent();
+        let approval = agent.and_then(Principal::approval).cloned();
+        // Chốt chung cho mọi đường (REST, MCP, GraphQL): agent không tự ghi "đồng ý" cho ai, kể cả cho chủ của nó — sự đồng
+        // ý phải là ý chí của chính người đó (Luật 91/2025/QH15 Điều 9 khoản 2), nên một người phải duyệt. RÚT thì không bao giờ chờ.
+        if input.granted && agent.is_some() && approval.is_none() {
+            return Err(approval_required());
+        }
+        if input.granted && approval.is_some() {
+            // Xếp hàng với yêu cầu rút / hạn chế / phản đối đang ghi (`insert_request`): yêu cầu nào commit trước thì
+            // `refused_since` thấy, yêu cầu ghi sau thì mới hơn lần đồng ý này.
+            transaction.lock_key(&answer_key(subject_id)).await?;
+        }
         let purpose = transaction
             .find::<Purpose>()
             .filter(Purpose::ID.eq(input.purpose_id))
@@ -352,6 +380,7 @@ impl PrivacyService {
             guardian_granted: guardian_grant,
             guardian_notice_version: guardian_grant.then_some(purpose.version),
             guardian_updated_at: (!own_grant).then_some(at),
+            refused_at: (!input.granted).then_some(at),
         };
         // Cột cập nhật khi dòng đã có: đồng ý của một bên chỉ đổi cột của bên đó; rút đồng ý đổi cả hai.
         let target = [
@@ -388,6 +417,7 @@ impl PrivacyService {
                     guardian_granted,
                     guardian_version,
                     guardian_at,
+                    ConsentState::REFUSED_AT.updated(),
                 ],
             )
         };
@@ -414,6 +444,10 @@ impl PrivacyService {
             guardian_relation,
             guardian_name,
             proof_until: None,
+            by_agent: agent.is_some(),
+            agent_credential_id: agent.and_then(Principal::credential_id),
+            approval_id: approval.as_ref().map(|approval| approval.id),
+            approved_by: approval.as_ref().map(|approval| approval.approved_by),
         };
         transaction.insert(record.clone()).exec().await?;
         let kind = subject.as_ref().map_or(crate::subjects::USER, |subject| subject.kind.as_str());
@@ -429,6 +463,17 @@ impl PrivacyService {
             .one()
             .await?
             .ok_or_else(|| Error::internal("privacy: consent state missing after upsert"))?;
+        // Người đó nói không trong lúc yêu cầu của agent chờ duyệt: người duyệt có thể chưa biết. Xét SAU upsert (dòng trạng thái
+        // đã khoá, lần rút chen ngang đã commit thì thấy ở đây; đồng ý không đụng `refused_at`). Lỗi: transaction của người
+        // gọi bỏ mọi thứ vừa ghi.
+        if input.granted
+            && let Some(since) = approval.as_ref().map(|approval| approval.requested_at)
+            && (state.refused_at.is_some_and(|at| at >= since)
+                || crate::restrictions::stops_since(transaction, subject_id, purpose.id, since)
+                    .await?)
+        {
+            return Err(refused_since_asked(&purpose));
+        }
         // `purpose` khoá chia sẻ tới cuối transaction: không lệnh nào đổi nó giữa chừng, nên câu trả lời đúng lúc commit.
         Ok(CurrentConsent::of(state, &purpose, requires))
     }
@@ -520,6 +565,31 @@ impl PrivacyService {
             .page(Consent::ID, page)
             .await
     }
+}
+
+/// Agent (hay lời gọi qua MCP) ghi "đồng ý" mà chưa có người duyệt.
+fn approval_required() -> Error {
+    Error::forbidden(
+        "privacy.consent_approval_required",
+        "An AI agent, or any call through MCP, does not record a consent on its own: send it to the REST endpoint, \
+         where an agent's call waits for a person's approval (202). A withdrawal needs no approval.",
+    )
+}
+
+/// Người đó đã nói không sau lúc agent xin (hay còn một yêu cầu rút đang mở): người duyệt có thể chưa biết, ý chí mới hơn
+/// của chính họ thắng.
+fn refused_since_asked(purpose: &Purpose) -> Error {
+    Error::conflict(
+        "privacy.refused_since_asked",
+        "The person withdrew consent to `{key}`, or asked to stop the processing, after this was asked or in a request \
+         that is still open. Nothing was recorded; ask the person again before asking for a new approval.",
+    )
+    .with_param("key", &purpose.key)
+}
+
+/// Khoá theo tên cho các câu trả lời của `subject_id` mà không có dòng nào để khoá (người dùng thường).
+pub(crate) fn answer_key(subject_id: Uuid) -> String {
+    format!("privacy.answers:{subject_id}")
 }
 
 /// Kiểm phần chung của lần ghi thay (nhân sự, module): bằng chứng, người đồng ý thay.
@@ -645,6 +715,7 @@ pub(crate) async fn export(tenant: &TenantContext, user_id: Uuid) -> Result<Valu
                 "channel": record.channel,
                 "evidence": own_evidence(record),
                 "left_out": left_out(record),
+                "recorded_by_ai_agent": record.by_agent,
                 "recorded_at": record.recorded_at,
             })
         })
