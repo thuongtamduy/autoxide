@@ -21,7 +21,7 @@ pub(crate) async fn call_tool(
     arguments: Value,
     budget: Option<crate::tenancy::SignedInTenant>,
 ) -> Result<Value, Error> {
-    precheck(entitlements, tool, &tenant, &principal).await?;
+    precheck(entitlements, tool, &tenant, &principal, &arguments).await?;
     let module = tool.name().split('.').next().unwrap_or_default();
     charge_quota(entitlements, module, budget)?;
     // Span của tool mang khách; tên tool là tập cố định do code khai.
@@ -60,10 +60,11 @@ pub(crate) async fn precheck(
     tool: &Tool,
     tenant: &TenantContext,
     principal: &Principal,
+    arguments: &Value,
 ) -> Result<(), Error> {
     // Như REST: permission nhạy cảm cần xác nhận lại gần đây (step-up), không chỉ "có permission".
     tool.authorize(principal)?;
-    tool.check_approval(principal)?;
+    tool.check_approval(principal, arguments)?;
     let module = tool.name().split('.').next().unwrap_or_default();
     // Thứ tự như REST: khách chỉ đọc (trạng thái khách — REST từ chối ngay lúc lấy khách của request), module
     // ngoài gói, chỉ đọc do thuê bao; hết lượng request (`call_tool`) kiểm sau cùng.

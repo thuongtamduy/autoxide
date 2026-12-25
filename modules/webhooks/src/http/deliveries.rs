@@ -16,7 +16,9 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::permissions::WEBHOOKS_MANAGE;
-use crate::service::{Attempt, Delivery, DeliveryFilter, Recovered, WebhookService};
+use crate::service::{
+    Attempt, Delivery, DeliveryFilter, Recovered, ShownDelivery, WebhookService, Withheld,
+};
 
 pub(super) fn routes(service: Arc<WebhookService>) -> Routes {
     routes![
@@ -82,28 +84,59 @@ impl From<Delivery> for DeliveryResponse {
 pub(crate) struct DeliveryDetailResponse {
     #[serde(flatten)]
     delivery: DeliveryResponse,
-    /// The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` once removed,
-    /// `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for good or was
-    /// skipped.
+    /// The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` when `withheld`, and
+    /// once removed, `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for
+    /// good or was skipped.
     #[schema(value_type = Option<Object>)]
     payload: serde_json::Value,
     /// The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it
-    /// answered nothing, could not be reached, or once removed with `payload`.
+    /// answered nothing, could not be reached, when `withheld` (it may repeat the payload), or once removed with
+    /// `payload`.
     #[schema(example = "{\"error\":\"unknown customer\"}")]
     response_body: Option<String>,
+    /// Why you do not see `payload` and `response_body`; `null` when nothing is kept from you. The delivery itself was
+    /// sent whole.
+    withheld: Option<WithheldResponse>,
 }
 
-impl From<Delivery> for DeliveryDetailResponse {
-    fn from(row: Delivery) -> Self {
+/// Why the payload of a delivery is kept from the caller.
+#[derive(Debug, Serialize, Deserialize, Schema)]
+pub(crate) struct WithheldResponse {
+    /// `personal_data`: the payload carries personal data and you lack `permission`; `event_not_declared`: no running
+    /// module declares the event (its module is turned off), so nobody sees the payload.
+    #[schema(example = "personal_data")]
+    reason: String,
+    /// The permission that shows it, held at the event's unit (`personal_permission` in
+    /// `GET /api/v1/kernel/modules`); `null` for `event_not_declared`.
+    #[schema(example = "auth.read_personal")]
+    permission: Option<String>,
+}
+
+impl From<Withheld> for WithheldResponse {
+    fn from(withheld: Withheld) -> Self {
+        let (reason, permission) = match withheld {
+            Withheld::PersonalData(permission) => {
+                ("personal_data", Some(permission.name().to_owned()))
+            }
+            Withheld::EventNotDeclared => ("event_not_declared", None),
+        };
+        WithheldResponse { reason: reason.to_owned(), permission }
+    }
+}
+
+impl From<ShownDelivery> for DeliveryDetailResponse {
+    fn from(shown: ShownDelivery) -> Self {
+        let ShownDelivery { row, withheld } = shown;
         // Thân đã lưu luôn là JSON do máy chủ dựng; dòng hỏng (không xảy ra) thì trả chuỗi thô để vẫn xem được.
-        // Thân rỗng: đã bị xoá theo hạn giữ.
+        // Thân rỗng: đã bị xoá theo hạn giữ, hay bị che với người đọc (`withheld`).
         let payload = if row.body.is_empty() {
             serde_json::Value::Null
         } else {
             serde_json::from_str(&row.body).unwrap_or(serde_json::Value::String(row.body.clone()))
         };
         let response_body = row.response_body.clone();
-        DeliveryDetailResponse { delivery: row.into(), payload, response_body }
+        let withheld = withheld.map(WithheldResponse::from);
+        DeliveryDetailResponse { delivery: row.into(), payload, response_body, withheld }
     }
 }
 
@@ -289,7 +322,9 @@ async fn redeliver(
 
 /// Get one delivery, with the body sent and the start of the endpoint's answer.
 ///
-/// Requires `webhooks.manage`; only deliveries to endpoints you manage. Kept for 30 days.
+/// Requires `webhooks.manage`; only deliveries to endpoints you manage. Kept for 30 days. When the event carries
+/// personal data, `payload` and `response_body` also need its `personal_permission` (`GET /api/v1/kernel/modules`) at
+/// the event's unit: without it both are `null` and `withheld` says why; the rest stays.
 #[endpoint(
     get,
     path = "/deliveries/{id}",
@@ -298,7 +333,7 @@ async fn redeliver(
     params(("id" = Uuid, Path, description = "Id of the delivery.")),
     responses(
         (status = 200, description = "The delivery.", body = Data<DeliveryDetailResponse>),
-        (status = 401, description = "Not signed in.", body = Problem),
+        (status = 401, description = "Not signed in; or the payload carries personal data you may see only after a recent sign-in: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
         (status = 403, description = "Missing permission `webhooks.manage`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No delivery to an endpoint you manage has this id; code `webhooks.delivery_not_found`.", body = Problem),
     )

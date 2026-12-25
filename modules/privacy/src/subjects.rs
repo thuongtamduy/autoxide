@@ -512,6 +512,7 @@ impl PrivacyService {
             .all()
             .await?;
         let at = Timestamp::now();
+        let agent = crate::consent::Recorder::Principal(principal).agent();
         for state in states {
             transaction
                 .update::<ConsentState>()
@@ -519,6 +520,7 @@ impl PrivacyService {
                 .set(ConsentState::GUARDIAN_GRANTED, false)
                 .set(ConsentState::CHANNEL, crate::takeover::VOIDED_CHANNEL.to_owned())
                 .set(ConsentState::UPDATED_AT, at)
+                .set(ConsentState::REFUSED_AT, Some(at))
                 .filter(ConsentState::ID.eq(state.id))
                 .exec()
                 .await?;
@@ -537,6 +539,10 @@ impl PrivacyService {
                 guardian_relation: None,
                 guardian_name: None,
                 proof_until: None,
+                by_agent: agent.is_some(),
+                agent_credential_id: agent.and_then(Principal::credential_id),
+                approval_id: None,
+                approved_by: None,
             };
             transaction.insert(record.clone()).exec().await?;
             let key = purposes

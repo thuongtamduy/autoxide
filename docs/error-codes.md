@@ -630,6 +630,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="privacy.breach_not_found"></a>`privacy.breach_not_found` | [404](#status-404) | There is no breach record `{id}`. |
 | <a id="privacy.breach_notification_overdue"></a>`privacy.breach_notification_overdue` | [409](#status-409) | The subjects of breach `{id}` were due to be notified already; record that notification first. |
 | <a id="privacy.breach_notification_pending"></a>`privacy.breach_notification_pending` | [409](#status-409) | Breach `{id}` cannot be closed before the authority (and the subjects, when required) are notified, and after a public notice, before each subject is notified too. |
+| <a id="privacy.consent_approval_required"></a>`privacy.consent_approval_required` | [403](#status-403) | An AI agent, or any call through MCP, does not record a consent on its own: send it to the REST endpoint, where an agent's call waits for a person's approval (202). A withdrawal needs no approval. |
 | <a id="privacy.consent_not_basis"></a>`privacy.consent_not_basis` | [409](#status-409) | The purpose `{key}` rests on `{basis}`, not on consent: do not ask for consent to it. |
 | <a id="privacy.contact_token_expired"></a>`privacy.contact_token_expired` | [400](#status-400) | This confirmation link has expired; the address is being removed from the request. Contact the sender to be told how the request stands. |
 | <a id="privacy.controller_not_set"></a>`privacy.controller_not_set` | [404](#status-404) | The tenant has not set its legal-entity profile yet (`PUT /privacy/controller`). |
@@ -654,6 +655,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="privacy.purpose_inactive"></a>`privacy.purpose_inactive` | [409](#status-409) | The purpose `{key}` is turned off and takes no new consent. |
 | <a id="privacy.purpose_key_taken"></a>`privacy.purpose_key_taken` | [409](#status-409) | A purpose with key `{key}` already exists. Choose another key. |
 | <a id="privacy.purpose_not_found"></a>`privacy.purpose_not_found` | [404](#status-404) | There is no purpose `{id}`. |
+| <a id="privacy.refused_since_asked"></a>`privacy.refused_since_asked` | [409](#status-409) | The person withdrew consent to `{key}`, or asked to stop the processing, after this was asked or in a request that is still open. Nothing was recorded; ask the person again before asking for a new approval. |
 | <a id="privacy.request_already_extended"></a>`privacy.request_already_extended` | [409](#status-409) | Request `{id}` was already extended once; the law allows one extension. |
 | <a id="privacy.request_closed"></a>`privacy.request_closed` | [409](#status-409) | Request `{id}` is closed and cannot change. |
 | <a id="privacy.request_contact_missing"></a>`privacy.request_contact_missing` | [409](#status-409) | Request `{id}` has no email address waiting for confirmation: none was left with it, it was removed, or its time to confirm ran out. Record the request again with the address to send the news there. |

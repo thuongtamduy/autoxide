@@ -1,6 +1,6 @@
 //! Lần gửi: xem (danh sách, chi tiết), gửi lại một lần gửi, gửi lại hàng loạt lần hỏng của một endpoint, gửi thử.
 
-use autoxide_kernel::access::Principal;
+use autoxide_kernel::access::{Permission, Principal};
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Delivered};
@@ -8,6 +8,7 @@ use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::throttle::{Outcome, Throttle};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::event::PayloadReaders;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -130,6 +131,22 @@ impl DeliveryFilter {
     }
 }
 
+/// Vì sao thân của một lần gửi bị che với người đọc.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Withheld {
+    /// Event mang dữ liệu cá nhân, người đọc thiếu permission này ở nút của event.
+    PersonalData(Permission),
+    /// Không module nào đang chạy khai event này.
+    EventNotDeclared,
+}
+
+/// Lần gửi như người đọc được thấy: bị che thì `row` không còn thân và thân phản hồi.
+#[derive(Debug, Clone)]
+pub(crate) struct ShownDelivery {
+    pub row: Delivery,
+    pub withheld: Option<Withheld>,
+}
+
 /// Kết quả của `recover`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Recovered {
@@ -228,14 +245,14 @@ impl WebhookService {
         select.page(DeliveryRow::ID, page).await
     }
 
-    /// Lần gửi `id` (kèm thân đã gửi và phần đầu thân phản hồi); lần gửi tới endpoint ngoài phạm vi thì 404 như không
-    /// có.
+    /// Lần gửi `id` (kèm thân đã gửi và phần đầu thân phản hồi, che theo quyền dữ liệu cá nhân của người gọi: `shown`);
+    /// lần gửi tới endpoint ngoài phạm vi thì 404 như không có.
     pub(crate) async fn delivery(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
-    ) -> Result<Delivery, Error> {
+    ) -> Result<ShownDelivery, Error> {
         principal.may_attempt(&WEBHOOKS_MANAGE)?;
         let read = tenant.db().read();
         let row = read
@@ -251,7 +268,40 @@ impl WebhookService {
             .await?
             .ok_or_else(|| delivery_not_found(id))?;
         visible(&read, tenant, principal, endpoint.org_id, || delivery_not_found(id)).await?;
-        Ok(row)
+        self.shown(tenant, principal, &read, row).await
+    }
+
+    /// Lần gửi `row` cho người đọc `principal`, che như nhật ký kiểm toán (`EventCatalog::payload_readers`): event khai payload
+    /// mang dữ liệu cá nhân mà người đọc không có quyền đọc không che TẠI NÚT của event, hay không module nào còn khai event →
+    /// bỏ thân đã gửi và thân phản hồi (bên nhận có thể chép lại thân). Mọi thứ khác còn nguyên. Có quyền mà phiên cần xác
+    /// nhận lại: lỗi `step_up_required`.
+    async fn shown<D: autoxide_kernel::db::Executor>(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        read: &D,
+        row: DeliveryRow,
+    ) -> Result<ShownDelivery, Error> {
+        // Lần gửi thử không mang dữ liệu; lần gửi đã dọn thân không còn gì để che.
+        let empty = row.body.is_empty() && row.response_body.is_none();
+        if row.event_name == TEST_EVENT || empty {
+            return Ok(ShownDelivery { row, withheld: None });
+        }
+        let withheld = match self.catalog.payload_readers(&row.event_name) {
+            PayloadReaders::All => None,
+            PayloadReaders::Holding(permission) => {
+                // Event không nêu nút: nút gốc, như dòng audit của nó.
+                let target = scope::target(tenant, row.event_org_id);
+                let sees = principal.sees_personal_at(read, &permission, target).await?;
+                (!sees).then_some(Withheld::PersonalData(permission))
+            }
+            _ => Some(Withheld::EventNotDeclared),
+        };
+        let row = match withheld {
+            Some(_) => DeliveryRow { body: String::new(), response_body: None, ..row },
+            None => row,
+        };
+        Ok(ShownDelivery { row, withheld })
     }
 
     /// Gửi lại lần gửi `id` (đã xong hay đã hỏng hẳn): mở lại thành `pending` và xếp job gửi,

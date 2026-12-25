@@ -344,8 +344,10 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
         .read_only(),
         Tool::new(
             "record_user_consent",
-            "Record a consent or withdrawal a person gave on another channel (paper, call, sms, email); `channel` is \
-             required, `evidence` recommended.",
+            "Record a withdrawal or refusal (`granted: false`) a person gave on another channel (paper, call, sms, \
+             email); `channel` is required, `evidence` recommended. A consent (`granted: true`) is not recorded \
+             through MCP: send it to `PUT /api/v1/privacy/users/{user_id}/consents/{purpose_id}`, where an AI \
+             agent's call waits for a person's approval.",
             move |tenant: TenantContext, principal: Principal, input: RecordUserConsentInput| {
                 let service = record.clone();
                 async move {
@@ -363,6 +365,7 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                 }
             },
         )
+        .requires_approval_for_agent_unless("granted", false)
         .requires(CONSENTS_RECORD),
     ]
 }

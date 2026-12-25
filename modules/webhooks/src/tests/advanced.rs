@@ -197,9 +197,9 @@ async fn chi_tiet_lan_gui_kem_than_phan_hoi_cat_ngan() {
         send_one(&setup, &receiver, 1).await.unwrap();
         let row = deliveries(&setup.database).await.pop().unwrap();
         let detail = setup.service.delivery(&setup.tenant, &admin(), row.id).await.unwrap();
-        assert_eq!(detail.response_status, Some(422));
-        assert_eq!(detail.response_body.as_deref(), Some(r#"{"error":"unknown customer"}"#));
-        let payload: Value = serde_json::from_str(&detail.body).unwrap();
+        assert_eq!(detail.row.response_status, Some(422));
+        assert_eq!(detail.row.response_body.as_deref(), Some(r#"{"error":"unknown customer"}"#));
+        let payload: Value = serde_json::from_str(&detail.row.body).unwrap();
         assert_eq!(payload["type"], DEMO_EVENT);
 
         // Thân rất lớn: chỉ giữ phần đầu. Thân rỗng: không có.

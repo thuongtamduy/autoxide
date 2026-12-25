@@ -45894,9 +45894,50 @@
       "name": "privacy.export_subject",
       "output_schema": {
         "$defs": {
+          "ConsentAgentResponse": {
+            "description": "The AI agent that recorded a consent or withdrawal, and who approved it. In what the person themselves reads, the ids\nare `null` unless the agent, or the approval, is their own.",
+            "properties": {
+              "approval_id": {
+                "description": "The approval request (`GET /api/v1/kernel/approvals/{id}`); `null` when it ran without one, as a withdrawal does.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "approved_by": {
+                "description": "The person who approved the consent.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "credential_id": {
+                "description": "The agent's API key or OAuth grant; `null` for a call through MCP with a person's own session.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          },
           "ConsentRecordResponse": {
             "description": "One entry of the consent history. Entries are never removed, nor changed while the person's data is kept: once it is\nerased, `guardian_name` and `evidence` are cleared after the period of `consents` in `GET /api/v1/privacy/rules` (for a\nwithdrawal, at once).",
             "properties": {
+              "agent": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ConsentAgentResponse",
+                    "description": "Set when an AI agent recorded it (`recorded_by` is then the owner of the agent's credential); `null` otherwise."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "channel": {
                 "description": "Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail).",
                 "type": "string"
@@ -48922,9 +48963,50 @@
       "name": "privacy.list_my_consent_history",
       "output_schema": {
         "$defs": {
+          "ConsentAgentResponse": {
+            "description": "The AI agent that recorded a consent or withdrawal, and who approved it. In what the person themselves reads, the ids\nare `null` unless the agent, or the approval, is their own.",
+            "properties": {
+              "approval_id": {
+                "description": "The approval request (`GET /api/v1/kernel/approvals/{id}`); `null` when it ran without one, as a withdrawal does.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "approved_by": {
+                "description": "The person who approved the consent.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "credential_id": {
+                "description": "The agent's API key or OAuth grant; `null` for a call through MCP with a person's own session.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          },
           "ConsentRecordResponse": {
             "description": "One entry of the consent history. Entries are never removed, nor changed while the person's data is kept: once it is\nerased, `guardian_name` and `evidence` are cleared after the period of `consents` in `GET /api/v1/privacy/rules` (for a\nwithdrawal, at once).",
             "properties": {
+              "agent": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ConsentAgentResponse",
+                    "description": "Set when an AI agent recorded it (`recorded_by` is then the owner of the agent's credential); `null` otherwise."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "channel": {
                 "description": "Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail).",
                 "type": "string"
@@ -50953,9 +51035,50 @@
       "name": "privacy.list_subject_consent_history",
       "output_schema": {
         "$defs": {
+          "ConsentAgentResponse": {
+            "description": "The AI agent that recorded a consent or withdrawal, and who approved it. In what the person themselves reads, the ids\nare `null` unless the agent, or the approval, is their own.",
+            "properties": {
+              "approval_id": {
+                "description": "The approval request (`GET /api/v1/kernel/approvals/{id}`); `null` when it ran without one, as a withdrawal does.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "approved_by": {
+                "description": "The person who approved the consent.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "credential_id": {
+                "description": "The agent's API key or OAuth grant; `null` for a call through MCP with a person's own session.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          },
           "ConsentRecordResponse": {
             "description": "One entry of the consent history. Entries are never removed, nor changed while the person's data is kept: once it is\nerased, `guardian_name` and `evidence` are cleared after the period of `consents` in `GET /api/v1/privacy/rules` (for a\nwithdrawal, at once).",
             "properties": {
+              "agent": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ConsentAgentResponse",
+                    "description": "Set when an AI agent recorded it (`recorded_by` is then the owner of the agent's credential); `null` otherwise."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "channel": {
                 "description": "Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail).",
                 "type": "string"
@@ -51353,9 +51476,50 @@
       "name": "privacy.list_user_consent_history",
       "output_schema": {
         "$defs": {
+          "ConsentAgentResponse": {
+            "description": "The AI agent that recorded a consent or withdrawal, and who approved it. In what the person themselves reads, the ids\nare `null` unless the agent, or the approval, is their own.",
+            "properties": {
+              "approval_id": {
+                "description": "The approval request (`GET /api/v1/kernel/approvals/{id}`); `null` when it ran without one, as a withdrawal does.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "approved_by": {
+                "description": "The person who approved the consent.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "credential_id": {
+                "description": "The agent's API key or OAuth grant; `null` for a call through MCP with a person's own session.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          },
           "ConsentRecordResponse": {
             "description": "One entry of the consent history. Entries are never removed, nor changed while the person's data is kept: once it is\nerased, `guardian_name` and `evidence` are cleared after the period of `consents` in `GET /api/v1/privacy/rules` (for a\nwithdrawal, at once).",
             "properties": {
+              "agent": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ConsentAgentResponse",
+                    "description": "Set when an AI agent recorded it (`recorded_by` is then the owner of the agent's credential); `null` otherwise."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "channel": {
                 "description": "Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail).",
                 "type": "string"
@@ -52939,16 +53103,19 @@
     },
     {
       "annotations": {
+        "approval_unless": {
+          "granted": false
+        },
         "destructive": false,
         "idempotent": false,
         "open_world": false,
         "read_only": false,
-        "requires_approval_for_agent": false,
+        "requires_approval_for_agent": true,
         "returns_secret": false
       },
       "background": null,
       "deprecation": null,
-      "description": "Record a consent or withdrawal of a data subject given on paper, by phone, sms or email; with `guardian`, a parent or guardian answers for a child. A withdrawal ends both answers.",
+      "description": "Record a withdrawal or refusal (`granted: false`) of a data subject given on paper, by phone, sms or email; it ends both the person's and the guardian's consent. A consent (`granted: true`) is not recorded through MCP: send it to `PUT /api/v1/privacy/subjects/{id}/consents/{purpose_id}`, where an AI agent's call waits for a person's approval.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A consent or withdrawal of a data subject, or of a child's parent or guardian.",
@@ -53094,16 +53261,19 @@
     },
     {
       "annotations": {
+        "approval_unless": {
+          "granted": false
+        },
         "destructive": false,
         "idempotent": false,
         "open_world": false,
         "read_only": false,
-        "requires_approval_for_agent": false,
+        "requires_approval_for_agent": true,
         "returns_secret": false
       },
       "background": null,
       "deprecation": null,
-      "description": "Record a consent or withdrawal a person gave on another channel (paper, call, sms, email); `channel` is required, `evidence` recommended.",
+      "description": "Record a withdrawal or refusal (`granted: false`) a person gave on another channel (paper, call, sms, email); `channel` is required, `evidence` recommended. A consent (`granted: true`) is not recorded through MCP: send it to `PUT /api/v1/privacy/users/{user_id}/consents/{purpose_id}`, where an AI agent's call waits for a person's approval.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A consent or withdrawal a person gave on another channel.",
@@ -53637,16 +53807,19 @@
     },
     {
       "annotations": {
+        "approval_unless": {
+          "granted": false
+        },
         "destructive": false,
         "idempotent": false,
         "open_world": false,
         "read_only": false,
-        "requires_approval_for_agent": false,
+        "requires_approval_for_agent": true,
         "returns_secret": false
       },
       "background": null,
       "deprecation": null,
-      "description": "Give or withdraw your consent to a purpose. Consent must name the notice version in use.",
+      "description": "Withdraw your consent to a purpose, or refuse it (`granted: false`). Consent (`granted: true`) is not recorded through MCP: send it to `PUT /api/v1/privacy/me/consents/{purpose_id}`, where an AI agent's call waits for its owner's approval.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Your answer to one purpose.",
@@ -55380,7 +55553,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Create a webhook endpoint: every event it subscribes to is then sent to `url` as a signed POST (Standard Webhooks). Needs a recent sign-in (error `step_up_required`: confirm with `POST /api/v1/auth/me/reauth`, then retry) and the `stream_permission` of every subscribed event. The result carries the signing `secret`, shown only once: store it now; the result is never replayed for a repeated call (calling again creates another endpoint).",
+      "description": "Create a webhook endpoint: every event it subscribes to is then sent to `url` as a signed POST (Standard Webhooks). Needs a recent sign-in (error `step_up_required`: confirm with `POST /api/v1/auth/me/reauth`, then retry) and the `stream_permission` and `personal_permission` of every subscribed event. The result carries the signing `secret`, shown only once: store it now; the result is never replayed for a repeated call (calling again creates another endpoint).",
       "input_schema": {
         "additionalProperties": false,
         "description": "A new endpoint.",
@@ -55691,7 +55864,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Get one webhook delivery with the exact body sent (`payload`) and the start of the endpoint's last answer (`response_body`), to see why it failed; both are `null` once removed (kept 7 days by default after the delivery ended).",
+      "description": "Get one webhook delivery with the exact body sent (`payload`) and the start of the endpoint's last answer (`response_body`), to see why it failed; both are `null` once removed (kept 7 days by default after the delivery ended). For an event that carries personal data they need its `personal_permission`: without it both are `null` and `withheld` says why.",
       "input_schema": {
         "additionalProperties": false,
         "description": "One delivery.",
@@ -55781,6 +55954,28 @@
               "created_at"
             ],
             "type": "object"
+          },
+          "WithheldResponse": {
+            "description": "Why the payload of a delivery is kept from the caller.",
+            "properties": {
+              "permission": {
+                "description": "The permission that shows it, held at the event's unit (`personal_permission` in\n`GET /api/v1/kernel/modules`); `null` for `event_not_declared`.",
+                "example": "auth.read_personal",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reason": {
+                "description": "`personal_data`: the payload carries personal data and you lack `permission`; `event_not_declared`: no running\nmodule declares the event (its module is turned off), so nobody sees the payload.",
+                "example": "personal_data",
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason"
+            ],
+            "type": "object"
           }
         },
         "properties": {
@@ -55792,18 +55987,29 @@
               {
                 "properties": {
                   "payload": {
-                    "description": "The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` once removed,\n`AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for good or was\nskipped.",
+                    "description": "The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` when `withheld`, and\nonce removed, `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for\ngood or was skipped.",
                     "type": [
                       "object",
                       "null"
                     ]
                   },
                   "response_body": {
-                    "description": "The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it\nanswered nothing, could not be reached, or once removed with `payload`.",
+                    "description": "The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it\nanswered nothing, could not be reached, when `withheld` (it may repeat the payload), or once removed with\n`payload`.",
                     "example": "{\"error\":\"unknown customer\"}",
                     "type": [
                       "string",
                       "null"
+                    ]
+                  },
+                  "withheld": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/WithheldResponse",
+                        "description": "Why you do not see `payload` and `response_body`; `null` when nothing is kept from you. The delivery itself was\nsent whole."
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   }
                 },
@@ -57358,7 +57564,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Change a webhook endpoint (`url`, `description`, `events`, `headers`), or turn it off (`disabled: true`, pending retries are dropped) and on (`disabled: false`). Omitted fields stay as they are. Send the `version` you read so that you do not overwrite a change someone else made since (`precondition_failed`). Changing `url` or `events`, or turning it on, needs a recent sign-in (error `step_up_required`) and the `stream_permission` of every event it receives. Never shows the secret.",
+      "description": "Change a webhook endpoint (`url`, `description`, `events`, `headers`), or turn it off (`disabled: true`, pending retries are dropped) and on (`disabled: false`). Omitted fields stay as they are. Send the `version` you read so that you do not overwrite a change someone else made since (`precondition_failed`). Changing `url` or `events`, or turning it on, needs a recent sign-in (error `step_up_required`) and the `stream_permission` and `personal_permission` of every event it receives. Never shows the secret.",
       "input_schema": {
         "additionalProperties": false,
         "description": "An endpoint to change: omitted fields stay as they are.",

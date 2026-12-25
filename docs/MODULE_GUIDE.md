@@ -486,6 +486,9 @@ and registered with `context.routes(…)`. A module declares only the tail; it i
   The handler checks first, before reading input: `principal.require(&NOTES_READ)?`. A public endpoint where
   signed-in callers see more takes `Option<Principal>`. `approval = "agent"` makes an AI agent's call wait for a
   person, who sees every field of the command ([`guides/mcp.md`](guides/mcp.md#commands-that-wait-for-a-person)):
+  when only some bodies are risky, add `approval_unless(granted = false)`: a body holding exactly those values runs at
+  once (its tool: `.requires_approval_for_agent_unless("granted", false)`, feature `unstable`), and
+  `principal.approval()` (feature `unstable`) tells who approved the command, to keep with the record;
   mark a secret request field `#[schema(write_only)]` (or `format = Password`) so it is masked. For a command on a
   record people edit, take `if_match: IfMatch` and document the `If-Match` header: the kernel then makes the agent name
   the version it read (428), shows it to the person and, when the record changed before the approved command ran, turns

@@ -149,6 +149,7 @@ Operation extensions in `docs/openapi.json` that programs rely on; `api-diff` ch
 | `x-public: true` | Callable without signing in | Removing it |
 | `x-end-users: true` | Callable by a signed-in end user | Removing it |
 | `x-approval` | An AI agent's call waits for a person's approval | Adding it |
+| `x-approval-unless` | With `x-approval`: a body holding exactly these values runs at once | Changing or removing it |
 | `x-idempotency: "required"` | `Idempotency-Key` header required | Adding it |
 | `x-stability: "experimental"` | Not covered by this policy | Adding it to a stable operation |
 | `x-permissions` | Permissions that allow the call | Any change is reported for review |

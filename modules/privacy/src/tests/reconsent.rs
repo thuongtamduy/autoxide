@@ -388,6 +388,7 @@ fn quy_tac_ben_kiem_soat() {
         guardian_granted: false,
         guardian_notice_version: None,
         guardian_updated_at: None,
+        refused_at: None,
     };
     assert!(counts_for(&purpose, &state, Requires::Subject));
     purpose.controller_id = Uuid::now_v7();

@@ -21,6 +21,10 @@
 //! An approval is used up BEFORE the command runs: a server that dies in between may leave the command undone, never
 //! done twice; the agent asks again.
 //!
+//! A command that is risky only for some bodies says which run at once with `x-approval-unless` (an object of body
+//! fields and values, e.g. `{"granted": false}`): a body that is a JSON object holding exactly those values passes; any
+//! other body, also one that cannot be read, waits for approval.
+//!
 //! The idempotency layer does not keep this `202` response (see [`Pending`]): resending the same key after
 //! approval runs the command for real. The corresponding MCP tool declares `Tool::requires_approval_for_agent`:
 //! an agent calling that tool is refused and pointed to the REST path to ask for approval (MCP cannot do what
@@ -64,6 +68,7 @@ mod rest;
 #[cfg(test)]
 mod secret_fields;
 mod store;
+pub(crate) mod unless;
 mod version;
 mod who;
 mod work;
@@ -155,6 +160,8 @@ struct Command {
     takes: version::Takes,
     /// What the request schema says about the body's fields (secrets, declared names), for the details.
     schema: details::BodySchema,
+    /// `x-approval-unless`: a body with exactly these values runs at once (empty: every body waits).
+    unless: serde_json::Map<String, serde_json::Value>,
 }
 
 /// The commands that need approval when an agent calls them.
@@ -220,13 +227,19 @@ pub(crate) fn rules(module: &str, openapi: &mut OpenApi) -> Rules {
                     })
             };
             let permissions = names("x-permissions").unwrap_or_default();
+            let mut unless = operation
+                .extensions
+                .as_ref()
+                .and_then(|extensions| extensions.get("x-approval-unless"))
+                .and_then(|value| value.as_object().cloned())
+                .unwrap_or_default();
             let at = format!(
                 "/paths/{}/{}",
                 path.replace('~', "~0").replace('/', "~1"),
                 method.as_str().to_ascii_lowercase()
             );
             // Kiểu JSON có tham số (`application/json; charset=utf-8`) hay hậu tố `+json` vẫn là JSON.
-            let schema = document
+            let body = document
                 .pointer(&format!("{at}/requestBody/content"))
                 .and_then(serde_json::Value::as_object)
                 .and_then(|content| {
@@ -236,9 +249,18 @@ pub(crate) fn rules(module: &str, openapi: &mut OpenApi) -> Rules {
                             .then(|| value.get("schema"))
                             .flatten()
                     })
-                })
-                .map(|schema| details::BodySchema::of(&document, schema))
-                .unwrap_or_default();
+                });
+            let schema =
+                body.map(|schema| details::BodySchema::of(&document, schema)).unwrap_or_default();
+            // Trường gõ sai tên: thân có tên sai đó sẽ qua mặt bước duyệt mà lệnh vẫn đọc trường thật. Bỏ hẳn miễn duyệt.
+            if let Some(field) = unless
+                .keys()
+                .find(|field| !body.is_some_and(|body| details::has_field(&document, body, field)))
+                .cloned()
+            {
+                tracing::error!(%path, field, "`approval_unless` names a field the body does not declare; every call waits");
+                unless.clear();
+            }
             let takes_header = |header: &str| {
                 document
                     .pointer(&format!("{at}/parameters"))
@@ -257,15 +279,20 @@ pub(crate) fn rules(module: &str, openapi: &mut OpenApi) -> Rules {
                 version: takes_header("if-match"),
                 absence: takes_header("if-none-match"),
             };
+            let spared = if unless.is_empty() {
+                String::new()
+            } else {
+                format!(" A body with {} runs at once, without approval.", unless::listed(&unless))
+            };
             let response = utoipa::openapi::ResponseBuilder::new()
-                .description(
+                .description(format!(
                     "Called by an AI agent (API key of kind `agent`): nothing was done yet. The \
                      body is the approval request (`data`; `details` shows the person who decides \
                      every field of this command); sending the same command again while \
                      it waits returns this same request. Once a person approves it, send the \
                      same request again, with the same `Idempotency-Key`, and the header \
-                     `Autoxide-Approval: <id>`.",
-                )
+                     `Autoxide-Approval: <id>`.{spared}",
+                ))
                 .content(
                     "application/json",
                     utoipa::openapi::ContentBuilder::new()
@@ -336,6 +363,7 @@ pub(crate) fn rules(module: &str, openapi: &mut OpenApi) -> Rules {
                 permissions,
                 takes,
                 schema,
+                unless,
             });
         }
     }
@@ -368,7 +396,7 @@ async fn checked(
     request: Request,
     next: Next,
 ) -> Result<Response, Error> {
-    let Command { permissions, schema, takes, .. } = command;
+    let Command { permissions, schema, takes, unless, .. } = command;
     let (mut parts, body) = request.into_parts();
     // Không xác thực được thì để handler trả 401 như thường.
     let Ok(principal) = Principal::from_request_parts(&mut parts, &()).await else {
@@ -385,6 +413,9 @@ async fn checked(
             "is too large for a command that needs approval",
         )])
     })?;
+    if unless::spared(&unless, &bytes) {
+        return Ok(next.run(Request::from_parts(parts, Body::from(bytes))).await);
+    }
     // Địa chỉ ĐẦY ĐỦ (`/api/v1/<module>/…`): `parts.uri` đã bị router lồng cắt tiền tố của module, nên hai module có
     // cùng đuôi đường dẫn sẽ chung băm — duyệt lệnh của module này dùng được cho module kia.
     let full = parts.extensions.get::<axum::extract::OriginalUri>().map(|original| &original.0);
@@ -423,7 +454,7 @@ async fn checked(
             Some(id) => command::consume(&tenant, id, principal.user_id(), api_key, &hash).await?,
             None => None,
         };
-        let Some(requester) = used else {
+        let Some((requester, approval)) = used else {
             return Err(Error::conflict(
                 "kernel.approval_invalid",
                 "The `Autoxide-Approval` header names no approved request for exactly this \
@@ -438,7 +469,7 @@ async fn checked(
         // Người duyệt đã xác nhận lại lúc duyệt (`decide`): việc đòi xác nhận riêng trong service không chặn key của agent.
         let bounded = within_requested(&tenant, principal, &requester, &permissions, catalog)
             .await?
-            .approved_by_person();
+            .approved_by_person(approval);
         parts.extensions.insert(crate::tenancy::request::Authenticated(bounded));
         let response = next.run(Request::from_parts(parts, Body::from(bytes))).await;
         // Bản ghi đổi sau lúc xin: lượt duyệt là cho phiên bản cũ, nói rõ phải xin lại thay vì "gửi ETag mới".

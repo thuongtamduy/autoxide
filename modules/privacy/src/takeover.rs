@@ -77,6 +77,7 @@ impl PrivacyService {
                 .set(ConsentState::GRANTED, false)
                 .set(ConsentState::CHANNEL, VOIDED_CHANNEL.to_owned())
                 .set(ConsentState::UPDATED_AT, at)
+                .set(ConsentState::REFUSED_AT, Some(at))
                 .filter(ConsentState::ID.eq(state.id))
                 .filter(ConsentState::GRANTED.eq(true))
                 .filter(ConsentState::UPDATED_AT.lte(before))
@@ -100,6 +101,10 @@ impl PrivacyService {
                 guardian_relation: None,
                 guardian_name: None,
                 proof_until: None,
+                by_agent: false,
+                agent_credential_id: None,
+                approval_id: None,
+                approved_by: None,
             };
             transaction.insert(record.clone()).exec().await?;
             let purpose_key = transaction

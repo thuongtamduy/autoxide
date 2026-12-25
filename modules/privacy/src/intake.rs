@@ -16,7 +16,7 @@ pub(crate) struct Submitter {
 }
 
 /// Loại yêu cầu chỉ làm DỪNG xử lý: nhận cả khi trẻ em tự gửi (hướng an toàn cho chủ thể, như rút đồng ý qua link).
-const STOP_KINDS: [&str; 3] = ["withdraw_consent", "restrict", "object"];
+pub(crate) const STOP_KINDS: [&str; 3] = ["withdraw_consent", "restrict", "object"];
 
 /// Trẻ em (theo ngày sinh đã ghi) và người có người đại diện theo pháp luật đã ghi do người đại diện thay mặt thực hiện
 /// quyền (Luật 91/2025/QH15 Điều 24 khoản 2, 3; Bộ luật Dân sự 2015 Điều 136): yêu cầu phải nêu người đại diện gửi thay

@@ -1152,11 +1152,28 @@ class ConnectionWebhook(TypedDict):
     url: NotRequired[str | None]
 
 
+class ConsentAgentResponse(TypedDict):
+    """The AI agent that recorded a consent or withdrawal, and who approved it. In what the person themselves reads, the ids
+    are `null` unless the agent, or the approval, is their own.
+    """
+
+    #: The approval request (`GET /api/v1/kernel/approvals/{id}`); `null` when it ran without one, as a withdrawal does.
+    approval_id: NotRequired[str | None]
+
+    #: The person who approved the consent.
+    approved_by: NotRequired[str | None]
+
+    #: The agent's API key or OAuth grant; `null` for a call through MCP with a person's own session.
+    credential_id: NotRequired[str | None]
+
+
 class ConsentRecordResponse(TypedDict):
     """One entry of the consent history. Entries are never removed, nor changed while the person's data is kept: once it is
     erased, `guardian_name` and `evidence` are cleared after the period of `consents` in `GET /api/v1/privacy/rules` (for a
     withdrawal, at once).
     """
+
+    agent: NotRequired[ConsentAgentResponse | None]
 
     #: Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail).
     channel: str
@@ -3022,14 +3039,17 @@ class DeliveryDetailResponse(TypedDict):
     #: `POST /api/v1/webhooks/{id}/replay-skipped`).
     status: str
 
-    #: The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` once removed,
-    #: `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for good or was
-    #: skipped.
+    #: The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` when `withheld`, and
+    #: once removed, `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for
+    #: good or was skipped.
     payload: NotRequired[dict[str, Any] | None]
 
     #: The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it
-    #: answered nothing, could not be reached, or once removed with `payload`.
+    #: answered nothing, could not be reached, when `withheld` (it may repeat the payload), or once removed with
+    #: `payload`.
     response_body: NotRequired[str | None]
+
+    withheld: NotRequired[WithheldResponse | None]
 
 
 class DeliveryResponse(TypedDict):
@@ -10108,6 +10128,18 @@ class WithdrawalTokenResponse(TypedDict):
     #: `POST /api/v1/privacy/withdrawals`. Always the same for the same subject and purpose; it never expires and can
     #: only withdraw.
     token: str
+
+
+class WithheldResponse(TypedDict):
+    """Why the payload of a delivery is kept from the caller."""
+
+    #: The permission that shows it, held at the event's unit (`personal_permission` in
+    #: `GET /api/v1/kernel/modules`); `null` for `event_not_declared`.
+    permission: NotRequired[str | None]
+
+    #: `personal_data`: the payload carries personal data and you lack `permission`; `event_not_declared`: no running
+    #: module declares the event (its module is turned off), so nobody sees the payload.
+    reason: str
 
 
 class WorkCounts(TypedDict):

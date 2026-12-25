@@ -38,6 +38,7 @@ mod insecure_url;
 mod latest_plan;
 mod load;
 mod mcp_tools;
+mod personal;
 mod private_dns;
 mod scope;
 mod skipped;
@@ -51,7 +52,11 @@ const DEMO_READ: autoxide_kernel::access::Permission =
 /// Event mang dữ liệu cá nhân (`EventInfo::personal`): đăng ký webhook cần thêm `demo.read_personal`.
 pub(crate) const PERSONAL_EVENT: &str = "demo.person_added";
 pub(crate) const DEMO_PERSONAL: autoxide_kernel::access::Permission =
-    autoxide_kernel::access::Permission::new("demo.read_personal", "See emails of demo people.");
+    autoxide_kernel::access::ScopedPermission::new(
+        "demo.read_personal",
+        "See emails of demo people.",
+    )
+    .permission();
 
 /// Máy nhận: ghi lại mọi request, trả lần lượt các mã trong `answers` (hết thì 200).
 #[derive(Clone, Default)]

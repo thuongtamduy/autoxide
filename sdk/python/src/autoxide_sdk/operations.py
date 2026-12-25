@@ -8088,16 +8088,17 @@ class Operations:
         *,
         body: SubjectConsentRequest,
         idempotency_key: str | None = None,
-    ) -> ConsentStateResponse:
+    ) -> ConsentStateResponse | dict[str, Any]:
         """`PUT /api/v1/privacy/subjects/{id}/consents/{purpose_id}`: Record a consent or withdrawal of a data subject, or of a child's parent or guardian.
 
         For answers given on paper, by phone, text message or email. With `guardian`, a parent or guardian answers for a
         child. A withdrawal by anyone ends both the person's and the guardian's consent, and can be recorded while the tenant
         is read-only. Requires `privacy.consents.record`
-        for the whole tenant.
+        for the whole tenant. An AI agent's consent waits for a person's approval (202), and the entry names both (`agent`);
+        a withdrawal never waits.
         """
         return cast(
-            'ConsentStateResponse',
+            'ConsentStateResponse | dict[str, Any]',
             self._call('put', '/api/v1/privacy/subjects/{id}/consents/{purpose_id}', path_params={'id': id, 'purpose_id': purpose_id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
@@ -8108,15 +8109,16 @@ class Operations:
         *,
         body: ConsentRequest,
         idempotency_key: str | None = None,
-    ) -> ConsentStateResponse:
+    ) -> ConsentStateResponse | dict[str, Any]:
         """`PUT /api/v1/privacy/users/{user_id}/consents/{purpose_id}`: Record a consent or withdrawal a person gave on another channel.
 
         For answers given on paper, by phone, text message or email: `channel` is required, `evidence` recommended.
         Recording a withdrawal also works while the tenant is read-only.
-        Requires `privacy.consents.record` for the whole tenant.
+        Requires `privacy.consents.record` for the whole tenant. An AI agent's consent waits for a person's approval (202),
+        and the entry names both (`agent`); a withdrawal never waits.
         """
         return cast(
-            'ConsentStateResponse',
+            'ConsentStateResponse | dict[str, Any]',
             self._call('put', '/api/v1/privacy/users/{user_id}/consents/{purpose_id}', path_params={'user_id': user_id, 'purpose_id': purpose_id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
@@ -8198,15 +8200,16 @@ class Operations:
         *,
         body: ConsentRequest,
         idempotency_key: str | None = None,
-    ) -> ConsentStateResponse:
+    ) -> ConsentStateResponse | dict[str, Any]:
         """`PUT /api/v1/privacy/me/consents/{purpose_id}`: Give or withdraw your consent to a purpose.
 
         `granted: true` consents to the notice version you read, which must be the one in use; `granted: false`
         refuses or withdraws (always allowed, also for a purpose turned off). Withdrawing does not undo processing done
-        before. Withdrawing also works while the tenant is read-only. Any signed-in user, for themselves.
+        before. Withdrawing also works while the tenant is read-only. Any signed-in user, for themselves. An AI agent's
+        consent waits for its owner's approval (202); a withdrawal never waits.
         """
         return cast(
-            'ConsentStateResponse',
+            'ConsentStateResponse | dict[str, Any]',
             self._call('put', '/api/v1/privacy/me/consents/{purpose_id}', path_params={'purpose_id': purpose_id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
@@ -8437,7 +8440,9 @@ class Operations:
     ) -> DeliveryDetailResponse:
         """`GET /api/v1/webhooks/deliveries/{id}`: Get one delivery, with the body sent and the start of the endpoint's answer.
 
-        Requires `webhooks.manage`; only deliveries to endpoints you manage. Kept for 30 days.
+        Requires `webhooks.manage`; only deliveries to endpoints you manage. Kept for 30 days. When the event carries
+        personal data, `payload` and `response_body` also need its `personal_permission` (`GET /api/v1/kernel/modules`) at
+        the event's unit: without it both are `null` and `withheld` says why; the rest stays.
         """
         return cast(
             'DeliveryDetailResponse',

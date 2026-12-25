@@ -928,11 +928,25 @@ export type ConnectionWebhook = {
 };
 
 /**
+ * The AI agent that recorded a consent or withdrawal, and who approved it. In what the person themselves reads, the ids
+ * are `null` unless the agent, or the approval, is their own.
+ */
+export type ConsentAgentResponse = {
+  /** The approval request (`GET /api/v1/kernel/approvals/{id}`); `null` when it ran without one, as a withdrawal does. */
+  approval_id?: string | null;
+  /** The person who approved the consent. */
+  approved_by?: string | null;
+  /** The agent's API key or OAuth grant; `null` for a call through MCP with a person's own session. */
+  credential_id?: string | null;
+};
+
+/**
  * One entry of the consent history. Entries are never removed, nor changed while the person's data is kept: once it is
  * erased, `guardian_name` and `evidence` are cleared after the period of `consents` in `GET /api/v1/privacy/rules` (for a
  * withdrawal, at once).
  */
 export type ConsentRecordResponse = {
+  agent?: ConsentAgentResponse | null;
   /** Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail). */
   channel: string;
   /**
@@ -2118,16 +2132,18 @@ export type Data_DeliveryDetailResponse = {
   /** One delivery with what was sent and the start of the last answer. */
   data: DeliveryResponse & {
     /**
-     * The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` once removed,
-     * `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for good or was
-     * skipped.
+     * The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` when `withheld`, and
+     * once removed, `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for
+     * good or was skipped.
      */
     payload?: Record<string, unknown> | null;
     /**
      * The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it
-     * answered nothing, could not be reached, or once removed with `payload`.
+     * answered nothing, could not be reached, when `withheld` (it may repeat the payload), or once removed with
+     * `payload`.
      */
     response_body?: string | null;
+    withheld?: WithheldResponse | null;
   };
 };
 
@@ -5000,16 +5016,18 @@ export type DeleteAccountRequest = {
 /** One delivery with what was sent and the start of the last answer. */
 export type DeliveryDetailResponse = DeliveryResponse & {
   /**
-   * The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` once removed,
-   * `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for good or was
-   * skipped.
+   * The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` when `withheld`, and
+   * once removed, `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for
+   * good or was skipped.
    */
   payload?: Record<string, unknown> | null;
   /**
    * The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it
-   * answered nothing, could not be reached, or once removed with `payload`.
+   * answered nothing, could not be reached, when `withheld` (it may repeat the payload), or once removed with
+   * `payload`.
    */
   response_body?: string | null;
+  withheld?: WithheldResponse | null;
 };
 
 /** One attempt to deliver one event to one endpoint, with its retries. */
@@ -7937,6 +7955,7 @@ export type Page_ConnectionWebhook = {
 export type Page_ConsentRecordResponse = {
   /** The items of this page, in the requested order. */
   data: {
+    agent?: ConsentAgentResponse | null;
     /** Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail). */
     channel: string;
     /**
@@ -13362,6 +13381,20 @@ export type WithdrawalTokenResponse = {
    * only withdraw.
    */
   token: string;
+};
+
+/** Why the payload of a delivery is kept from the caller. */
+export type WithheldResponse = {
+  /**
+   * The permission that shows it, held at the event's unit (`personal_permission` in
+   * `GET /api/v1/kernel/modules`); `null` for `event_not_declared`.
+   */
+  permission?: string | null;
+  /**
+   * `personal_data`: the payload carries personal data and you lack `permission`; `event_not_declared`: no running
+   * module declares the event (its module is turned off), so nobody sees the payload.
+   */
+  reason: string;
 };
 
 /** Counts for the menu. */
@@ -19588,12 +19621,14 @@ export interface paths {
       requestBody: ConsentRequest;
       responses: {
         200: Data_ConsentStateResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
         409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -20076,12 +20111,14 @@ export interface paths {
       requestBody: SubjectConsentRequest;
       responses: {
         200: Data_ConsentStateResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
         409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -20205,12 +20242,14 @@ export interface paths {
       requestBody: ConsentRequest;
       responses: {
         200: Data_ConsentStateResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
         409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };

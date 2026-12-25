@@ -20,6 +20,8 @@
 
 use std::sync::Arc;
 
+use uuid::Uuid;
+
 use super::{AccessPath, Permission, Principal, Risk};
 use crate::error::Error;
 use crate::time::{Duration, Timestamp};
@@ -121,6 +123,18 @@ impl StepUp {
     pub fn acr(&self) -> &'static str {
         if self.multi_factor { ACR_MULTI_FACTOR } else { ACR_SINGLE_FACTOR }
     }
+}
+
+/// The approval an AI agent's command runs with ([`Principal::approval`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct CommandApproval {
+    /// The approval request (`GET /api/v1/kernel/approvals/{id}`).
+    pub id: Uuid,
+    /// The person who approved it.
+    pub approved_by: Uuid,
+    /// When the agent asked: what changed since then, the person who approved may not have known.
+    pub requested_at: Timestamp,
 }
 
 impl Principal {
@@ -231,7 +245,7 @@ impl Principal {
         if matches!(
             self.credential(),
             super::oauth::Credential::ApiKey(_) | super::oauth::Credential::OAuthGrant(_)
-        ) && !self.approved
+        ) && self.approved.is_none()
         {
             return Err(Error::forbidden(
                 "step_up_not_delegable",
@@ -246,9 +260,16 @@ impl Principal {
     /// Marks an agent's command a person approved (the approval layer, after the approver re-confirmed): the
     /// command's own [`require_fresh`](Self::require_fresh) lets the agent's credential through.
     #[must_use]
-    pub(crate) fn approved_by_person(mut self) -> Self {
-        self.approved = true;
+    pub(crate) fn approved_by_person(mut self, approval: CommandApproval) -> Self {
+        self.approved = Some(approval);
         self
+    }
+
+    /// The approval this command runs with: an AI agent asked, a person approved it (`x-approval`). `None`: the
+    /// command needed none. Keep who approved with the record the command writes.
+    #[autoxide_macros::unstable_pub]
+    pub fn approval(&self) -> Option<&CommandApproval> {
+        self.approved.as_ref()
     }
 
     /// Whether a re-confirmation asked now would pass (recent and strong enough, or not asked at all): kept in a
@@ -364,8 +385,14 @@ mod tests {
         );
         assert!(key.snapshot().restore().require_fresh(&READ).is_err(), "job của key");
         assert!(key.require(&DROP).is_ok(), "dùng permission rủi ro cao: không đòi");
-        assert!(key.clone().approved_by_person().require_fresh(&READ).is_ok(), "lệnh đã duyệt");
-        assert!(key.approved_by_person().snapshot().restore().require_fresh(&READ).is_err());
+        let approval = CommandApproval {
+            id: Uuid::from_u128(5),
+            approved_by: Uuid::from_u128(6),
+            requested_at: Timestamp::now(),
+        };
+        let approved = key.approved_by_person(approval);
+        assert!(approved.require_fresh(&READ).is_ok(), "lệnh đã duyệt");
+        assert!(approved.snapshot().restore().require_fresh(&READ).is_err());
         // Job của một người: qua khi lúc xin người đó vừa xác nhận; phiên cũ thì job cũng bị từ chối.
         let fresh = Principal::with_all_permissions(uuid::Uuid::now_v7())
             .with_step_up(StepUp::new(Some(Timestamp::now()), window));

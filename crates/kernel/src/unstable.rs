@@ -168,7 +168,7 @@ pub mod migration {
 /// The experimental part of events: the catalog of every kind of event in the program, the dispatcher that delivers
 /// them, and the live stream hub (SSE) — the binary runs the last two.
 pub mod event {
-    pub use crate::event::catalog::EventCatalog;
+    pub use crate::event::catalog::{EventCatalog, PayloadReaders};
     pub use crate::event::dispatcher::{Dispatcher, MAX_ATTEMPTS};
     pub use crate::event::stream::StreamHub;
 }
@@ -261,7 +261,9 @@ pub mod access {
     pub use crate::security::access::share::{
         RecordAccess, ShareKind, ShareRelation, ShareSubject, ShareTarget,
     };
-    pub use crate::security::access::step_up::{ACR_MULTI_FACTOR, ACR_SINGLE_FACTOR, StepUp};
+    pub use crate::security::access::step_up::{
+        ACR_MULTI_FACTOR, ACR_SINGLE_FACTOR, CommandApproval, StepUp,
+    };
 }
 
 /// The experimental part of MCP: tools that run in the background (MCP tasks), deprecated tools, the media type of

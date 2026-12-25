@@ -195,6 +195,10 @@ pub trait SubjectConsents: Send + Sync {
     /// `privacy.not_a_child` when a guardian answers for a person who needs none. A person seen for the first time is
     /// registered even when the answer is refused. `privacy.subject_not_found`: the person was erased at that very
     /// moment; call again, and they are registered anew.
+    ///
+    /// The answer must be the person's own. An endpoint that records a consent someone else reports (staff typing in a
+    /// paper form) declares `approval = "agent"`, so an AI agent does not give consent for people on its own; one that
+    /// records a withdrawal does not wait (`approval_unless`).
     async fn record_subject_consent(
         &self,
         tenant: &TenantContext,

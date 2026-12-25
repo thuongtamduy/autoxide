@@ -394,18 +394,21 @@ pub(super) async fn list_subject_consent_history(
 /// For answers given on paper, by phone, text message or email. With `guardian`, a parent or guardian answers for a
 /// child. A withdrawal by anyone ends both the person's and the guardian's consent, and can be recorded while the tenant
 /// is read-only. Requires `privacy.consents.record`
-/// for the whole tenant.
+/// for the whole tenant. An AI agent's consent waits for a person's approval (202), and the entry names both (`agent`);
+/// a withdrawal never waits.
 #[endpoint(
     put,
     path = "/subjects/{id}/consents/{purpose_id}",
     permission = "privacy.consents.record",
+    approval = "agent",
+    approval_unless(granted = false),
     params(("id" = Uuid, Path, description = "Id of the subject."), ("purpose_id" = Uuid, Path, description = "Id of the purpose.")),
     request_body = SubjectConsentRequest,
     responses(
         (status = 200, description = "The subject's consent to the purpose now.", body = Data<ConsentStateResponse>),
         (status = 403, description = "Missing permission `privacy.consents.record` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). Or consent was given while the tenant is read-only; code `tenant_read_only`.", body = Problem),
         (status = 404, description = "No purpose with this id (`privacy.purpose_not_found`), or no subject with this id — never registered or erased (`privacy.subject_not_found`).", body = Problem),
-        (status = 409, description = "The notice changed (`privacy.notice_outdated`), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), its key changed since the notice was published (`privacy.notice_required`), or a guardian consents for a person who is neither a child by the birth date recorded nor has a legal representative recorded (`privacy.not_a_child`).", body = Problem),
+        (status = 409, description = "The notice changed (`privacy.notice_outdated`), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), its key changed since the notice was published (`privacy.notice_required`), or a guardian consents for a person who is neither a child by the birth date recorded nor has a legal representative recorded (`privacy.not_a_child`). For an approved AI agent: the person withdrew or objected after the agent asked (`privacy.refused_since_asked`), or the approval cannot be used (`kernel.approval_invalid`).", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
 )]

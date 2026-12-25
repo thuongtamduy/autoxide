@@ -25,6 +25,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, Outbox};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
 use autoxide_kernel::tenancy::{TenantContext, TenantSettings};
+use autoxide_kernel::unstable::event::PayloadReaders;
 use autoxide_kernel::unstable::job::Deferred;
 use autoxide_kernel::unstable::tenancy::sandbox::{
     HeldChannel, HeldMessage, HeldReason, hold_back, webhook_allowed,
@@ -226,8 +227,8 @@ impl JobHandler for Sender {
         // Endpoint đã đổi từ lúc lần gửi được quyết định (gửi lại, gửi lại cả loạt, lần thử sau một lần sửa): chủ và
         // danh sách event HIỆN TẠI phải còn nhận event này — không thì người vừa nhận endpoint (địa chỉ của họ) không
         // nhận được event mà chính họ không được thấy.
-        if !self.still_wanted(tenant, &row, &target).await? {
-            self.finish(tenant, &row, STATUS_FAILED, Answer::default(), Some(NOT_WANTED)).await?;
+        if let Some(reason) = self.unwanted(tenant, &row, &target).await? {
+            self.finish(tenant, &row, STATUS_FAILED, Answer::default(), Some(reason)).await?;
             metrics::counter!("webhooks_not_wanted_total").increment(1);
             return Ok(());
         }
@@ -258,7 +259,15 @@ impl JobHandler for Sender {
 
         // Sandbox: chỉ gửi tới URL có tiền tố khách cho phép; còn lại vào hộp thư giả.
         if !webhook_allowed(self.settings.as_ref(), tenant, &target.url).await? {
-            let body = serde_json::from_str(&row.body).unwrap_or(serde_json::Value::Null);
+            // Hộp thư giả đọc bằng quyền khác (`kernel.sandboxes.read`): thân có thể mang dữ liệu cá nhân thì chỉ chỉ tới
+            // lần gửi, nơi thân được che theo quyền của người đọc.
+            let open = row.event_name == crate::service::TEST_EVENT
+                || self.owners.catalog.payload_readers(&row.event_name) == PayloadReaders::All;
+            let body = if open {
+                serde_json::from_str(&row.body).unwrap_or(serde_json::Value::Null)
+            } else {
+                serde_json::json!({ "delivery_id": row.id })
+            };
             let held =
                 HeldMessage::new(HeldChannel::Webhook, "webhooks", HeldReason::UrlNotAllowed)
                     .recipient(target.url.clone())
@@ -344,13 +353,16 @@ const GAVE_UP: &str = "the delivery stopped after an internal error; redeliver i
 /// Lý do ghi khi endpoint đã đổi và chủ / danh sách event hiện tại không còn nhận event của lần gửi.
 pub(crate) const NOT_WANTED: &str = "not sent: the endpoint changed since this delivery was recorded, and its current events or owner no longer cover this event";
 
+/// Lý do ghi khi không module nào đang chạy khai event của lần gửi: không xét được ai được nhận nó.
+pub(crate) const NOT_DECLARED: &str = "not sent: no running module declares this event (its module is turned off), so who may receive it is unknown; redeliver it once the module runs again";
+
 /// Lý do ghi khi lần gửi hết cửa sổ thử trong lúc chờ endpoint (đang chờ sau chuỗi lỗi, hay hết chỗ gửi; `load`):
 /// không gửi lần này.
 const WINDOW_OVER: &str =
     "not sent: the retry window ended while the delivery waited for the endpoint; redeliver it";
 
 impl Sender {
-    /// Endpoint `target` còn nhận lần gửi `row` không. Lần gửi tự động (chưa ai gửi lại / mở lại: `retry_from` NULL)
+    /// Vì sao endpoint `target` không còn nhận lần gửi `row` (`None`: còn nhận). Lần gửi tự động (chưa ai gửi lại / mở lại: `retry_from` NULL)
     /// mà endpoint không đổi từ lúc lần gửi được quyết định (cùng `updated_at`) thì quyết định lúc đó còn đúng —
     /// không tra gì thêm (đường nóng). Còn lại — endpoint đã đổi, hay lần gửi được mở lại bằng tay (gửi lại, gửi lại
     /// cả loạt, gửi lại lần bỏ qua, đưa job về từ dead-letter: chủ có thể đã mất quyền từ lúc ghi) — xét lại: event
@@ -360,29 +372,35 @@ impl Sender {
     /// Giới hạn trong lúc nâng cấp dần (dòng ghi trước khi có cột `endpoint_version` / `event_org_id`, hay do máy chủ
     /// bản cũ ghi): coi là không đổi khi endpoint không sửa sau `created_at` — đồng hồ hai máy chủ lệch nhau thì phép
     /// so này có thể sai trong cỡ độ lệch đó; endpoint nhánh không biết nút của event thì không gửi (verdict `Skip`).
-    async fn still_wanted(
+    async fn unwanted(
         &self,
         tenant: &TenantContext,
         row: &DeliveryRow,
         target: &EndpointRow,
-    ) -> Result<bool, Error> {
+    ) -> Result<Option<&'static str>, Error> {
         let unchanged = match row.endpoint_version {
             Some(version) => version == target.updated_at,
             None => target.updated_at <= row.created_at,
         };
         let by_hand = row.retry_from.is_some();
         if (unchanged && !by_hand) || row.event_name == crate::service::TEST_EVENT {
-            return Ok(true);
+            return Ok(None);
         }
         let endpoint = Endpoint::from_row(target.clone())?;
         if !endpoint.wants(&row.event_name) {
-            return Ok(false);
+            return Ok(Some(NOT_WANTED));
+        }
+        // Event không module nào còn khai (module của nó đã tắt): không biết payload có dữ liệu cá nhân không, nên không xét
+        // được chủ hiện tại có được nhận không. Không thì người đổi endpoint `*` về máy mình lúc module tắt (danh mục không
+        // còn event đó để đòi quyền) gửi lại được lần gửi cũ.
+        if self.owners.catalog.payload_readers(&row.event_name) == PayloadReaders::Nobody {
+            return Ok(Some(NOT_DECLARED));
         }
         let org = row.event_org_id.map(autoxide_kernel::tenancy::OrgId::from_uuid);
         let db = tenant.db();
         let latest = db.read_latest();
         let verdict = self.owners.decide(&latest, tenant, &endpoint, &row.event_name, org).await?;
-        Ok(verdict == Verdict::Deliver)
+        Ok((verdict != Verdict::Deliver).then_some(NOT_WANTED))
     }
 
     /// Lần gửi `row` quá cửa sổ thử trong lúc chờ endpoint `target`: hỏng hẳn, không gửi.
