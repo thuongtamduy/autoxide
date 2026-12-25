@@ -29,6 +29,7 @@ use crate::storage::StorageLocation;
 
 // Phần placement của `autoxide upgrade`: lượt `upgrade`, chạy song song.
 mod upgrade;
+#[cfg_attr(not(feature = "host"), allow(unused_imports))]
 pub use upgrade::{EarlierUpgrade, UpgradeRun};
 use upgrade::{PLACEMENTS_RUN, RunShape};
 

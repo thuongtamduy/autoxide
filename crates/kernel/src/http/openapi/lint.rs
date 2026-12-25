@@ -56,6 +56,7 @@ fn access_problems(endpoint: &str, operation: &Operation) -> Vec<String> {
 /// Checks whether the document is enough to call the API correctly without reading the source code. Returns
 /// the list of problems; empty means it passes. The gate runs this function on the document of the whole
 /// program.
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub fn lint(document: &OpenApiDocument) -> Vec<String> {
     let openapi = &document.0;
     let mut problems = Vec::new();

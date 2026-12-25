@@ -38,6 +38,7 @@ use crate::secret::sha256;
 use crate::tenancy::TenantContext;
 
 mod purge;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod take;
 
 pub(crate) use purge::purge_all;

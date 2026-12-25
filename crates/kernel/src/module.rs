@@ -39,6 +39,7 @@ mod contribute;
 pub(crate) mod dormant;
 pub(crate) mod later;
 mod manifest;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod navigation;
 pub(crate) mod registry;
 mod started;

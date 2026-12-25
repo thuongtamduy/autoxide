@@ -32,6 +32,7 @@ mod helpers;
 pub(crate) mod migrator;
 // Hạng nội bộ: mở ra ngoài ở `crate::host::migration`.
 mod history;
+#[cfg_attr(not(feature = "host"), allow(dead_code))]
 pub(crate) mod lock;
 // Rollback và câu báo "chưa migrate" của lệnh CLI chỉ binary dùng: hạng nội bộ, chỉ có khi bật feature `host`
 // (đường `autoxide_kernel::host::migration`, binary dùng qua `autoxide_host::migration`).

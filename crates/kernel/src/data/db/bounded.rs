@@ -24,11 +24,13 @@ use crate::error::Error;
 /// Code of the error a read with a time limit returns when the database stopped it
 /// ([`is_query_timeout`]).
 // Chỉ đi ra ngoài qua `crate::unstable::db`: tắt feature `unstable` thì không ai gọi.
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub const QUERY_TIMEOUT: &str = "db.query_timeout";
 
 /// Whether `error` is a read stopped at its time limit ([`QUERY_TIMEOUT`]); the service turns it into its own
 /// code.
 // Chỉ đi ra ngoài qua `crate::unstable::db`: tắt feature `unstable` thì không ai gọi.
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub fn is_query_timeout(error: &Error) -> bool {
     error.code() == QUERY_TIMEOUT
 }

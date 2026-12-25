@@ -46,6 +46,7 @@ pub struct DormantContext<'a> {
     pub(super) translations: &'a Translations,
     pub(super) personal_data: &'a PersonalDataExport,
     pub(super) subscriptions: &'a mut Vec<(&'static str, Subscription)>,
+    #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
     pub(super) sync_keep: jiff::SignedDuration,
     pub(super) storage: &'a mut Option<SharedStorage>,
     pub(super) erase_hooks: &'a mut Vec<crate::tenancy::erasure::NamedEraseHook>,

@@ -8,23 +8,30 @@ pub(crate) mod builtin;
 pub(crate) mod bulk;
 pub(crate) mod can;
 pub(crate) mod client_config;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod connections;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod doctor;
 pub(crate) mod exports;
 pub mod figures;
 pub mod find;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod flags;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod imports;
 pub(crate) mod module_catalog;
 pub(crate) mod my_permissions;
 pub(crate) mod navigation;
 pub(crate) mod records;
 pub(crate) mod request_log;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod shares;
 pub(crate) mod sources;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod task;
 pub mod telemetry;
 pub(crate) mod user_flags;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod work;
 
 use crate::access::{Permission, Principal, Scope};

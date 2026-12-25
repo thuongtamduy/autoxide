@@ -77,6 +77,7 @@ use decide::{approve, reject};
 use details::ApprovalDetails;
 pub(crate) use people::ApprovalSubjects;
 pub(crate) use personal::{CLEAN_APPROVALS, CleanApprovals, WithApprovals, retention_policy};
+#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub use raise::{NewApproval, decider, raise, withdraw};
 pub(crate) use rest::{ApprovalsState, routes, tools};
 use store::*;

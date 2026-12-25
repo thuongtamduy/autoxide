@@ -26,6 +26,7 @@ pub use subjects::{
 };
 // Hạng thử nghiệm: hai sổ chung chỉ module quản lý tài khoản / quyền riêng tư dùng (gom bản xuất, đọc sổ thời hạn lưu).
 // Bên ngoài đi qua `autoxide_kernel::unstable::privacy::…`; trong kernel vẫn viết `crate::privacy::…`.
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod registries;
 pub(crate) use registries::{PersonalDataExport, RetentionCatalog};
 

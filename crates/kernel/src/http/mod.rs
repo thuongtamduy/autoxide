@@ -37,7 +37,9 @@ macro_rules! scalar_script_url {
     };
 }
 
-// Gốc của cả app HTTP: chỉ testkit và binary gọi (qua `unstable::http::build`).
+// Gốc của cả app HTTP: chỉ testkit và binary gọi (qua `unstable::http::build`); tắt feature thì mọi thứ nó dựng
+// thành "không ai gọi" — `allow` ở đây và ở `health`, `server` là vì thế, không phải mã chết.
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod app;
 pub(crate) mod body_limit;
 mod body_shape;
@@ -48,15 +50,18 @@ mod compression;
 mod conditional;
 mod cors;
 mod deprecation;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod detached;
 mod discovery;
 pub(crate) mod disposition;
 mod endpoint;
 mod entitlement;
 mod extract;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod extras;
 mod graphql;
 mod headers;
+#[cfg_attr(not(feature = "host"), allow(dead_code))]
 pub(crate) mod health;
 mod home;
 mod idempotency;
@@ -80,24 +85,29 @@ mod range;
 mod rate_limit;
 pub(crate) mod rate_limit_headers;
 mod rate_limit_store;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod raw_body;
 pub(crate) mod reply;
 mod request_id;
 mod route_marks;
 mod schema;
 pub(crate) mod security_headers;
+#[cfg_attr(not(feature = "host"), allow(dead_code))]
 pub(crate) mod server;
 pub(crate) mod stream;
 mod streamed;
 mod sync;
 pub(crate) mod tenant_rate_limit;
 mod timeout;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod upload;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod webhook;
 
 use timeout::timed_out;
 pub(crate) use timeout::{CallDeadline, not_started};
 
+#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use app::{API_PREFIX, Api, AppRouter};
 pub use autoxide_macros::{Params, Schema, Validate, endpoint};
 pub(crate) use body_limit::is_too_large;
@@ -108,6 +118,7 @@ pub(crate) use cors::OriginGrant;
 pub use deprecation::Deprecation;
 pub(crate) use detached::DetachedTasks;
 pub use disposition::Disposition;
+#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use disposition::content_disposition;
 pub(crate) use endpoint::route_collisions;
 pub use endpoint::{Endpoint, EndpointDoc, Routes};
@@ -133,6 +144,8 @@ pub(crate) use problem::StandardErrorBody;
 pub use range::{RangeRequest, RequestedRange};
 pub(crate) use request_id::REQUEST_ID_HEADER;
 pub use schema::Schema;
+#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use security_headers::API_CSP;
 pub use streamed::{IsHead, StreamedDownload};
+#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use webhook::Webhook;

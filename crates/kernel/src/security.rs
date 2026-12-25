@@ -3,15 +3,21 @@
 
 pub mod access;
 pub mod antispam;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod entitlement;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod idempotency;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod ip_hash;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod net;
 // Hạng thử nghiệm: bên ngoài kernel chỉ thấy qua `unstable::security`; tắt feature thì phần chỉ module dùng thành
 // "không ai gọi".
+#[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod keys;
 mod seal;
 pub mod secret;
 pub mod throttle;
 pub mod tls;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod tokens;

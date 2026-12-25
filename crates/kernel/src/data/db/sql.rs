@@ -70,6 +70,7 @@ impl<'h, H: Handle> Sql<'h, H> {
     /// Use it for queries whose cost depends on what a caller sends (public search).
     #[must_use]
     // Kernel không dùng; module gọi qua `crate::unstable::db` — tắt feature `unstable` thì không ai gọi.
+    #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
     pub fn within(mut self, limit: std::time::Duration) -> Self {
         self.limit = Some(limit);
         self
