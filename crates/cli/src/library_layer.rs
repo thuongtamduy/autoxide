@@ -21,7 +21,7 @@ pub const LIBRARIES: &str = "crates/cli/wrapped-libraries.txt";
 /// Chỗ cũ chờ chuyển của `wrapped-libraries` và `raw-sql` (định dạng ở `xtask/src/baseline.rs`).
 pub const BASELINE: &str = "xtask/library-baseline.txt";
 
-// Nhúng lúc biên dịch: `cargo autoxide check` (cài từ crates.io, không có mã nguồn core) dùng cùng danh sách với
+// Nhúng lúc biên dịch: `cargo autoxide check` (cài riêng, không có mã nguồn core) dùng cùng danh sách với
 // `cargo xtask check`.
 const LIBRARIES_TEXT: &str = include_str!("../wrapped-libraries.txt");
 

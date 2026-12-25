@@ -7,18 +7,17 @@ Use the SDK version matching your server.
 
 ## Install
 
-```sh
-npm install @autoxide/sdk@X.Y.Z   # on npm once the project publishes packages
-```
+Copy `sdk/typescript/src` of your server's release tag into your project (it is not in a package registry):
 
-Version not on npm: copy `sdk/typescript/src` into your project, or install the package attached to the release
-(the same file as on npm):
-`npm install https://github.com/thuongtamduy/autoxide/releases/download/vX.Y.Z/autoxide-sdk-X.Y.Z.tgz`.
+```sh
+git clone --depth 1 --branch vX.Y.Z https://github.com/thuongtamduy/autoxide.git /tmp/autoxide
+mkdir -p src/autoxide && cp -R /tmp/autoxide/sdk/typescript/src src/autoxide/src
+```
 
 ## Use
 
 ```ts
-import { AutoxideError, createClient } from "./autoxide/src/index"; // the folder you copied; with the release package: "@autoxide/sdk"
+import { AutoxideError, createClient } from "./autoxide/src/index"; // the folder you copied
 
 const api = createClient({ baseUrl: "https://api.example.com", token: "axk1_…", language: "en" });
 

@@ -390,7 +390,7 @@ The operator is trusted: this boundary is about **mistakes** and **what leaves t
   runtime, DNS of tenants' domains.
 - Your own business modules and provider connectors; real provider accounts and their security.
 - External modules compiled in by an installer.
-- Supply chain beyond `cargo deny`, `gitleaks`, pinned actions and signed releases ([`docs/VERIFYING.md`](VERIFYING.md)).
+- Supply chain beyond `cargo deny`, `gitleaks`, and pinned actions: a release is a git tag, not signed, which you build yourself.
 - Legal compliance as such (technical controls only).
 
 ## Operator responsibilities

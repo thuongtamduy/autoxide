@@ -15,17 +15,21 @@ printed on screen: the built-in `admin` role requires two-step sign-in) and the
 reference data (Vietnamese administrative units, `GET /api/v1/address/provinces`). Running it again keeps the data.
 
 ```bash
-docker run --rm -it -p 127.0.0.1:8080:8080 ghcr.io/thuongtamduy/autoxide:latest demo
+docker build -t autoxide:local "https://github.com/thuongtamduy/autoxide.git#vX.Y.Z"   # a release tag
+docker run --rm -it -p 127.0.0.1:8080:8080 autoxide:local demo
 # keep the data in a volume:
 docker run --rm -it -p 127.0.0.1:8080:8080 -v autoxide-demo:/var/lib/autoxide/data \
-  ghcr.io/thuongtamduy/autoxide:latest demo --dir data
+  autoxide:local demo --dir data
 ```
 
-Without Docker: download the file for your system from the
-[release page](https://github.com/thuongtamduy/autoxide/releases/latest) (`x86_64-` / `aarch64-unknown-linux-gnu`,
-`aarch64-` / `x86_64-apple-darwin`, `x86_64-pc-windows-msvc` `.zip`), unpack, run `./autoxide demo`. Verify it with
-[`VERIFYING.md`](VERIFYING.md). The macOS and Windows files are not signed with a vendor certificate: on macOS run
-`xattr -d com.apple.quarantine ./autoxide`; on Windows choose "More info", "Run anyway".
+The tags are on the [release page](https://github.com/thuongtamduy/autoxide/releases); a release has no image or binary to
+download. Without Docker (Linux, macOS, Windows; [requirements](DEPLOY.md#building-from-source)):
+
+```bash
+git clone --depth 1 --branch vX.Y.Z https://github.com/thuongtamduy/autoxide.git autoxide && cd autoxide
+cargo build --release --locked -p autoxide
+./target/release/autoxide demo
+```
 
 Then open `http://127.0.0.1:8080/api/docs` (API reference) and sign in with the printed account.
 
@@ -35,7 +39,7 @@ Then open `http://127.0.0.1:8080/api/docs` (API reference) and sign in with the 
   OpenTelemetry from your environment (`--keep-external-services` to keep them): mail goes to files, uploads stay in
   the folder.
 - **Not for production**: secrets sit in a plain file, and the reference page loads its viewer from a public CDN.
-- The server holds no business module; the sample module `notes` is not in the release files or the image.
+- The server holds no business module; the sample module `notes` is not in the binary.
 
 ### Your first requests
 
@@ -116,7 +120,7 @@ servers, HTTPS: [`DEPLOY.md`](DEPLOY.md).
 
 Your product's features live in modules in your own repository; no copy of Autoxide needed. Needs Rust 1.99+
 ([rustup.rs](https://rustup.rs), `rustup update stable`). `vX.Y.Z` is the release you build on (release page);
-PostgreSQL tests also need a PostgreSQL 16+ user that may `CREATE DATABASE`.
+PostgreSQL tests also need a PostgreSQL 19 user that may `CREATE DATABASE`.
 
 ```bash
 cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli

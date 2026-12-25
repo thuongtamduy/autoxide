@@ -6,11 +6,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-readme.workspace = true
-keywords.workspace = true
-categories.workspace = true
-# Module mẫu: không bao giờ đăng crates.io (người viết module chép nó, không phụ thuộc nó).
-publish = false
+publish.workspace = true
 
 [dependencies]
 autoxide-kernel = { workspace = true, features = ["unstable"] }

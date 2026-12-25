@@ -1,6 +1,6 @@
 # Autoxide on Kubernetes: a minimal example (docs/OPERATIONS.md, "Kubernetes").
 #
-# PostgreSQL 16 or newer runs outside this file (a managed database or your own operator), files go to
+# PostgreSQL 19 runs outside this file (a managed database or your own operator), files go to
 # S3 and mail to SMTP: the pods keep nothing on disk, so any of them can be replaced at any time.
 #
 # Before applying, create the secret (never commit it):
@@ -14,14 +14,20 @@
 #     --from-literal=AWS_ACCESS_KEY_ID='<key id>' --from-literal=AWS_SECRET_ACCESS_KEY='<secret>' \
 #     --from-literal=AUTOXIDE_MAIL_SMTP_URL='smtps://<user>:<password>@<smtp host>:465'
 #
+# Autoxide publishes no image: build the one of a release from its tag and push it to a registry your
+# cluster can pull from (`<registry>`):
+#
+#   docker build -t <registry>/autoxide:<version> https://github.com/thuongtamduy/autoxide.git#v<version>
+#   docker push <registry>/autoxide:<version>
+#
 # Then replace every `<…>` below: `<version>` is a release such as `1.2.3` (in the Job name write
-# it with dashes, `1-2-3`), the bucket, the domain. Then:
+# it with dashes, `1-2-3`), the registry, the bucket, the domain. Then:
 #
 #   kubectl -n autoxide apply -f deploy/kubernetes/autoxide.yaml
 #   kubectl -n autoxide wait --for=condition=complete job/autoxide-upgrade-<version> --timeout=30m
 #   kubectl -n autoxide rollout status deployment/autoxide
 #
-# On each update, change `<version>` in its three places (the Job's name too: a Job cannot be changed
+# On each update, build and push the image of the new release, then change `<version>` in its three places (the Job's name too: a Job cannot be changed
 # once created) and apply again: the new Job runs `autoxide upgrade` (the one upgrade step: checks the
 # release can be upgraded, migrates the main database then every tenant database, checks again), then
 # wait for it as above, then the Deployment rolls over without dropping requests (readinessProbe,
@@ -97,7 +103,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: upgrade
-          image: ghcr.io/thuongtamduy/autoxide:<version>
+          image: <registry>/autoxide:<version>
           args: ["upgrade", "--backup", "recent", "--backup-max-age-hours", "30"]
           envFrom:
             - configMapRef:
@@ -153,7 +159,7 @@ spec:
       terminationGracePeriodSeconds: 60
       containers:
         - name: autoxide
-          image: ghcr.io/thuongtamduy/autoxide:<version>
+          image: <registry>/autoxide:<version>
           args: ["serve"]
           ports:
             - name: http

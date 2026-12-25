@@ -106,8 +106,8 @@ with a warning when that is cheap. Promoting a setting to stable is a recorded d
 - Every migration has a `down` step. To go back: back up first (going down may drop data only the new release
   stores), run `autoxide migrate down <module> --steps <n>` with the **new** binary for each migration it added
   (changelog and `autoxide migrate status` show which), then start the old binary.
-- SQLite and PostgreSQL are supported in every release. Support for a PostgreSQL major its upstream no longer
-  maintains may end in a minor release, announced in the changelog one minor release ahead.
+- SQLite and PostgreSQL are supported in every release. The supported PostgreSQL major may change in a
+  minor release, announced in the changelog one minor release ahead.
 - Tables are **not** a contract: they belong to their module and may change in any release. Use the API, not SQL.
 
 ### MCP tools
@@ -420,31 +420,32 @@ starts.
 
 | Database   | Supported                                            | Tested by the CI                                   |
 | ---------- | ---------------------------------------------------- | -------------------------------------------------- |
-| PostgreSQL | 16, 17, 18, 19 — maintained upstream majors from 16; **19 recommended** | 16 on every pull request; 16, 18 and 19 on every push to `main` (so before every release) and nightly |
+| PostgreSQL | 19                                                   | 19, on every pull request, every push to `main` and nightly |
 | SQLite     | 3.45 or newer                                        | the SQLite bundled in the binary (3.54)           |
 
-- **PostgreSQL.** A new major is added in a minor release once the full gate passes on it. A major is dropped only after
-  the [PostgreSQL project](https://www.postgresql.org/support/versioning/) stops maintaining it (16: November 2028),
-  announced in the changelog one minor release ahead; `doctor` warns from that date. Upgrading PostgreSQL itself
-  (`pg_upgrade`, dump and restore) needs nothing from Autoxide.
-- **SQLite.** Official binaries and the image bundle it; only a build linked to the system SQLite can be older, and
-  such a build is not tested.
+- **PostgreSQL.** One major at a time. On an older one, upgrade PostgreSQL first, with
+  [`pg_upgrade`](https://www.postgresql.org/docs/19/pgupgrade.html) or dump and restore; it needs nothing from Autoxide.
+  `doctor` warns on any other major, and once the
+  [PostgreSQL project](https://www.postgresql.org/support/versioning/) stops maintaining this one (November 2031). A
+  change of major is announced in the changelog one minor release ahead (while the version is `0.x`, in the release that
+  makes it).
+- **SQLite.** The build bundles it; only a build linked to the system SQLite can be older, and such a build is not
+  tested.
 - Managed PostgreSQL and compatible proxies (e.g. PgBouncer in session mode) work when they speak the protocol of a
   supported major; products that only resemble PostgreSQL are not supported.
 
 ### Operating systems and CPU architectures
 
-| Artifact          | Platforms                                                                    |
-| ----------------- | ---------------------------------------------------------------------------- |
-| Docker image      | `linux/amd64`, `linux/arm64` (Debian 13 base, distroless)                    |
-| Linux binary      | `x86_64` and `aarch64` (`*-unknown-linux-gnu`), glibc 2.41 or newer (Debian 13, Ubuntu 25.04 and later) |
-| macOS binary      | Apple silicon (`aarch64-apple-darwin`) and Intel (`x86_64-apple-darwin`), macOS 11 or newer |
-| Windows binary    | `x86_64-pc-windows-msvc`, Windows 10 / Server 2016 or newer; not signed       |
-| Build from source | any target the [MSRV](#minimum-supported-rust-version-msrv) supports at Rust tier 1 or 2 with `std` |
+A release is a git tag; you build it ([DEPLOY](DEPLOY.md#building-from-source)).
 
-- Production: the image or the Linux binary. macOS and Windows binaries are for development and trying it out; release
-  CI builds them, tests run on Linux only.
-- Older Linux (glibc below 2.41): use the image, or build from source there.
+| Build             | Platforms                                                                    |
+| ----------------- | ---------------------------------------------------------------------------- |
+| `docker build`    | `linux/amd64`, `linux/arm64` (Debian 13 base, distroless)                    |
+| `cargo build`     | any target the [MSRV](#minimum-supported-rust-version-msrv) supports at Rust tier 1 or 2 with `std` |
+
+- Production: Linux. CI builds and tests `x86_64-unknown-linux-gnu` only (the image nightly, on `linux/amd64`); macOS and
+  Windows are for development and trying it out.
+- A binary needs a glibc at least as new as that of the machine that built it.
 - A platform is removed only in a minor release, announced in the changelog one minor release ahead.
 
 ## Building from source
@@ -463,7 +464,7 @@ The `rust-version` of the workspace `Cargo.toml` (today the release before the t
 
 ### Cargo features
 
-The default build has everything a production server needs. Optional features, none in releases and none part of the
+The default build has everything a production server needs. Optional features, none on by default and none part of the
 promise (never enable them in an application):
 
 | Crate             | Feature            | What it does                                                     |
@@ -479,21 +480,16 @@ Features are additive; a new feature never changes the default build.
 
 Not verified (nothing builds twice and compares), so do not rely on byte-for-byte identity. In place:
 
-- `Cargo.lock` committed, release builds `--locked`; toolchain pinned (`rust-toolchain.toml`, Docker `RUST_VERSION`);
+- `Cargo.lock` committed, image built `--locked`; toolchain pinned (`rust-toolchain.toml`, Docker `RUST_VERSION`);
   base images pinned by digest.
-- Fixed build directory, `--remap-path-prefix` (no build path in the binary), `SOURCE_DATE_EPOCH` (release commit time)
-  for every timestamp, including release archives (sorted, fixed owner and mtime).
-- To compare: rebuild from the tag with the same Dockerfile, copy `/usr/local/bin/autoxide` out of your image, unpack
-  `autoxide-X.Y.Z-<target>.tar.gz`, compare `sha256sum` of both binaries (`SHA256SUMS` lists archives, not the binary).
-  A difference is not proof of tampering (base image digest or architecture also change it); the supported check is
-  [`docs/VERIFYING.md`](VERIFYING.md).
+- In the image build: fixed build directory, `--remap-path-prefix` (no build path in the binary), `SOURCE_DATE_EPOCH`
+  (`--build-arg`, default 0) for timestamps.
 
 ### Software bill of materials (SBOM)
 
-- **Embedded:** built with `cargo auditable`, so `cargo audit bin autoxide`, Syft, Trivy or Grype see the exact Rust
-  crates even in a stripped binary.
-- **Files:** `autoxide.cdx.json` (CycloneDX 1.5 from `Cargo.lock` via `cargo cyclonedx`), attached to the GitHub
-  Release and attested; the image carries an SPDX SBOM (`sbom.spdx.json`).
+The image's binary is built with `cargo auditable`, so `cargo audit bin autoxide`, Syft, Trivy or Grype see the exact
+Rust crates even though it is stripped. The licence texts of those crates are in the image at
+`/usr/share/doc/autoxide/THIRD-PARTY-LICENSES.html`.
 
 ## Support
 

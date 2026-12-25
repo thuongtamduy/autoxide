@@ -8,8 +8,8 @@
 
 x-autoxide: &autoxide
   build: .
-  # To use a released image instead of building: set AUTOXIDE_IMAGE (for example
-  # ghcr.io/thuongtamduy/autoxide:0.0.5), then run `docker compose up -d --no-build`.
+  # The name of the image built here. To run one you built elsewhere (your own registry), set AUTOXIDE_IMAGE, then run
+  # `docker compose up -d --no-build`.
   image: ${AUTOXIDE_IMAGE:-autoxide:local}
   environment:
     DATABASE_URL: postgres://autoxide:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/autoxide
@@ -35,8 +35,7 @@ x-autoxide: &autoxide
 
 services:
   postgres:
-    # Recommended: the newest supported version, so a new install is patched the longest (PostgreSQL 19: until 11/2031).
-    # 16 and 18 are still supported and CI tests all three. Running on 18 already: move the data before switching (docs/DEPLOY.md).
+    # The supported major (docs/COMPATIBILITY.md). Running on an older one: move the data first (docs/DEPLOY.md, step 5).
     image: postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
     environment:
       POSTGRES_USER: autoxide

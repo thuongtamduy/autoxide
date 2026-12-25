@@ -4,11 +4,12 @@
 # Ba mức (chủ dự án, 10/12/2026):
 # 1. Push `develop`: bản nhanh — lint (fmt, clippy, `cargo xtask check`…) và MỌI test trên SQLite; không PostgreSQL, không
 #    dựng image, không ví dụ module ngoài, không job chỉ cần trước phát hành. Push mới huỷ lần chạy cũ của nhánh.
-# 2. Pull request (PR lô vào `main`): như mức 1 cộng PostgreSQL 16 (đủ shard), DCO, semver khi đổi API công khai, test
-#    nâng cấp khi PR chạm dạng dữ liệu đã lưu (migration, entity / Record, kernel data…); không PostgreSQL 18/19, không dựng image, không ví dụ module ngoài. Không còn nhãn `full-ci`.
-# 3. Push `main`, mỗi đêm (`schedule`) và chạy tay với `databases` = `all`: đầy đủ — PostgreSQL 16, 18, 19, dựng image,
-#    ví dụ module ngoài, test nâng cấp, MCP OAuth, MSRV… Phát hành (release.yml) chạy gate đầy đủ riêng và dùng lại CI
-#    xanh của đúng commit trên `main`. Lần chạy đêm đỏ thì tự mở issue (job `nightly-report`).
+# 2. Pull request (PR lô vào `main`): như mức 1 cộng PostgreSQL (đủ shard), DCO, semver khi đổi API công khai, test
+#    nâng cấp khi PR chạm dạng dữ liệu đã lưu (migration, entity / Record, kernel data…); không dựng image, không ví dụ module ngoài. Không còn nhãn `full-ci`.
+# 3. Push `main`, mỗi đêm (`schedule`) và chạy tay với `databases` = `all`: đầy đủ — cả hai database, ví dụ module
+#    ngoài, test nâng cấp, MCP OAuth, MSRV… Dựng thử image chỉ ở lượt đêm và chạy tay (phát hành không có image). Phát
+#    hành (auto-release.yml) chỉ gắn tag lên commit mà lần chạy này xanh trên `main`. Lần chạy đêm đỏ thì tự mở issue
+#    (job `nightly-report`).
 # Chạy tay mặc định chỉ SQLite (input `databases` = `sqlite`). Tên job `gate (…)` và `ci-ok` nói rõ lần chạy không có
 # PostgreSQL, để không ai tưởng đã kiểm nó. Mức nào chạy đủ do `scripts/ci-full-run.sh` quyết.
 #
@@ -28,14 +29,10 @@ on:
   workflow_dispatch:
     inputs:
       databases:
-        description: "Databases the tests run on: sqlite (fast; PostgreSQL is checked on the batch pull request and on the push to main) or all (SQLite and PostgreSQL 16, 18, 19)"
+        description: "Databases the tests run on: sqlite (fast; PostgreSQL is checked on the batch pull request and on the push to main) or all (SQLite and PostgreSQL)"
         type: choice
         options: [sqlite, all]
         default: sqlite
-      publish-check:
-        description: "Also run crates.io packaging (cargo xtask publish-check, ~1.5 h)"
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -55,7 +52,7 @@ concurrency:
 
 # Gate tách thành nhiều phần chạy song song, mỗi phần một máy (`./gate.sh --only lint`, `--only build`
 # rồi `--only sqlite|postgres --archive … --shard k/n`; cộng lại đúng bằng gate một máy), định nghĩa ở
-# gate.yml (dùng chung với release.yml); job `gate (PostgreSQL …)` gộp
+# gate.yml; job `gate (PostgreSQL …)` gộp
 # kết quả dưới tên check cũ. Cache: xem gate.yml.
 jobs:
   # Một job đỏ thì huỷ cả lần chạy (chủ dự án, 17/12/2026), để không chờ hết bản đủ rồi mới sửa. Đây là job DUY NHẤT có
@@ -113,8 +110,8 @@ jobs:
   #   còn là tổ tiên) thì chạy hết. Chạy lại cả workflow của một commit ĐÃ xanh trên `main` thì mốc là chính HEAD: các job
   #   theo mẫu bị bỏ qua (kết quả xanh của chúng đã có);
   # - chạy tay: chạy hết (mọi job); riêng phần database của test xem `databases` ở trên.
-  # Push `main` và chạy tay LUÔN chạy test nâng cấp và dựng thử image (chủ dự án quyết;
-  # image dựng bản release từ mọi mã Rust), song song với gate nên không làm lâu thêm; mẫu file chỉ áp cho pull request.
+  # Push `main` và chạy tay LUÔN chạy test nâng cấp (chủ dự án quyết), song song với gate nên không làm lâu thêm; mẫu file
+  # chỉ áp cho pull request. Dựng thử image chỉ ở lượt đêm và chạy tay (chủ dự án, 25/12/2026).
   # Theo mẫu ở cả push `main`: MCP OAuth, luật cảnh báo, MSRV. Commit phát hành luôn đổi `Cargo.toml` và `Cargo.lock` nên MCP
   # OAuth và MSRV chạy trên đúng commit được phát hành; luật cảnh báo chỉ chạy khi `deploy/prometheus` đổi (kết quả chỉ
   # phụ thuộc thư mục đó). Gate (gate.yml) không thuộc job này: push `main` luôn chạy đủ.
@@ -137,7 +134,6 @@ jobs:
       rust: ${{ steps.plan.outputs.rust }}
       semver: ${{ steps.plan.outputs.semver }}
       signatures: ${{ steps.plan.outputs.signatures }}
-      release: ${{ steps.plan.outputs.release }}
       msrv: ${{ steps.plan.outputs.msrv }}
       full: ${{ steps.plan.outputs.full }}
     steps:
@@ -153,7 +149,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           BRANCH: ${{ github.ref_name }}
-          PUBLISH_CHECK: ${{ inputs.publish-check }}
           BASE_REF: ${{ github.base_ref }}
         run: |
           base=""
@@ -195,15 +190,17 @@ jobs:
             done <<<"$changed"
             return 1
           }
-          upgrade="$(pr_touches '(^|/)migrations?(/|\.rs$)|(^|/)entity(/|\.rs$)|^crates/kernel/src/data/|^Cargo\.lock$|^xtask/src/upgrade\.rs$|^crates/app/tests/.*upgrade|^\.github/workflows/|(^|/)Dockerfile')"
+          upgrade="$(pr_touches '(^|/)migrations?(/|\.rs$)|(^|/)entity(/|\.rs$)|^crates/kernel/src/data/|^Cargo\.lock$|^xtask/src/upgrade\.rs$|^crates/app/tests/.*upgrade|^\.github/workflows/ci\.yml$')"
           if [ "$upgrade" = false ] && declares_records; then upgrade=true; fi
           {
             # Test nâng cấp: thứ có thể đổi dạng dữ liệu đã lưu.
             echo "upgrade=$upgrade"
-            # Dựng thử image (~25 phút): trên pull request chỉ khi chạm chính thứ dựng image — Dockerfile, compose, about.*,
-            # toolchain, workflow phát hành image. Cargo.lock, deny.toml và ci.yml không còn
-            # kéo theo: push `main` luôn dựng, lỗi image do thư viện lộ ra ở đó.
-            echo "image=$(pr_touches '^(Dockerfile|\.dockerignore|compose(\.[a-z0-9-]+)?\.ya?ml|deploy/compose\.quickstart\.yml|scripts/release-time-to-first-request\.sh|\.config/about\.(toml|hbs)|rust-toolchain\.toml)$|^\.github/workflows/(release|release-image)\.yml$')"
+            # Dựng thử image (~25 phút): chỉ lượt đêm và chạy tay, không trên pull request hay push. Không bản phát hành nào
+            # đăng image; Dockerfile hỏng thì lộ ra trong một ngày.
+            case "$EVENT" in
+              schedule | workflow_dispatch) echo "image=true" ;;
+              *) echo "image=false" ;;
+            esac
             # OAuth cho MCP bằng client MCP chính thức.
             echo "mcp=$(touches '^modules/auth/|^crates/kernel/src/(http|mcp|security|data/|module)|^crates/app/|^scripts/mcp-oauth|^Cargo\.(lock|toml)$|^\.github/workflows/ci\.yml$')"
             # Chữ ký của phần ổn định trong kernel / testkit / `autoxide` / `autoxide-files` / `autoxide-notifications`.
@@ -238,10 +235,8 @@ jobs:
               echo "No public Rust API changed and the version is unchanged ($after): semver check skipped."
             fi
           fi
-          # Chạy tay có thể bật riêng `publish-check` (thử job trên một nhánh mà không phải mở PR phát hành).
-          [ "$EVENT" = workflow_dispatch ] && [ "$PUBLISH_CHECK" = true ] && release=true
           # PR thường chạy bản nhanh (chủ dự án quyết): bỏ các job chỉ cần trước phát hành —
-          # semver (chỉ cảnh báo khi còn 0.x), dựng image, MCP OAuth, chữ ký phần ổn định, MSRV. Test nâng cấp thì PR vào
+          # semver (chỉ cảnh báo khi còn 0.x), MCP OAuth, chữ ký phần ổn định, MSRV. Test nâng cấp thì PR vào
           # `main` giữ kết quả theo mẫu file ở trên (chỉ khi chạm dạng dữ liệu đã lưu; chủ dự án, 17/12/2026). Push `main`
           # ngay sau khi merge vẫn chạy chúng (bản phát hành dùng lại CI xanh của commit trên `main`); PR phát hành hay PR
           # mang nhãn `full-ci` chạy đủ. Mẫu file ở trên vẫn áp khi chạy đủ.
@@ -256,28 +251,24 @@ jobs:
             if [ "$EVENT" != pull_request ] || [ "$BASE_REF" != main ]; then upgrade=false; fi
             {
               echo "upgrade=$upgrade"
-              echo "image=false"
               echo "mcp=false"
               echo "signatures=false"
             } >> "$GITHUB_OUTPUT"
           fi
           {
             echo "semver=$semver"
-            echo "release=$release"
             echo "msrv=$msrv"
             echo "full=$full"
           } >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
 
-  # Gate chia nhiều máy, định nghĩa ở gate.yml (dùng chung với release.yml). Tên job gọi `gate` nên các
+  # Gate chia nhiều máy, định nghĩa ở gate.yml. Tên job gọi `gate` nên các
   # check vẫn tên "gate / lint", "gate / build tests", "gate / sqlite 1/4"… như khi còn nằm ở đây.
   parts:
     name: gate
     if: ${{ !github.event.repository.private }}
     uses: ./.github/workflows/gate.yml
     with:
-      # Pull request chỉ chạy PostgreSQL thấp nhất (mức 2); push main, đêm và chạy tay `all` chạy 16, 18, 19.
-      postgres-newer: ${{ github.event_name != 'pull_request' }}
       # Push `develop` (mức 1) và chạy tay mặc định chỉ SQLite; mọi sự kiện khác chạy cả hai database.
       databases: ${{ (inputs.databases == 'sqlite' || (github.event_name == 'push' && github.ref == 'refs/heads/develop')) && 'sqlite' || 'all' }}
 
@@ -286,7 +277,7 @@ jobs:
   # được tính là đạt).
   gate:
     # Chạy tay chỉ SQLite: tên nói rõ không có PostgreSQL (check bắt buộc của `main` không bao giờ là lần chạy tay).
-    name: gate (${{ (inputs.databases == 'sqlite' || (github.event_name == 'push' && github.ref == 'refs/heads/develop')) && 'SQLite only, NO PostgreSQL' || format('PostgreSQL {0}', github.event_name == 'pull_request' && '16' || '16, 18, 19') }})
+    name: gate (${{ (inputs.databases == 'sqlite' || (github.event_name == 'push' && github.ref == 'refs/heads/develop')) && 'SQLite only, NO PostgreSQL' || 'SQLite and PostgreSQL' }})
     if: ${{ always() && !github.event.repository.private }}
     needs: parts
     runs-on: ubuntu-24.04
@@ -412,7 +403,7 @@ jobs:
     timeout-minutes: 45
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_PASSWORD: postgres
         ports: ["5432:5432"]
@@ -610,54 +601,65 @@ jobs:
           fi
           [ "$SHARDS" = success ]
 
-  # Đóng gói như crates.io (docs/RELEASING.md, "Đăng lên crates.io"): `cargo xtask publish-check`
-  # chạy `cargo package` cho mọi crate sẽ đăng rồi build từng gói từ bản đã đóng với phiên bản thư viện mới nhất hợp lệ.
-  # Chỉ trên PR PHÁT HÀNH (đổi `version`) hay khi chạy tay với `publish-check` bật, song song với mọi job khác; trước đây
-  # chạy tay trên máy (~85 phút). auto-release.yml chỉ xem CI của push `main`, không xem job này: chờ nó xanh rồi mới
-  # merge PR phát hành (docs/RELEASING.md bước 5). Lâu như một lần build sạch (không dùng cache: `--exclude-lockfile` chọn
-  # thư viện mới nhất, khác `Cargo.lock`). Không đăng gì.
-  publish-check:
-    name: crates.io packaging (publish-check)
+  # Binary của bản phát hành cũ, dựng từ tag git (phát hành chỉ là tag, không có gì để tải) và giữ trong cache của Actions
+  # theo tên tag: tag không đổi nên mỗi tag chỉ dựng một lần (~25 phút), các lần sau lấy lại trong vài giây. Job riêng để hai
+  # database của ma trận `upgrade` không cùng dựng một thứ. Cache ghi ở một pull request thì chỉ pull request đó đọc được;
+  # lần push `main` và lượt đêm ghi bản mọi nhánh đọc được, và lượt đêm đọc lại nó mỗi ngày nên nó không bị xoá vì để không.
+  # Khoá có tên hệ điều hành của runner vì binary link glibc của máy dựng nó.
+  upgrade-binary:
+    name: old release binary (${{ matrix.from }})
     needs: plan
-    if: ${{ needs.plan.outputs.release == 'true' }}
+    if: ${{ needs.plan.outputs.upgrade == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 90
+    strategy:
+      matrix:
+        from: [previous, oldest]
     env:
       CARGO_INCREMENTAL: "0"
       CARGO_TERM_COLOR: always
-      # Gói đã đóng không mang `[profile]` của workspace nên mặc định build kèm đầy đủ thông tin debug: tắt để đỡ đĩa và
-      # thời gian. Không đổi điều được kiểm (gói có đóng và build được không).
-      CARGO_PROFILE_DEV_DEBUG: "0"
+      FROM: ${{ matrix.from }}
     steps:
-      # Máy miễn phí còn ~14 GB đĩa trống; build ~43 gói riêng lẻ cần nhiều hơn. Xoá bộ công cụ không dùng (Android, .NET,
-      # Haskell, CodeQL) của image runner.
-      - name: Free disk space
-        run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          df -h /
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Cả lịch sử và tag: chọn tag phát hành trước HEAD.
+          fetch-depth: 0
       - run: rustup toolchain install
-      - run: cargo xtask publish-check
-      - run: df -h /
-        if: always()
+      # Trống khi chưa có bản nào để nâng từ đó: các bước sau bỏ qua.
+      - name: The tag of the old release
+        id: tag
+        run: |
+          tag="$(cargo xtask upgrade-test --from "$FROM" --print-tag)"
+          echo "Old release: ${tag:-none}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        id: cache
+        if: steps.tag.outputs.tag != ''
+        with:
+          path: target/release-binaries/${{ steps.tag.outputs.tag }}
+          key: release-binary-ubuntu-24.04-${{ runner.arch }}-${{ steps.tag.outputs.tag }}
+      - name: Build it from the tag
+        if: steps.tag.outputs.tag != '' && steps.cache.outputs.cache-hit != 'true'
+        run: cargo xtask upgrade-test --from "$FROM" --build-only
+      - uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        if: steps.tag.outputs.tag != '' && steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: target/release-binaries/${{ steps.tag.outputs.tag }}
+          key: release-binary-ubuntu-24.04-${{ runner.arch }}-${{ steps.tag.outputs.tag }}
 
   upgrade:
     # Bản phát hành cũ ghi dữ liệu, bản này nâng bằng `autoxide upgrade`, đọc lại, lùi bằng `rollback --to`. Ma
     # trận nâng cấp: từ bản trước (thêm kịch bản bản cũ và mới
     # chạy song song, nhiều khách có database riêng) và từ bản cũ nhất còn hỗ trợ (`OLDEST_UPGRADE_FROM`), trên cả hai
-    # database. Không trong `./gate.sh`: cần tải hay build image của tag cũ.
+    # database. Không trong `./gate.sh`: cần binary dựng từ tag cũ (job `upgrade-binary`).
     name: upgrade from the ${{ matrix.from }} release (${{ matrix.database }})
     # Pull request vào `main`: chỉ khi thay đổi có thể đổi dạng dữ liệu đã lưu; push `main` và chạy tay: luôn; push `develop`: không (job `plan`).
-    needs: plan
+    needs: [plan, upgrade-binary]
     if: ${{ needs.plan.outputs.upgrade == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    permissions:
-      contents: read
-      # Tải image của bản trước từ ghcr.io.
-      packages: read
+    # Dư chỗ cho lần hiếm phải tự dựng binary cũ (cache của Actions lỗi hay vừa bị xoá).
+    timeout-minutes: 90
     strategy:
       matrix:
         from: [previous, oldest]
@@ -665,7 +667,7 @@ jobs:
         database: ${{ fromJSON(inputs.databases == 'sqlite' && '["sqlite"]' || '["sqlite", "postgres"]') }}
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_PASSWORD: postgres
         ports: ["5432:5432"]
@@ -676,6 +678,7 @@ jobs:
       CARGO_INCREMENTAL: "0"
       CARGO_TERM_COLOR: always
       GATE_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+      FROM: ${{ matrix.from }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -686,15 +689,20 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+      - name: The tag of the old release
+        id: tag
+        run: |
+          tag="$(cargo xtask upgrade-test --from "$FROM" --print-tag)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      # Không có trong cache thì lệnh dưới tự dựng: chậm hơn, không đỏ.
+      - uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        if: steps.tag.outputs.tag != ''
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          path: target/release-binaries/${{ steps.tag.outputs.tag }}
+          key: release-binary-ubuntu-24.04-${{ runner.arch }}-${{ steps.tag.outputs.tag }}
       - run: cargo xtask upgrade-test --database "$DATABASE" --from "$FROM"
         env:
           DATABASE: ${{ matrix.database }}
-          FROM: ${{ matrix.from }}
 
   # Kiểm bảo mật và cú pháp của chính các workflow: zizmor (quyền token, action chưa ghim
   # SHA hay SHA không thuộc repo của action, chèn lệnh từ dữ liệu PR, trigger nguy hiểm, lộ credential qua checkout)
@@ -810,7 +818,7 @@ jobs:
         run: cargo "+$MSRV" check --workspace --locked
 
   # Giấy phép bên thứ ba: `cargo deny check licenses` đã chạy trong gate; ở đây kiểm thêm
-  # mẫu `.config/about.hbs` / `.config/about.toml` còn sinh được văn bản giấy phép (phát hành dựng nó), và gói SDK npm cùng gói SDK Python
+  # mẫu `.config/about.hbs` / `.config/about.toml` còn sinh được văn bản giấy phép (Dockerfile dựng nó), và gói SDK npm cùng gói SDK Python
   # không có phụ thuộc chạy (danh sách bên thứ ba của SDK rỗng).
   licenses:
     name: third-party licenses (cargo-about)
@@ -849,12 +857,11 @@ jobs:
           persist-credentials: false
       - run: pipx run reuse==6.3.0 lint
 
-  # Dựng thử image (không push) khi pull request chạm thứ dựng image (Dockerfile, compose, about.*, toolchain, workflow phát hành
-  # image, script thử đường cài; không chạy trên mọi PR):
-  # `cargo auditable chef cook`, RUSTFLAGS, `cargo about` chạy lần đầu ở đây chứ không phải lúc phát hành. Kiểm thêm binary
-  # có danh sách crate nhúng (`.dep-v0`) và image có văn bản giấy phép bên thứ ba. Push main và chạy tay luôn dựng (job `plan`).
+  # Dựng thử image (không đăng ở đâu) ở lượt đêm và khi chạy tay (job `plan`): người dùng tự `docker build` từ một tag, nên
+  # Dockerfile phải luôn dựng được. Kiểm thêm binary có danh sách crate nhúng (`.dep-v0`), image có văn bản giấy phép bên
+  # thứ ba, và đường cài của README.
   image-build:
-    name: image builds (no push)
+    name: image builds
     needs: plan
     if: ${{ needs.plan.outputs.image == 'true' }}
     runs-on: ubuntu-24.04
@@ -880,13 +887,11 @@ jobs:
           docker rm "$container" >/dev/null
           objdump -h "$RUNNER_TEMP/autoxide" | grep -q '\.dep-v0'
           test -s "$RUNNER_TEMP/licenses.html"
-      # Đường cài của README (Quickstart) tới request đầu tiên, chạy trên chính image vừa dựng và `deploy/compose.quickstart.yml`
-      # của commit này: `up -d --wait`, `autoxide initial-password`, đăng nhập, `GET /api/v1/auth/me`. Image distroless không có
-      # `cat` hay shell, nên đường cài hỏng (như khi README gọi lệnh image không có) lộ ra ở đây, không đợi tới bản phát hành.
+      # Đường cài của README (Quickstart) tới request đầu tiên, trên chính image vừa dựng: `up --wait`, `autoxide
+      # initial-password`, đăng nhập, `GET /api/v1/auth/me`. Image distroless không có `cat` hay shell, nên đường cài hỏng
+      # (như khi README gọi lệnh image không có) lộ ra ở đây.
       - name: The README quickstart reaches the first authenticated request
-        run: |
-          QUICKSTART_COMPOSE_FILE=deploy/compose.quickstart.yml QUICKSTART_IMAGE=autoxide:ci \
-            scripts/release-time-to-first-request.sh ci
+        run: scripts/quickstart-check.sh autoxide:ci
 
   # Luật cảnh báo Prometheus (deploy/prometheus): cú pháp (`promtool check rules`) và test, kể cả ca series chưa tồn tại
   # (`promtool test rules`); cấu hình scrape mẫu ghép với luật thành một prometheus.yml (`promtool check config`). `promtool` dựng từ mã nguồn ghim phiên bản (module Go v0.316.0 = Prometheus 3.16, đã ra ≥ 7 ngày;
@@ -965,7 +970,7 @@ jobs:
       - mcp-oauth
       - semver
       - stable-signatures
-      - publish-check
+      - upgrade-binary
       - upgrade
       - workflows
       - secrets

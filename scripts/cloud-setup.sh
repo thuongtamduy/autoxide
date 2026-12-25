@@ -151,16 +151,16 @@ elif [ "$WARM" = 1 ]; then
 fi
 
 # --- 6. PostgreSQL cục bộ cho test (chỉ máy cloud) ------------------------------------------------------
-# Máy cloud có sẵn PostgreSQL nhưng tắt, và không có Docker daemon. Bật cụm có sẵn, đặt mật khẩu cho role
-# `postgres` (chỉ nghe loopback trong container dùng xong bỏ), để chạy bài test trên Postgres ngay.
-# Thiếu binary hay không đủ quyền thì bỏ qua, không làm hỏng script.
+# PostgreSQL 19, bản duy nhất core hỗ trợ (docs/STACK.md), do setup script của môi trường cloud cài; máy không có Docker
+# daemon. Bật cụm có sẵn, đặt mật khẩu cho role `postgres` (chỉ nghe loopback trong container dùng xong bỏ), để chạy bài
+# test trên Postgres ngay. Thiếu cụm hay không đủ quyền thì bỏ qua, không làm hỏng script.
 POSTGRES_TEST_URL="postgres://postgres:autoxide@127.0.0.1:5432/postgres"
 if [ "${CLAUDE_CODE_REMOTE:-}" = true ] && command -v pg_lsclusters >/dev/null 2>&1 && command -v pg_ctlcluster >/dev/null 2>&1; then
-  pg_version="$(pg_lsclusters --no-header 2>/dev/null | awk '$2 == "main" {print $1; exit}' || true)"
-  if [ -z "$pg_version" ]; then
-    log "postgres: không có cụm 'main', bỏ qua"
-  elif { pg_lsclusters --no-header | awk -v v="$pg_version" '$1 == v && $2 == "main" && $4 == "online" {found=1} END {exit !found}'; } ||
-    pg_ctlcluster "$pg_version" main start >/dev/null 2>&1; then
+  pg_version=19
+  pg_status="$(pg_lsclusters --no-header 2>/dev/null | awk -v v="$pg_version" '$1 == v && $2 == "main" {print $4; exit}' || true)"
+  if [ -z "$pg_status" ]; then
+    log "postgres $pg_version: máy không có cụm '$pg_version/main', bỏ qua (xem .claude/CLOUD-SESSIONS.md)"
+  elif [ "$pg_status" = online ] || pg_ctlcluster "$pg_version" main start >/dev/null 2>&1; then
     # `su` chạy được khi script chạy bằng root (máy cloud); không thì chỉ báo.
     if su postgres -c "psql -qtAc \"alter user postgres password 'autoxide'\"" >/dev/null 2>&1 &&
       PGPASSWORD=autoxide psql -h 127.0.0.1 -U postgres -qtAc 'select 1' >/dev/null 2>&1; then

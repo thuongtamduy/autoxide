@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
 """Bảng chỉ số của một bản phát hành (ngưỡng ở docs/RELEASING.md, mục "Chỉ số của mỗi bản phát hành").
 
-    scripts/release-metrics.py --version X.Y.Z --sha <commit của tag> [--first-request time.json]
-                               [--agent-eval results.json] [--repo owner/repo]
+    scripts/release-metrics.py --version X.Y.Z --sha <commit của tag> [--agent-eval results.json] [--repo owner/repo]
 
-Đọc số từ nơi đã sinh ra nó, không tự đo lại: thời gian tới request đầu tiên (file JSON của
-scripts/release-time-to-first-request.sh), job `upgrade` của CI trên đúng commit phát hành, lần chạy gần nhất
+Đọc số từ nơi đã sinh ra nó, không tự đo lại: job `upgrade` của CI trên đúng commit phát hành, lần chạy gần nhất
 của load.yml (p95), bộ eval agent (file `{"tasks": N, "passed": M}`), và số đo người mới làm module đầu
 (docs/quality/first-module-timing.json). Thiếu nguồn nào thì ghi rõ "chưa đo" / "chờ …", không bịa số. Ghi bảng Markdown
 ra stdout (và $GITHUB_STEP_SUMMARY); thoát mã 3 khi có chỉ số ĐÃ ĐO mà không đạt ngưỡng (mã 0 nếu không; lỗi một nguồn chỉ làm chỉ số đó "chưa đo") (chỉ số chưa đo không làm đỏ:
-bản major chỉ ra khi chủ dự án kiểm tay đủ cả năm chỉ số). Cần `gh` đã đăng nhập cho các nguồn trên GitHub.
+bản major chỉ ra khi chủ dự án kiểm tay đủ cả bốn chỉ số). Cần `gh` đã đăng nhập cho các nguồn trên GitHub.
 """
 import argparse
 import json
@@ -18,7 +16,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-FIRST_REQUEST_LIMIT_SECONDS = 300
 FIRST_MODULE_LIMIT_MINUTES = 30
 AGENT_EVAL_MIN_RATIO = 0.90
 
@@ -26,19 +23,6 @@ AGENT_EVAL_MIN_RATIO = 0.90
 def gh_json(*args: str):
     out = subprocess.run(["gh", *args], check=True, capture_output=True, text=True).stdout
     return json.loads(out) if out.strip() else None
-
-
-def first_request(path: str | None):
-    if not path or not Path(path).exists():
-        return "chưa đo", None, "không có file số đo"
-    try:
-        data = json.loads(Path(path).read_text())
-        seconds = data["seconds"]
-        detail = ", ".join(f"{name} {value}s" for name, value in data["steps"].items())
-    except (ValueError, KeyError, TypeError):
-        return "chưa đo (file số đo rỗng hoặc hỏng: bước đo thời gian đã lỗi)", None, None
-    ok = seconds < FIRST_REQUEST_LIMIT_SECONDS
-    return f"{seconds:.0f} s (ngưỡng < {FIRST_REQUEST_LIMIT_SECONDS} s; {detail}; chỉ phần máy)", ok, None
 
 
 def first_module():
@@ -110,7 +94,6 @@ def main() -> int:
     parser.add_argument("--version", required=True)
     parser.add_argument("--sha", required=True)
     parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", "thuongtamduy/autoxide"))
-    parser.add_argument("--first-request")
     parser.add_argument("--agent-eval")
     args = parser.parse_args()
 
@@ -124,8 +107,6 @@ def main() -> int:
             return f"chưa đo: {reason}", None
 
     rows = []
-    text, ok = safe("first-request", lambda: first_request(args.first_request)[:2])
-    rows.append(("Tải về → request đầu tiên < 5 phút", text, ok))
     text, ok = safe("first-module", first_module)
     rows.append(("Người mới xong module đầu tiên < 30 phút", text, ok))
     text, ok = safe("upgrade", lambda: upgrade(args.repo, args.sha))
