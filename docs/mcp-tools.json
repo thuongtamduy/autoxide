@@ -19339,7 +19339,7 @@
               },
               "filters": {
                 "additionalProperties": {},
-                "description": "The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still\nhave the permission of its exporter.",
+                "description": "The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still\nhave the permission of its exporter, and always for an API key limited to chosen records.",
                 "propertyNames": {
                   "type": "string"
                 },
@@ -21882,7 +21882,7 @@
               },
               "filters": {
                 "additionalProperties": {},
-                "description": "The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still\nhave the permission of its exporter.",
+                "description": "The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still\nhave the permission of its exporter, and always for an API key limited to chosen records.",
                 "propertyNames": {
                   "type": "string"
                 },
@@ -26343,7 +26343,7 @@
               },
               "filters": {
                 "additionalProperties": {},
-                "description": "The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still\nhave the permission of its exporter.",
+                "description": "The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still\nhave the permission of its exporter, and always for an API key limited to chosen records.",
                 "propertyNames": {
                   "type": "string"
                 },

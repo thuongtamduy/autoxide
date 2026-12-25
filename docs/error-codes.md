@@ -655,7 +655,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="privacy.purpose_inactive"></a>`privacy.purpose_inactive` | [409](#status-409) | The purpose `{key}` is turned off and takes no new consent. |
 | <a id="privacy.purpose_key_taken"></a>`privacy.purpose_key_taken` | [409](#status-409) | A purpose with key `{key}` already exists. Choose another key. |
 | <a id="privacy.purpose_not_found"></a>`privacy.purpose_not_found` | [404](#status-404) | There is no purpose `{id}`. |
-| <a id="privacy.refused_since_asked"></a>`privacy.refused_since_asked` | [409](#status-409) | The person withdrew consent to `{key}`, or asked to stop the processing, after this was asked or in a request that is still open. Nothing was recorded; ask the person again before asking for a new approval. |
+| <a id="privacy.refused_since_asked"></a>`privacy.refused_since_asked` | [409](#status-409) | The person withdrew consent to `{key}`, or asked to stop the processing, after this was asked or in a request that was open at that time. Nothing was recorded; ask the person again before asking for a new approval. |
 | <a id="privacy.request_already_extended"></a>`privacy.request_already_extended` | [409](#status-409) | Request `{id}` was already extended once; the law allows one extension. |
 | <a id="privacy.request_closed"></a>`privacy.request_closed` | [409](#status-409) | Request `{id}` is closed and cannot change. |
 | <a id="privacy.request_contact_missing"></a>`privacy.request_contact_missing` | [409](#status-409) | Request `{id}` has no email address waiting for confirmation: none was left with it, it was removed, or its time to confirm ran out. Record the request again with the address to send the news there. |

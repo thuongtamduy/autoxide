@@ -3435,7 +3435,7 @@ class Export(TypedDict):
     file_size: NotRequired[int | None]
 
     #: The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still
-    #: have the permission of its exporter.
+    #: have the permission of its exporter, and always for an API key limited to chosen records.
     filters: NotRequired[dict[str, Any] | None]
 
     finished_at: NotRequired[str | None]

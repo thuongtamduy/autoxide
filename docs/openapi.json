@@ -6213,7 +6213,7 @@
               },
               "filters": {
                 "additionalProperties": {},
-                "description": "The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still\nhave the permission of its exporter.",
+                "description": "The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still\nhave the permission of its exporter, and always for an API key limited to chosen records.",
                 "propertyNames": {
                   "type": "string"
                 },
@@ -14316,7 +14316,7 @@
           },
           "filters": {
             "additionalProperties": {},
-            "description": "The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still\nhave the permission of its exporter.",
+            "description": "The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still\nhave the permission of its exporter, and always for an API key limited to chosen records.",
             "propertyNames": {
               "type": "string"
             },
@@ -22633,7 +22633,7 @@
                 },
                 "filters": {
                   "additionalProperties": {},
-                  "description": "The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still\nhave the permission of its exporter.",
+                  "description": "The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still\nhave the permission of its exporter, and always for an API key limited to chosen records.",
                   "propertyNames": {
                     "type": "string"
                   },
@@ -93711,7 +93711,7 @@
     },
     "/api/v1/privacy/withdrawals": {
       "post": {
-        "description": "Needs no sign-in: the token of the link names the person and the purpose, and can only withdraw. Ends the\nperson's and their guardian's consent to that purpose. When nothing is left to withdraw (already withdrawn, or the\nsubject was erased) nothing is recorded: calling it again is harmless.",
+        "description": "Needs no sign-in: the token of the link names the person and the purpose, and can only withdraw. Ends the\nperson's and their guardian's consent to that purpose. A person who never answered gets one refusal in the history.\nCalling it again is harmless: the history gets no second entry, and a consent an AI agent asked for before the call\ncan no longer be recorded. Nothing is kept about a subject who was erased.",
         "operationId": "privacy_withdraw_consent_by_link",
         "parameters": [
           {
