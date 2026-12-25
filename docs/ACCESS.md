@@ -153,7 +153,8 @@ never masked; filtering or sorting on such a field needs the permission. Among f
 `step_up_required`, never a silently masked answer. A masked body has its own `ETag` (`"…-masked"`), valid in
 `If-Match`. Reading `sensitive` fields writes `kernel.sensitive_data_read` (module, kind, ids, fields). Events with
 personal data list a `personal_permission` in `GET /api/v1/kernel/modules`: a webhook endpoint subscribes only if its
-creator holds it; they are never streamed.
+creator holds it; the audit log and the webhook delivery history hide their payload from readers without it (`withheld`
+in a delivery says why); they are never streamed.
 
 ### Sharing a record (with an expiry)
 

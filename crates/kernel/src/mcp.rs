@@ -37,6 +37,7 @@
 //! .read_only();
 //! ```
 
+mod approval;
 pub(crate) mod background;
 pub(crate) mod deprecation;
 mod elicit;
@@ -226,6 +227,8 @@ pub struct Tool {
     not_for_api_keys: bool,
     /// Risky command: when an agent calls it, it is rejected and pointed to REST to ask for approval.
     approval_for_agent: bool,
+    /// Input values that spare the approval (see `requires_approval_for_agent_unless`); empty: none does.
+    approval_unless: Map<String, Value>,
     /// The tool starts work in the background, followed as an MCP task.
     background: Option<Background>,
     /// Input fields to ask the user for when the call leaves them out.
@@ -279,6 +282,7 @@ impl Tool {
             any_signed_in: false,
             not_for_api_keys: false,
             approval_for_agent: false,
+            approval_unless: Map::new(),
             background: None,
             elicitation: None,
         }
@@ -313,19 +317,6 @@ impl Tool {
     #[autoxide_macros::unstable_pub]
     pub fn background(&self) -> Option<&Background> {
         self.background.as_ref()
-    }
-
-    /// Risky command: the corresponding REST declares `x-approval: "agent"`. When an agent
-    /// calls this tool it is rejected (`approval_required`) and pointed to the REST endpoint to ask a person
-    /// to approve - MCP cannot do what REST forbids.
-    pub fn requires_approval_for_agent(mut self) -> Self {
-        self.approval_for_agent = true;
-        self
-    }
-
-    /// Xem [`requires_approval_for_agent`](Self::requires_approval_for_agent).
-    pub fn needs_approval_for_agent(&self) -> bool {
-        self.approval_for_agent
     }
 
     /// Only people with `permission` can see and call the tool (a [`ScopedPermission`](crate::access::ScopedPermission)
@@ -617,22 +608,8 @@ impl Tool {
         principal: Principal,
         arguments: Value,
     ) -> Result<Value, Error> {
-        self.check_approval(&principal)?;
+        self.check_approval(&principal, &arguments)?;
         self.handler.call(tenant, principal, arguments).await
-    }
-
-    /// Refuses an agent calling a tool that needs a person's approval (see
-    /// [`requires_approval_for_agent`](Self::requires_approval_for_agent)).
-    pub(crate) fn check_approval(&self, principal: &Principal) -> Result<(), Error> {
-        if self.approval_for_agent && principal.actor_kind() == crate::access::ActorKind::Agent {
-            return Err(Error::forbidden(
-                "approval_required",
-                "Tool `{tool}` needs a person's approval when an agent calls it: call its REST \
-                 endpoint instead, which answers 202 with an approval request.",
-            )
-            .with_param("tool", self.name.clone()));
-        }
-        Ok(())
     }
 
     /// Renames to the full name `<module>.<name>`.
@@ -659,6 +636,7 @@ impl Tool {
                 self.name
             ));
         }
+        problems.extend(self.approval_problems());
         problems.extend(output::problems(&self.name, &self.output_schema));
         if self.title.is_some_and(|title| title.trim().is_empty()) {
             problems.push(format!("tool `{}`: the title must not be empty", self.name));

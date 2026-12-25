@@ -120,7 +120,7 @@ impl PrincipalSnapshot {
             // Job không có phiên: chỉ request mang phiên.
             session: None,
             // Lần duyệt chỉ cho đúng một request của agent chạy: job dựng lại không mang theo.
-            approved: false,
+            approved: None,
             via_mcp: self.via_mcp,
         }
     }

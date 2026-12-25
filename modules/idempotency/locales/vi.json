@@ -1,3 +1,4 @@
 {
-  "idempotency.store_unavailable": "Máy chủ chưa ghi nhận được `Idempotency-Key` lúc này. Hãy gửi lại đúng request đó sau giây lát."
+  "idempotency.store_unavailable": "Máy chủ chưa ghi nhận được `Idempotency-Key` lúc này. Hãy gửi lại đúng request đó sau giây lát.",
+  "text:Keys and stored answers of the HTTP layer: nobody types them, and an answer may hold personal data.": "Khoá và câu trả lời đã lưu của lớp HTTP: không ai nhập chúng, và câu trả lời có thể có dữ liệu cá nhân."
 }

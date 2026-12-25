@@ -33,7 +33,7 @@ pub(crate) use attempts::Attempt;
 pub(crate) use deliveries::REDELIVERS_PER_MINUTE;
 pub(crate) use deliveries::TEST_EVENT;
 pub(crate) use deliveries::first_id_at;
-pub(crate) use deliveries::{DeliveryFilter, Recovered};
+pub(crate) use deliveries::{DeliveryFilter, Recovered, ShownDelivery, Withheld};
 #[cfg(test)]
 pub(crate) use deliveries::{RECOVER_BATCH, TESTS_PER_MINUTE};
 

@@ -99,11 +99,9 @@ struct Pools {
 //
 // `Weak`: con trỏ không tính vào số chủ sở hữu của `Arc`; khi chủ cuối cùng bỏ đi, vùng nhớ được giải phóng và
 // `Weak` chỉ còn biết "đã mất". Dùng nó để hỏi "còn ai giữ registry không" mà chính câu hỏi không giữ registry sống.
-#[cfg_attr(not(feature = "host"), allow(dead_code))]
 #[derive(Debug, Clone)]
 pub struct RegistryWatch(Weak<Inner>);
 
-#[cfg_attr(not(feature = "host"), allow(dead_code))]
 impl RegistryWatch {
     /// Something still holds the registry (a clone of it, or a service built on it).
     pub fn is_alive(&self) -> bool {
@@ -114,7 +112,6 @@ impl RegistryWatch {
 /// The registry according to `config`: `base` is the configuration of the control database (`DATABASE_URL`), used
 /// as the template when opening other placements. (A module that needs a registry of its own, in a test, uses
 /// [`DatabaseRegistry::single`].)
-#[cfg_attr(not(feature = "host"), allow(dead_code))]
 pub fn registry(
     control: Database,
     base: DatabaseConfig,
@@ -125,13 +122,11 @@ pub fn registry(
 
 /// A handle that does not keep `registry` alive: tells whether anything still holds the registry (and with it every
 /// placement pool) once the program built on it was dropped. For leak checks in tests.
-#[cfg_attr(not(feature = "host"), allow(dead_code))]
 pub fn watch(registry: &DatabaseRegistry) -> RegistryWatch {
     RegistryWatch(Arc::downgrade(&registry.0))
 }
 
 /// Number of placement pools currently open (the control database not counted).
-#[cfg_attr(not(feature = "host"), allow(dead_code))]
 pub fn open_databases(registry: &DatabaseRegistry) -> usize {
     lock(&registry.0.pools).open.len()
 }
@@ -142,7 +137,6 @@ pub fn open_databases(registry: &DatabaseRegistry) -> usize {
 /// with nobody waiting, and a clone of a pool kept elsewhere keeps it open. The registry stays usable: a later
 /// [`placement_database`](DatabaseRegistry::placement_database) opens a new pool. Not for a server that is serving
 /// requests: a request holding a clone of a closed pool gets an error.
-#[cfg_attr(not(feature = "host"), allow(dead_code))]
 pub async fn close_placements(registry: &DatabaseRegistry) {
     // Dọn sổ dưới khoá `opening`: lời gọi `placement_database` đang mở pool phải xong trước, nên không chèn được
     // pool vào sổ vừa dọn (pool đó sẽ không bao giờ được đóng). Thả khoá TRƯỚC khi chờ đóng: đóng pool chờ mọi kết

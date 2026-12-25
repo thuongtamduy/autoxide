@@ -2526,9 +2526,50 @@
         ],
         "type": "object"
       },
+      "ConsentAgentResponse": {
+        "description": "The AI agent that recorded a consent or withdrawal, and who approved it. In what the person themselves reads, the ids\nare `null` unless the agent, or the approval, is their own.",
+        "properties": {
+          "approval_id": {
+            "description": "The approval request (`GET /api/v1/kernel/approvals/{id}`); `null` when it ran without one, as a withdrawal does.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "approved_by": {
+            "description": "The person who approved the consent.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "credential_id": {
+            "description": "The agent's API key or OAuth grant; `null` for a call through MCP with a person's own session.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "ConsentRecordResponse": {
         "description": "One entry of the consent history. Entries are never removed, nor changed while the person's data is kept: once it is\nerased, `guardian_name` and `evidence` are cleared after the period of `consents` in `GET /api/v1/privacy/rules` (for a\nwithdrawal, at once).",
         "properties": {
+          "agent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ConsentAgentResponse",
+                "description": "Set when an AI agent recorded it (`recorded_by` is then the owner of the agent's credential); `null` otherwise."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "channel": {
             "description": "Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail).",
             "type": "string",
@@ -3091,6 +3132,17 @@
             "example": "notes.notes",
             "type": "string",
             "x-autoxide-untrusted": true
+          },
+          "filters": {
+            "additionalProperties": {},
+            "description": "Filters of the exporter (its `filters`), by name: only rows matching all of them are written. One value each (text,\n`true` / `false`), or a list where the filter takes `many`. Leave a filter out not to filter by it.",
+            "example": {
+              "q": "invoice"
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
           }
         },
         "required": [
@@ -5489,20 +5541,31 @@
               {
                 "properties": {
                   "payload": {
-                    "description": "The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` once removed,\n`AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for good or was\nskipped.",
+                    "description": "The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` when `withheld`, and\nonce removed, `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for\ngood or was skipped.",
                     "type": [
                       "object",
                       "null"
                     ]
                   },
                   "response_body": {
-                    "description": "The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it\nanswered nothing, could not be reached, or once removed with `payload`.",
+                    "description": "The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it\nanswered nothing, could not be reached, when `withheld` (it may repeat the payload), or once removed with\n`payload`.",
                     "example": "{\"error\":\"unknown customer\"}",
                     "type": [
                       "string",
                       "null"
                     ],
                     "x-autoxide-untrusted": true
+                  },
+                  "withheld": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/WithheldResponse",
+                        "description": "Why you do not see `payload` and `response_body`; `null` when nothing is kept from you. The delivery itself was\nsent whole."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "type": "object"
@@ -6145,6 +6208,17 @@
                 "format": "int64",
                 "type": [
                   "integer",
+                  "null"
+                ]
+              },
+              "filters": {
+                "additionalProperties": {},
+                "description": "The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still\nhave the permission of its exporter, and always for an API key limited to chosen records.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": [
+                  "object",
                   "null"
                 ]
               },
@@ -7570,6 +7644,17 @@
               "always_enabled": {
                 "description": "`true` when no plan can turn the module off (sign-in, files, audit…). Otherwise a tenant\nwhose plan does not include the module gets `403 module_not_enabled` from its endpoints.",
                 "type": "boolean"
+              },
+              "content": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ModuleContent",
+                    "description": "What a content scanner may read of the module; `null`: the module does not say, so nothing is read."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "deprecations": {
                 "description": "Endpoints of the module that are deprecated.",
@@ -13358,20 +13443,31 @@
           {
             "properties": {
               "payload": {
-                "description": "The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` once removed,\n`AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for good or was\nskipped.",
+                "description": "The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` when `withheld`, and\nonce removed, `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for\ngood or was skipped.",
                 "type": [
                   "object",
                   "null"
                 ]
               },
               "response_body": {
-                "description": "The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it\nanswered nothing, could not be reached, or once removed with `payload`.",
+                "description": "The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it\nanswered nothing, could not be reached, when `withheld` (it may repeat the payload), or once removed with\n`payload`.",
                 "example": "{\"error\":\"unknown customer\"}",
                 "type": [
                   "string",
                   "null"
                 ],
                 "x-autoxide-untrusted": true
+              },
+              "withheld": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/WithheldResponse",
+                    "description": "Why you do not see `payload` and `response_body`; `null` when nothing is kept from you. The delivery itself was\nsent whole."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "type": "object"
@@ -14218,6 +14314,17 @@
               "null"
             ]
           },
+          "filters": {
+            "additionalProperties": {},
+            "description": "The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still\nhave the permission of its exporter, and always for an API key limited to chosen records.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
           "finished_at": {
             "format": "date-time",
             "type": [
@@ -14317,7 +14424,7 @@
         "type": "object"
       },
       "Exporter": {
-        "description": "An exporter you may run: what it exports, the permission it needs, the columns it writes.",
+        "description": "An exporter you may run: what it exports, the permission it needs, the columns it writes, the filters it takes.",
         "properties": {
           "columns": {
             "items": {
@@ -14328,6 +14435,13 @@
           "description": {
             "type": "string",
             "x-autoxide-untrusted": true
+          },
+          "filters": {
+            "description": "The filters it takes; empty: it always writes every row you may see.",
+            "items": {
+              "$ref": "#/components/schemas/ExporterFilter"
+            },
+            "type": "array"
           },
           "key": {
             "description": "`<module>.<kind>`.",
@@ -14351,7 +14465,8 @@
           "module",
           "description",
           "permission",
-          "columns"
+          "columns",
+          "filters"
         ],
         "type": "object"
       },
@@ -14378,6 +14493,65 @@
           "name",
           "type",
           "description"
+        ],
+        "type": "object"
+      },
+      "ExporterFilter": {
+        "description": "A filter an exporter takes; always optional.",
+        "properties": {
+          "choices": {
+            "description": "The values a `choice` takes.",
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "description": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "many": {
+            "description": "`true`: give a list of 1 to 100 values; rows matching any of them are written.",
+            "type": "boolean"
+          },
+          "max_length": {
+            "description": "Most characters of a `text`.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "Its key in `filters` of `POST /kernel/exports`.",
+            "example": "status",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "not_before": {
+            "description": "The date filter this one may not be earlier than: together they are a range.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "type": {
+            "description": "`text`, `uuid`, `choice` (one of `choices`), `date` (`YYYY-MM-DD`) or `boolean`.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "description",
+          "many"
         ],
         "type": "object"
       },
@@ -16901,6 +17075,149 @@
         ],
         "type": "object"
       },
+      "ModuleContent": {
+        "description": "What a content scanner (a module that looks for banned goods, insults…) may read of the module. The server itself\nscans nothing and calls no AI service. An input named nowhere here is never read.",
+        "properties": {
+          "kinds": {
+            "description": "Kinds of records whose fields may be read; empty when nothing of the module is.",
+            "items": {
+              "$ref": "#/components/schemas/ModuleContentKind"
+            },
+            "type": "array"
+          },
+          "never_read": {
+            "description": "Inputs that are never read, and why.",
+            "items": {
+              "$ref": "#/components/schemas/ModuleContentNeverRead"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "kinds",
+          "never_read"
+        ],
+        "type": "object"
+      },
+      "ModuleContentField": {
+        "description": "A field that may be read.",
+        "properties": {
+          "inputs": {
+            "description": "Inputs that end in it, `<schema>.<property>` of the OpenAPI document.",
+            "example": [
+              "CreateNoteRequest.body"
+            ],
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          },
+          "name": {
+            "example": "body",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "reading": {
+            "description": "`outside`: read on this server, and sent to a service outside it once the tenant turned that on; `here`: read on\nthis server only; `personal`: personal data, read on this server only.",
+            "example": "personal",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "name",
+          "reading",
+          "inputs"
+        ],
+        "type": "object"
+      },
+      "ModuleContentKind": {
+        "description": "A kind of records whose content may be read.",
+        "properties": {
+          "changed_by": {
+            "description": "Events after which a record is read again.",
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/ModuleContentField"
+            },
+            "type": "array"
+          },
+          "key": {
+            "example": "notes.note",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "label": {
+            "example": "note",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "permission": {
+            "description": "Only people who hold this permission at the unit of a record are shown what a scanner found in it.",
+            "example": "notes.read",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "personal_permission": {
+            "description": "They need this one too, unless the record is their own; `null`: the kind has no personal field.",
+            "example": "notes.read_personal",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "removed_by": {
+            "description": "Events after which a record is gone for good.",
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "permission",
+          "fields",
+          "changed_by",
+          "removed_by"
+        ],
+        "type": "object"
+      },
+      "ModuleContentNeverRead": {
+        "description": "Inputs that are never read.",
+        "properties": {
+          "inputs": {
+            "description": "`<schema>.<property>` of the OpenAPI document; `*`: every input of the module not named elsewhere.",
+            "example": [
+              "*"
+            ],
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          },
+          "reason": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "reason",
+          "inputs"
+        ],
+        "type": "object"
+      },
       "ModuleDeprecation": {
         "description": "A deprecated endpoint.",
         "properties": {
@@ -17013,6 +17330,17 @@
           "always_enabled": {
             "description": "`true` when no plan can turn the module off (sign-in, files, audit…). Otherwise a tenant\nwhose plan does not include the module gets `403 module_not_enabled` from its endpoints.",
             "type": "boolean"
+          },
+          "content": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ModuleContent",
+                "description": "What a content scanner may read of the module; `null`: the module does not say, so nothing is read."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "deprecations": {
             "description": "Endpoints of the module that are deprecated.",
@@ -21330,6 +21658,17 @@
             "items": {
               "description": "One entry of the consent history. Entries are never removed, nor changed while the person's data is kept: once it is\nerased, `guardian_name` and `evidence` are cleared after the period of `consents` in `GET /api/v1/privacy/rules` (for a\nwithdrawal, at once).",
               "properties": {
+                "agent": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ConsentAgentResponse",
+                      "description": "Set when an AI agent recorded it (`recorded_by` is then the owner of the agent's credential); `null` otherwise."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "channel": {
                   "description": "Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail).",
                   "type": "string",
@@ -22292,6 +22631,17 @@
                     "null"
                   ]
                 },
+                "filters": {
+                  "additionalProperties": {},
+                  "description": "The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still\nhave the permission of its exporter, and always for an API key limited to chosen records.",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
                 "finished_at": {
                   "format": "date-time",
                   "type": [
@@ -22356,7 +22706,7 @@
           "data": {
             "description": "The items of this page, in the requested order.",
             "items": {
-              "description": "An exporter you may run: what it exports, the permission it needs, the columns it writes.",
+              "description": "An exporter you may run: what it exports, the permission it needs, the columns it writes, the filters it takes.",
               "properties": {
                 "columns": {
                   "items": {
@@ -22367,6 +22717,13 @@
                 "description": {
                   "type": "string",
                   "x-autoxide-untrusted": true
+                },
+                "filters": {
+                  "description": "The filters it takes; empty: it always writes every row you may see.",
+                  "items": {
+                    "$ref": "#/components/schemas/ExporterFilter"
+                  },
+                  "type": "array"
                 },
                 "key": {
                   "description": "`<module>.<kind>`.",
@@ -22390,7 +22747,8 @@
                 "module",
                 "description",
                 "permission",
-                "columns"
+                "columns",
+                "filters"
               ],
               "type": "object"
             },
@@ -23994,6 +24352,17 @@
                 "always_enabled": {
                   "description": "`true` when no plan can turn the module off (sign-in, files, audit…). Otherwise a tenant\nwhose plan does not include the module gets `403 module_not_enabled` from its endpoints.",
                   "type": "boolean"
+                },
+                "content": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ModuleContent",
+                      "description": "What a content scanner may read of the module; `null`: the module does not say, so nothing is read."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "deprecations": {
                   "description": "Endpoints of the module that are deprecated.",
@@ -36230,6 +36599,30 @@
         },
         "required": [
           "token"
+        ],
+        "type": "object"
+      },
+      "WithheldResponse": {
+        "description": "Why the payload of a delivery is kept from the caller.",
+        "properties": {
+          "permission": {
+            "description": "The permission that shows it, held at the event's unit (`personal_permission` in\n`GET /api/v1/kernel/modules`); `null` for `event_not_declared`.",
+            "example": "auth.read_personal",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "reason": {
+            "description": "`personal_data`: the payload carries personal data and you lack `permission`; `event_not_declared`: no running\nmodule declares the event (its module is turned off), so nobody sees the payload.",
+            "example": "personal_data",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "reason"
         ],
         "type": "object"
       },
@@ -65731,7 +66124,7 @@
         "x-permissions": []
       },
       "post": {
-        "description": "Needs the permission of the exporter. Writes the rows you may see into a CSV file (UTF-8 with a BOM, `,` between\ncells, column names in the first row) in the background, at most `AUTOXIDE_EXPORT_MAX_ROWS` rows: follow it with\n`GET /kernel/exports/{id}`, then download the file. Your permissions are checked again while it runs. A text cell a\nspreadsheet would run as a formula starts with `'`; bulk import takes it off again. Retry safely with an\n`Idempotency-Key` header.",
+        "description": "Needs the permission of the exporter. Writes the rows you may see into a CSV file (UTF-8 with a BOM, `,` between\ncells, column names in the first row) in the background, at most `AUTOXIDE_EXPORT_MAX_ROWS` rows: follow it with\n`GET /kernel/exports/{id}`, then download the file. Your permissions are checked again while it runs. A text cell a\nspreadsheet would run as a formula starts with `'`; bulk import takes it off again. `filters` narrow the file and never\nwiden it: a unit you may not see gives no row. Retry safely with an `Idempotency-Key` header.",
         "operationId": "kernel_create_export",
         "parameters": [
           {
@@ -65837,7 +66230,7 @@
                 }
               }
             },
-            "description": "The body is invalid; see `errors`."
+            "description": "The body is invalid, or a filter is unknown or has a wrong value (`filters.<name>`); every problem in `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -65965,7 +66358,7 @@
     },
     "/api/v1/kernel/exports/exporters": {
       "get": {
-        "description": "Any signed-in caller: the exporters of the installed modules whose permission you have, by key, with the columns\neach writes.",
+        "description": "Any signed-in caller: the exporters of the installed modules whose permission you have, by key, with the columns\neach writes and the filters it takes.",
         "operationId": "kernel_list_exporters",
         "parameters": [
           {
@@ -87843,7 +88236,7 @@
     },
     "/api/v1/privacy/me/consents/{purpose_id}": {
       "put": {
-        "description": "`granted: true` consents to the notice version you read, which must be the one in use; `granted: false`\nrefuses or withdraws (always allowed, also for a purpose turned off). Withdrawing does not undo processing done\nbefore. Withdrawing also works while the tenant is read-only. Any signed-in user, for themselves.",
+        "description": "`granted: true` consents to the notice version you read, which must be the one in use; `granted: false`\nrefuses or withdraws (always allowed, also for a purpose turned off). Withdrawing does not undo processing done\nbefore. Withdrawing also works while the tenant is read-only. Any signed-in user, for themselves. An AI agent's\nconsent waits for its owner's approval (202); a withdrawal never waits.",
         "operationId": "privacy_set_my_consent",
         "parameters": [
           {
@@ -87903,6 +88296,16 @@
             },
             "description": "Your consent to the purpose now."
           },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`. A body with `granted: false` runs at once, without approval."
+          },
           "401": {
             "content": {
               "application/problem+json": {
@@ -87941,7 +88344,7 @@
                 }
               }
             },
-            "description": "The notice changed since you read it (`privacy.notice_outdated`: read the new version), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), or its key changed since the notice was published (`privacy.notice_required`)."
+            "description": "The notice changed since you read it (`privacy.notice_outdated`: read the new version), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), or its key changed since the notice was published (`privacy.notice_required`). For an approved AI agent: the person withdrew or objected after the agent asked (`privacy.refused_since_asked`), or the approval cannot be used (`kernel.approval_invalid`)."
           },
           "422": {
             "content": {
@@ -87955,6 +88358,16 @@
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The approval request of this command is changing (`kernel.approval_busy`): send the same request again."
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -87972,6 +88385,10 @@
         "tags": [
           "privacy"
         ],
+        "x-approval": "agent",
+        "x-approval-unless": {
+          "granted": false
+        },
         "x-permissions": []
       }
     },
@@ -92027,7 +92444,7 @@
     },
     "/api/v1/privacy/subjects/{id}/consents/{purpose_id}": {
       "put": {
-        "description": "For answers given on paper, by phone, text message or email. With `guardian`, a parent or guardian answers for a\nchild. A withdrawal by anyone ends both the person's and the guardian's consent, and can be recorded while the tenant\nis read-only. Requires `privacy.consents.record`\nfor the whole tenant.",
+        "description": "For answers given on paper, by phone, text message or email. With `guardian`, a parent or guardian answers for a\nchild. A withdrawal by anyone ends both the person's and the guardian's consent, and can be recorded while the tenant\nis read-only. Requires `privacy.consents.record`\nfor the whole tenant. An AI agent's consent waits for a person's approval (202), and the entry names both (`agent`);\na withdrawal never waits.",
         "operationId": "privacy_record_subject_consent",
         "parameters": [
           {
@@ -92097,6 +92514,16 @@
             },
             "description": "The subject's consent to the purpose now."
           },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`. A body with `granted: false` runs at once, without approval."
+          },
           "401": {
             "content": {
               "application/problem+json": {
@@ -92135,7 +92562,7 @@
                 }
               }
             },
-            "description": "The notice changed (`privacy.notice_outdated`), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), its key changed since the notice was published (`privacy.notice_required`), or a guardian consents for a person who is neither a child by the birth date recorded nor has a legal representative recorded (`privacy.not_a_child`)."
+            "description": "The notice changed (`privacy.notice_outdated`), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), its key changed since the notice was published (`privacy.notice_required`), or a guardian consents for a person who is neither a child by the birth date recorded nor has a legal representative recorded (`privacy.not_a_child`). For an approved AI agent: the person withdrew or objected after the agent asked (`privacy.refused_since_asked`), or the approval cannot be used (`kernel.approval_invalid`)."
           },
           "422": {
             "content": {
@@ -92149,6 +92576,16 @@
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The approval request of this command is changing (`kernel.approval_busy`): send the same request again."
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -92166,6 +92603,10 @@
         "tags": [
           "privacy"
         ],
+        "x-approval": "agent",
+        "x-approval-unless": {
+          "granted": false
+        },
         "x-permissions": [
           "privacy.consents.record"
         ]
@@ -93100,7 +93541,7 @@
     },
     "/api/v1/privacy/users/{user_id}/consents/{purpose_id}": {
       "put": {
-        "description": "For answers given on paper, by phone, text message or email: `channel` is required, `evidence` recommended.\nRecording a withdrawal also works while the tenant is read-only.\nRequires `privacy.consents.record` for the whole tenant.",
+        "description": "For answers given on paper, by phone, text message or email: `channel` is required, `evidence` recommended.\nRecording a withdrawal also works while the tenant is read-only.\nRequires `privacy.consents.record` for the whole tenant. An AI agent's consent waits for a person's approval (202),\nand the entry names both (`agent`); a withdrawal never waits.",
         "operationId": "privacy_record_user_consent",
         "parameters": [
           {
@@ -93170,6 +93611,16 @@
             },
             "description": "The person's consent to the purpose now."
           },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`. A body with `granted: false` runs at once, without approval."
+          },
           "401": {
             "content": {
               "application/problem+json": {
@@ -93208,7 +93659,7 @@
                 }
               }
             },
-            "description": "The notice changed (`privacy.notice_outdated`), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), or its key changed since the notice was published (`privacy.notice_required`)."
+            "description": "The notice changed (`privacy.notice_outdated`), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), or its key changed since the notice was published (`privacy.notice_required`). For an approved AI agent: the person withdrew or objected after the agent asked (`privacy.refused_since_asked`), or the approval cannot be used (`kernel.approval_invalid`)."
           },
           "422": {
             "content": {
@@ -93222,6 +93673,16 @@
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The approval request of this command is changing (`kernel.approval_busy`): send the same request again."
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -93239,6 +93700,10 @@
         "tags": [
           "privacy"
         ],
+        "x-approval": "agent",
+        "x-approval-unless": {
+          "granted": false
+        },
         "x-permissions": [
           "privacy.consents.record"
         ]
@@ -93246,7 +93711,7 @@
     },
     "/api/v1/privacy/withdrawals": {
       "post": {
-        "description": "Needs no sign-in: the token of the link names the person and the purpose, and can only withdraw. Ends the\nperson's and their guardian's consent to that purpose. When nothing is left to withdraw (already withdrawn, or the\nsubject was erased) nothing is recorded: calling it again is harmless.",
+        "description": "Needs no sign-in: the token of the link names the person and the purpose, and can only withdraw. Ends the\nperson's and their guardian's consent to that purpose. A person who never answered gets one refusal in the history.\nCalling it again is harmless: the history gets no second entry, and a consent an AI agent asked for before the call\ncan no longer be recorded. Nothing is kept about a subject who was erased.",
         "operationId": "privacy_withdraw_consent_by_link",
         "parameters": [
           {
@@ -93773,7 +94238,7 @@
     },
     "/api/v1/webhooks/deliveries/{id}": {
       "get": {
-        "description": "Requires `webhooks.manage`; only deliveries to endpoints you manage. Kept for 30 days.",
+        "description": "Requires `webhooks.manage`; only deliveries to endpoints you manage. Kept for 30 days. When the event carries\npersonal data, `payload` and `response_body` also need its `personal_permission` (`GET /api/v1/kernel/modules`) at\nthe event's unit: without it both are `null` and `withheld` says why; the rest stays.",
         "operationId": "webhooks_get_webhook_delivery",
         "parameters": [
           {
@@ -93818,7 +94283,7 @@
                 }
               }
             },
-            "description": "Not signed in."
+            "description": "Not signed in; or the payload carries personal data you may see only after a recent sign-in: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {

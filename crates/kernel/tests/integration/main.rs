@@ -27,6 +27,7 @@ mod cdn_cache;
 mod client_config;
 mod compression;
 mod connections_scope;
+mod content;
 mod contribute;
 mod data_keys;
 mod database;

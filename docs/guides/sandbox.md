@@ -18,7 +18,8 @@ Read when: trying roles, templates, settings, notifications or webhooks on a tes
 - **Webhooks** go only to URLs starting with a prefix in the tenant setting `kernel.sandbox.webhook_urls` (set inside
   the sandbox; empty by default); others get status `sandboxed`. The **signed** body has `"sandbox": true|false` —
   check the signature, then the field. The `Autoxide-Sandbox` delivery header is not signed: don't trust it alone.
-- Kept-back messages: `GET /api/v1/kernel/sandbox/messages?channel=sms|push|mail|webhook`.
+- Kept-back messages: `GET /api/v1/kernel/sandbox/messages?channel=sms|push|mail|webhook`. A kept-back webhook whose
+  event carries personal data holds only `delivery_id`: read it at `GET /api/v1/webhooks/deliveries/{id}`.
 - `POST /api/v1/kernel/sandboxes/{id}/extend` adds `AUTOXIDE_TENANCY_SANDBOX_DAYS` from now;
   `DELETE /api/v1/kernel/sandboxes/{id}` deletes it and everything in it.
 

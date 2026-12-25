@@ -289,7 +289,9 @@ pub(crate) fn all(service: &Arc<PrivacyService>) -> Vec<Tool> {
         .for_any_signed_in(),
         Tool::new(
             "set_my_consent",
-            "Give or withdraw your consent to a purpose. Consent must name the notice version in use.",
+            "Withdraw your consent to a purpose, or refuse it (`granted: false`). Consent (`granted: true`) is not \
+             recorded through MCP: send it to `PUT /api/v1/privacy/me/consents/{purpose_id}`, where an AI agent's \
+             call waits for its owner's approval.",
             move |tenant: TenantContext, principal: Principal, input: SetConsentInput| {
                 let service = consent.clone();
                 async move {
@@ -306,6 +308,7 @@ pub(crate) fn all(service: &Arc<PrivacyService>) -> Vec<Tool> {
                 }
             },
         )
+        .requires_approval_for_agent_unless("granted", false)
         .for_any_signed_in(),
         Tool::new(
             "list_my_consents",

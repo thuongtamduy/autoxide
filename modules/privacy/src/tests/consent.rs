@@ -191,15 +191,16 @@ async fn tool_mcp_dong_y() {
         let listed = listed.structured_content.unwrap();
         assert_eq!(listed["data"][0]["key"], "newsletter");
         assert!(listed["pagination"].is_object());
-        let set = json!({"purpose_id": id, "granted": true, "notice_version": 1});
+        // MCP chỉ ghi lần từ chối / rút; đồng ý đi qua REST (`agent_consent.rs`).
+        let set = json!({"purpose_id": id, "granted": false, "notice_version": 1});
         let state = ada.call_tool(tool("privacy.set_my_consent", set)).await.unwrap();
-        assert_eq!(state.structured_content.unwrap()["data"]["granted"], true);
+        assert_eq!(state.structured_content.unwrap()["data"]["granted"], false);
         let mine = ada.call_tool(tool("privacy.list_my_consents", json!({}))).await.unwrap();
         assert_eq!(mine.structured_content.unwrap()["data"][0]["channel"], "api");
         // Cùng lỗi như REST.
-        let stale = json!({"purpose_id": id, "granted": true, "notice_version": 7});
-        let stale = ada.call_tool(tool("privacy.set_my_consent", stale)).await.unwrap();
-        assert_eq!(stale.structured_content.unwrap()["code"], "privacy.notice_outdated");
+        let unknown = json!({"purpose_id": Uuid::now_v7(), "granted": false, "notice_version": 1});
+        let unknown = ada.call_tool(tool("privacy.set_my_consent", unknown)).await.unwrap();
+        assert_eq!(unknown.structured_content.unwrap()["code"], "privacy.purpose_not_found");
         ada.cancel().await.unwrap();
     })
     .await

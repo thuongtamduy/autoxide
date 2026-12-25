@@ -34,6 +34,13 @@ Read when: pushing events to another system's `https://` endpoint, building the 
   The body (`payload`, may hold personal data) and `response_body` are removed `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS`
   (default 7, 1–30) days after the delivery ended (succeeded, failed, sandboxed or skipped); status, HTTP status and
   times stay. A delivery without its body cannot be sent again (`409 webhooks.delivery_body_removed`).
+- **Personal data:** an event that lists a `personal_permission` in `GET /api/v1/kernel/modules` carries personal data.
+  Without that permission at the event's unit, `…/deliveries/{id}` (REST, MCP `webhooks.get_delivery`, GraphQL) answers
+  `payload` and `response_body` as `null`, and `withheld` says why: `personal_data` with the `permission`, or
+  `event_not_declared` when the event's module is turned off (nobody sees that payload). Status, times, HTTP status and
+  event name stay. Subscribing to such an event (by name, `<module>.*` or `*`), changing the `url` or `events` of an
+  endpoint that receives it, or turning that endpoint on needs the permission too (`403 permission_denied`), so nobody
+  points it at a server of their own to read it; endpoints already running keep working while their owner holds it.
 - **Retries:** up to 50 attempts over about a day and a half (waits double from 2 s up to 1 h, with jitter), then `failed`. If nothing succeeded for 5 days (tenant setting
   `webhooks.pause_after_days`, 1–90) after a final failure, the next final failure pauses the endpoint
   (`paused_reason: delivery_failing`, event `webhooks.endpoint_paused`). A URL that points to a private or loopback
@@ -58,7 +65,8 @@ Read when: pushing events to another system's `https://` endpoint, building the 
 - **Changed endpoint:** a delivery is sent only if the endpoint, as it is when sending, still takes it. After the
   endpoint changed (new owner, events, URL, turned on), every delivery recorded before the change (pending retries,
   resent, recovered or replayed ones) is checked again against its current `events` and its current owner's access to
-  the event (a unit's endpoint: the event's unit). One that no longer qualifies ends `failed` without a request
+  the event (a unit's endpoint: the event's unit). One that no longer qualifies, or whose event no running module
+  declares, ends `failed` without a request
   (`last_error` says so).
 - **Turned off / paused:** events an endpoint would have received while turned off (by a person or by the server) are
   kept as `skipped` deliveries, not sent, during the first `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days it is off;

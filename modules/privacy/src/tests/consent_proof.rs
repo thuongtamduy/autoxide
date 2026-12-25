@@ -164,7 +164,14 @@ async fn nang_cap_dat_han_cho_nguoi_da_xoa() {
         transaction.insert(Consent { id: Uuid::now_v7(), tenant_id, ..copy }).exec().await.unwrap();
         transaction.commit().await.unwrap();
 
-        migrator.down(app.database(), "privacy", 1).await.unwrap();
+        // Lùi tới trước `m0018_consent_proof`, qua cả các migration thêm sau nó.
+        let steps = crate::migration::all()
+            .iter()
+            .rev()
+            .position(|migration| migration.name() == "m0018_consent_proof")
+            .unwrap()
+            + 1;
+        migrator.down(app.database(), "privacy", u32::try_from(steps).unwrap()).await.unwrap();
         migrator.up(app.database()).await.unwrap();
         let rows = ledger(&app, gone).await;
         let state = |row: &Consent| {

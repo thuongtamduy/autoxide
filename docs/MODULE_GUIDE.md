@@ -81,7 +81,7 @@ impl Module for NotesModule {
   `ControlPlane`, `DatabaseRegistry`, `unstable::privacy::PersonalDataExport`… (types that implement `KernelHandle`).
 - **Kernel extension points**: `context.contribute::<dyn Trait>(Arc::new(…))?` for `TenantSeed`, `SandboxCopy`,
   `SwitchHook`, `RelocationCheck`, `PersonalData`, `SubjectData`, `DataProcessors`, `SettingGuard`, `WorkSource`,
-  `FinderSource`, `FigureSource`, `ConnectionProbe`, `MailRecheck`. Always name the trait: without `::<dyn Trait>` the concrete type is contributed, nobody reads it, and start fails.
+  `FinderSource`, `FigureSource`, `ConnectionProbe`, `MailRecheck`, `ContentSource` ([content scanning](guides/content-scanning.md)). Always name the trait: without `::<dyn Trait>` the concrete type is contributed, nobody reads it, and start fails.
 - The contract grows only by new `Manifest` and `StartContext` functions; a module written for an older release keeps
   compiling.
 
@@ -486,6 +486,9 @@ and registered with `context.routes(…)`. A module declares only the tail; it i
   The handler checks first, before reading input: `principal.require(&NOTES_READ)?`. A public endpoint where
   signed-in callers see more takes `Option<Principal>`. `approval = "agent"` makes an AI agent's call wait for a
   person, who sees every field of the command ([`guides/mcp.md`](guides/mcp.md#commands-that-wait-for-a-person)):
+  when only some bodies are risky, add `approval_unless(granted = false)`: a body holding exactly those values runs at
+  once (its tool: `.requires_approval_for_agent_unless("granted", false)`, feature `unstable`), and
+  `principal.approval()` (feature `unstable`) tells who approved the command, to keep with the record;
   mark a secret request field `#[schema(write_only)]` (or `format = Password`) so it is masked. For a command on a
   record people edit, take `if_match: IfMatch` and document the `If-Match` header: the kernel then makes the agent name
   the version it read (428), shows it to the person and, when the record changed before the approved command ran, turns
@@ -996,7 +999,7 @@ Device batches go through `POST /api/v1/kernel/sync/batch` with no extra code. E
   (`modules/address/src/import.rs`).
 - **Bulk import**: `Manifest::importers` + `context.import_handler` ([guide](guides/bulk-import.md)).
 - **Bulk export** to a CSV file built in the background: `Manifest::exporters` + `context.export_handler`
-  ([guide](guides/bulk-export.md)). The core runs the job, checks the person again, keeps, serves and deletes the file.
+  ([guide](guides/bulk-export.md)), with the filters it takes. The core checks them, runs the job, checks the person again, keeps, serves and deletes the file.
 - **Work that runs later as a person** (a post scheduled for 8:00 tomorrow): store `principal.snapshot()`
   (`PrincipalSnapshot`, JSON) with the job; call `context.recheck()` in `start` and keep the `Recheck` in the job
   handler. When the job runs, `snapshot.recheck(&tenant, &recheck, Rights::Acting, &[&POSTS_PUBLISH])` returns the
@@ -1396,6 +1399,7 @@ release. A module without them needs no `unstable` feature in `[dependencies]`.
 | Sharing a record with people and groups | `unstable::access` (`Shares`, `ShareTarget`, `ShareKind`, `ShareRelation`) | `permissions.rs`, `service.rs` |
 | [Plans: limits](#plans-features-and-limits) | `unstable::entitlement` (`Limit`, `EntitlementsHandle`, `UsageCounter`) | `service.rs` |
 | Feature flags | `unstable::flags` (`Flag`, `FeatureFlags`) | `service.rs` |
+| [Content a scanner may read](guides/content-scanning.md) | `unstable::content` (`ContentKind`, `ContentField`, `ContentSource`), `Manifest::unstable(…).content` | `content.rs`, `lib.rs` |
 
 Its tests reach further into the experimental tier than a module's tests need to: `unstable::tenancy::DEFAULT_TENANT`,
 `unstable::db::SqlQueries` (reading tables directly), `unstable::migration::Migrator`, `unstable::http::lint`,
@@ -1409,7 +1413,7 @@ A module is finished when it covers each row, or its docs say why it does not ne
 | Area | Covered when | Extension point |
 | --- | --- | --- |
 | MCP | What REST can do has a tool with the same permission and service | [MCP tools](#mcp-tools) |
-| AI | Each field a user fills in is marked: scanned by AI, by keywords only, or not scanned and why (personal data, secrets) | none yet: keep the list in the module docs |
+| AI | Each field a user fills in is declared: may go to an outside AI service, read on this server only, or never read and why | [content scanning](guides/content-scanning.md) (experimental) |
 | Notifications | Important automatic changes, and work waiting for someone, reach the people allowed to act | the `notifications` module |
 | Files | Main records can be imported from a file and exported again, within the caller's permissions | [bulk import](guides/bulk-import.md), [bulk export](guides/bulk-export.md) |
 | Global search | Records people look for are found, within the caller's permissions | [`FinderSource`](#global-search) |

@@ -30,5 +30,6 @@
   "text:See which mail addresses of this tenant bounced, why, and which are suppressed.": "Xem địa chỉ email nào của khách này bị dội, vì sao, và địa chỉ nào đang bị chặn.",
   "text:Send a fixed test mail to an address of your choice, to check that this tenant's mail is delivered.": "Gửi một thư thử nội dung cố định tới địa chỉ bạn chọn, để kiểm thư của khách này có tới nơi không.",
   "text:Take a mail address off this tenant's suppression list, or delete its bounce record.": "Gỡ một địa chỉ email khỏi danh sách chặn của khách này, hay xoá bản ghi thư bị dội của nó.",
-  "field:must be empty: the mail's recipient is private": "phải để trống: người nhận của thư là riêng tư"
+  "field:must be empty: the mail's recipient is private": "phải để trống: người nhận của thư là riêng tư",
+  "text:Email addresses and what mail servers reported about them: personal data.": "Địa chỉ email và điều máy chủ thư báo về chúng: dữ liệu cá nhân."
 }

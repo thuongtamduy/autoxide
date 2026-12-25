@@ -62,8 +62,8 @@ async fn tim_kiem_chung_dung_pham_vi() {
 async fn xuat_csv_dung_pham_vi() {
     TestDatabase::run(async |test| {
         let (app, tree) = north(test).await;
-        let export = async |who: &str| {
-            let body = json!({"exporter": "organizations.units"});
+        let export = async |who: &str, filters: Value| {
+            let body = json!({"exporter": "organizations.units", "filters": filters});
             let created =
                 app.post("/api/v1/kernel/exports").token(who).json(body).send().await.unwrap();
             if created.status_code() != StatusCode::CREATED {
@@ -75,12 +75,25 @@ async fn xuat_csv_dung_pham_vi() {
             let file = app.get(&path).token(who).send().await.unwrap();
             (file.status_code(), file.text())
         };
-        let (status, file) = export("north").await;
+        let (status, file) = export("north", json!({})).await;
         assert_eq!(status, StatusCode::OK, "{file}");
         assert_eq!(file.trim().lines().count(), 3, "tên cột + R1 + S1: {file}");
         assert!(file.contains(&format!("{},{},store,Store Hà Nội,", tree.s1, tree.r1)), "{file}");
         assert!(!file.contains(&tree.r2) && !file.contains("Region South"), "{file}");
-        let (status, file) = export("nobody").await;
+        // Bộ lọc chỉ làm hẹp: nhánh ngoài phạm vi, hay cả cây, không cho thấy thêm nút nào.
+        for (filters, rows) in [
+            (json!({"under": tree.r1}), 1),
+            (json!({"under": tree.r2}), 0),
+            (json!({"under": root()}), 2),
+            (json!({"unit_type": "store", "status": "active"}), 1),
+            (json!({"status": "archived"}), 0),
+        ] {
+            let (status, file) = export("north", filters.clone()).await;
+            assert_eq!(status, StatusCode::OK, "{file}");
+            assert_eq!(file.trim().lines().count(), rows + 1, "{filters}: {file}");
+            assert!(!file.contains("Region South"), "{file}");
+        }
+        let (status, file) = export("nobody", json!({})).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{file}");
     })
     .await

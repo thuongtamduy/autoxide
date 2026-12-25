@@ -47,5 +47,10 @@
   "field:cannot be checked: this server has no list of administrative units (module `address`)": "chưa kiểm được: máy chủ này không có danh mục đơn vị hành chính (module `address`)",
   "field:cannot be `true` together with `address`": "không được là `true` cùng lúc với `address`",
   "field:the limit must not be above the cap": "mức không được vượt trần",
-  "text:Units waiting for approval": "Đơn vị chờ duyệt"
+  "text:Units waiting for approval": "Đơn vị chờ duyệt",
+  "text:organization unit": "đơn vị",
+  "text:unit group": "nhóm đơn vị",
+  "text:A postal address: it may be where a person lives.": "Địa chỉ: có thể là nơi ở của một người.",
+  "text:The few kinds of units an administrator sets up once (store, warehouse, region).": "Vài loại đơn vị người quản trị khai một lần (cửa hàng, kho, vùng).",
+  "text:The value of a setting, or why a unit was suspended or archived: for administrators only.": "Giá trị của một cài đặt, hay lý do đình chỉ, lưu trữ một đơn vị: chỉ dành cho người quản trị."
 }

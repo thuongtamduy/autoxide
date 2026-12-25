@@ -178,6 +178,10 @@ impl PrivacyService {
         };
         let rules = self.rules.at(received_at);
         let transaction = tenant.db().begin_write().await?;
+        // Yêu cầu dừng xử lý xếp hàng với lần đồng ý agent ghi thay (`PrivacyService::append`), trước khi sinh ID của nó.
+        if crate::intake::STOP_KINDS.contains(&input.kind.as_str()) {
+            transaction.lock_key(&crate::consent::answer_key(user_id)).await?;
+        }
         // Khoá dòng chủ thể: lệnh xoá chủ thể chạy cùng lúc chờ lần ghi này xong rồi đóng luôn yêu cầu mới. Có trần số
         // yêu cầu mở thì khoá ghi: các lần gửi cùng lúc cho một chủ thể xếp hàng, đếm rồi ghi không vượt trần.
         let subject = match by.open_cap {

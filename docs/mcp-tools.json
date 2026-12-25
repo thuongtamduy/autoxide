@@ -19244,7 +19244,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Start a bulk export of the rows you may see into a CSV file with an exporter; needs the exporter's permission. It runs in the background: follow it with `get_export`, then read the file with `download_export`.",
+      "description": "Start a bulk export of the rows you may see into a CSV file with an exporter; needs the exporter's permission. `filters` narrow the rows (see `list_exporters` for those of each exporter). It runs in the background: follow it with `get_export`, then read the file with `download_export`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "What to export.",
@@ -19254,6 +19254,21 @@
             "description": "Key of the exporter, `<module>.<kind>` (see `GET /kernel/exports/exporters`).",
             "example": "notes.notes",
             "type": "string"
+          },
+          "filters": {
+            "additionalProperties": {
+              "maxItems": 1000,
+              "maxProperties": 1000
+            },
+            "description": "Filters of the exporter (its `filters`), by name: only rows matching all of them are written. One value each (text,\n`true` / `false`), or a list where the filter takes `many`. Leave a filter out not to filter by it.",
+            "example": {
+              "q": "invoice"
+            },
+            "maxProperties": 1000,
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
           }
         },
         "required": [
@@ -19319,6 +19334,17 @@
                 "format": "int64",
                 "type": [
                   "integer",
+                  "null"
+                ]
+              },
+              "filters": {
+                "additionalProperties": {},
+                "description": "The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still\nhave the permission of its exporter, and always for an API key limited to chosen records.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": [
+                  "object",
                   "null"
                 ]
               },
@@ -21854,6 +21880,17 @@
                   "null"
                 ]
               },
+              "filters": {
+                "additionalProperties": {},
+                "description": "The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still\nhave the permission of its exporter, and always for an API key limited to chosen records.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
               "finished_at": {
                 "format": "date-time",
                 "type": [
@@ -22422,6 +22459,138 @@
       "name": "kernel.get_module",
       "output_schema": {
         "$defs": {
+          "ModuleContent": {
+            "description": "What a content scanner (a module that looks for banned goods, insults…) may read of the module. The server itself\nscans nothing and calls no AI service. An input named nowhere here is never read.",
+            "properties": {
+              "kinds": {
+                "description": "Kinds of records whose fields may be read; empty when nothing of the module is.",
+                "items": {
+                  "$ref": "#/$defs/ModuleContentKind"
+                },
+                "type": "array"
+              },
+              "never_read": {
+                "description": "Inputs that are never read, and why.",
+                "items": {
+                  "$ref": "#/$defs/ModuleContentNeverRead"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "kinds",
+              "never_read"
+            ],
+            "type": "object"
+          },
+          "ModuleContentField": {
+            "description": "A field that may be read.",
+            "properties": {
+              "inputs": {
+                "description": "Inputs that end in it, `<schema>.<property>` of the OpenAPI document.",
+                "example": [
+                  "CreateNoteRequest.body"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "name": {
+                "example": "body",
+                "type": "string"
+              },
+              "reading": {
+                "description": "`outside`: read on this server, and sent to a service outside it once the tenant turned that on; `here`: read on\nthis server only; `personal`: personal data, read on this server only.",
+                "example": "personal",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "reading",
+              "inputs"
+            ],
+            "type": "object"
+          },
+          "ModuleContentKind": {
+            "description": "A kind of records whose content may be read.",
+            "properties": {
+              "changed_by": {
+                "description": "Events after which a record is read again.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "fields": {
+                "items": {
+                  "$ref": "#/$defs/ModuleContentField"
+                },
+                "type": "array"
+              },
+              "key": {
+                "example": "notes.note",
+                "type": "string"
+              },
+              "label": {
+                "example": "note",
+                "type": "string"
+              },
+              "permission": {
+                "description": "Only people who hold this permission at the unit of a record are shown what a scanner found in it.",
+                "example": "notes.read",
+                "type": "string"
+              },
+              "personal_permission": {
+                "description": "They need this one too, unless the record is their own; `null`: the kind has no personal field.",
+                "example": "notes.read_personal",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "removed_by": {
+                "description": "Events after which a record is gone for good.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "key",
+              "label",
+              "permission",
+              "fields",
+              "changed_by",
+              "removed_by"
+            ],
+            "type": "object"
+          },
+          "ModuleContentNeverRead": {
+            "description": "Inputs that are never read.",
+            "properties": {
+              "inputs": {
+                "description": "`<schema>.<property>` of the OpenAPI document; `*`: every input of the module not named elsewhere.",
+                "example": [
+                  "*"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason",
+              "inputs"
+            ],
+            "type": "object"
+          },
           "ModuleDeprecation": {
             "description": "A deprecated endpoint.",
             "properties": {
@@ -22827,6 +22996,17 @@
               "always_enabled": {
                 "description": "`true` when no plan can turn the module off (sign-in, files, audit…). Otherwise a tenant\nwhose plan does not include the module gets `403 module_not_enabled` from its endpoints.",
                 "type": "boolean"
+              },
+              "content": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ModuleContent",
+                    "description": "What a content scanner may read of the module; `null`: the module does not say, so nothing is read."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "deprecations": {
                 "description": "Endpoints of the module that are deprecated.",
@@ -25841,7 +26021,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List the exporters you may run (bulk export to a CSV file), by key, with the columns each writes and their types.",
+      "description": "List the exporters you may run (bulk export to a CSV file), by key, with the columns each writes and the filters it takes, with their types.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
@@ -25885,7 +26065,7 @@
       "output_schema": {
         "$defs": {
           "Exporter": {
-            "description": "An exporter you may run: what it exports, the permission it needs, the columns it writes.",
+            "description": "An exporter you may run: what it exports, the permission it needs, the columns it writes, the filters it takes.",
             "properties": {
               "columns": {
                 "items": {
@@ -25895,6 +26075,13 @@
               },
               "description": {
                 "type": "string"
+              },
+              "filters": {
+                "description": "The filters it takes; empty: it always writes every row you may see.",
+                "items": {
+                  "$ref": "#/$defs/ExporterFilter"
+                },
+                "type": "array"
               },
               "key": {
                 "description": "`<module>.<kind>`.",
@@ -25915,7 +26102,8 @@
               "module",
               "description",
               "permission",
-              "columns"
+              "columns",
+              "filters"
             ],
             "type": "object"
           },
@@ -25939,6 +26127,60 @@
               "name",
               "type",
               "description"
+            ],
+            "type": "object"
+          },
+          "ExporterFilter": {
+            "description": "A filter an exporter takes; always optional.",
+            "properties": {
+              "choices": {
+                "description": "The values a `choice` takes.",
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "description": {
+                "type": "string"
+              },
+              "many": {
+                "description": "`true`: give a list of 1 to 100 values; rows matching any of them are written.",
+                "type": "boolean"
+              },
+              "max_length": {
+                "description": "Most characters of a `text`.",
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "name": {
+                "description": "Its key in `filters` of `POST /kernel/exports`.",
+                "example": "status",
+                "type": "string"
+              },
+              "not_before": {
+                "description": "The date filter this one may not be earlier than: together they are a range.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "type": {
+                "description": "`text`, `uuid`, `choice` (one of `choices`), `date` (`YYYY-MM-DD`) or `boolean`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "type",
+              "description",
+              "many"
             ],
             "type": "object"
           },
@@ -26096,6 +26338,17 @@
                 "format": "int64",
                 "type": [
                   "integer",
+                  "null"
+                ]
+              },
+              "filters": {
+                "additionalProperties": {},
+                "description": "The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still\nhave the permission of its exporter, and always for an API key limited to chosen records.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": [
+                  "object",
                   "null"
                 ]
               },
@@ -27524,6 +27777,138 @@
       "name": "kernel.list_modules",
       "output_schema": {
         "$defs": {
+          "ModuleContent": {
+            "description": "What a content scanner (a module that looks for banned goods, insults…) may read of the module. The server itself\nscans nothing and calls no AI service. An input named nowhere here is never read.",
+            "properties": {
+              "kinds": {
+                "description": "Kinds of records whose fields may be read; empty when nothing of the module is.",
+                "items": {
+                  "$ref": "#/$defs/ModuleContentKind"
+                },
+                "type": "array"
+              },
+              "never_read": {
+                "description": "Inputs that are never read, and why.",
+                "items": {
+                  "$ref": "#/$defs/ModuleContentNeverRead"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "kinds",
+              "never_read"
+            ],
+            "type": "object"
+          },
+          "ModuleContentField": {
+            "description": "A field that may be read.",
+            "properties": {
+              "inputs": {
+                "description": "Inputs that end in it, `<schema>.<property>` of the OpenAPI document.",
+                "example": [
+                  "CreateNoteRequest.body"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "name": {
+                "example": "body",
+                "type": "string"
+              },
+              "reading": {
+                "description": "`outside`: read on this server, and sent to a service outside it once the tenant turned that on; `here`: read on\nthis server only; `personal`: personal data, read on this server only.",
+                "example": "personal",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "reading",
+              "inputs"
+            ],
+            "type": "object"
+          },
+          "ModuleContentKind": {
+            "description": "A kind of records whose content may be read.",
+            "properties": {
+              "changed_by": {
+                "description": "Events after which a record is read again.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "fields": {
+                "items": {
+                  "$ref": "#/$defs/ModuleContentField"
+                },
+                "type": "array"
+              },
+              "key": {
+                "example": "notes.note",
+                "type": "string"
+              },
+              "label": {
+                "example": "note",
+                "type": "string"
+              },
+              "permission": {
+                "description": "Only people who hold this permission at the unit of a record are shown what a scanner found in it.",
+                "example": "notes.read",
+                "type": "string"
+              },
+              "personal_permission": {
+                "description": "They need this one too, unless the record is their own; `null`: the kind has no personal field.",
+                "example": "notes.read_personal",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "removed_by": {
+                "description": "Events after which a record is gone for good.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "key",
+              "label",
+              "permission",
+              "fields",
+              "changed_by",
+              "removed_by"
+            ],
+            "type": "object"
+          },
+          "ModuleContentNeverRead": {
+            "description": "Inputs that are never read.",
+            "properties": {
+              "inputs": {
+                "description": "`<schema>.<property>` of the OpenAPI document; `*`: every input of the module not named elsewhere.",
+                "example": [
+                  "*"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason",
+              "inputs"
+            ],
+            "type": "object"
+          },
           "ModuleDeprecation": {
             "description": "A deprecated endpoint.",
             "properties": {
@@ -27625,6 +28010,17 @@
               "always_enabled": {
                 "description": "`true` when no plan can turn the module off (sign-in, files, audit…). Otherwise a tenant\nwhose plan does not include the module gets `403 module_not_enabled` from its endpoints.",
                 "type": "boolean"
+              },
+              "content": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ModuleContent",
+                    "description": "What a content scanner may read of the module; `null`: the module does not say, so nothing is read."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "deprecations": {
                 "description": "Endpoints of the module that are deprecated.",
@@ -45498,9 +45894,50 @@
       "name": "privacy.export_subject",
       "output_schema": {
         "$defs": {
+          "ConsentAgentResponse": {
+            "description": "The AI agent that recorded a consent or withdrawal, and who approved it. In what the person themselves reads, the ids\nare `null` unless the agent, or the approval, is their own.",
+            "properties": {
+              "approval_id": {
+                "description": "The approval request (`GET /api/v1/kernel/approvals/{id}`); `null` when it ran without one, as a withdrawal does.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "approved_by": {
+                "description": "The person who approved the consent.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "credential_id": {
+                "description": "The agent's API key or OAuth grant; `null` for a call through MCP with a person's own session.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          },
           "ConsentRecordResponse": {
             "description": "One entry of the consent history. Entries are never removed, nor changed while the person's data is kept: once it is\nerased, `guardian_name` and `evidence` are cleared after the period of `consents` in `GET /api/v1/privacy/rules` (for a\nwithdrawal, at once).",
             "properties": {
+              "agent": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ConsentAgentResponse",
+                    "description": "Set when an AI agent recorded it (`recorded_by` is then the owner of the agent's credential); `null` otherwise."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "channel": {
                 "description": "Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail).",
                 "type": "string"
@@ -48526,9 +48963,50 @@
       "name": "privacy.list_my_consent_history",
       "output_schema": {
         "$defs": {
+          "ConsentAgentResponse": {
+            "description": "The AI agent that recorded a consent or withdrawal, and who approved it. In what the person themselves reads, the ids\nare `null` unless the agent, or the approval, is their own.",
+            "properties": {
+              "approval_id": {
+                "description": "The approval request (`GET /api/v1/kernel/approvals/{id}`); `null` when it ran without one, as a withdrawal does.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "approved_by": {
+                "description": "The person who approved the consent.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "credential_id": {
+                "description": "The agent's API key or OAuth grant; `null` for a call through MCP with a person's own session.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          },
           "ConsentRecordResponse": {
             "description": "One entry of the consent history. Entries are never removed, nor changed while the person's data is kept: once it is\nerased, `guardian_name` and `evidence` are cleared after the period of `consents` in `GET /api/v1/privacy/rules` (for a\nwithdrawal, at once).",
             "properties": {
+              "agent": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ConsentAgentResponse",
+                    "description": "Set when an AI agent recorded it (`recorded_by` is then the owner of the agent's credential); `null` otherwise."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "channel": {
                 "description": "Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail).",
                 "type": "string"
@@ -50557,9 +51035,50 @@
       "name": "privacy.list_subject_consent_history",
       "output_schema": {
         "$defs": {
+          "ConsentAgentResponse": {
+            "description": "The AI agent that recorded a consent or withdrawal, and who approved it. In what the person themselves reads, the ids\nare `null` unless the agent, or the approval, is their own.",
+            "properties": {
+              "approval_id": {
+                "description": "The approval request (`GET /api/v1/kernel/approvals/{id}`); `null` when it ran without one, as a withdrawal does.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "approved_by": {
+                "description": "The person who approved the consent.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "credential_id": {
+                "description": "The agent's API key or OAuth grant; `null` for a call through MCP with a person's own session.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          },
           "ConsentRecordResponse": {
             "description": "One entry of the consent history. Entries are never removed, nor changed while the person's data is kept: once it is\nerased, `guardian_name` and `evidence` are cleared after the period of `consents` in `GET /api/v1/privacy/rules` (for a\nwithdrawal, at once).",
             "properties": {
+              "agent": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ConsentAgentResponse",
+                    "description": "Set when an AI agent recorded it (`recorded_by` is then the owner of the agent's credential); `null` otherwise."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "channel": {
                 "description": "Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail).",
                 "type": "string"
@@ -50957,9 +51476,50 @@
       "name": "privacy.list_user_consent_history",
       "output_schema": {
         "$defs": {
+          "ConsentAgentResponse": {
+            "description": "The AI agent that recorded a consent or withdrawal, and who approved it. In what the person themselves reads, the ids\nare `null` unless the agent, or the approval, is their own.",
+            "properties": {
+              "approval_id": {
+                "description": "The approval request (`GET /api/v1/kernel/approvals/{id}`); `null` when it ran without one, as a withdrawal does.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "approved_by": {
+                "description": "The person who approved the consent.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "credential_id": {
+                "description": "The agent's API key or OAuth grant; `null` for a call through MCP with a person's own session.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          },
           "ConsentRecordResponse": {
             "description": "One entry of the consent history. Entries are never removed, nor changed while the person's data is kept: once it is\nerased, `guardian_name` and `evidence` are cleared after the period of `consents` in `GET /api/v1/privacy/rules` (for a\nwithdrawal, at once).",
             "properties": {
+              "agent": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/ConsentAgentResponse",
+                    "description": "Set when an AI agent recorded it (`recorded_by` is then the owner of the agent's credential); `null` otherwise."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "channel": {
                 "description": "Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail).",
                 "type": "string"
@@ -52543,16 +53103,19 @@
     },
     {
       "annotations": {
+        "approval_unless": {
+          "granted": false
+        },
         "destructive": false,
         "idempotent": false,
         "open_world": false,
         "read_only": false,
-        "requires_approval_for_agent": false,
+        "requires_approval_for_agent": true,
         "returns_secret": false
       },
       "background": null,
       "deprecation": null,
-      "description": "Record a consent or withdrawal of a data subject given on paper, by phone, sms or email; with `guardian`, a parent or guardian answers for a child. A withdrawal ends both answers.",
+      "description": "Record a withdrawal or refusal (`granted: false`) of a data subject given on paper, by phone, sms or email; it ends both the person's and the guardian's consent. A consent (`granted: true`) is not recorded through MCP: send it to `PUT /api/v1/privacy/subjects/{id}/consents/{purpose_id}`, where an AI agent's call waits for a person's approval.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A consent or withdrawal of a data subject, or of a child's parent or guardian.",
@@ -52698,16 +53261,19 @@
     },
     {
       "annotations": {
+        "approval_unless": {
+          "granted": false
+        },
         "destructive": false,
         "idempotent": false,
         "open_world": false,
         "read_only": false,
-        "requires_approval_for_agent": false,
+        "requires_approval_for_agent": true,
         "returns_secret": false
       },
       "background": null,
       "deprecation": null,
-      "description": "Record a consent or withdrawal a person gave on another channel (paper, call, sms, email); `channel` is required, `evidence` recommended.",
+      "description": "Record a withdrawal or refusal (`granted: false`) a person gave on another channel (paper, call, sms, email); `channel` is required, `evidence` recommended. A consent (`granted: true`) is not recorded through MCP: send it to `PUT /api/v1/privacy/users/{user_id}/consents/{purpose_id}`, where an AI agent's call waits for a person's approval.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A consent or withdrawal a person gave on another channel.",
@@ -53241,16 +53807,19 @@
     },
     {
       "annotations": {
+        "approval_unless": {
+          "granted": false
+        },
         "destructive": false,
         "idempotent": false,
         "open_world": false,
         "read_only": false,
-        "requires_approval_for_agent": false,
+        "requires_approval_for_agent": true,
         "returns_secret": false
       },
       "background": null,
       "deprecation": null,
-      "description": "Give or withdraw your consent to a purpose. Consent must name the notice version in use.",
+      "description": "Withdraw your consent to a purpose, or refuse it (`granted: false`). Consent (`granted: true`) is not recorded through MCP: send it to `PUT /api/v1/privacy/me/consents/{purpose_id}`, where an AI agent's call waits for its owner's approval.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Your answer to one purpose.",
@@ -54984,7 +55553,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Create a webhook endpoint: every event it subscribes to is then sent to `url` as a signed POST (Standard Webhooks). Needs a recent sign-in (error `step_up_required`: confirm with `POST /api/v1/auth/me/reauth`, then retry) and the `stream_permission` of every subscribed event. The result carries the signing `secret`, shown only once: store it now; the result is never replayed for a repeated call (calling again creates another endpoint).",
+      "description": "Create a webhook endpoint: every event it subscribes to is then sent to `url` as a signed POST (Standard Webhooks). Needs a recent sign-in (error `step_up_required`: confirm with `POST /api/v1/auth/me/reauth`, then retry) and the `stream_permission` and `personal_permission` of every subscribed event. The result carries the signing `secret`, shown only once: store it now; the result is never replayed for a repeated call (calling again creates another endpoint).",
       "input_schema": {
         "additionalProperties": false,
         "description": "A new endpoint.",
@@ -55295,7 +55864,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Get one webhook delivery with the exact body sent (`payload`) and the start of the endpoint's last answer (`response_body`), to see why it failed; both are `null` once removed (kept 7 days by default after the delivery ended).",
+      "description": "Get one webhook delivery with the exact body sent (`payload`) and the start of the endpoint's last answer (`response_body`), to see why it failed; both are `null` once removed (kept 7 days by default after the delivery ended). For an event that carries personal data they need its `personal_permission`: without it both are `null` and `withheld` says why.",
       "input_schema": {
         "additionalProperties": false,
         "description": "One delivery.",
@@ -55385,6 +55954,28 @@
               "created_at"
             ],
             "type": "object"
+          },
+          "WithheldResponse": {
+            "description": "Why the payload of a delivery is kept from the caller.",
+            "properties": {
+              "permission": {
+                "description": "The permission that shows it, held at the event's unit (`personal_permission` in\n`GET /api/v1/kernel/modules`); `null` for `event_not_declared`.",
+                "example": "auth.read_personal",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reason": {
+                "description": "`personal_data`: the payload carries personal data and you lack `permission`; `event_not_declared`: no running\nmodule declares the event (its module is turned off), so nobody sees the payload.",
+                "example": "personal_data",
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason"
+            ],
+            "type": "object"
           }
         },
         "properties": {
@@ -55396,18 +55987,29 @@
               {
                 "properties": {
                   "payload": {
-                    "description": "The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` once removed,\n`AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for good or was\nskipped.",
+                    "description": "The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` when `withheld`, and\nonce removed, `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for\ngood or was skipped.",
                     "type": [
                       "object",
                       "null"
                     ]
                   },
                   "response_body": {
-                    "description": "The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it\nanswered nothing, could not be reached, or once removed with `payload`.",
+                    "description": "The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it\nanswered nothing, could not be reached, when `withheld` (it may repeat the payload), or once removed with\n`payload`.",
                     "example": "{\"error\":\"unknown customer\"}",
                     "type": [
                       "string",
                       "null"
+                    ]
+                  },
+                  "withheld": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/WithheldResponse",
+                        "description": "Why you do not see `payload` and `response_body`; `null` when nothing is kept from you. The delivery itself was\nsent whole."
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   }
                 },
@@ -56962,7 +57564,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Change a webhook endpoint (`url`, `description`, `events`, `headers`), or turn it off (`disabled: true`, pending retries are dropped) and on (`disabled: false`). Omitted fields stay as they are. Send the `version` you read so that you do not overwrite a change someone else made since (`precondition_failed`). Changing `url` or `events`, or turning it on, needs a recent sign-in (error `step_up_required`) and the `stream_permission` of every event it receives. Never shows the secret.",
+      "description": "Change a webhook endpoint (`url`, `description`, `events`, `headers`), or turn it off (`disabled: true`, pending retries are dropped) and on (`disabled: false`). Omitted fields stay as they are. Send the `version` you read so that you do not overwrite a change someone else made since (`precondition_failed`). Changing `url` or `events`, or turning it on, needs a recent sign-in (error `step_up_required`) and the `stream_permission` and `personal_permission` of every event it receives. Never shows the secret.",
       "input_schema": {
         "additionalProperties": false,
         "description": "An endpoint to change: omitted fields stay as they are.",

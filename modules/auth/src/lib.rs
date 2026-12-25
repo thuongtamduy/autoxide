@@ -193,6 +193,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::unstable::access::Authenticator;
+use autoxide_kernel::unstable::content::ContentField;
 
 use crate::access::RequestAuthenticator;
 use crate::api_key::ApiKeyService;
@@ -254,6 +255,16 @@ impl Module for AuthModule {
             support::sweep::sweep_schedule(),
         ])
         .translation("vi", include_str!("../locales/vi.json"))
+        // Không trường nào cho bộ quét nội dung đọc (docs/DECISIONS.md, "Sáu thứ mỗi module phủ đủ").
+        .unstable(|unstable| {
+            unstable.content(
+                [],
+                [ContentField::never_the_rest(
+                    "Accounts: names, emails, phone numbers, passwords, keys, identity papers and \
+                     who may do what.",
+                )],
+            )
+        })
         .navigation(navigation::navigation())
         // Tách / gộp khách: chính sách ở `relocation.rs`; hook chép rào quyền đóng góp trong `start`.
         .relocation(relocation::relocation())

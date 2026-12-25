@@ -149,6 +149,7 @@ Operation extensions in `docs/openapi.json` that programs rely on; `api-diff` ch
 | `x-public: true` | Callable without signing in | Removing it |
 | `x-end-users: true` | Callable by a signed-in end user | Removing it |
 | `x-approval` | An AI agent's call waits for a person's approval | Adding it |
+| `x-approval-unless` | With `x-approval`: a body holding exactly these values runs at once | Changing or removing it |
 | `x-idempotency: "required"` | `Idempotency-Key` header required | Adding it |
 | `x-stability: "experimental"` | Not covered by this policy | Adding it to a stable operation |
 | `x-permissions` | Permissions that allow the call | Any change is reported for review |
@@ -215,7 +216,7 @@ public Rust API — what a module needs to declare itself, serve endpoints, stor
 | `autoxide_kernel::event` | `Outbox`, `Event`, `EventInfo`, `Subscription`, `EventHandler`, `Delivered` |
 | `autoxide_kernel::job` | `JobQueue`, `EnqueueOptions`, `Job`, `JobRegistration`, `JobHandler`, `JobContext`, `Schedule` |
 | `autoxide_kernel::imports` | bulk import of CSV / Excel files: `Importer`, `ImportColumn`, `ColumnKind`, `ImportHandler`, `ImportContext`, `ImportBatch`, `ImportRow` |
-| `autoxide_kernel::exports` | bulk export to CSV files: `Exporter`, `ExportColumn`, `ExportHandler`, `ExportContext`, `ExportRow`, `ExportValue` |
+| `autoxide_kernel::exports` | bulk export to CSV files: `Exporter`, `ExportColumn`, `ExportHandler`, `ExportContext`, `ExportRow`, `ExportValue`, filters (`ExportFilter`, `FilterKind`, `ExportFilters`) |
 | `autoxide_kernel::mcp` | declaring tools, prompts and resources (`Tool`, `Prompt…`, `McpResource`, `NoInput`, `PageInput`, `Deleted`) |
 | `autoxide_kernel::config` | `Setting`, `ConfigReader`, `Invalid`, `parse_in_range`, `parse_bool`, `DatabaseBackend` |
 | `autoxide_kernel::i18n` | declaring translations |

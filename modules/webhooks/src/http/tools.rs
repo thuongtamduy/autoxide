@@ -267,7 +267,7 @@ pub(crate) fn tools(service: Arc<WebhookService>) -> Vec<Tool> {
             "create_endpoint",
             "Create a webhook endpoint: every event it subscribes to is then sent to `url` as a signed POST \
              (Standard Webhooks). Needs a recent sign-in (error `step_up_required`: confirm with `POST \
-             /api/v1/auth/me/reauth`, then retry) and the `stream_permission` of every subscribed event. The \
+             /api/v1/auth/me/reauth`, then retry) and the `stream_permission` and `personal_permission` of every subscribed event. The \
              result carries the signing `secret`, shown only once: store it now; the result is never replayed \
              for a repeated call (calling again creates another endpoint).",
             move |tenant: TenantContext, principal: Principal, input: CreateEndpointRequest| {
@@ -287,7 +287,7 @@ pub(crate) fn tools(service: Arc<WebhookService>) -> Vec<Tool> {
              (`disabled: true`, pending retries are dropped) and on (`disabled: false`). Omitted fields stay as \
              they are. Send the `version` you read so that you do not overwrite a change someone else made since \
              (`precondition_failed`). Changing `url` or `events`, or turning it on, needs a recent sign-in (error \
-             `step_up_required`) and the `stream_permission` of every event it receives. Never shows the secret.",
+             `step_up_required`) and the `stream_permission` and `personal_permission` of every event it receives. Never shows the secret.",
             move |tenant: TenantContext, principal: Principal, input: UpdateEndpointInput| {
                 let service = update.clone();
                 async move {
@@ -418,7 +418,8 @@ pub(crate) fn tools(service: Arc<WebhookService>) -> Vec<Tool> {
             "get_delivery",
             "Get one webhook delivery with the exact body sent (`payload`) and the start of the endpoint's last \
              answer (`response_body`), to see why it failed; both are `null` once removed (kept 7 days by default \
-             after the delivery ended).",
+             after the delivery ended). For an event that carries personal data they need its `personal_permission`: \
+             without it both are `null` and `withheld` says why.",
             move |tenant: TenantContext, principal: Principal, input: DeliveryInput| {
                 let service = get.clone();
                 async move {

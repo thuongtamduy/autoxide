@@ -49,7 +49,7 @@ pub async fn schema_ownership_violations(
 }
 
 /// The module that owns `table`: the module whose `<module>_` prefix matches the table name.
-fn owner<'a>(table: &str, modules: &[&'a str]) -> Option<&'a str> {
+pub(crate) fn owner<'a>(table: &str, modules: &[&'a str]) -> Option<&'a str> {
     modules
         .iter()
         .copied()
@@ -61,7 +61,7 @@ fn owner<'a>(table: &str, modules: &[&'a str]) -> Option<&'a str> {
 }
 
 /// Statement listing the names of all tables of the application.
-fn tables_sql(backend: DbBackend) -> Result<&'static str, TestDatabaseError> {
+pub(crate) fn tables_sql(backend: DbBackend) -> Result<&'static str, TestDatabaseError> {
     match backend {
         DbBackend::Sqlite => {
             Ok("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
@@ -87,13 +87,13 @@ fn foreign_keys_sql(backend: DbBackend) -> Result<&'static str, TestDatabaseErro
     }
 }
 
-fn unsupported(backend: DbBackend) -> TestDatabaseError {
+pub(crate) fn unsupported(backend: DbBackend) -> TestDatabaseError {
     TestDatabaseError(format!("schema ownership check does not support {backend:?}"))
 }
 
-async fn query_names(
+pub(crate) async fn query_names(
     connection: &DatabaseConnection,
-    sql: &'static str,
+    sql: impl Into<String>,
 ) -> Result<Vec<String>, DbErr> {
     let statement =
         autoxide_kernel::database::statement(connection.get_database_backend(), sql, []);

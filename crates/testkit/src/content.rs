@@ -1,0 +1,357 @@
+//! Checks what a module declares for a content scanner (`autoxide_kernel::unstable::content`) against what it really
+//! takes in. A module with content has both tests:
+//!
+//! ```ignore
+//! assert_eq!(app.undeclared_content("shop"), Vec::<String>::new());
+//! // After saving at least one record of each kind with every field filled:
+//! assert_eq!(app.unloaded_content(&app.default_tenant(), "shop").await.unwrap(), Vec::<String>::new());
+//! ```
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use autoxide_kernel::error::Error;
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::content::{EVERY_OTHER_INPUT, Reading, Want};
+use serde_json::Value;
+
+use crate::TestApp;
+
+/// What an input holds, as far as the OpenAPI document tells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Holds {
+    /// Text, a file, or something the document does not describe: must be declared.
+    Content,
+    /// The document itself says it is a secret (`writeOnly`, `format: password`): never read, nothing to declare.
+    Secret,
+}
+
+impl TestApp {
+    /// What is wrong between the content declaration of `module` and the request bodies of its endpoints: inputs
+    /// nobody declared, declared ones that no longer exist, secrets declared to be read, and fields declared `outside`
+    /// that the module's own answers classify as personal data (`x-data-class`). Empty: nothing.
+    ///
+    /// An input counts when it can hold text (a string without a fixed list of values or a format of its own such as a
+    /// date), when it is the id of a file going by its name (`…file_id`, `photo_ids`, `attachments`), or when the document does not say what it is. Path and
+    /// query parameters are not stored, so they do not count. Experimental tier: feature `unstable` of the test kit.
+    pub fn undeclared_content(&self, module: &str) -> Vec<String> {
+        let Ok(document) = serde_json::to_value(self.openapi()) else {
+            return vec!["the OpenAPI document cannot be read".to_owned()];
+        };
+        let contents = self.modules().contents();
+        let Some(fields) = contents.fields_of(module) else {
+            return vec![format!(
+                "module `{module}` declares nothing: call `unstable.content(…)` in its manifest"
+            )];
+        };
+        let inputs = inputs(&document, module);
+        let mut found = Vec::new();
+        let mut declared = BTreeSet::new();
+        for field in fields {
+            // Module đã nói ở câu trả lời của mình đây là dữ liệu cá nhân thì không được khai cho gửi ra ngoài.
+            let path = contents.kind(field.kind()).map(|kind| kind.path()).unwrap_or_default();
+            let names = field.inputs().iter().filter_map(|input| input.rsplit('.').next());
+            if field.reading() == Reading::Outside
+                && let Some(name) = personal(&document, path, names.chain([field.name()]))
+            {
+                found.push(format!(
+                    "`{}.{}` is declared `outside`, but `GET {path}` says `{name}` is personal data (`x-data-class`): \
+                     use `ContentField::personal`",
+                    field.kind(),
+                    field.name()
+                ));
+            }
+            for input in field.inputs().iter().copied() {
+                declared.insert(input);
+                let read = !matches!(field.reading(), Reading::Never(_));
+                match inputs.get(input) {
+                    None if input != EVERY_OTHER_INPUT => found.push(format!(
+                        "`{input}` is declared, but no request of `{module}` has it (renamed, removed, or never text)"
+                    )),
+                    Some(Holds::Secret) if read => found.push(format!(
+                        "`{input}` is a secret (write-only) and can never be read: use `ContentField::never`"
+                    )),
+                    _ => {}
+                }
+            }
+        }
+        if !declared.contains(EVERY_OTHER_INPUT) {
+            let new = inputs.iter().filter(|(input, holds)| {
+                **holds == Holds::Content && !declared.contains(input.as_str())
+            });
+            found.extend(new.map(|(input, _)| {
+                format!(
+                    "new input `{input}`: declare it with `ContentField::outside`, `here`, `personal`, or `never` with \
+                     the reason"
+                )
+            }));
+        }
+        found
+    }
+
+    /// The fields `module` declares to be read that no record of `tenant` shows, `<kind>.<field>`: a declaration
+    /// without its text in `ContentSource::load`, or a test that did not fill the field. Reads the first 100 records of
+    /// each kind. Experimental tier: feature `unstable` of the test kit.
+    pub async fn unloaded_content(
+        &self,
+        tenant: &TenantContext,
+        module: &str,
+    ) -> Result<Vec<String>, Error> {
+        let contents = self.modules().contents();
+        let fields = contents.fields_of(module).unwrap_or_default();
+        let mut missing: BTreeSet<(&str, &str)> = fields
+            .iter()
+            .filter(|field| !matches!(field.reading(), Reading::Never(_)))
+            .map(|field| (field.kind(), field.name()))
+            .collect();
+        let kinds: BTreeSet<&str> = missing.iter().map(|(kind, _)| *kind).collect();
+        for kind in kinds {
+            let ids = contents.ids_after(tenant, kind, uuid::Uuid::nil(), usize::MAX).await?;
+            for record in contents.load(tenant, kind, &ids, Want::TextsAndPictures).await? {
+                let texts = record.texts.iter().map(|text| text.field);
+                for field in texts.chain(record.pictures.iter().map(|picture| picture.field)) {
+                    missing.remove(&(kind, field));
+                }
+            }
+        }
+        Ok(missing.into_iter().map(|(kind, field)| format!("{kind}.{field}")).collect())
+    }
+}
+
+/// The first of `names` that the answer of `GET path` classifies as personal data (`x-data-class`).
+fn personal<'n>(
+    openapi: &Value,
+    path: &str,
+    names: impl Iterator<Item = &'n str>,
+) -> Option<&'n str> {
+    let answer = openapi.get("paths")?.get(path)?.pointer("/get/responses/200/content")?;
+    let (mut waiting, mut open, mut marked) = (vec![answer], BTreeSet::new(), BTreeSet::new());
+    while let Some(next) = waiting.pop() {
+        if let Some(name) = next.get("$ref").and_then(Value::as_str)
+            && open.insert(name)
+        {
+            waiting.extend(openapi.pointer(name.trim_start_matches('#')));
+        }
+        for (name, part) in next.get("properties").and_then(Value::as_object).into_iter().flatten()
+        {
+            if part.get("x-data-class").is_some() {
+                marked.insert(name.as_str());
+            }
+        }
+        match next {
+            Value::Object(parts) => waiting.extend(parts.values()),
+            Value::Array(parts) => waiting.extend(parts),
+            _ => {}
+        }
+    }
+    let mut names = names;
+    names.find(|name| marked.contains(name))
+}
+
+/// `<schema>.<property>` → what it holds, for every request body of `module`.
+fn inputs(openapi: &Value, module: &str) -> BTreeMap<String, Holds> {
+    let prefix = format!("/api/v1/{module}");
+    let mut walk = Walk { openapi, found: BTreeMap::new() };
+    for (path, item) in openapi.get("paths").and_then(Value::as_object).into_iter().flatten() {
+        if path != &prefix && !path.starts_with(&format!("{prefix}/")) {
+            continue;
+        }
+        for (method, operation) in item.as_object().into_iter().flatten() {
+            let bodies = operation.pointer("/requestBody/content").and_then(Value::as_object);
+            for (media, body) in bodies.into_iter().flatten() {
+                let tail = path.strip_prefix("/api/v1").unwrap_or(path);
+                let name = format!("{} {tail}", method.to_uppercase());
+                if media == "application/json" || media.ends_with("+json") {
+                    let schema = body.get("schema").unwrap_or(&Value::Null);
+                    walk.schema(schema, &name, None, &mut Vec::new());
+                } else {
+                    walk.found.insert(name, Holds::Content);
+                }
+            }
+        }
+    }
+    walk.found
+}
+
+struct Walk<'a> {
+    openapi: &'a Value,
+    found: BTreeMap<String, Holds>,
+}
+
+impl<'a> Walk<'a> {
+    /// `owner.property` is the place of `schema`; `open`: the named schemas being read, so that a tree ends.
+    fn schema(
+        &mut self,
+        schema: &'a Value,
+        owner: &str,
+        property: Option<&str>,
+        open: &mut Vec<&'a str>,
+    ) {
+        if let Some(name) = schema.get("$ref").and_then(Value::as_str) {
+            let name = name.rsplit('/').next().unwrap_or(name);
+            let target = self.openapi.pointer(&format!("/components/schemas/{name}"));
+            let target = target.unwrap_or(&Value::Null);
+            if open.contains(&name) {
+                return;
+            }
+            open.push(name);
+            // Kiểu có trường của riêng nó thì tên đầu vào mang tên kiểu đó; kiểu chỉ bọc một chữ (enum, chuỗi) vẫn là
+            // trường của bên chứa.
+            let parts = ["properties", "oneOf", "anyOf", "allOf"];
+            if parts.iter().any(|key| target.get(key).is_some()) {
+                self.schema(target, name, None, open);
+            } else {
+                self.schema(target, owner, property, open);
+            }
+            open.pop();
+            return;
+        }
+        let mut inside = false;
+        for key in ["oneOf", "anyOf", "allOf"] {
+            for part in schema.get(key).and_then(Value::as_array).into_iter().flatten() {
+                inside = true;
+                self.schema(part, owner, property, open);
+            }
+        }
+        let properties = schema.get("properties").and_then(Value::as_object);
+        for (name, part) in properties.into_iter().flatten() {
+            inside = true;
+            self.schema(part, owner, Some(name), open);
+        }
+        let values = schema.get("additionalProperties").filter(|values| values.is_object());
+        for part in schema.get("items").into_iter().chain(values) {
+            inside = true;
+            self.schema(part, owner, property, open);
+        }
+        if let Some(holds) = holds(schema, property, inside) {
+            let name = match property {
+                Some(property) => format!("{owner}.{property}"),
+                None => owner.to_owned(),
+            };
+            // Cùng một tên gặp ở hai chỗ: chỗ nào chứa được chữ thì tính chỗ đó.
+            let entry = self.found.entry(name).or_insert(holds);
+            if holds == Holds::Content {
+                *entry = Holds::Content;
+            }
+        }
+    }
+}
+
+/// Words in the name of an id that say it is the id of a file.
+const FILE_WORDS: [&str; 10] =
+    ["file", "image", "picture", "photo", "avatar", "logo", "icon", "attachment", "media", "video"];
+
+/// What a place without parts of its own holds; `None`: nothing that could be read.
+fn holds(schema: &Value, property: Option<&str>, inside: bool) -> Option<Holds> {
+    let types: Vec<&str> = match schema.get("type") {
+        Some(Value::String(one)) => vec![one],
+        Some(Value::Array(many)) => many.iter().filter_map(Value::as_str).collect(),
+        _ => Vec::new(),
+    };
+    let text = types.contains(&"string");
+    // Không nói kiểu, hay "một object" mà không nói bên trong có gì: có thể chứa chữ.
+    let unknown = !inside && !text && (types.is_empty() || types.contains(&"object"));
+    if !text && !unknown {
+        return None;
+    }
+    if schema.get("enum").is_some() || schema.get("const").is_some() {
+        return None;
+    }
+    let format = schema.get("format").and_then(Value::as_str);
+    let hidden = schema.get("writeOnly").and_then(Value::as_bool) == Some(true);
+    if hidden || format == Some("password") {
+        return Some(Holds::Secret);
+    }
+    let file = property.is_some_and(|name| {
+        name.split('_').any(|word| FILE_WORDS.contains(&word.trim_end_matches('s')))
+    });
+    match format {
+        Some("uuid") if !file => None,
+        Some("date" | "date-time" | "time" | "duration") => None,
+        _ => Some(Holds::Content),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn doc_moi_dau_vao_tu_openapi() {
+        let document = json!({
+            "paths": {
+                "/api/v1/shop/items": {"post": {"requestBody": {"content": {"application/json":
+                    {"schema": {"$ref": "#/components/schemas/ItemRequest"}}}}}},
+                "/api/v1/shop/files": {"post": {"requestBody": {"content": {"text/csv": {}}}}},
+                "/api/v1/shopping": {"post": {"requestBody": {"content": {"application/json":
+                    {"schema": {"$ref": "#/components/schemas/Other"}}}}}},
+            },
+            "components": {"schemas": {
+                "ItemRequest": {"properties": {
+                    "name": {"type": "string"},
+                    "note": {"type": ["string", "null"]},
+                    "count": {"type": "integer"},
+                    "day": {"type": "string", "format": "date"},
+                    "brand_id": {"type": "string", "format": "uuid"},
+                    "photo_file_id": {"type": "string", "format": "uuid"},
+                    "attachments": {"type": "array", "items": {"type": "string", "format": "uuid"}},
+                    "photo_file_ids": {"type": "array", "items": {"type": "string", "format": "uuid"}},
+                    "tone": {"$ref": "#/components/schemas/Tone"},
+                    "code": {"$ref": "#/components/schemas/Code"},
+                    "names": {"type": "object", "additionalProperties": {"type": "string"}},
+                    "extra": {"type": "object"},
+                    "pass": {"type": "string", "writeOnly": true},
+                    "part": {"oneOf": [{"type": "null"}, {"$ref": "#/components/schemas/Part"}]},
+                }},
+                "Tone": {"type": "string", "enum": ["loud"]},
+                "Code": {"type": "string"},
+                "Part": {"properties": {
+                    "label": {"type": "string"},
+                    "parts": {"type": "array", "items": {"$ref": "#/components/schemas/Part"}},
+                }},
+                "Other": {"properties": {"name": {"type": "string"}}},
+            }},
+        });
+        let found = inputs(&document, "shop");
+        let of = |wanted: Holds| -> Vec<&str> {
+            found
+                .iter()
+                .filter(|(_, holds)| **holds == wanted)
+                .map(|(name, _)| name.as_str())
+                .collect()
+        };
+        assert_eq!(
+            of(Holds::Content),
+            [
+                "ItemRequest.attachments",
+                "ItemRequest.code",
+                "ItemRequest.extra",
+                "ItemRequest.name",
+                "ItemRequest.names",
+                "ItemRequest.note",
+                "ItemRequest.photo_file_id",
+                "ItemRequest.photo_file_ids",
+                "POST /shop/files",
+                "Part.label",
+            ]
+        );
+        assert_eq!(of(Holds::Secret), ["ItemRequest.pass"]);
+    }
+
+    #[test]
+    fn thay_truong_module_da_danh_dau_du_lieu_ca_nhan() {
+        let document = json!({
+            "paths": {"/api/v1/shop/items/{id}": {"get": {"responses": {"200": {"content": {"application/json":
+                {"schema": {"properties": {"data": {"$ref": "#/components/schemas/Item"}}}}}}}}}},
+            "components": {"schemas": {"Item": {"properties": {
+                "name": {"type": "string"},
+                "seller": {"type": "string", "x-data-class": "personal"},
+                "parent": {"$ref": "#/components/schemas/Item"},
+            }}}},
+        });
+        let path = "/api/v1/shop/items/{id}";
+        assert_eq!(personal(&document, path, ["name", "seller"].into_iter()), Some("seller"));
+        assert_eq!(personal(&document, path, ["name"].into_iter()), None);
+    }
+}

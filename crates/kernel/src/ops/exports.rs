@@ -5,6 +5,8 @@
 //!   `<module>.<kind>`, an English description, the permission the person exporting needs, the columns with their type).
 //!   The part that needs the module's service is registered at `start` with `StartContext::export_handler`: an
 //!   [`ExportHandler`] reads one page of rows as the person exporting — through the same service functions REST calls.
+//! - **Filters**: an exporter may take some ([`ExportFilter`]); the kernel checks the values a person gives and hands them to
+//!   the handler ([`ExportFilters`]). They narrow the file, and never decide what the person may see.
 //! - **A run** (`kernel_exports`, tenant level): created by `POST /api/v1/kernel/exports` or the MCP tool
 //!   `create_export`. A job (`kernel.run_export`) reads page after page, checking the person again before each, and
 //!   streams the file into the program's file storage under the tenant's own prefix (`row-exports/<run>/<attempt>.csv`). A
@@ -22,6 +24,7 @@ use crate::ops::bulk::{Declared, Found, Registry, problems_of};
 
 mod clean;
 mod files;
+mod filter;
 mod handler;
 mod personal;
 mod reach;
@@ -38,11 +41,13 @@ mod wiring;
 mod tests;
 
 pub(crate) use clean::CLEAN_EXPORT_FILES;
+pub use filter::{ExportFilter, ExportFilters, FilterKind};
 pub use handler::{ExportContext, ExportHandler, ExportRow, ExportValue};
 pub(crate) use personal::WithExports;
 pub(crate) use relocation::ExportTable;
 pub(crate) use service::{
     EXPORT_CREATED, EXPORT_DELETED, EXPORT_DOWNLOADED, EXPORT_FINISHED, EXPORTS_MANAGE, RUN_EXPORT,
+    RUN_FILTERED_EXPORT,
 };
 pub(crate) use wiring::{ExportSettings, Wiring};
 
@@ -89,6 +94,7 @@ pub struct Exporter {
     description: &'static str,
     permission: Permission,
     columns: &'static [ExportColumn],
+    filters: &'static [ExportFilter],
 }
 
 impl Exporter {
@@ -100,7 +106,12 @@ impl Exporter {
         permission: Permission,
         columns: &'static [ExportColumn],
     ) -> Self {
-        Exporter { key, description, permission, columns }
+        Exporter { key, description, permission, columns, filters: &[] }
+    }
+
+    /// Takes `filters`: a run may give a value for any of them, and one that is not here is refused.
+    pub const fn filters(self, filters: &'static [ExportFilter]) -> Self {
+        Exporter { filters, ..self }
     }
 
     pub const fn key(&self) -> &'static str {
@@ -118,6 +129,11 @@ impl Exporter {
     pub const fn columns(&self) -> &'static [ExportColumn] {
         self.columns
     }
+
+    /// The filters it takes.
+    pub const fn declared_filters(&self) -> &'static [ExportFilter] {
+        self.filters
+    }
 }
 
 impl Declared for Exporter {
@@ -130,7 +146,10 @@ impl Declared for Exporter {
 
     fn problems(&self, module: &str) -> Vec<String> {
         let columns = self.columns.iter().map(|column| (column.name, column.description));
-        problems_of(Self::NAME, module, self.key, self.description, self.permission, columns)
+        let mut problems =
+            problems_of(Self::NAME, module, self.key, self.description, self.permission, columns);
+        problems.extend(filter::problems(self.key, self.filters));
+        problems
     }
 }
 

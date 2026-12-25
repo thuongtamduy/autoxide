@@ -48,6 +48,7 @@ the secret shown when it was turned on, and `oathtool --totp -b "$TOTP_SECRET"` 
 | --- | --- |
 | [Writing a module](../MODULE_GUIDE.md) | you write a module: every part of the contract, in this repository or your own |
 | [module-recipes.md](module-recipes.md) | you add one part: a field, a list, a permission, a job, an MCP tool |
+| [content-scanning.md](content-scanning.md) | your module takes text or pictures from people, or you write a scanner (words, AI) that reads them |
 | [provider-adapters.md](provider-adapters.md) | you connect an outside service (SMS, push, mail, a partner API) |
 | [upgrading-modules.md](upgrading-modules.md) | you move your module to a newer Autoxide |
 | [Module ecosystem](../MODULE_ECOSYSTEM.md) | you publish a module for others |

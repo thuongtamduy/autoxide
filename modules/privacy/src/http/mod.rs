@@ -286,6 +286,20 @@ pub(crate) struct ConsentRecordResponse {
     /// person themselves reads (their own history, their data export): it is about how someone else was identified.
     pub evidence: Option<String>,
     pub recorded_at: Timestamp,
+    /// Set when an AI agent recorded it (`recorded_by` is then the owner of the agent's credential); `null` otherwise.
+    pub agent: Option<ConsentAgentResponse>,
+}
+
+/// The AI agent that recorded a consent or withdrawal, and who approved it. In what the person themselves reads, the ids
+/// are `null` unless the agent, or the approval, is their own.
+#[derive(Debug, Serialize, Deserialize, Schema)]
+pub(crate) struct ConsentAgentResponse {
+    /// The agent's API key or OAuth grant; `null` for a call through MCP with a person's own session.
+    pub credential_id: Option<Uuid>,
+    /// The approval request (`GET /api/v1/kernel/approvals/{id}`); `null` when it ran without one, as a withdrawal does.
+    pub approval_id: Option<Uuid>,
+    /// The person who approved the consent.
+    pub approved_by: Option<Uuid>,
 }
 
 impl ConsentRecordResponse {
@@ -293,8 +307,17 @@ impl ConsentRecordResponse {
     /// nào ghi thay thì không nêu.
     pub(crate) fn for_subject(mut record: Consent) -> Self {
         record.evidence = crate::consent::own_evidence(&record).map(str::to_owned);
-        record.recorded_by = record.recorded_by.filter(|by| *by == record.user_id);
-        record.into()
+        let subject = record.user_id;
+        // Agent nào, yêu cầu duyệt nào: chỉ nêu khi là của chính họ. Việc có agent ghi, có người duyệt thì vẫn thấy.
+        let own = record.recorded_by == Some(subject);
+        record.recorded_by = record.recorded_by.filter(|by| *by == subject);
+        let mut response = ConsentRecordResponse::from(record);
+        if let Some(agent) = &mut response.agent {
+            agent.credential_id = agent.credential_id.filter(|_| own);
+            agent.approval_id = agent.approval_id.filter(|_| own);
+            agent.approved_by = agent.approved_by.filter(|by| *by == subject);
+        }
+        response
     }
 }
 
@@ -311,6 +334,11 @@ impl ConsentRecordResponse {
 
 impl From<Consent> for ConsentRecordResponse {
     fn from(record: Consent) -> Self {
+        let agent = record.by_agent.then_some(ConsentAgentResponse {
+            credential_id: record.agent_credential_id,
+            approval_id: record.approval_id,
+            approved_by: record.approved_by,
+        });
         ConsentRecordResponse {
             id: record.id,
             user_id: record.user_id,
@@ -324,6 +352,7 @@ impl From<Consent> for ConsentRecordResponse {
             recorded_by: record.recorded_by,
             evidence: record.evidence,
             recorded_at: record.recorded_at,
+            agent,
         }
     }
 }

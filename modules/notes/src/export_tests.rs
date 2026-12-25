@@ -10,7 +10,7 @@ use autoxide_kernel::unstable::storage::Storage;
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{MemoryStorage, TestApp, TestDatabase};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::tests::rest;
 
@@ -26,8 +26,9 @@ async fn drain(app: &TestApp) {
 }
 
 /// Xuất bằng `who`, chạy job, trả đường dẫn tải và nội dung file.
-async fn export(app: &TestApp, who: &str) -> (String, String) {
-    let created = app.post(BASE).token(who).json(json!({"exporter": "notes.notes"}));
+async fn export(app: &TestApp, who: &str, filters: Value) -> (String, String) {
+    let body = json!({"exporter": "notes.notes", "filters": filters});
+    let created = app.post(BASE).token(who).json(body);
     let created = created.send().await.unwrap();
     assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.text());
     drain(app).await;
@@ -60,9 +61,14 @@ async fn xuat_dung_pham_vi_va_nhap_lai_duoc() {
             let (status, answer) = rest(&app, "POST", "", who, Some(body)).await;
             assert_eq!(status, StatusCode::CREATED, "{answer}");
         }
-        let (path, file) = export(&app, "ada").await;
+        let (path, file) = export(&app, "ada", json!({})).await;
         assert!(file.contains("'=1+1,'-x,") && file.contains("\"Đi chợ, mua sữa\""), "{file}");
         assert!(!file.contains("Bob"), "{file}");
+        // Lọc theo tiêu đề, bỏ dấu: chỉ trong ghi chú của mình.
+        let (_, found) = export(&app, "ada", json!({"q": "di cho"})).await;
+        assert_eq!(found.lines().count(), 2, "{found}");
+        let (_, found) = export(&app, "ada", json!({"q": "bob"})).await;
+        assert_eq!(found.lines().count(), 1, "{found}");
         for who in ["bob", "eve"] {
             let answer = app.get(&path).token(who).send().await.unwrap();
             assert_eq!(answer.status_code(), StatusCode::NOT_FOUND, "{who}: {}", answer.text());

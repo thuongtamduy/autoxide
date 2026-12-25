@@ -12,7 +12,7 @@ use crate::delivery::NOT_WANTED;
 use crate::entity::{DeliveryRow, EndpointRow};
 
 /// Lần gửi `id` thành `failed` (đã xong, giữ thân), như sau khi hết lần thử.
-async fn mark_failed(setup: &Setup, id: Uuid) {
+pub(super) async fn mark_failed(setup: &Setup, id: Uuid) {
     let write = setup.tenant.db().begin_write().await.unwrap();
     write
         .update::<crate::entity::DeliveryRow>()
@@ -29,7 +29,7 @@ async fn mark_failed(setup: &Setup, id: Uuid) {
 }
 
 /// Chạy job gửi của mọi lần gửi đang chờ của endpoint `endpoint`; trả các lần gửi sau đó.
-async fn run_pending(setup: &Setup, endpoint: Uuid) -> Vec<crate::entity::DeliveryRow> {
+pub(super) async fn run_pending(setup: &Setup, endpoint: Uuid) -> Vec<crate::entity::DeliveryRow> {
     let rows = deliveries(&setup.database).await;
     for row in rows.iter().filter(|row| row.endpoint_id == endpoint && row.status == "pending") {
         autoxide_kernel::job::JobHandler::run(

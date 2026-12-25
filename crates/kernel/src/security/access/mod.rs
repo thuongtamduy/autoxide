@@ -29,48 +29,37 @@ pub(crate) mod recheck;
 mod snapshot;
 pub use recheck::{ACTOR_REVOKED, CREDENTIAL_REVOKED, PERMISSION_REVOKED, Recheck, Rights};
 pub use snapshot::PrincipalSnapshot;
-#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod authenticator;
 mod bound;
 mod branch;
 pub(crate) mod catalog;
 pub(crate) mod decision;
-#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod holders;
 mod identity;
 mod limits;
-#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod oauth;
 #[cfg(test)]
 mod properties;
-#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod share;
 mod share_sync;
-#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod step_up;
 mod types;
 mod unit;
 mod verification;
 
 // Phần ngoài tập ổn định: trong kernel vẫn gọi `crate::access::…`; bên ngoài đi qua
-// `autoxide_kernel::unstable::access::…` (feature `unstable`). Tắt feature thì phần chỉ module dùng thành "không ai
-// gọi": `allow` là vì thế, không phải mã chết.
-#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
+// `autoxide_kernel::unstable::access::…` (feature `unstable`).
 pub(crate) use crate::ops::shares::Shares;
 pub(crate) use authenticator::Authenticator;
 pub(crate) use bound::{covered, within_fence};
-#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use catalog::{PermissionCatalog, PermissionConflict};
 pub use decision::Decision;
 pub use identity::{IdentityConfirmation, IdentityMethod, IdentityRecorder, IdentityVerification};
 pub(crate) use limits::read_only_access;
-#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use oauth::{AuthorizationServer, OAuthAccess, canonical_resource};
 pub(crate) use share::SelfShare;
-#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use share::{ShareKind, ShareRelation, ShareSubject, ShareTarget};
-#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
-pub(crate) use step_up::StepUp;
+pub(crate) use step_up::{CommandApproval, StepUp};
 pub use types::{
     AccessPath, ActorKind, Grant, OrgTarget, Permission, Realm, Risk, Scope, ScopedPermission,
 };
@@ -133,7 +122,7 @@ pub struct Principal {
     session: Option<Uuid>,
     /// An agent's command a person approved (approval layer): the approver confirmed it was them, so the command's
     /// own re-confirmation ([`Principal::require_fresh`]) does not refuse the agent's credential.
-    approved: bool,
+    approved: Option<CommandApproval>,
     /// The call came through the MCP endpoint ([`Principal::via_mcp`]); set by the kernel's MCP layer only.
     via_mcp: bool,
 }
@@ -219,7 +208,7 @@ impl Principal {
             restored: false,
             unconfirmed: false,
             session: None,
-            approved: false,
+            approved: None,
             via_mcp: false,
         }
     }

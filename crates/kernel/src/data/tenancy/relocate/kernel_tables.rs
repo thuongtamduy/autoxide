@@ -98,6 +98,7 @@ pub(crate) fn kernel_relocation() -> Relocation {
             crate::ops::imports::RUN_IMPORT,
             crate::ops::exports::CLEAN_EXPORT_FILES,
             crate::ops::exports::RUN_EXPORT,
+            crate::ops::exports::RUN_FILTERED_EXPORT,
             crate::tenancy::sandbox::SANDBOX_COPY,
             crate::tenancy::dormant_seeds::SEED_TENANT,
             crate::backup::scheduled::BACKUP_JOB,

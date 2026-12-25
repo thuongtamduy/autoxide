@@ -230,6 +230,10 @@ impl Module for KernelModule {
         )
         .migrations(migrations)
         .relocation(crate::tenancy::relocate::kernel_relocation())
+        .no_content(crate::contracts::content::ContentField::never_the_rest(
+            "Settings of the installation and its tenants, and commands passed on to other modules, which declare \
+             what they keep.",
+        ))
         // Bảng của kernel đã chuyển sang lớp `db`: kiểm với schema thật lúc khởi động như record của module.
         .records([
             crate::db::RecordInfo::of::<crate::ops::user_flags::FlagRow>(),
@@ -358,6 +362,8 @@ impl Module for KernelModule {
         // Nhập hàng loạt: lượt và lỗi dòng giữ `AUTOXIDE_IMPORT_RETENTION_DAYS` ngày (job dọn theo từng khách, tự hoãn
         // mỗi ngày).
         .retention(self.imports.retention_policies())
+        // Giá trị lọc của lượt xuất có thể là dữ liệu cá nhân, và mất cùng lượt: không chép vào bản xuất dữ liệu khách.
+        .secret_columns([("kernel_exports", "filters")])
         .retention([self.row_exports.retention_policy()])
         // Nội dung lệnh của agent chờ duyệt (người nhận, bcc…): job dọn của từng khách, tự hoãn mỗi ngày.
         .retention([crate::ops::approvals::retention_policy()])
@@ -656,6 +662,7 @@ pub(crate) fn migrations() -> Vec<Box<dyn crate::migration::Migration>> {
         Box::new(schema::RelocationMerges),
         Box::new(schema::ImportErrorParams),
         Box::new(schema::RowExports),
+        Box::new(schema::RowExportFilters),
     ]
 }
 
