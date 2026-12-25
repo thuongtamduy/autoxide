@@ -52,7 +52,8 @@ nhất. Từ `1.x`: minor trước nhận vá bảo mật 3 tháng; minor cuối
 
 Vá dòng cũ: nhánh `release/X.Y` từ tag mới nhất của dòng, cherry-pick bản sửa đã vào `main`, `version` = `X.Y.Z+1`,
 gộp mảnh changelog vào `## [X.Y.Z+1]`, gate đầy đủ (không workflow nào kiểm hộ commit của tag đẩy tay), đẩy tag
-`vX.Y.Z+1` tay. `Auto release` tạo trang ghi chú cho tag đó, không gắn `latest` cho bản thấp hơn bản cao nhất. Hết hạn thì xoá dòng khỏi `SECURITY.md`.
+`vX.Y.Z+1` tay. `Auto release` tạo trang ghi chú cho tag đó, không gắn `latest` cho bản thấp hơn bản cao nhất. Hết hạn
+thì xoá dòng khỏi `SECURITY.md`.
 
 ## Website tài liệu
 

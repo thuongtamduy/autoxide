@@ -62,8 +62,8 @@ curl -sS http://127.0.0.1:8080/api/v1/auth/login -H 'Content-Type: application/j
 
 ## Try it with plain Docker
 
-The same with `docker run` and the image built above (about 410 MB image; ready about a second after start). Keep the volume on every
-command: database, files and mail live there.
+The same with `docker run` and the image built above (about 410 MB; ready about a second after start). Keep the volume
+on every command: database, files and mail live there.
 
 ```bash
 printf 'AUTOXIDE_AUTH_TOKEN_SECRET=%s\nAUTOXIDE_SECRET_KEY=%s\n' \

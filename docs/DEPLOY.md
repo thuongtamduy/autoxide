@@ -1,8 +1,8 @@
 # Installing Autoxide
 
 A release is a git tag `vX.Y.Z` ([list and notes](https://github.com/thuongtamduy/autoxide/releases)); there is no image
-or binary to download: every way below builds one from the tag. Pick one way to install. Running it afterwards (settings, upgrades, backups, tenants, monitoring):
-[`OPERATIONS.md`](OPERATIONS.md). Incidents: [`RUNBOOK.md`](RUNBOOK.md). What you, not the server, must secure:
+or binary to download: every way below builds one from the tag. Pick one way to install. Running it afterwards
+(settings, upgrades, backups, tenants, monitoring): [`OPERATIONS.md`](OPERATIONS.md). Incidents: [`RUNBOOK.md`](RUNBOOK.md). What you, not the server, must secure:
 [Operator responsibilities](THREAT_MODEL.md#operator-responsibilities).
 
 | Way | Good for | You need | Database |
