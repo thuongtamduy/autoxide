@@ -52,8 +52,8 @@ pub(crate) const RUN_FILTERED_EXPORT: &str = "kernel.run_filtered_export";
 /// Runs of the export job: a failed run starts the file again, until the last one, which marks the export `failed`.
 const RUN_ATTEMPTS: i32 = 5;
 
-/// Runs of the export job with filters: a server without them fails it at once, so the waits (2 s doubling) must outlast the
-/// time both versions run, about an hour.
+/// Runs of the export job with filters: a server without them fails it at once, so the waits (2 s doubling) should outlast the
+/// time both versions run: 12 runs span 34 to 68 minutes.
 const RUN_FILTERED_ATTEMPTS: i32 = 12;
 
 /// Exports one person may have queued or running.
@@ -402,7 +402,9 @@ impl ExportService {
     fn view(&self, row: ExportRunRow, viewer: &Principal, language: Language) -> ExportView {
         // Giá trị lọc đi cùng luật với file: chính người xuất, không phải người đang "xem như" họ, và còn quyền của exporter (một
         // API key hẹp của họ thì không).
-        let owner = row.created_by == viewer.user_id() && viewer.viewer().is_none();
+        let owner = row.created_by == viewer.user_id()
+            && viewer.viewer().is_none()
+            && !viewer.has_record_fence();
         let allowed = owner
             && self
                 .exporters

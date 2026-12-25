@@ -89,11 +89,7 @@ impl JobHandler for ExportRunner {
         else {
             return;
         };
-        let reason = Error::unavailable(
-            "export_job_failed",
-            "The export stopped after repeated errors on the server; start it again.",
-        );
-        let ended = match Failure::of(&reason) {
+        let ended = match Failure::of(&server_failed()) {
             Ok(failure) => fail(&self.0, &tenant, &payload, &failure, None).await,
             Err(error) => Err(error),
         };
@@ -101,6 +97,14 @@ impl JobHandler for ExportRunner {
             tracing::warn!(export_id = %payload.export_id, error = %error, "cannot mark a failed export");
         }
     }
+}
+
+/// The run failed because of the server or the module, not of the person.
+fn server_failed() -> Error {
+    Error::unavailable(
+        "export_job_failed",
+        "The export stopped after repeated errors on the server; start it again.",
+    )
 }
 
 /// Marks the export of `payload` failed (if it has not ended, and still belongs to `attempt` when given), records the
@@ -334,9 +338,12 @@ impl Attempt<'_> {
             // Handler quên áp một bộ lọc thì file rộng hơn điều người xuất xin mà trông như đúng. Trang rỗng thì thôi: handler có thể
             // biết trước là không có dòng nào.
             if let Some(name) = self.context.filters().unread().filter(|_| !page.data.is_empty()) {
-                return Err(Stop::Retry(Error::internal(format!(
-                    "an export handler gave rows without reading filter `{name}`, which the person asked for"
-                ))));
+                // Lỗi của module, chạy lại vẫn thế: kết thúc ngay, không bắt người xuất chờ hết lượt thử.
+                tracing::error!(
+                    export_id = %self.payload.export_id, exporter = self.found.declared.key(), filter = name,
+                    "an export handler gave rows without reading a filter the person asked for"
+                );
+                return Err(failed(&server_failed()));
             }
             empty = if page.data.is_empty() { empty + 1 } else { 0 };
             rows = rows.saturating_add(i64::try_from(page.data.len()).unwrap_or(i64::MAX));

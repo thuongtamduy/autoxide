@@ -142,3 +142,21 @@ async fn exporter_doi_bo_loc_thi_luot_dang_cho_hong() {
     .await
     .unwrap();
 }
+
+/// Handler quên một bộ lọc đã gửi: lượt hỏng ngay, không ra file rộng hơn.
+#[tokio::test]
+async fn handler_quen_bo_loc_thi_luot_hong() {
+    TestDatabase::run(async |test| {
+        let bench = bench(test).await;
+        bench.numbered(3).await;
+        let (status, created) = start(&bench, "ada", json!({"forgotten": true})).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        bench.drain().await;
+        let row = bench.row(created["data"]["id"].as_str().unwrap()).await.unwrap();
+        assert_eq!(row["status"], "failed", "{row}");
+        assert_eq!(row["error"], "export_job_failed", "{row}");
+        assert!(bench.files().await.is_empty());
+    })
+    .await
+    .unwrap();
+}

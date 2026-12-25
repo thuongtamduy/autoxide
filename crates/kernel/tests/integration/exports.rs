@@ -39,9 +39,11 @@ const EXPORT_COLUMNS: [ExportColumn; 3] = [
     ExportColumn::new("qty", ColumnKind::Integer, "How many."),
     ExportColumn::new("cost", ColumnKind::Integer, "What it costs."),
 ];
-const EXPORT_FILTERS: [ExportFilter; 2] = [
+const EXPORT_FILTERS: [ExportFilter; 3] = [
     ExportFilter::text("name", "Only items with one of these names.").many(),
     ExportFilter::choice("stock", &["some", "none"], "Only items with or without a quantity."),
+    // `LabItems` cố ý quên đọc.
+    ExportFilter::boolean("forgotten", "A filter the handler does not apply."),
 ];
 const LAB_EXPORT: Exporter =
     Exporter::new("lab.items", "Items.", LAB_READ, &EXPORT_COLUMNS).filters(&EXPORT_FILTERS);
