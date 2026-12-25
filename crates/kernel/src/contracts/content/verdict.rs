@@ -7,8 +7,9 @@ use std::collections::BTreeMap;
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Verdict {
-    /// Empty: nothing was found **in what was looked at**. When [`outside`](Self::outside) is not
-    /// [`OutsideUse::Used`], that is only the words: it does not take back what a service outside found earlier.
+    /// Empty: nothing was found **in what was looked at**, never "this is clean". When [`outside`](Self::outside) is not
+    /// [`OutsideUse::Used`], that is only the words. `Used` does not say that the service saw everything either: a
+    /// scanner may read the words without the pictures. An empty verdict does not take back what was found earlier.
     pub findings: Vec<Finding>,
     /// Whether a service outside the server had a part in it.
     pub outside: OutsideUse,

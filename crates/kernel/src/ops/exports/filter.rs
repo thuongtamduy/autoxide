@@ -305,13 +305,13 @@ impl FilterValue {
 ///
 /// Reading a filter the exporter does not declare, or as another type, is an error: a mistake in the module would
 /// otherwise write a file wider than the person asked for. For the same reason a page with rows fails the run while a
-/// filter that was given has not been read. Values may be personal data (a name searched for): do not log
+/// filter that was given has not been read: read them for every page, not only the first. Values may be personal data (a name searched for): do not log
 /// them; `Debug` shows the names only.
 #[derive(Clone, Default)]
 pub struct ExportFilters {
     declared: &'static [ExportFilter],
     values: BTreeMap<&'static str, Vec<FilterValue>>,
-    /// The filters the handler has read (shared by the clones).
+    /// The filters the handler has read for the page being made (shared by the clones).
     // `Mutex`: handler chỉ có `&ExportFilters` mà vẫn cần ghi lại; `Arc` để bản `clone` trong handler cũng được tính.
     seen: Arc<Mutex<BTreeSet<String>>>,
 }
@@ -377,7 +377,12 @@ impl ExportFilters {
         self.values.is_empty()
     }
 
-    /// A filter that was given and the handler has not read yet.
+    /// Forgets what the handler has read: called before each page, so that every page must apply the filters.
+    pub(super) fn next_page(&self) {
+        self.seen.lock().unwrap_or_else(PoisonError::into_inner).clear();
+    }
+
+    /// A filter that was given and the handler has not read for this page yet.
     pub(super) fn unread(&self) -> Option<&'static str> {
         let seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
         self.values.keys().copied().find(|name| !seen.contains(*name))

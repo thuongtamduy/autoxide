@@ -39,11 +39,13 @@ const EXPORT_COLUMNS: [ExportColumn; 3] = [
     ExportColumn::new("qty", ColumnKind::Integer, "How many."),
     ExportColumn::new("cost", ColumnKind::Integer, "What it costs."),
 ];
-const EXPORT_FILTERS: [ExportFilter; 3] = [
+const EXPORT_FILTERS: [ExportFilter; 4] = [
     ExportFilter::text("name", "Only items with one of these names.").many(),
     ExportFilter::choice("stock", &["some", "none"], "Only items with or without a quantity."),
     // `LabItems` cố ý quên đọc.
     ExportFilter::boolean("forgotten", "A filter the handler does not apply."),
+    // `LabItems` cố ý chỉ đọc ở trang đầu.
+    ExportFilter::boolean("first_page", "A filter the handler applies to the first page only."),
 ];
 const LAB_EXPORT: Exporter =
     Exporter::new("lab.items", "Items.", LAB_READ, &EXPORT_COLUMNS).filters(&EXPORT_FILTERS);
@@ -89,6 +91,9 @@ impl ExportHandler for LabItems {
             Some("some") => find = find.filter(Item::QTY.is_not_null()),
             Some(_) => find = find.filter(Item::QTY.is_null()),
             None => {}
+        }
+        if page.cursor().is_none() {
+            context.filters().boolean("first_page")?;
         }
         let page = find.page(Item::ID, page).await?;
         let hook = self.0.lock().unwrap().take();
@@ -212,6 +217,13 @@ async fn bench(test: &TestDatabase) -> Bench {
         .user_in("acme", "guest", 5, &[])
         .principal_in("acme", "ada-key", person(ADA, &["lab.read"]).via_api_key(KEY))
         .principal_in("acme", "ada-weak", person(ADA, &[]).via_api_key(Uuid::from_u128(10)))
+        .principal_in(
+            "acme",
+            "ada-fenced",
+            person(ADA, &["lab.read"])
+                .via_api_key(Uuid::from_u128(11))
+                .with_record_fence(["notes.read".to_owned()]),
+        )
         .principal_in(
             "acme",
             "ada-viewed",

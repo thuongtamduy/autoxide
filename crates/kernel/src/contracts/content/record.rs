@@ -32,7 +32,8 @@ pub struct ContentRecord {
     /// never sent outside, so give the same words as a text too when they are to be read.
     pub title: String,
     /// Everybody can see it now: published, on sale. Only a public record may leave the server
-    /// ([`Contents::outside`](super::Contents::outside)).
+    /// ([`Contents::outside`](super::Contents::outside)). An event of
+    /// [`ContentKind::changed_by`](super::ContentKind::changed_by) follows each change of it.
     pub public: bool,
     pub texts: Vec<ContentText>,
     /// Filled when asked for ([`Want::TextsAndPictures`]).

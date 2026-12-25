@@ -160,3 +160,63 @@ async fn handler_quen_bo_loc_thi_luot_hong() {
     .await
     .unwrap();
 }
+
+/// Handler chỉ đọc bộ lọc ở trang đầu: tới trang sau thì lượt hỏng, không ra file mà phần sau không lọc.
+#[tokio::test]
+async fn handler_quen_bo_loc_o_trang_sau_thi_luot_hong() {
+    TestDatabase::run(async |test| {
+        let bench = bench(test).await;
+        bench.numbered(3).await;
+        // Một trang: đã đọc ở trang đó nên xong.
+        for (more, status) in [(0, "succeeded"), (250, "failed")] {
+            bench.numbered(more).await;
+            let (_, created) = start(&bench, "ada", json!({"first_page": true})).await;
+            bench.drain().await;
+            let row = bench.row(created["data"]["id"].as_str().unwrap()).await.unwrap();
+            assert_eq!(row["status"], status, "{row}");
+        }
+        assert_eq!(bench.files().await.len(), 1, "chỉ file của lượt đầu");
+    })
+    .await
+    .unwrap();
+}
+
+/// API key "chỉ bản ghi đã chọn" của chính người xuất: thấy lượt, không thấy giá trị lọc, ở mọi đường — kể cả lượt chính nó tạo.
+/// Key thường của cùng người, cùng quyền thì thấy.
+#[tokio::test]
+async fn key_chi_ban_ghi_da_chon_khong_thay_gia_tri_loc() {
+    TestDatabase::run(async |test| {
+        let bench = bench(test).await;
+        let given = json!({"name": [SECRET]});
+        let (status, created) = start(&bench, "ada", given.clone()).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let id = created["data"]["id"].as_str().unwrap().to_owned();
+        let query = format!("{{ kernel_get_export(id: \"{id}\") {{ id filters }} }}");
+        for (token, shown) in [("ada-key", true), ("ada-fenced", false)] {
+            let expected = if shown { given.clone() } else { Value::Null };
+            let one = bench.send(Method::GET, token, &format!("/{id}")).await.1;
+            assert_eq!((&one["data"]["id"], &one["data"]["filters"]), (&json!(id), &expected));
+            let all = bench.send(Method::GET, token, "").await.1;
+            assert_eq!(all["data"][0]["filters"], expected, "{token}: {all}");
+
+            let mcp = bench.app.mcp(token).await.unwrap();
+            let seen = mcp.call_tool(tool("kernel.get_export", json!({"id": id}))).await.unwrap();
+            let seen = seen.structured_content.unwrap();
+            assert_eq!(seen["data"]["filters"], expected, "{token}: {seen}");
+            let seen = mcp.call_tool(tool("kernel.list_exports", json!({}))).await.unwrap();
+            let seen = seen.structured_content.unwrap();
+            assert_eq!(seen["data"][0]["filters"], expected, "{token}: {seen}");
+            mcp.cancel().await.unwrap();
+
+            let asked = bench.app.post("/api/v1/graphql").token(token);
+            let answer = asked.json(json!({"query": query})).send().await.unwrap().json();
+            let found = &answer["data"]["kernel_get_export"];
+            assert_eq!((&found["id"], &found["filters"]), (&json!(id), &expected), "{answer}");
+        }
+        let (status, own) = start(&bench, "ada-fenced", given).await;
+        assert_eq!(status, StatusCode::CREATED, "{own}");
+        assert_eq!(own["data"]["filters"], Value::Null, "{own}");
+    })
+    .await
+    .unwrap();
+}

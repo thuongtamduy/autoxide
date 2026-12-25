@@ -1014,7 +1014,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giá trị lọc coi như dữ liệu cá nhân: chỉ ở dòng của lượt (`kernel_exports.filters`), mất cùng dòng; không ra event, job, log;
   chỉ người xuất còn quyền của exporter thấy, còn lại (quản lý lượt xuất, người "xem như") thấy `null`; bản xuất dữ liệu khách bỏ cột này; bản xuất dữ liệu cá nhân chỉ nêu tên bộ lọc (giá trị có thể nói về người khác).
   Giới hạn: tên người đã xoá gõ trong bộ lọc của người khác còn tới khi lượt hết hạn, như trong file; câu trả lời lưu theo
-  `Idempotency-Key` chép bộ lọc tới 24 giờ, cả khi lượt bị xoá sớm hơn; hai bản
+  `Idempotency-Key` chép bộ lọc tới 24 giờ, cả khi lượt bị xoá sớm hơn (bảng đó không vào bản xuất dữ liệu khách); hai bản
   chạy chung quá khoảng nửa giờ thì bản cũ có thể dùng hết lượt thử của lượt có bộ lọc: lượt đứng ở `queued` tới khi hết hạn hay
   người xuất xoá, không ra file sai.
 - **File nằm ở nơi lưu file chung** (`dyn Storage`, `row-exports/<lượt>/<lần chạy>.csv` dưới tiền tố của khách), không phải bảng khối
@@ -3904,11 +3904,11 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   `PrivacyService::append`, một chỗ cho REST, MCP, GraphQL: `granted: true` của agent, hay của bất kỳ lời gọi nào qua MCP, mà không
   kèm lượt duyệt thì từ chối. `/me/consents` cũng vậy (agent không phải là chủ của nó; chính chủ duyệt). Sổ đồng ý ghi credential
   của agent, yêu cầu duyệt, người duyệt; chủ thể chỉ thấy là có agent ghi. Người đó rút, phản đối, hay gửi yêu cầu rút sau lúc
-  agent xin (yêu cầu rút còn mở từ trước cũng tính) thì lượt duyệt không ghi được (`privacy.refused_since_asked`): ý chí mới
+  agent xin (yêu cầu rút lúc xin còn mở cũng tính, dù sau đó đã đóng) thì lượt duyệt không ghi được (`privacy.refused_since_asked`): ý chí mới
   nhất thắng. Vì thế bấm link rút khi chưa từng trả lời ghi một lần từ chối; đã rút rồi thì chỉ làm mới `refused_at`.
   Căn cứ: Luật 91/2025/QH15 Điều 9 khoản 1, 2 (đồng ý là của chính chủ thể, tự nguyện, biết rõ), Điều 10 (rút đồng ý); NĐ 356/2025
   Điều 6 khoản 1–2 (kiểm chứng được ai đồng ý) — nguồn ở mục căn cứ.
-  Giới hạn: đóng `completed` một yêu cầu rút vẫn cần duyệt như mọi lần agent đóng yêu cầu (ghi rút thẳng vào sổ thì không);
+  Giới hạn: "sau lúc xin" so đồng hồ của các máy chủ, không có biên lệch giờ; đóng `completed` một yêu cầu rút vẫn cần duyệt như mọi lần agent đóng yêu cầu (ghi rút thẳng vào sổ thì không);
   người dùng credential của mình qua MCP không ghi đồng ý bằng tool được, phải qua REST; module khác ghi qua
   `SubjectConsents` thì tự khai `approval` ở endpoint của nó (kernel không biết ai gọi).
 - **Hỏi đồng ý theo lô** (`Consents::has_consent_many`): cùng quy tắc, bốn câu mỗi 1000 người; hàm mặc định của trait

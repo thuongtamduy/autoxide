@@ -173,11 +173,19 @@ impl Contents {
         let (found, source) = self.source_for(tenant, kind).await?;
         let mut records = Vec::new();
         for ids in ids.chunks(MAX_IDS) {
-            let mut asked: HashSet<Uuid> = ids.iter().copied().collect();
+            let asked: HashSet<Uuid> = ids.iter().copied().collect();
+            let mut given = HashSet::new();
             for mut record in source.load(tenant, kind, ids, want).await? {
-                // Bản ghi không hỏi tới, hay trả hai lần: bỏ.
-                if !asked.remove(&record.id) {
+                // Bản ghi không hỏi tới: bỏ.
+                if !asked.contains(&record.id) {
                     continue;
+                }
+                // Trả hai lần (vd mỗi ngôn ngữ một bản): bỏ bản sau thì chữ của nó không ai đọc mà bản ghi trông như sạch.
+                if !given.insert(record.id) {
+                    return Err(Error::internal(format!(
+                        "the content source of `{kind}` gave the record {} twice: put every language in one record",
+                        record.id
+                    )));
                 }
                 if want == Want::Texts {
                     record.pictures.clear();

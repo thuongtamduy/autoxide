@@ -330,6 +330,8 @@ impl Attempt<'_> {
         loop {
             let query =
                 PageQuery::new(Some(MAX_LIMIT.to_string()), cursor.clone(), Some("asc".to_owned()));
+            // Đọc bộ lọc ở trang trước không tính: handler chỉ lọc trang đầu thì các trang sau rộng hơn.
+            self.context.filters().next_page();
             let page = self
                 .handler
                 .page(&self.context, &PageRequest::try_from(query)?)

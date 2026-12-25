@@ -65,8 +65,10 @@ impl ContentKind {
         ContentKind { read_personal: Some(permission), ..self }
     }
 
-    /// The events of the module after which a record must be read again, moves to and from the trash included. Their
-    /// subject is `<key>:<id>`.
+    /// The events of the module after which a record must be read again. Their subject is `<key>:<id>`. Moves to and from
+    /// the trash count, and so does **every change of [`ContentRecord::public`](super::ContentRecord::public)**, also
+    /// one that comes with time (a planned publication): content is sent outside only once it is public, so without that
+    /// event nobody looks at it when it is published.
     #[must_use]
     pub const fn changed_by(self, events: &'static [&'static str]) -> Self {
         ContentKind { changed: events, ..self }
@@ -365,9 +367,11 @@ impl ContentDeclaration {
 }
 
 /// Words of a name (one, or several in a row) that mark what no field may be declared to read, whatever the module
-/// says: passwords, one-time codes, secrets, payment cards, identity papers. Compared without a plural `s` and without
-/// digits at the end (`cards`, `cvv2`).
-const NEVER_READ: [&str; 34] = [
+/// says: passwords, one-time codes, secrets, payment cards, identity papers. Compared without a plural `s` (`cards`),
+/// with digits as words of their own (`cvv2`, `2fa_code`), and also written as one word (`idcard`).
+// Khác `mcp::sensitive_name` (che giá trị trong tóm tắt): ở đây trúng tên là module không khởi động được và không có cách
+// khai khác, nên bỏ các từ hay có nghĩa thường (`cookie`, `seed`).
+const NEVER_READ: [&str; 60] = [
     "password",
     "passwd",
     "pwd",
@@ -402,22 +406,57 @@ const NEVER_READ: [&str; 34] = [
     "id number",
     "biometric",
     "fingerprint",
+    "private key",
+    "access key",
+    "signing key",
+    "card number",
+    "id card",
+    "id no",
+    "account no",
+    "otp code",
+    "pin code",
+    "2 fa",
+    "two factor",
+    "one time code",
+    "one time password",
+    "login code",
+    "auth code",
+    "authentication code",
+    "reset code",
+    "security answer",
+    "ssn",
+    "social security",
+    "driver license",
+    "driving license",
+    "jwt",
+    "bearer",
+    "authorization",
+    "mnemonic",
 ];
 
+/// Parts of a word written without a separator that mark it all the same (`accesstoken`, `passwordhash`).
+const NEVER_READ_INSIDE: [&str; 5] = ["password", "passwd", "passphrase", "passcode", "token"];
+
 /// Like [`NEVER_READ`], for the data of a person: never for a service outside this server.
-const NEVER_OUTSIDE: [&str; 18] = [
+const NEVER_OUTSIDE: [&str; 24] = [
     "email",
     "e mail",
     "phone",
     "telephone",
+    "phone number",
     "mobile number",
+    "mobile phone",
+    "cell phone",
     "birthday",
     "birthdate",
     "birth",
     "dob",
     "address",
+    "email address",
+    "contact",
     "recipient",
     "subscriber",
+    "customer name",
     "full name",
     "first name",
     "last name",
@@ -426,24 +465,31 @@ const NEVER_OUTSIDE: [&str; 18] = [
     "tax id",
 ];
 
-/// The first of `marks` in the words of `name`.
+/// The first of `marks` in the words of `name`: whole words, or all the words of the mark written as one.
 fn marked<'a>(name: &str, marks: &[&'a str]) -> Option<&'a str> {
     let plain = |word: &String| {
-        let word = word.trim_end_matches(|character: char| character.is_ascii_digit());
+        if let Some(stem) = word.strip_suffix("ies") {
+            return format!("{stem}y");
+        }
         // `address` không phải số nhiều của `addres`.
         let one = word.strip_suffix("es").filter(|one| one.ends_with("ss"));
         let one = one.or_else(|| word.strip_suffix('s').filter(|one| !one.ends_with('s')));
-        one.unwrap_or(word).to_owned()
+        one.unwrap_or(word.as_str()).to_owned()
     };
     let words: Vec<String> = words(name).iter().map(plain).collect();
     // Dấu cách hai đầu: so cả từ, không so một khúc của từ khác.
     let all = format!(" {} ", words.join(" "));
-    marks.iter().copied().find(|mark| all.contains(&format!(" {mark} ")))
+    marks.iter().copied().find(|mark| {
+        all.contains(&format!(" {mark} ")) || all.contains(&format!(" {} ", mark.replace(' ', "")))
+    })
 }
 
 // Chỉ xét được TÊN: trường mang tên khác thì người viết và người xem lại phải tự thấy.
 fn name_problem(name: &str, reading: Reading) -> Option<String> {
-    if let Some(mark) = marked(name, &NEVER_READ) {
+    let inside = |mark: &&&str| words(name).iter().any(|word| word.contains(**mark));
+    if let Some(mark) =
+        marked(name, &NEVER_READ).or_else(|| NEVER_READ_INSIDE.iter().find(inside).copied())
+    {
         return Some(format!(
             "`{name}`: a field with `{mark}` in its name (password, one-time code, secret, payment card, identity \
              paper) can never be read; declare it with `ContentField::never`"
@@ -468,13 +514,16 @@ fn words(name: &str) -> Vec<String> {
             words.push(String::new());
             continue;
         }
-        // Chữ hoa mở từ mới, trừ khi nằm giữa một dãy viết hoa liền.
-        let before = at
-            .checked_sub(1)
-            .and_then(|before| characters.get(before))
-            .is_some_and(|before| before.is_uppercase());
-        let after = characters.get(at + 1).is_some_and(|after| after.is_lowercase());
-        if character.is_uppercase() && (!before || after) {
+        // Chữ hoa mở từ mới, trừ khi nằm giữa một dãy viết hoa liền (kể cả dãy có `s` số nhiều ở cuối: `OTPs`). Chỗ
+        // chữ ↔ số cũng mở từ mới (`oauth2token`).
+        let previous = at.checked_sub(1).and_then(|before| characters.get(before));
+        let before = previous.is_some_and(|before| before.is_uppercase());
+        let is_lower =
+            |at: usize| characters.get(at).is_some_and(|character| character.is_lowercase());
+        let plural = characters.get(at + 1) == Some(&'s') && !is_lower(at + 2);
+        let digits =
+            previous.is_some_and(|before| before.is_ascii_digit() != character.is_ascii_digit());
+        if digits || character.is_uppercase() && (!before || is_lower(at + 1) && !plural) {
             words.push(String::new());
         }
         if let Some(word) = words.last_mut() {
@@ -545,15 +594,45 @@ mod tests {
             "R.national_id",
             "R.idNumber",
             "R.bank_account",
+            "R.accesstoken",
+            "R.passwordhash",
+            "R.privatekey",
+            "R.idcard",
+            "R.cardnumber",
+            "R.bankaccount",
+            "R.otpcode",
+            "R.recoverycodes",
+            "R.oauth2token",
+            "R.identities",
+            "R.OTPs",
+            "R.2fa_code",
+            "R.two_factor_code",
+            "R.one_time_code",
+            "R.reset_code",
+            "R.security_answer",
+            "R.account_no",
+            "R.ssn",
+            "R.driver_license",
+            "R.jwt",
         ] {
             for reading in [Reading::Outside, Reading::Here, Reading::Personal] {
                 let found = name_problem(name, reading).unwrap_or_default();
                 assert!(found.contains("can never be read"), "{name}: {found}");
             }
         }
-        for name in
-            ["R.keyboard", "R.pinned", "R.cardinal", "R.title", "R.discard", "R.code", "R.account"]
-        {
+        for name in [
+            "R.keyboard",
+            "R.pinned",
+            "R.cardinal",
+            "R.title",
+            "R.discard",
+            "R.code",
+            "R.account",
+            "R.one_time_price",
+            "R.line2",
+            "R.series",
+            "R.HTMLTitle",
+        ] {
             assert_eq!(name_problem(name, Reading::Outside), None, "{name}");
         }
         // Dữ liệu của một người: đọc trên máy chủ được, gửi ra ngoài thì không.
@@ -567,6 +646,11 @@ mod tests {
             "R.mobile_number",
             "R.full_name",
             "R.tax_code",
+            "R.fullname",
+            "R.phonenumber",
+            "R.emailaddress",
+            "R.customer_name",
+            "R.contacts",
         ] {
             assert!(name_problem(name, Reading::Outside).is_some(), "{name}");
             assert_eq!(name_problem(name, Reading::Personal), None, "{name}");

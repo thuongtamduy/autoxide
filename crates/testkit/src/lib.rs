@@ -51,6 +51,8 @@ pub mod http;
 #[cfg(feature = "unstable")]
 mod idempotency;
 mod leak;
+#[cfg(feature = "unstable")]
+mod left_of_person;
 mod mail;
 pub mod mcp;
 #[cfg(feature = "unstable")]

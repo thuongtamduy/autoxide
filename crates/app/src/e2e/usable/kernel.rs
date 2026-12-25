@@ -75,7 +75,14 @@ async fn khach_moi_xuat_du_lieu_migration_va_nhat_ky_request() {
 
         let export = call_tool(app, admin, "kernel.export_tenant", json!({})).await;
         let export_id = export["id"].as_str().unwrap_or_else(|| panic!("{export}")).to_owned();
-        call_tool(app, admin, "kernel.get_tenant_export", json!({"export_id": export_id})).await;
+        drain(app).await;
+        let read = json!({"export_id": export_id});
+        let ready = call_tool(app, admin, "kernel.get_tenant_export", read).await;
+        assert_eq!(ready["status"], "ready", "{ready}");
+        // Câu trả lời lưu theo `Idempotency-Key` là của riêng người gửi request: không vào bản xuất (các POST ở trên đều có key).
+        let tables = ready["tables"].as_array().unwrap();
+        let exported = |name: &str| tables.iter().any(|table| table["table"] == name);
+        assert!(exported("auth_user") && !exported("idempotency_record"), "{ready}");
 
         call_tool(app, admin, "kernel.migrate_placements", json!({"dry_run": true})).await;
         let run =

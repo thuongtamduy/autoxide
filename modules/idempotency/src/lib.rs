@@ -67,6 +67,9 @@ impl Module for IdempotencyModule {
         .cross_tenant(cross_tenant::ALL.into_iter().chain([BENCH_SEED]))
         // Tách / gộp khách: key là dữ liệu tạm, không chép.
         .relocation(Relocation::new().ephemeral(&["idempotency_record"]))
+        // Câu trả lời đã lưu là của riêng người gửi request: người xuất dữ liệu khách không được đọc nhờ (có khi chính API
+        // giấu với họ). Bản gốc của mọi dữ liệu trong đó vẫn nằm ở bảng của module chủ.
+        .unexported_tables(["idempotency_record"])
         // Thân response lưu nguyên có thể chứa dữ liệu cá nhân. Khoá nằm dưới băm của (khách, user, API key) nên không
         // tra ngược theo tài khoản để xoá sớm: chờ hết hạn (job dọn mỗi giờ). Cách đơn giản nhất mà vẫn đúng: tối đa
         // `KEEP_DAYS` ngày sau khi tài khoản bị xoá.

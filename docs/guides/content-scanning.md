@@ -42,7 +42,9 @@ context.contribute::<dyn ContentSource>(Arc::new(ItemContent))?;
 - The server does not start when a name declared to be read says password, one-time code, secret, key, card, bank account
   or identity paper; when an `outside` name says email, phone, address, birth date or another word for personal data; or
   when one input is declared two ways. Only names are checked: a badly named field is yours to notice.
-- The events of a kind have the subject `<kind>:<id>`. Moves to and from the trash are changes.
+- The events of a kind have the subject `<kind>:<id>`. Moves to and from the trash are changes. So is every change of
+  `ContentRecord::public`, a planned publication included: without its event a published draft is never sent to a service
+  outside.
 - `.owned()`: records belong to a person (`ContentRecord::owned_by`). `.personal_with(permission)`: who sees the
   personal fields unmasked; required with a `personal` field.
 - Nothing to read? `unstable.content([], [ContentField::never_the_rest("why")])`.
@@ -62,7 +64,8 @@ context.contribute::<dyn ContentSource>(Arc::new(ItemContent))?;
 `concluded(tenant, kind, record, verdict)` is optional: the module receives what the scanner found in the content as it
 is now, and decides (hide it, open a task, nothing). Do not show a hidden record again by itself because a verdict is empty:
 what is hidden is no longer sent outside, so the next verdict is empty although nothing changed (`verdict.outside` is then
-`NotSent`, not `Used`).
+`NotSent`, not `Used`). An empty verdict with `Used` is no proof either: the scanner may have read the words and not the
+pictures. Compare the version of the record inside your write transaction before you hide it: it may have just changed.
 
 ## Ask before saving
 
@@ -89,10 +92,12 @@ start order.
 
 The scanner also answers for what it keeps about people. Store `record.owner_id` with each row; on `USER_DELETED`, also
 while the module is dormant, delete the rows of that person: the owning module may delete records without an event of
-their own. In the walk of step 3, drop rows whose record no longer loads. If it offers `ContentChecker`, it calls
+their own. A job that read a record just before may still store its result after that event: store only what `conclude`
+answered `true` for, and walk your own rows on a schedule, dropping those whose record no longer loads. If it offers `ContentChecker`, it calls
 `contents.only_declared(kind, draft)?` first.
 
-Also use `Manifest::after_missed_events` and the event `kernel.relocation_finished` to scan again after being turned off or
+Walk everything again (step 3) when a module declares its fields another way than the last time (an upgrade changed
+`here` to `outside`): no event tells it. Also use `Manifest::after_missed_events` and the event `kernel.relocation_finished` to scan again after being turned off or
 after tenants were split or merged. A module the tenant's plan leaves out answers `module_not_enabled`.
 
 ## Test
@@ -106,3 +111,9 @@ assert_eq!(app.unloaded_content(&tenant, "shop").await.unwrap(), Vec::<String>::
 ```
 
 A new input field then fails the test until someone decides how it may be read.
+
+For a scanner, after it stored a result about a record of `person`, the account was deleted and all events and jobs ran:
+
+```rust
+assert_eq!(app.left_of_person("scan", person).await.unwrap(), Vec::<String>::new());
+```

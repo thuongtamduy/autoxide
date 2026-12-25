@@ -6,4 +6,5 @@
 - `GET /api/v1/kernel/modules` and the MCP tools `kernel.list_modules` / `kernel.get_module` show the declaration of each module
   in `content`, with the reason for the inputs that are never read.
 - Test kit (feature `unstable`): `TestApp::undeclared_content` and `TestApp::unloaded_content` check the declaration of a module
-  against its OpenAPI document and its data.
+  against its OpenAPI document and its data; `TestApp::left_of_person` lists the columns where a module still keeps the id
+  of a person.
