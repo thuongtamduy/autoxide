@@ -4399,7 +4399,8 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
 - **Mọi response trong test kiểm với OpenAPI** (`TestRequest::send`); `.unchecked()` chỉ cho test cố ý lệch.
 - **Stack 8 MiB** cho thread test (`RUST_MIN_STACK`) và thread tokio của binary: request qua ~20 lớp middleware, bản
   debug tốn sát 2 MiB nên e2e từng tràn stack ngẫu nhiên. Không vá từng test bằng `Box::pin`.
-- **Postgres trong test:** tối đa 16 test cùng lúc, `max_connections` ≥ 300.
+- **Postgres trong test:** tối đa 16 test cùng lúc, `max_connections` ≥ 600. Đo 25/12/2026 trên PostgreSQL 16: một bài e2e
+  tách / gộp khách mở tới 28 kết nối, 16 bài cùng lúc là khoảng 448; trần 300 cũ từng hết chỗ trên CI.
 - **Profile release** `overflow-checks = true` (tràn số thành lỗi 500 thay vì sai lặng lẽ), `lto = "thin"`,
   `codegen-units = 1`, không `panic = "abort"`; dev: thư viện ngoài `opt-level = 1` (`argon2`, `blake2` = 3).
 - **Khuôn module ngoài** (`examples/external-module`, `cargo autoxide new`) build mọi thư viện kể cả core `opt-level = 0`

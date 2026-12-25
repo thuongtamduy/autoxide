@@ -751,7 +751,7 @@ start_postgres() {
     --publish 127.0.0.1::5432 \
     "$POSTGRES_IMAGE" \
     -c fsync=off -c synchronous_commit=off -c full_page_writes=off \
-    -c max_connections=300 >/dev/null
+    -c max_connections=600 >/dev/null
 
   # Image khởi động một máy chủ tạm (chỉ nghe unix socket) để khởi tạo rồi mới
   # chạy máy chủ thật; hỏi qua TCP (-h 127.0.0.1) để chỉ nhận máy chủ thật.
@@ -777,7 +777,7 @@ else
   start_postgres
 fi
 if [ -n "$ARCHIVE" ]; then
-  # 16: như POSTGRES_CONCURRENT_TESTS của `cargo xtask test-all` — dưới trần 300 kết nối.
+  # 16: như POSTGRES_CONCURRENT_TESTS của `cargo xtask test-all` — dưới trần 600 kết nối.
   run_archive 16 TEST_DATABASE_URL="$POSTGRES_URL"
   tree_unchanged
   printf '\n\033[32mgate%s --only postgres --archive: green — tests on Postgres\033[0m\n' "$([ "$PR" = 1 ] && echo ' --pr')"
