@@ -99,8 +99,8 @@ mod tests {
     use super::*;
     use crate::TestDatabase;
 
-    /// Tìm ra ID ở cột uuid, trong JSON và trong byte; không tính người khác, module khác, bảng event của kernel. Xoá rồi mà một
-    /// job ghi lại thì vẫn thấy.
+    // Tìm ra ID ở cột uuid, trong JSON và trong byte; không tính người khác, module khác, bảng event của kernel. Xoá rồi mà một
+    // job ghi lại thì vẫn thấy.
     #[tokio::test]
     async fn tim_id_cua_mot_nguoi_trong_moi_cot_cua_module() {
         TestDatabase::run(async |test| {
