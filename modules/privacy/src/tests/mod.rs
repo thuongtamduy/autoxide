@@ -8,6 +8,7 @@ mod children;
 mod consent;
 mod consent_batch;
 mod consent_proof;
+mod consent_races;
 mod contact_confirm;
 mod contact_races;
 mod contact_staff_confirm;

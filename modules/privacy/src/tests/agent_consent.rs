@@ -15,7 +15,7 @@ const EVE: u128 = 0xe7e;
 /// Key agent của chính `ada`.
 const HELPER_KEY: u128 = 0x71;
 
-async fn agents(test: &TestDatabase) -> TestApp {
+pub(super) async fn agents(test: &TestDatabase) -> TestApp {
     let agent = |user: u128, key: u128, permissions: &[&str]| {
         Principal::new(Uuid::from_u128(user), permissions.iter().map(|name| (*name).to_owned()))
             .via_api_key(Uuid::from_u128(key))
@@ -35,7 +35,7 @@ async fn agents(test: &TestDatabase) -> TestApp {
 }
 
 /// `PUT /api/v1/privacy{path}` của agent, với khoá idempotency `key` và (nếu có) lượt duyệt `approval`.
-async fn put(
+pub(super) async fn put(
     app: &TestApp,
     who: &str,
     path: &str,
@@ -53,7 +53,7 @@ async fn put(
     request.json(body.clone()).send().await.unwrap()
 }
 
-async fn decide(app: &TestApp, who: &str, approval: &str) -> TestResponse {
+pub(super) async fn decide(app: &TestApp, who: &str, approval: &str) -> TestResponse {
     let path = format!("/api/v1/kernel/approvals/{approval}/approve");
     app.post(&path).token(who).send().await.unwrap()
 }
@@ -64,14 +64,14 @@ async fn asked(app: &TestApp, who: &str) -> usize {
     answer.json()["data"].as_array().unwrap().len()
 }
 
-async fn history(app: &TestApp, user: u128) -> Vec<Value> {
+pub(super) async fn history(app: &TestApp, user: u128) -> Vec<Value> {
     let path = format!("/users/{}/consents/history", Uuid::from_u128(user));
     let (status, body) = rest(app, "GET", &path, "dpo", None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     body["data"].as_array().unwrap().clone()
 }
 
-fn paper(granted: bool) -> Value {
+pub(super) fn paper(granted: bool) -> Value {
     json!({"granted": granted, "notice_version": 1, "channel": "paper", "evidence": "form-7"})
 }
 
@@ -346,6 +346,43 @@ async fn rut_hay_phan_doi_sau_luc_xin_thi_khong_ghi() {
         assert_eq!(decide(&app, "dpo", &approval).await.status_code(), StatusCode::OK);
         let late = put(&app, "robot", &path, &paper(true), &key, Some(&approval)).await;
         assert_eq!(late.json()["code"], "privacy.refused_since_asked");
+    })
+    .await
+    .unwrap();
+}
+
+/// Yêu cầu rút không nêu mục đích, gửi trước lúc agent xin, được đóng `completed` trong lúc chờ duyệt: người đó chưa từng trả lời
+/// mục đích này nên sổ không có dòng rút nào, lượt duyệt vẫn không được ghi. Agent xin SAU khi đã đóng thì ghi được.
+#[tokio::test]
+async fn dong_yeu_cau_rut_sau_luc_xin_van_chan() {
+    TestDatabase::run(async |test| {
+        let app = agents(test).await;
+        let purpose = purpose(&app, "offers").await["id"].as_str().unwrap().to_owned();
+        let ask = json!({"kind": "withdraw_consent"});
+        let (status, asked) = rest(&app, "POST", "/me/requests", "bob", Some(ask)).await;
+        assert!(status.is_success(), "{asked}");
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        let path = format!("/users/{}/consents/{purpose}", Uuid::from_u128(BOB));
+        let key = Uuid::now_v7().to_string();
+        let waiting = put(&app, "robot", &path, &paper(true), &key, None).await;
+        let approval = waiting.json()["data"]["id"].as_str().unwrap().to_owned();
+        let uri = format!("/requests/{}/close", asked["data"]["id"].as_str().unwrap());
+        let close = json!({"outcome": "completed", "resolution": "Done."});
+        let (status, closed) = rest(&app, "POST", &uri, "dpo", Some(close)).await;
+        assert_eq!(status, StatusCode::OK, "{closed}");
+        assert!(history(&app, BOB).await.is_empty(), "không có đồng ý nào để rút");
+        assert_eq!(decide(&app, "dpo", &approval).await.status_code(), StatusCode::OK);
+        let late = put(&app, "robot", &path, &paper(true), &key, Some(&approval)).await;
+        assert_eq!(late.json()["code"], "privacy.refused_since_asked", "{}", late.text());
+        assert!(history(&app, BOB).await.is_empty());
+
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        let key = Uuid::now_v7().to_string();
+        let waiting = put(&app, "robot", &path, &paper(true), &key, None).await;
+        let approval = waiting.json()["data"]["id"].as_str().unwrap().to_owned();
+        assert_eq!(decide(&app, "dpo", &approval).await.status_code(), StatusCode::OK);
+        let done = put(&app, "robot", &path, &paper(true), &key, Some(&approval)).await;
+        assert_eq!(done.status_code(), StatusCode::OK, "{}", done.text());
     })
     .await
     .unwrap();

@@ -576,13 +576,13 @@ fn approval_required() -> Error {
     )
 }
 
-/// Người đó đã nói không sau lúc agent xin (hay còn một yêu cầu rút đang mở): người duyệt có thể chưa biết, ý chí mới hơn
+/// Người đó đã nói không sau lúc agent xin (hay lúc đó còn một yêu cầu rút đang mở): người duyệt có thể chưa biết, ý chí mới hơn
 /// của chính họ thắng.
 fn refused_since_asked(purpose: &Purpose) -> Error {
     Error::conflict(
         "privacy.refused_since_asked",
         "The person withdrew consent to `{key}`, or asked to stop the processing, after this was asked or in a request \
-         that is still open. Nothing was recorded; ask the person again before asking for a new approval.",
+         that was open at that time. Nothing was recorded; ask the person again before asking for a new approval.",
     )
     .with_param("key", &purpose.key)
 }

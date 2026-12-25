@@ -460,8 +460,9 @@ pub(super) async fn get_subject_withdrawal_token(
 /// Withdraw a consent through the link of a mail.
 ///
 /// Needs no sign-in: the token of the link names the person and the purpose, and can only withdraw. Ends the
-/// person's and their guardian's consent to that purpose. When nothing is left to withdraw (already withdrawn, or the
-/// subject was erased) nothing is recorded: calling it again is harmless.
+/// person's and their guardian's consent to that purpose. A person who never answered gets one refusal in the history.
+/// Calling it again is harmless: the history gets no second entry, and a consent an AI agent asked for before the call
+/// can no longer be recorded. Nothing is kept about a subject who was erased.
 #[endpoint(
     post,
     path = "/withdrawals",

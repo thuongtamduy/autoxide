@@ -36,7 +36,7 @@ texts. A request or breach keeps the version in force on the day it was received
    tools record no consent for anyone, also with a person's own credential: send it to REST. The entry's `agent` (also in
    the event) names the agent's credential, the approval and who approved it; the person sees that an agent recorded it,
    not which. If the person withdrew (also through a mail link), or asked to restrict, object or withdraw, after the
-   agent asked, or a request of theirs to withdraw is still open, the approved consent is refused
+   agent asked, or a request of theirs to withdraw was open when the agent asked, the approved consent is refused
    (`409 privacy.refused_since_asked`). **A withdrawal never waits**, whoever records it. A module that records a
    consent through `SubjectConsents` because an agent called it puts `approval = "agent"` on its own endpoint.
 5. Other modules ask before processing:

@@ -50,7 +50,8 @@ pub(crate) async fn restrictions(
 
 /// `user_id` có yêu cầu nào nói "dừng" với mục đích `purpose_id` mà một lần đồng ý người khác ghi thay, xin từ lúc `since`,
 /// không được vượt qua: yêu cầu hạn chế / phản đối / rút đồng ý ghi từ lúc đó (dù đã bị từ chối hay gỡ: đó vẫn là lời của
-/// chính họ, sau lúc xin), hay yêu cầu rút còn đang mở (sổ chưa có dòng rút nào).
+/// chính họ, sau lúc xin), hay yêu cầu rút ghi từ trước mà lúc xin còn đang mở. Đóng nó sau lúc xin không mở đường lại:
+/// yêu cầu không nêu mục đích chỉ rút những đồng ý đang có, nên mục đích chưa từng trả lời không có dòng rút nào trong sổ.
 pub(crate) async fn stops_since(
     transaction: &TenantTx,
     user_id: Uuid,
@@ -63,12 +64,12 @@ pub(crate) async fn stops_since(
         .filter(Request::KIND.is_in(crate::intake::STOP_KINDS.map(str::to_owned)))
         .all()
         .await?;
-    let open = requests.iter().any(|request| {
+    let open_when_asked = requests.iter().any(|request| {
         !is_restricting(request)
-            && request.closed_at.is_none()
+            && request.closed_at.is_none_or(|at| at >= since)
             && request.purpose_id.is_none_or(|id| id == purpose_id)
     });
-    Ok(open || restricts(&requests, purpose_id, Some(since)))
+    Ok(open_when_asked || restricts(&requests, purpose_id, Some(since)))
 }
 
 /// Yêu cầu hạn chế / phản đối còn hiệu lực.
