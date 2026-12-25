@@ -224,6 +224,7 @@ impl ApiKeyService {
                 approved_by: None,
                 approved_at: None,
                 records_only: input.records.is_some(),
+                expiry_noticed_at: None,
             })
             .exec()
             .await?;

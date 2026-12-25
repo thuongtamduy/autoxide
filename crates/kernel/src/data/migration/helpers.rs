@@ -135,6 +135,12 @@ pub(crate) const UPGRADES: &[HelperUpgrade] = &[
         up: crate::job::migration::add_hidden_column,
         down: crate::job::migration::drop_hidden_column,
     },
+    HelperUpgrade {
+        name: "h0004_events_via_mcp",
+        table: HelperTable::Events,
+        up: crate::event::migration::add_via_mcp_column,
+        down: crate::event::migration::drop_via_mcp_column,
+    },
 ];
 
 /// The helper upgrades that follow `migration` of a module: those of the helper tables it creates (in the order of

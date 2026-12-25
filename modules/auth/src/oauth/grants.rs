@@ -237,6 +237,18 @@ pub(crate) async fn revoke_user_grants_in(
     Ok(())
 }
 
+/// Xoá mọi grant của người `user_id` vừa bị xoá, cùng dấu vết token của chúng — SAU khi [`revoke_user_grants_in`] đã thu hồi.
+pub(crate) async fn forget_user_in(transaction: &TenantTx, user_id: Uuid) -> Result<(), Error> {
+    let grants = transaction.sub(GrantRow::ID).filter(GrantRow::USER_ID.eq(user_id));
+    transaction
+        .delete::<RevokedTokenRow>()
+        .filter(RevokedTokenRow::GRANT_ID.in_sub(grants))
+        .exec()
+        .await?;
+    transaction.delete::<GrantRow>().filter(GrantRow::USER_ID.eq(user_id)).exec().await?;
+    Ok(())
+}
+
 /// Thu hồi đúng một grant (không xét con): đánh dấu, giữ dấu vết refresh token (`traces`), xoá token, ghi event (một
 /// lần). `true` khi câu này thu hồi.
 async fn revoke_one(

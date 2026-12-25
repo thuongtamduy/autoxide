@@ -279,3 +279,87 @@ async fn tim_theo_ten_khong_coi_phan_tram_la_dai_dien() {
     .await
     .unwrap();
 }
+
+/// Tên đủ ngắn nhưng dài ra ở dạng so trùng (chữ Hàn tách thành từng chữ cái): 422 nêu trường `name`, không phải lỗi máy
+/// chủ trên PostgreSQL.
+#[tokio::test]
+async fn ten_no_ra_khi_so_trung_bi_tu_choi() {
+    TestDatabase::run(async |test| {
+        let app = build(test, |builder| builder.user("boss", 9, &MANAGE)).await;
+        let group = group(&app, "boss", "North").await;
+        let long = json!({"name": "한".repeat(67)});
+        for (method, path) in
+            [("POST", "/groups".to_owned()), ("PATCH", format!("/groups/{group}"))]
+        {
+            let (status, body) = call(&app, method, &path, "boss", Some(long.clone())).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{method}: {body}");
+            assert_eq!(body["errors"][0]["field"], "name", "{body}");
+        }
+        let body = json!({"name": "한".repeat(66)});
+        expect(&app, "POST", "/groups", "boss", Some(body), StatusCode::CREATED).await;
+    })
+    .await
+    .unwrap();
+}
+
+/// Thêm nút vào nhóm mà lệnh khác đang xoá: 404, không để lại dòng thành viên của nhóm không còn.
+#[tokio::test]
+async fn them_nut_vao_nhom_dang_bi_xoa_khong_de_dong_mo_coi() {
+    use crate::entity::{Group, GroupMember};
+    use autoxide_kernel::db::Queries as _;
+    TestDatabase::run(async |test| {
+        let app = build(test, |builder| builder.user("boss", 9, &MANAGE)).await;
+        let tree = tree(&app).await;
+        let north = group(&app, "boss", "North").await;
+        let id = uuid::Uuid::parse_str(&north).unwrap();
+        let tenant = app.default_tenant();
+        // Lệnh xoá đã xoá dòng nhóm, chưa commit.
+        let deletion = tenant.db().begin_write().await.unwrap();
+        deletion.delete::<Group>().filter(Group::ID.eq(id)).exec().await.unwrap();
+        let body = json!({"org_ids": [tree.s1]});
+        let path = format!("/groups/{north}/members");
+        let add = call(&app, "POST", &path, "boss", Some(body));
+        let release = async {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            deletion.commit().await.unwrap();
+        };
+        let ((status, body), ()) = tokio::join!(add, release);
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::NOT_FOUND, Some("organizations.group_not_found")),
+            "{body}"
+        );
+        let read = tenant.db();
+        let left = read.read_latest().find::<GroupMember>().count().await.unwrap();
+        assert_eq!(left, 0, "dòng thành viên mồ côi");
+    })
+    .await
+    .unwrap();
+}
+
+/// Chiều ngược lại: xoá nhóm khi lệnh khác đang thêm nút vào nhóm đó. Lệnh xoá chờ rồi xoá cả dòng vừa thêm.
+#[tokio::test]
+async fn xoa_nhom_dang_duoc_them_nut_khong_de_dong_mo_coi() {
+    use crate::entity::GroupMember;
+    use autoxide_kernel::db::Queries as _;
+    TestDatabase::run(async |test| {
+        let app = build(test, |builder| builder.user("boss", 9, &MANAGE)).await;
+        let tree = tree(&app).await;
+        let tenant = app.default_tenant();
+        for round in 0..8 {
+            let north = group(&app, "boss", &format!("North {round}")).await;
+            let body = json!({"org_ids": [tree.s1, tree.r1]});
+            let (members, one) = (format!("/groups/{north}/members"), format!("/groups/{north}"));
+            let ((added, _), (deleted, body)) = tokio::join!(
+                call(&app, "POST", &members, "boss", Some(body)),
+                call(&app, "DELETE", &one, "boss", None),
+            );
+            assert_eq!(deleted, StatusCode::NO_CONTENT, "{body}");
+            assert!([StatusCode::OK, StatusCode::NOT_FOUND].contains(&added), "{added:?}");
+            let left = tenant.db().read_latest().find::<GroupMember>().count().await.unwrap();
+            assert_eq!(left, 0, "lượt {round}: dòng thành viên mồ côi");
+        }
+    })
+    .await
+    .unwrap();
+}

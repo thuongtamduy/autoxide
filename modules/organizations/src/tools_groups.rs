@@ -52,6 +52,20 @@ pub(crate) struct UpdateGroupInput {
     name: Option<String>,
     /// New description, up to 1000 characters; an empty string removes it.
     description: Option<String>,
+    /// The `version` of the group you read. When given, the change is made only if nobody changed the group since
+    /// (otherwise `precondition_failed`). Omit to overwrite without checking.
+    version: Option<String>,
+}
+
+/// A group to delete.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DeleteGroupInput {
+    /// Id of the group.
+    id: Uuid,
+    /// The `version` of the group you read. When given, the deletion is done only if nobody changed the group since
+    /// (otherwise `precondition_failed`). Omit to delete without checking.
+    version: Option<String>,
 }
 
 /// A group and a page of its members.
@@ -128,16 +142,17 @@ pub(crate) fn all(service: &Arc<OrgService>) -> Vec<Tool> {
         .read_only(),
         Tool::new(
             "update_group",
-            "Rename a unit group or change its description.",
+            "Rename a unit group or change its description. Send the `version` you read so that you do \
+             not overwrite a change someone else made since (`precondition_failed`).",
             move |tenant: TenantContext, principal: Principal, input: UpdateGroupInput| {
                 let service = update.clone();
                 async move {
                     let request =
                         UpdateGroupRequest { name: input.name, description: input.description };
-                    service
-                        .update_group(&tenant, &principal, input.id, request.into(), None)
+                    let expected = autoxide_kernel::unstable::version::expected(input.version.as_deref())?;
+                    let view = service
+                        .update_group(&tenant, &principal, input.id, request.into(), expected)
                         .await?;
-                    let view = service.get_group(&tenant, &principal, input.id).await?;
                     Ok::<_, Error>(GroupResponse::from(view))
                 }
             },
@@ -147,10 +162,11 @@ pub(crate) fn all(service: &Arc<OrgService>) -> Vec<Tool> {
         Tool::new(
             "delete_group",
             "Delete a unit group. The units stay; only the group and its member list go.",
-            move |tenant: TenantContext, principal: Principal, input: GroupId| {
+            move |tenant: TenantContext, principal: Principal, input: DeleteGroupInput| {
                 let service = delete.clone();
                 async move {
-                    service.delete_group(&tenant, &principal, input.id).await?;
+                    let expected = autoxide_kernel::unstable::version::expected(input.version.as_deref())?;
+                    service.delete_group(&tenant, &principal, input.id, expected).await?;
                     Ok::<_, Error>(Deleted::new(input.id))
                 }
             },

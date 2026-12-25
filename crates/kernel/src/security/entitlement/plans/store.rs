@@ -240,8 +240,10 @@ impl PlanService {
             return Err(plan_code_taken(&code));
         }
         if row.is_default {
+            // Gói mặc định cũ cũng là bản ghi vừa đổi: `ETag` của nó đổi theo.
             tx.update::<PlanRow>()
                 .set(PlanRow::IS_DEFAULT, false)
+                .set(PlanRow::UPDATED_AT, now)
                 .filter(PlanRow::IS_DEFAULT.eq(true))
                 .exec()
                 .await?;
@@ -268,9 +270,7 @@ impl PlanService {
         expected: Option<Timestamp>,
     ) -> Result<Plan, Error> {
         let before = self.get_plan(id_or_code).await?;
-        if expected.is_some_and(|expected| expected != before.updated_at) {
-            return Err(crate::version::changed());
-        }
+        crate::data::tool_version::require(before.updated_at, expected)?;
         let before_default = before.is_default;
         let mut after = before.clone();
         let mut problems = Vec::new();
@@ -321,6 +321,7 @@ impl PlanService {
         if after.is_default && !before.is_default {
             tx.update::<PlanRow>()
                 .set(PlanRow::IS_DEFAULT, false)
+                .set(PlanRow::UPDATED_AT, after.updated_at)
                 .filter(PlanRow::IS_DEFAULT.eq(true))
                 .exec()
                 .await?;
@@ -353,9 +354,17 @@ impl PlanService {
     }
 
     /// Deletes plan `id_or_code`; refused while a tenant is on it (the default plan can be deleted: tenants
-    /// without a plan are then unlimited).
-    pub(crate) async fn delete_plan(&self, actor: Actor, id_or_code: &str) -> Result<Uuid, Error> {
+    /// without a plan are then unlimited). `expected`: the version read (`If-Match`).
+    pub(crate) async fn delete_plan(
+        &self,
+        actor: Actor,
+        id_or_code: &str,
+        expected: Option<Timestamp>,
+    ) -> Result<Uuid, Error> {
         let plan = self.get_plan(id_or_code).await?;
+        if expected.is_some_and(|expected| expected != plan.updated_at) {
+            return Err(crate::version::changed_with(&plan, plan.updated_at));
+        }
         // Khách đã xoá / đã gộp / bỏ dở còn dòng gán gói này (gộp khách để lại dòng): gỡ trước, chúng không còn "dùng"
         // gói.
         self.forget_gone(Some(plan.id)).await?;
@@ -373,10 +382,13 @@ impl PlanService {
         if used {
             return Err(plan_in_use(&plan.code));
         }
-        let deleted = tx.delete::<PlanRow>().filter(PlanRow::ID.eq(plan.id)).exec().await?;
-        if deleted == 0 {
-            return Err(plan_not_found(id_or_code));
+        // Mọi lần ghi gói giữ cùng khoá: bản đọc ở đây là bản sẽ bị xoá (và là bản event ghi lại).
+        let found = tx.find::<PlanRow>().filter(PlanRow::ID.eq(plan.id)).one().await?;
+        let plan = decode_plan(found.ok_or_else(|| plan_not_found(id_or_code))?)?;
+        if expected.is_some_and(|expected| expected != plan.updated_at) {
+            return Err(crate::version::changed_with(&plan, plan.updated_at));
         }
+        tx.delete::<PlanRow>().filter(PlanRow::ID.eq(plan.id)).exec().await?;
         let event = PlanChanged { before: Some(plan.clone()), after: None };
         self.record(&tx.transaction, actor, subject(plan.id), &event).await?;
         tx.commit().await?;
@@ -512,17 +524,25 @@ impl PlanService {
     }
 
     /// Takes `tenant` off its plan (it gets the default plan, or no limits); no plan assigned: nothing happens.
-    pub(crate) async fn unassign(&self, actor: Actor, tenant: TenantId) -> Result<(), Error> {
+    /// `expected`: the version of the assignment read (`If-Match`).
+    pub(crate) async fn unassign(
+        &self,
+        actor: Actor,
+        tenant: TenantId,
+        expected: Option<Timestamp>,
+    ) -> Result<(), Error> {
         let key = TenantKey::new(tenant);
         let plane = self.plane();
         let db = plane.tenant(tenant);
         let tx = db.begin_write().await?;
         crate::rows::lock_key(&tx.transaction, LOCK).await?;
-        let Some(before) =
-            tx.find::<TenantPlanRow>().filter(TenantPlanRow::TENANT_ID.eq(key)).one().await?
-        else {
-            return Ok(());
-        };
+        let before =
+            tx.find::<TenantPlanRow>().filter(TenantPlanRow::TENANT_ID.eq(key)).one().await?;
+        // Người gọi đã thấy một lần gán: lần gán đó đã đổi hay đã bị gỡ thì báo, không gỡ lần gán khác.
+        if expected.is_some() && expected != before.as_ref().map(|row| row.updated_at) {
+            return Err(crate::version::changed());
+        }
+        let Some(before) = before else { return Ok(()) };
         tx.delete::<TenantPlanRow>().filter(TenantPlanRow::ID.eq(before.id)).exec().await?;
         let event = TenantPlanChanged {
             tenant_id: tenant.as_uuid(),

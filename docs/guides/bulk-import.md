@@ -32,7 +32,8 @@ image, and the examples need a source build. To try them, build from source
 - **Column types:** `text`, `integer` (money in the smallest unit), `boolean` (`true`/`false`, `1`/`0`, `yes`/`no`),
   `date` (`YYYY-MM-DD`, or an Excel date cell), `timestamp` (RFC 3339), `uuid`.
 - **Limits:** `AUTOXIDE_IMPORT_MAX_BYTES`, `AUTOXIDE_IMPORT_MAX_ROWS`, `AUTOXIDE_IMPORT_MAX_ERRORS`; imports are
-  deleted after `AUTOXIDE_IMPORT_RETENTION_DAYS`.
+  deleted after `AUTOXIDE_IMPORT_RETENTION_DAYS`, or with the account of the person who started them (errors and kept file
+  included; a run in progress stops; written rows stay). The person's data export lists them (`imports`).
 - **Refused before anything is kept:** `403 permission_denied`, `404 import_importer_not_found`,
   `413 import_too_large`, `422` (empty file, bad parameter). Resend with the same `Idempotency-Key` after a network
   failure to get the same import.
@@ -47,6 +48,7 @@ image, and the examples need a source build. To try them, build from source
 - **Cancel:** `POST …/imports/{id}/cancel` stops before the next batch; written rows stay. An ended import answers
   `409 import_not_cancellable`.
 - **Events:** `kernel.import_created`, `kernel.import_finished`, `kernel.import_cancelled` (kept by the audit log).
+  `kernel.import_finished` names the person who started it (`requested_by`).
 - **MCP:** `kernel.list_importers`, `kernel.create_import` (`content`, `content_base64` or `file_id`),
   `kernel.get_import`, `kernel.list_imports`, `kernel.list_import_errors`, `kernel.cancel_import` — same service.
 

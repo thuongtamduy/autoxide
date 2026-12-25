@@ -12,7 +12,7 @@ old_commune_name,new_province_code,new_commune_code,new_commune_name,portion,not
 
 /// Xã cũ `00028` tách về 3 xã mới (partial); `00004` và `00013` gộp vào `00004` (whole); `00099` chỉ nêu huyện
 /// (đặc khu); ghi chú có dấu phẩy phải đặt trong nháy.
-fn small() -> String {
+pub(super) fn small() -> String {
     format!(
         "{HEADER}\n\
 01,Hà Nội,001,Ba Đình,00004,Trúc Bạch,01,00004,Phường Ba Đình,whole,Nhập toàn bộ\n\
@@ -35,7 +35,7 @@ fn manifest() -> MappingManifest {
     }
 }
 
-async fn import(service: &AddressService, csv: &str) -> crate::mapping::MappingImported {
+pub(super) async fn import(service: &AddressService, csv: &str) -> crate::mapping::MappingImported {
     let rows = parse_mappings(csv).unwrap();
     service
         .import_mappings(&manifest(), &rows, &autoxide_kernel::secret::sha256(csv))

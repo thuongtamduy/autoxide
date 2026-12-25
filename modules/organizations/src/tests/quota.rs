@@ -520,3 +520,28 @@ async fn loi_cho_chung_khong_bo_cho_theo_loai() {
     .await
     .unwrap();
 }
+
+/// Người không được tạo nút ở đó (hay nêu loại không có) bị từ chối vì đúng lý do ấy, không đụng hạn mức — kể cả khi khách
+/// đã hết chỗ.
+#[tokio::test]
+async fn tao_nut_bi_tu_choi_khong_cham_han_muc() {
+    TestDatabase::run(async |test| {
+        let slots = Slots::new(1, &[]);
+        let (app, root) = app_with(test, &slots).await;
+        new_unit(&app, &root, "One", StatusCode::CREATED).await;
+        let calls = slots.calls.lock().unwrap().len();
+        for (who, unit_type, status, code) in [
+            ("elsewhere", "store", StatusCode::FORBIDDEN, "org_out_of_scope"),
+            ("reader", "store", StatusCode::FORBIDDEN, "permission_denied"),
+            ("admin", "depot", StatusCode::NOT_FOUND, "organizations.unit_type_not_found"),
+            ("admin", "tenant", StatusCode::UNPROCESSABLE_ENTITY, "validation_failed"),
+        ] {
+            let body = json!({"parent_id": root, "unit_type": unit_type, "name": "Two"});
+            let (got, body) = call(&app, "POST", "/units", who, Some(body)).await;
+            assert_eq!((got, body["code"].as_str()), (status, Some(code)), "{who}: {body}");
+        }
+        assert_eq!(slots.calls.lock().unwrap().len(), calls);
+    })
+    .await
+    .unwrap();
+}

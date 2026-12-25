@@ -86,6 +86,42 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "A check found the hash chain of the tenant's audit log broken: an entry was changed, removed or inserted outside the server. Recorded when it is first found, and again only when an earlier entry breaks too or the chain breaks after a check found it intact. See `GET /api/v1/audit/verification`.",
+      "hashed": [],
+      "module": "audit",
+      "name": "audit.chain_broken",
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `audit.chain_broken`: only where and when; the reason is in the result of the check.",
+        "properties": {
+          "broken_sequence": {
+            "description": "Position in the chain of the first entry that does not match.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "checked_at": {
+            "description": "When the check that found it finished.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "checked_at"
+        ],
+        "title": "ChainBroken",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "Someone exported the audit log (`GET /api/v1/audit/export`): the filters, the file format and the number of entries; the actor is who exported it.",
       "hashed": [],
       "module": "audit",
@@ -478,6 +514,95 @@
           "after"
         ],
         "title": "ApiKeyCreated",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An API key of a service account stops working soon (`after`: id, owner, name, prefix, expires_at): recorded once per key, 14 days before, or halfway through the life of a key that lives less than 28 days. Tell the people who manage service accounts: create a new key and switch the program to it.",
+      "hashed": [],
+      "module": "auth",
+      "name": "auth.api_key_expiring",
+      "payload": {
+        "$defs": {
+          "ApiKeySnapshot": {
+            "description": "An API key, as events tell it (never the key itself or its hash).",
+            "properties": {
+              "name": {
+                "description": "The key's name.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "org_id": {
+                "description": "The organization unit the key works at.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "prefix": {
+                "description": "The visible start of the key, to recognize it.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "user_id": {
+                "description": "The key's owner.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "user_id",
+              "name",
+              "prefix"
+            ],
+            "type": "object"
+          },
+          "ExpiringApiKey": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/ApiKeySnapshot"
+              },
+              {
+                "properties": {
+                  "expires_at": {
+                    "description": "When the key stops working.",
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "id": {
+                    "description": "The key's id.",
+                    "format": "uuid",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "expires_at"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "A key of a service account that stops working soon."
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `auth.api_key_expiring`: `after` is the key that is about to stop working.",
+        "properties": {
+          "after": {
+            "$ref": "#/$defs/ExpiringApiKey"
+          }
+        },
+        "required": [
+          "after"
+        ],
+        "title": "ApiKeyExpiring",
         "type": "object"
       },
       "recipient": false,
@@ -2910,7 +3035,7 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A sign-in provider of the tenant was changed (`before` / `after` without the client secret; `after.secret_changed`).",
+      "description": "A sign-in provider of the tenant was changed (`before` / `after` without the client secret; `after.secret_changed`; `after.configured_by` when another person answers for `issuer` and `client_id` from now on, `null`: nobody).",
       "hashed": [],
       "module": "auth",
       "name": "auth.oidc_provider_updated",
@@ -3022,7 +3147,7 @@
               {
                 "properties": {
                   "configured_by": {
-                    "description": "Present (always `null`) only when the person who configured the provider lost that role because their\naccount was locked or recovered.",
+                    "description": "Present only when the person who answers for `issuer` and `client_id` changed: who does now; `null` when that\nperson's account was locked, recovered or deleted.",
                     "format": "uuid",
                     "type": [
                       "string",
@@ -5087,6 +5212,87 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "Payload of `auth.scim_token_created`: `after` is the new token.",
         "title": "ScimTokenCreated"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A SCIM token stops working soon (`after`: id, name, prefix, created_by, expires_at): recorded once per token, as `auth.api_key_expiring`. Tell the people who manage SCIM: without a new token the identity provider can no longer push users and groups.",
+      "hashed": [],
+      "module": "auth",
+      "name": "auth.scim_token_expiring",
+      "payload": {
+        "$defs": {
+          "ExpiringScimToken": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/ScimTokenSnapshot"
+              },
+              {
+                "properties": {
+                  "created_by": {
+                    "description": "Who created it.",
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "expires_at": {
+                    "description": "When the token stops working.",
+                    "format": "date-time",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "created_by",
+                  "expires_at"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "A SCIM token that stops working soon."
+          },
+          "ScimTokenSnapshot": {
+            "description": "A SCIM token, as events tell it (never the token).",
+            "properties": {
+              "id": {
+                "description": "The token's id.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "description": "The token's name.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "prefix": {
+                "description": "The visible start of the token, to recognize it.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "prefix"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `auth.scim_token_expiring`: `after` is the token that is about to stop working.",
+        "properties": {
+          "after": {
+            "$ref": "#/$defs/ExpiringScimToken"
+          }
+        },
+        "required": [
+          "after"
+        ],
+        "title": "ScimTokenExpiring",
+        "type": "object"
       },
       "recipient": false,
       "scope": "tenant",
@@ -8369,6 +8575,34 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "The virus scan of a file failed for good (every attempt failed, the scanner refused the file, or the scan did not finish in time); nobody can download the file until someone with `files.manage` scans it again or deletes it.",
+      "hashed": [],
+      "module": "files",
+      "name": "files.scan_failed",
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `files.scan_failed`: only the id. Read the file for its name and the reason (`scan_threat`).",
+        "properties": {
+          "file_id": {
+            "description": "Id of the file that could not be scanned.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file_id"
+        ],
+        "title": "ScanFailed",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "A public share link of a file was created (the link itself is never in the event).",
       "hashed": [],
       "module": "files",
@@ -9009,7 +9243,7 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A bulk export ended (`status` `succeeded` or `failed`, with the rows and bytes of its file).",
+      "description": "A bulk export ended (`status` `succeeded` or `failed`, with the rows and bytes of its file; `requested_by`: the person who started it).",
       "hashed": [],
       "module": "kernel",
       "name": "kernel.export_finished",
@@ -9037,6 +9271,14 @@
             "format": "int64",
             "type": [
               "integer",
+              "null"
+            ]
+          },
+          "requested_by": {
+            "description": "The person who started it.",
+            "format": "uuid",
+            "type": [
+              "string",
               "null"
             ]
           },
@@ -9207,7 +9449,7 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A bulk import ended (`status` `succeeded` or `failed`, with the counts of rows read, valid, failed and written).",
+      "description": "A bulk import ended (`status` `succeeded` or `failed`, with the counts of rows read, valid, failed and written; `requested_by`: the person who started it).",
       "hashed": [],
       "module": "kernel",
       "name": "kernel.import_finished",
@@ -9233,6 +9475,14 @@
           "importer": {
             "type": "string",
             "x-autoxide-untrusted": true
+          },
+          "requested_by": {
+            "description": "The person who started it.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "rows_failed": {
             "format": "int64",
@@ -11040,7 +11290,7 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A mail address is now suppressed for this tenant: it bounced too many times, its recipient reported mail as spam, or an administrator suppressed it (`reason`); `bounce_id` is the record (`GET /api/v1/mail/bounces/{id}`).",
+      "description": "A mail address is now suppressed for this tenant: it bounced too many times, its recipient reported mail as spam, or an administrator suppressed it (`reason`); `bounce_id` is the record (`GET /api/v1/mail/bounces/{id}`). Recorded again when an address suppressed for bounces is then refused by its recipient or an administrator (`reason` `complaint` or `manual`).",
       "hashed": [],
       "module": "mail",
       "name": "mail.address_suppressed",
@@ -11133,6 +11383,40 @@
           "copy"
         ],
         "title": "DeliveryFailed",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The tenant's own SMTP server (`mail.connection.smtp.url`) keeps failing, so its mail waits and is lost after a few days, or fails at once when no sender is set (`reason`). At most once a day for each `reason`.",
+      "hashed": [],
+      "module": "mail",
+      "name": "mail.smtp_failing",
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `mail.smtp_failing`.",
+        "properties": {
+          "error": {
+            "description": "What went wrong, without any address, login or password.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "reason": {
+            "description": "`mail.smtp_unreachable` (no connection, or the server refuses the login or the sender) or `mail.sender_missing`\n(`mail.connection.smtp.from` is not set).",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "reason",
+          "error"
+        ],
+        "title": "SmtpFailing",
         "type": "object"
       },
       "recipient": false,
@@ -12362,7 +12646,7 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "An organization unit was approved, suspended, archived or reactivated.",
+      "description": "An organization unit was approved, rejected (`before.status` `pending`, `after.status` `archived`), suspended, archived or reactivated.",
       "hashed": [],
       "module": "organizations",
       "name": "organizations.unit_status_changed",
@@ -14224,6 +14508,79 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "A data subject request was assigned to a staff member, or to another one: tell `assignee_id`.",
+      "hashed": [],
+      "module": "privacy",
+      "name": "privacy.request_assigned",
+      "payload": {
+        "$defs": {
+          "Assignment": {
+            "description": "Who a data subject request was assigned to. Carries no free text and nothing about the data subject.",
+            "properties": {
+              "assignee_id": {
+                "description": "The staff member now handling it (possibly the one who made the change: compare with the actor).",
+                "format": "uuid",
+                "type": "string"
+              },
+              "due_at": {
+                "description": "Deadline to carry it out, extension included.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "kind": {
+                "description": "See `kind` of `POST /api/v1/privacy/me/requests`.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "previous_assignee_id": {
+                "description": "Who handled it before; `null`: nobody.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "request_id": {
+                "description": "The request (`GET /api/v1/privacy/requests/{id}`).",
+                "format": "uuid",
+                "type": "string"
+              },
+              "respond_by": {
+                "description": "Deadline for the first answer.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "responded_at": {
+                "description": "When the first answer was sent; `null`: still to send.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "request_id",
+              "kind",
+              "assignee_id",
+              "respond_by",
+              "due_at"
+            ],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/Assignment",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "RequestAssigned"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "A data subject request was made with an email address that is not the subject's own address on record (a parent or guardian, staff recording it). Carries no address and no token: the mailing module gets both from `ContactConfirmations` and asks the owner to confirm; until then no outcome is mailed there.",
       "hashed": [],
       "module": "privacy",
@@ -15351,7 +15708,7 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A data subject without an account was erased: their identifier, birth date and current consents are gone; the consent history stays under the bare id. `modules`: the other modules that erased what they held about them first; `null` when staff left them out.",
+      "description": "A data subject without an account was erased: their identifier, birth date and current consents are gone; the consent history stays under the bare id, with the proof of consents given kept for a limited time (`privacy.consent_proof`). `modules`: the other modules that erased what they held about them first; `null` when staff left them out.",
       "hashed": [],
       "module": "privacy",
       "name": "privacy.subject_erased",
@@ -16091,6 +16448,98 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "Payload of `webhooks.endpoint_deleted`: `before` is the deleted endpoint.",
         "title": "EndpointDeleted"
+      },
+      "recipient": false,
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Deliveries to a webhook endpoint started to fail: 10 attempts in a row got no 2xx answer, or one delivery failed for good. Recorded once, until a delivery succeeds or someone changes the endpoint. The server keeps retrying and turns the endpoint off (`webhooks.endpoint_paused`) only when nothing succeeds for days.",
+      "hashed": [],
+      "module": "webhooks",
+      "name": "webhooks.endpoint_failing",
+      "payload": {
+        "$defs": {
+          "Change_FailingEndpoint": {
+            "description": "A record before and after a change: `before` is absent when the record was created, `after` when it was\ndeleted.",
+            "properties": {
+              "after": {
+                "description": "A webhook endpoint whose deliveries fail, as `webhooks.endpoint_failing` tells it.",
+                "properties": {
+                  "endpoint_id": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "failures": {
+                    "description": "Attempts in a row (of every delivery to it) that got no 2xx answer; `0` when the server refused to send (an\naddress inside a private network).",
+                    "format": "int32",
+                    "type": "integer"
+                  },
+                  "org_id": {
+                    "description": "The endpoint's unit; `null`: an endpoint of the whole tenant.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "url": {
+                    "description": "The address's origin only (`scheme://host[:port]`), without path, query or credentials.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  }
+                },
+                "required": [
+                  "endpoint_id",
+                  "url",
+                  "failures"
+                ],
+                "type": "object"
+              },
+              "before": {
+                "description": "A webhook endpoint whose deliveries fail, as `webhooks.endpoint_failing` tells it.",
+                "properties": {
+                  "endpoint_id": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "failures": {
+                    "description": "Attempts in a row (of every delivery to it) that got no 2xx answer; `0` when the server refused to send (an\naddress inside a private network).",
+                    "format": "int32",
+                    "type": "integer"
+                  },
+                  "org_id": {
+                    "description": "The endpoint's unit; `null`: an endpoint of the whole tenant.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "url": {
+                    "description": "The address's origin only (`scheme://host[:port]`), without path, query or credentials.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  }
+                },
+                "required": [
+                  "endpoint_id",
+                  "url",
+                  "failures"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/Change_FailingEndpoint",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `webhooks.endpoint_failing`: `after` tells which endpoint fails.",
+        "title": "EndpointFailing"
       },
       "recipient": false,
       "scope": "unit",

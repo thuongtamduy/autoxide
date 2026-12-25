@@ -43,6 +43,10 @@ pub(crate) struct UpdateServiceAccountInput {
     name: Option<String>,
     /// `true` disables it and revokes all its API keys at once; `false` enables it (old keys do not come back).
     disabled: Option<bool>,
+    /// The version of the service account you read (its `updated_at`, the `ETag` of REST). When given, the change is made only if nobody changed the record since;
+    /// otherwise `precondition_failed`. Omit to change it without checking.
+    #[validate(length(max = 64))]
+    version: Option<String>,
 }
 
 pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
@@ -96,10 +100,11 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: UpdateServiceAccountInput| {
                 let state = update.clone();
                 async move {
+                    let expected = super::expected(input.version.as_deref())?;
                     let changes = ServiceAccountChanges { name: input.name, disabled: input.disabled };
                     let account = state
                         .service_accounts()
-                        .update(&tenant, &principal, input.id, changes, None)
+                        .update(&tenant, &principal, input.id, changes, expected)
                         .await?;
                     Ok::<ServiceAccountResponse, Error>(account.into())
                 }

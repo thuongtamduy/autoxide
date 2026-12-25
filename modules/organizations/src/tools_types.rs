@@ -70,14 +70,28 @@ pub(crate) struct UpdateTypeInput {
     name: Option<String>,
     /// New description, up to 1000 characters.
     description: Option<String>,
+    /// The `version` of the unit type you read. When given, the change is made only if nobody changed the unit type since
+    /// (otherwise `precondition_failed`). Omit to overwrite without checking.
+    version: Option<String>,
 }
 
-/// A unit type to delete.
+/// A unit type to read.
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TypeCodeInput {
     /// Code of the unit type.
     code: String,
+}
+
+/// A unit type to delete.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DeleteTypeInput {
+    /// Code of the unit type.
+    code: String,
+    /// The `version` of the unit type you read. When given, the deletion is done only if nobody changed the unit type since
+    /// (otherwise `precondition_failed`). Omit to delete without checking.
+    version: Option<String>,
 }
 
 /// Result of deleting a unit type.
@@ -90,6 +104,7 @@ pub(crate) struct DeletedType {
 pub(crate) fn all(service: &Arc<OrgService>) -> Vec<Tool> {
     let (ancestors, list, create, update, delete) =
         (service.clone(), service.clone(), service.clone(), service.clone(), service.clone());
+    let get = service.clone();
     vec![
         Tool::new(
             "list_unit_ancestors",
@@ -124,6 +139,19 @@ pub(crate) fn all(service: &Arc<OrgService>) -> Vec<Tool> {
         .requires(UNITS_READ)
         .read_only(),
         Tool::new(
+            "get_unit_type",
+            "Get one unit type of the tenant.",
+            move |tenant: TenantContext, principal: Principal, input: TypeCodeInput| {
+                let service = get.clone();
+                async move {
+                    let row = service.get_type(&tenant, &principal, &input.code).await?;
+                    Ok::<_, Error>(UnitTypeResponse::from(row))
+                }
+            },
+        )
+        .requires(UNITS_READ)
+        .read_only(),
+        Tool::new(
             "create_unit_type",
             "Create a unit type (a kind of organization unit such as `store`).",
             move |tenant: TenantContext, principal: Principal, input: CreateUnitTypeRequest| {
@@ -150,6 +178,7 @@ pub(crate) fn all(service: &Arc<OrgService>) -> Vec<Tool> {
                             &input.code,
                             request.name,
                             request.description,
+                            autoxide_kernel::unstable::version::expected(input.version.as_deref())?,
                         )
                         .await?;
                     Ok::<_, Error>(UnitTypeResponse::from(row))
@@ -161,10 +190,11 @@ pub(crate) fn all(service: &Arc<OrgService>) -> Vec<Tool> {
         Tool::new(
             "delete_unit_type",
             "Delete a unit type that no unit uses (not the root's type).",
-            move |tenant: TenantContext, principal: Principal, input: TypeCodeInput| {
+            move |tenant: TenantContext, principal: Principal, input: DeleteTypeInput| {
                 let service = delete.clone();
                 async move {
-                    service.delete_type(&tenant, &principal, &input.code).await?;
+                    let expected = autoxide_kernel::unstable::version::expected(input.version.as_deref())?;
+                    service.delete_type(&tenant, &principal, &input.code, expected).await?;
                     Ok::<_, Error>(DeletedType { deleted: input.code })
                 }
             },

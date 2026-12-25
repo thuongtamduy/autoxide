@@ -16,6 +16,10 @@ use crate::phone::PhoneService;
 use crate::testing::Services;
 use crate::user::NewUser;
 
+/// Không nêu đã thấy bản nào.
+const MISSING: autoxide_kernel::unstable::version::Precondition =
+    autoxide_kernel::unstable::version::Precondition::Missing;
+
 const MOBILE: &str = "+84912345678";
 const FOREIGN: &str = "+14155550123";
 const LANDLINE: &str = "+842438251234";
@@ -45,7 +49,7 @@ async fn prove(
 ) {
     phones.start(tenant, user, number, Language::En).await.unwrap();
     let code: String = sms.last_text(number).unwrap().chars().take(6).collect();
-    phones.confirm(tenant, user, &code).await.unwrap();
+    phones.confirm(tenant, Actor::user(user), user, &code).await.unwrap();
 }
 
 /// Câu trả lời như module khác nhận: qua trait của kernel, không qua `PhoneService`.
@@ -86,11 +90,11 @@ async fn chu_tu_xac_thuc_khac_quan_tri_dat_ho_va_so_nuoc_ngoai() {
         assert!(!foreign.unwrap().owner_proved_vietnam_mobile());
 
         // Quản trị viên đặt hộ: không phải chủ chứng minh, dù là số di động Việt Nam.
-        phones.set_verified(tenant, Actor::system(), ada, MOBILE).await.unwrap();
+        phones.set_verified(tenant, Actor::system(), ada, MOBILE, MISSING).await.unwrap();
         let set = ask(&phones, tenant, ada).await;
         assert_eq!(set, Some(PhoneVerification::by_administrator(true)));
         assert!(!set.unwrap().owner_proved_vietnam_mobile());
-        phones.set_verified(tenant, Actor::system(), ada, LANDLINE).await.unwrap();
+        phones.set_verified(tenant, Actor::system(), ada, LANDLINE, MISSING).await.unwrap();
         assert_eq!(
             ask(&phones, tenant, ada).await,
             Some(PhoneVerification::by_administrator(false))
@@ -99,7 +103,7 @@ async fn chu_tu_xac_thuc_khac_quan_tri_dat_ho_va_so_nuoc_ngoai() {
         // Gỡ số: chưa xác thực.
         prove(&phones, &sms, tenant, ada, MOBILE).await;
         assert_eq!(ask(&phones, tenant, ada).await, OWNER_MOBILE);
-        phones.remove(tenant, Actor::user(ada), ada, "user").await.unwrap();
+        phones.remove(tenant, Actor::user(ada), ada, "user", MISSING).await.unwrap();
         assert_eq!(ask(&phones, tenant, ada).await, None);
     })
     .await
@@ -117,7 +121,7 @@ async fn chu_xac_thuc_lai_so_dat_ho_va_dat_lai_khong_mat_bang_chung() {
         let phones = phones(&services, &sms);
         let ada = person(&services, tenant, "ada@example.com").await;
 
-        phones.set_verified(tenant, Actor::system(), ada, MOBILE).await.unwrap();
+        phones.set_verified(tenant, Actor::system(), ada, MOBILE, MISSING).await.unwrap();
         prove(&phones, &sms, tenant, ada, MOBILE).await;
         assert_eq!(ask(&phones, tenant, ada).await, OWNER_MOBILE);
         // Chủ đã chứng minh rồi thì không gửi mã cho cùng số nữa.
@@ -125,9 +129,12 @@ async fn chu_xac_thuc_lai_so_dat_ho_va_dat_lai_khong_mat_bang_chung() {
         assert_eq!(again.code(), "auth.phone_already_verified");
 
         let before = phones.status(tenant, ada).await.unwrap();
-        let kept = phones.set_verified(tenant, Actor::system(), ada, MOBILE).await.unwrap();
-        assert_eq!(kept, before);
-        assert_eq!(phones.status(tenant, ada).await.unwrap(), before);
+        let kept =
+            phones.set_verified(tenant, Actor::system(), ada, MOBILE, MISSING).await.unwrap();
+        // Vẫn là một lần ghi: chỉ phiên bản đổi.
+        assert_ne!(kept.version, before.version);
+        assert_eq!(crate::phone::PhoneStatus { version: before.version, ..kept.clone() }, before);
+        assert_eq!(phones.status(tenant, ada).await.unwrap(), kept);
         assert_eq!(ask(&phones, tenant, ada).await, OWNER_MOBILE);
 
         // Event nói cả hai lần đổi: đặt hộ, rồi chủ tự chứng minh; lần lưu lại cuối không ghi gì.
@@ -208,7 +215,7 @@ async fn doc_ban_vua_commit() {
         prove(&phones, &sms, tenant, ada, MOBILE).await;
 
         test.freeze_reads(&services.database).await.unwrap();
-        phones.remove(tenant, Actor::user(ada), ada, "user").await.unwrap();
+        phones.remove(tenant, Actor::user(ada), ada, "user", MISSING).await.unwrap();
         prove(&phones, &sms, tenant, bob, "+84987654321").await;
         assert_eq!(ask(&phones, tenant, ada).await, None);
         assert_eq!(ask(&phones, tenant, bob).await, OWNER_MOBILE);
@@ -231,7 +238,7 @@ async fn module_auth_cong_bo_hop_dong() {
             .unwrap();
         let ada = person(&services, &services.tenant, "ada@example.com").await;
         let phones = phones(&services, &Arc::new(FakeSmsSender::new()));
-        phones.set_verified(&services.tenant, Actor::system(), ada, MOBILE).await.unwrap();
+        phones.set_verified(&services.tenant, Actor::system(), ada, MOBILE, MISSING).await.unwrap();
         let accounts = app.api::<dyn AccountVerification>().unwrap();
         assert_eq!(
             ask(accounts.as_ref(), &services.tenant, ada).await,

@@ -25,6 +25,18 @@ pub(crate) struct PlanRef {
     plan: String,
 }
 
+/// Which plan to delete.
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PlanDeletion {
+    /// Id or code of the plan.
+    #[validate(length(min = 1, max = 64))]
+    plan: String,
+    /// The version of the plan you read (its `updated_at`, the `ETag` of REST). When given, the plan is deleted only if
+    /// nobody changed it since; otherwise `precondition_failed`. Omit to delete it without checking.
+    version: Option<String>,
+}
+
 /// Changes to one plan; a field left out stays as it is.
 #[derive(Debug, Deserialize, Validate, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -44,6 +56,9 @@ pub(crate) struct PlanUpdate {
     /// Replaces every limit level (`null`: unlimited).
     #[schema(value_type = Option<std::collections::BTreeMap<String, Option<i64>>>)]
     limits: Option<Levels>,
+    /// The version of the plan you read (its `updated_at`, the `ETag` of REST). When given, the change is made only if
+    /// nobody changed the plan since; otherwise `precondition_failed`. Omit to change it without checking.
+    version: Option<String>,
 }
 
 /// Which tenant.
@@ -53,6 +68,18 @@ pub(crate) struct TenantPlanRef {
     /// Id or slug of the tenant.
     #[validate(length(min = 1, max = 63))]
     tenant: String,
+}
+
+/// Which tenant to take off its plan.
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TenantPlanRemoval {
+    /// Id or slug of the tenant.
+    #[validate(length(min = 1, max = 63))]
+    tenant: String,
+    /// The `version` of `kernel.get_tenant_plan`. When given, the tenant is taken off its plan only if its assignment is
+    /// still the one you read; otherwise `precondition_failed`. Omit to do it without checking.
+    version: Option<String>,
 }
 
 /// The plan to put a tenant on.
@@ -128,6 +155,7 @@ pub(super) fn all(service: Arc<PlanService>) -> Vec<Tool> {
                 let update = update.clone();
                 async move {
                     require_platform(&principal)?;
+                    let version = crate::data::tool_version::expected(input.version.as_deref())?;
                     let changes = PlanChanges {
                         name: input.name,
                         is_default: input.is_default,
@@ -135,7 +163,7 @@ pub(super) fn all(service: Arc<PlanService>) -> Vec<Tool> {
                         features: input.features,
                         limits: input.limits,
                     };
-                    update.update_plan(Actor::from(&principal), &input.plan, changes, None).await
+                    update.update_plan(Actor::from(&principal), &input.plan, changes, version).await
                 }
             },
         )
@@ -144,11 +172,13 @@ pub(super) fn all(service: Arc<PlanService>) -> Vec<Tool> {
         Tool::new(
             "delete_plan",
             "Delete a plan no tenant is on (platform staff only).",
-            move |_tenant: TenantContext, principal: Principal, input: PlanRef| {
+            move |_tenant: TenantContext, principal: Principal, input: PlanDeletion| {
                 let delete = delete.clone();
                 async move {
                     require_platform(&principal)?;
-                    let id = delete.delete_plan(Actor::from(&principal), &input.plan).await?;
+                    let version = crate::data::tool_version::expected(input.version.as_deref())?;
+                    let id =
+                        delete.delete_plan(Actor::from(&principal), &input.plan, version).await?;
                     Ok::<_, Error>(Deleted::new(id))
                 }
             },
@@ -191,12 +221,13 @@ pub(super) fn all(service: Arc<PlanService>) -> Vec<Tool> {
             "remove_tenant_plan",
             "Take a tenant off its plan: it gets the default plan, or no limits when there is none \
              (platform staff only).",
-            move |_tenant: TenantContext, principal: Principal, input: TenantPlanRef| {
+            move |_tenant: TenantContext, principal: Principal, input: TenantPlanRemoval| {
                 let remove = tenant_remove.clone();
                 async move {
                     require_platform(&principal)?;
+                    let version = crate::data::tool_version::expected(input.version.as_deref())?;
                     let tenant = remove.tenant(&input.tenant).await?;
-                    remove.unassign(Actor::from(&principal), tenant).await?;
+                    remove.unassign(Actor::from(&principal), tenant, version).await?;
                     remove.status(tenant).await
                 }
             },

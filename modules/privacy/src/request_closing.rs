@@ -19,20 +19,28 @@ use crate::permissions::REQUESTS_MANAGE;
 use crate::requests::{COMPLETED, REFUSAL_NEEDS_BASIS, REJECTED, open_request, request_not_found};
 use crate::service::{PrivacyService, invalid, one_of, staff, text};
 
+/// Cách đóng một yêu cầu (chưa kiểm).
+#[derive(Debug, Clone)]
+pub(crate) struct Closing {
+    pub outcome: String,
+    pub resolution: String,
+    pub refusal_basis: Option<String>,
+}
+
 impl PrivacyService {
     /// Đóng yêu cầu: `completed` (đã làm) hay `rejected` (không làm, kèm lý do theo luật). Đóng `completed` một yêu
     /// cầu rút đồng ý thì ghi luôn việc rút vào sổ, cùng transaction: cho mục đích nêu trong yêu cầu, hay — không nêu —
-    /// cho mọi mục đích người đó còn đồng ý. Cần `privacy.requests.manage` ở nút gốc.
+    /// cho mọi mục đích người đó còn đồng ý. `expected`: phiên bản người gọi đã đọc (`If-Match`). Cần `privacy.requests.manage` ở nút gốc.
     pub(crate) async fn close_request(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
-        outcome: String,
-        resolution: String,
-        refusal_basis: Option<String>,
+        closing: Closing,
+        expected: Option<Timestamp>,
     ) -> Result<Request, Error> {
         staff(principal, &REQUESTS_MANAGE)?;
+        let Closing { outcome, resolution, refusal_basis } = closing;
         // Loại yêu cầu không bao giờ đổi: đọc trước để kiểm căn cứ từ chối cùng các trường khác, báo mọi lỗi một lần.
         let kind = tenant
             .db()
@@ -57,6 +65,7 @@ impl PrivacyService {
         };
         let transaction = tenant.db().begin_write().await?;
         let before = open_request(&transaction, id).await?;
+        autoxide_kernel::unstable::version::require(before.updated_at, expected)?;
         let at = Timestamp::now();
         let mut after = before.clone();
         after.refusal_basis = refusal_basis;

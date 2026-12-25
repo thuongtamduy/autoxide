@@ -4,10 +4,11 @@ Read when: getting many records out as a CSV file, or offering an exporter in a 
 
 A module declares an **exporter** (key `<module>.<kind>`, columns, permission); the core reads its rows in the
 background as the person who asked, keeps the file, serves it to that person and deletes it. The counterpart of
-[bulk import](bulk-import.md): an exporter and an importer with the same column names make files that import again. No
-official module of the release binary declares one, so `GET /api/v1/kernel/exports/exporters` answers `"data": []` on a
-standard server; the examples use `notes.notes` of the sample module `notes` (how to add it:
-[bulk import](bulk-import.md)). To export all the data of a tenant instead, see
+[bulk import](bulk-import.md): an exporter and an importer with the same column names make files that import again. `GET
+/api/v1/kernel/exports/exporters` lists those you may use; a standard server has `organizations.units`,
+`privacy.requests`, `privacy.breaches` and `auth.members` (one row per person, role and unit; needs `auth.read_personal`
+and `auth.users.read`, which cover every unit of the tenant). The examples use `notes.notes` of the sample module `notes`
+(how to add it: [bulk import](bulk-import.md)). To export all the data of a tenant instead, see
 [`OPERATIONS.md`](../OPERATIONS.md).
 
 ## Rules
@@ -41,7 +42,7 @@ standard server; the examples use `notes.notes` of the sample module `notes` (ho
   `files`); without one, `503 kernel.export_storage_unavailable`.
 - **Read-only tenants** by plan can still export; the plan must include the exporter's module.
 - **Events:** `kernel.export_created`, `kernel.export_finished`, `kernel.export_downloaded`, `kernel.export_deleted` (kept
-  by the audit log).
+  by the audit log). `kernel.export_finished` names the person who started it (`requested_by`).
 - **MCP:** `kernel.list_exporters`, `kernel.create_export`, `kernel.get_export`, `kernel.list_exports`,
   `kernel.download_export` (up to 1 MiB), `kernel.delete_export` — same service.
 

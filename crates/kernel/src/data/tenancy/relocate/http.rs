@@ -486,7 +486,7 @@ impl WorkSource for RelocationRequestsWork {
         if tenant.id() != DEFAULT_TENANT {
             return Ok(0);
         }
-        Ok(self.0.requested(1000).await?.len() as u64)
+        self.0.count_requested().await
     }
 
     async fn items(

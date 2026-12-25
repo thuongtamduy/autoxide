@@ -48,14 +48,16 @@ workbook (`https://danhmuchanhchinh.nso.gov.vn/TAPTIN/BangChuyendo%C4%90VHCmoi_c
 ## Import
 
 Automatic: the hourly job `address.import_bundled` (first run right after the server starts) imports every shipped list
-oldest first, then the mapping table, when nothing is imported yet or an update ships a newer list. To do it at once
+oldest first, then the mapping table, when nothing is imported yet or an update ships a newer list; a run that stopped
+halfway is finished by the next. To do it at once
 (or without a running worker):
 
 ```bash
 autoxide task address.import
 ```
 
-Re-running changes nothing; a shipped list older than the list in use (you imported a later one yourself) is skipped.
+Re-running changes nothing: a shipped list or mapping table imported before, or older than the one in use (you imported
+a later one yourself), is skipped.
 `autoxide doctor` warns while nothing is imported or a newer list ships with an update.
 
 **Another list** (a later change by the state): take it only from the official sources (the decisions, the statistics
@@ -78,10 +80,11 @@ level,code,name,kind,parent_code
 
 A list dated after the one in use closes, on its date, the units that disappeared or changed name, kind or province and
 opens the new ones; addresses written before keep the names they were written with. The same date replaces the list
-(a correction); an older date is refused (`address.import_older`).
+(a correction); an older date is refused (`address.import_older`). To undo a wrong correction, import the list it
+replaced again with `path`: only the list in use counts as already imported.
 
 A directory holding `mappings.csv` instead is imported as a mapping table: `manifest.json` also needs `source_sha256`
 (the original file's SHA-256), and `mappings.csv` has the columns `old_province_code, old_province_name,
 old_district_code, old_district_name, old_commune_code, old_commune_name, new_province_code, new_commune_code,
 new_commune_name, portion, note` (`portion` is `whole` or `partial`; quote fields that contain commas). Different content
-replaces the whole table in one transaction.
+replaces the whole table in one transaction, also when it is the content of an earlier import.

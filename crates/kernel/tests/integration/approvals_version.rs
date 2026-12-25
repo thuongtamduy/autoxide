@@ -13,6 +13,7 @@ use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::routes;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::idempotency::IdempotencyStore;
+use autoxide_kernel::unstable::version::Precondition;
 use autoxide_kernel::version::{IfMatch, Tagged, changed_with, etag};
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, TestResponse};
@@ -31,6 +32,8 @@ struct Sheet {
     runs: usize,
     /// Lần chạy kế hỏng sau khi lớp duyệt đã dùng lượt duyệt.
     broken: bool,
+    /// Tiêu đề: tạo ở lần `PUT` đầu, thay ở các lần sau.
+    title: Option<(Timestamp, String)>,
 }
 
 type Shared = Arc<Mutex<Sheet>>;
@@ -70,6 +73,35 @@ async fn print(State(sheet): State<Shared>) -> String {
     "printed".to_owned()
 }
 
+/// Set the title: creates it the first time, replaces it afterwards.
+#[endpoint(
+    put,
+    path = "/title",
+    permission = "sheet.write",
+    approval = "agent",
+    params(
+        ("If-Match" = Option<String>, Header, description = "The `ETag` you read."),
+        ("If-None-Match" = Option<String>, Header, description = "`*`: you saw no title yet."),
+    ),
+    request_body = Value,
+    responses((status = 200, description = "The title.", body = Value))
+)]
+async fn set_title(
+    State(sheet): State<Shared>,
+    seen: Precondition,
+    axum::Json(input): axum::Json<Value>,
+) -> Result<Tagged<Value>, Error> {
+    let mut sheet = sheet.lock().unwrap();
+    seen.check(sheet.title.as_ref().map(|(version, _)| *version))?;
+    let version = sheet.title.as_ref().map_or(self::version(1), |(old, _)| {
+        Timestamp::from_unix_micros(old.as_unix_micros() + 1).unwrap()
+    });
+    let title = input["title"].as_str().unwrap().to_owned();
+    sheet.runs += 1;
+    sheet.title = Some((version, title.clone()));
+    Ok(Tagged { version, data: json!({"title": title}) })
+}
+
 struct Sheets(Shared);
 
 impl Module for Sheets {
@@ -78,7 +110,7 @@ impl Module for Sheets {
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        context.routes(routes![clear, print].with_state(self.0.clone()))
+        context.routes(routes![clear, print, set_title].with_state(self.0.clone()))
     }
 }
 
@@ -300,6 +332,102 @@ async fn hong_giua_chung_khong_chay_lai_bang_luot_duyet_cu() {
         let run = [ask[0], ask[1], ("Autoxide-Approval", &again)];
         assert_eq!(send(&app, "clear", &run).await.status_code(), StatusCode::OK);
         assert_eq!(sheet.lock().unwrap().runs, 1);
+    })
+    .await
+    .unwrap();
+}
+
+/// Đặt tiêu đề bằng token `who` với các header `headers`.
+async fn put_title(
+    app: &TestApp,
+    who: &str,
+    title: &str,
+    headers: &[(&str, &str)],
+) -> TestResponse {
+    let mut request = app.request(Method::PUT, "/api/v1/sheet/title").token(who).unchecked();
+    if !headers.iter().any(|(name, _)| *name == "Idempotency-Key") {
+        request = request.header("Idempotency-Key", &Uuid::now_v7().to_string());
+    }
+    for (name, value) in headers {
+        request = request.header(name, value);
+    }
+    request.json(json!({"title": title})).send().await.unwrap()
+}
+
+const ABSENT: (&str, &str) = ("If-None-Match", "*");
+
+// Lệnh "tạo lần đầu hoặc thay": agent thấy chưa có gì thì nêu `If-None-Match: *`, người duyệt thấy điều đó; có người tạo bản
+// ghi trong lúc chờ thì lệnh đã duyệt không ghi đè lên nó.
+#[tokio::test]
+async fn lan_dau_chua_co_phien_ban_thi_neu_chua_co_gi() {
+    TestDatabase::run(async |test| {
+        let (app, sheet) = app(test).await;
+        let missing = put_title(&app, "robot", "A", &[]).await;
+        refused(&missing, StatusCode::PRECONDITION_REQUIRED, "kernel.approval_version_required");
+        let wrong = put_title(&app, "robot", "A", &[("If-None-Match", "\"1\"")]).await;
+        refused(&wrong, StatusCode::UNPROCESSABLE_ENTITY, "validation_failed");
+        let first = etag(version(1));
+        let both = put_title(&app, "robot", "A", &[ABSENT, ("If-Match", &first)]).await;
+        refused(&both, StatusCode::PRECONDITION_FAILED, "precondition_failed");
+
+        let asked = put_title(&app, "robot", "A", &[ABSENT]).await;
+        let id = id_of(&asked);
+        let fields = &asked.json()["data"]["details"]["fields"];
+        assert_eq!(fields[0]["name"], "@if_none_match", "{fields}");
+        assert_eq!(fields[0]["value"], "\"*\"");
+        assert_eq!(fields[1]["name"], "title");
+        assert_eq!(approve(&app, "boss", &id).await, StatusCode::OK);
+        // Điều kiện là một phần của lệnh đã duyệt: bỏ đi hay đổi thành một phiên bản thì không dùng được lượt duyệt.
+        let run = [ABSENT, ("Autoxide-Approval", id.as_str())];
+        let bare = put_title(&app, "robot", "A", &run[1..]).await;
+        refused(&bare, StatusCode::PRECONDITION_REQUIRED, "kernel.approval_version_required");
+        let other = put_title(&app, "robot", "A", &[("If-Match", &first), run[1]]).await;
+        refused(&other, StatusCode::CONFLICT, "kernel.approval_invalid");
+
+        // Có người tạo trong lúc chờ: không chạy, bản của người đó còn nguyên.
+        assert_eq!(put_title(&app, "boss", "Human", &[]).await.status_code(), StatusCode::OK);
+        let late = put_title(&app, "robot", "A", &run).await;
+        refused(&late, StatusCode::PRECONDITION_FAILED, "kernel.approval_outdated");
+        assert_eq!(sheet.lock().unwrap().title.as_ref().unwrap().1, "Human");
+        // Nay đã có phiên bản: xin lại với `If-Match`.
+        let id = id_of(&put_title(&app, "robot", "A", &[("If-Match", &first)]).await);
+        assert_eq!(approve(&app, "boss", &id).await, StatusCode::OK);
+        let run = [("If-Match", first.as_str()), ("Autoxide-Approval", &id)];
+        assert_eq!(put_title(&app, "robot", "A", &run).await.status_code(), StatusCode::OK);
+        assert_eq!(sheet.lock().unwrap().title.as_ref().unwrap().1, "A");
+
+        // Vẫn chưa có gì lúc chạy: chạy.
+        sheet.lock().unwrap().title = None;
+        let id = id_of(&put_title(&app, "robot", "B", &[ABSENT]).await);
+        assert_eq!(approve(&app, "boss", &id).await, StatusCode::OK);
+        let run = [ABSENT, ("Autoxide-Approval", id.as_str())];
+        assert_eq!(put_title(&app, "robot", "B", &run).await.status_code(), StatusCode::OK);
+        assert_eq!(sheet.lock().unwrap().title.as_ref().unwrap().1, "B");
+    })
+    .await
+    .unwrap();
+}
+
+// Endpoint chỉ sửa bản ghi có sẵn không nhận `If-None-Match` thay cho phiên bản. Với người, `If-None-Match` là một phần của
+// request như `If-Match`: cùng key mà khác điều kiện là request khác.
+#[tokio::test]
+async fn if_none_match_chi_o_endpoint_khai_va_vao_dau_cua_key() {
+    TestDatabase::run(async |test| {
+        let (app, sheet) = app(test).await;
+        let answer = send(&app, "clear", &[ABSENT]).await;
+        refused(&answer, StatusCode::PRECONDITION_REQUIRED, "kernel.approval_version_required");
+
+        let key = Uuid::now_v7().to_string();
+        let first = [("Idempotency-Key", key.as_str()), ABSENT];
+        for _ in 0..2 {
+            let answer = put_title(&app, "boss", "A", &first).await;
+            assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
+        }
+        assert_eq!(sheet.lock().unwrap().runs, 1);
+        let reused = put_title(&app, "boss", "A", &first[..1]).await;
+        refused(&reused, StatusCode::UNPROCESSABLE_ENTITY, "idempotency_key_reused");
+        let again = put_title(&app, "boss", "A", &[ABSENT]).await;
+        refused(&again, StatusCode::PRECONDITION_FAILED, "precondition_failed");
     })
     .await
     .unwrap();

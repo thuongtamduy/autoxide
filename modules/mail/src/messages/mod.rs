@@ -158,6 +158,9 @@ const PRIVATE_DEDUPE_KEY: &str = "autoxide/mail/private-dedupe/v1";
 /// Mục đích của khoá băm địa chỉ trong khoá chống trùng của bản cc / bcc (`unique_key` của job): khác các khoá trên.
 const DEDUPE_RECIPIENT_KEY: &str = "autoxide/mail/dedupe-recipient/v1";
 
+/// Thư chờ gửi lâu nhất cỡ này (thời gian thử lại tối đa của job gửi, ~4,5 ngày).
+const SENT_LOOKBACK_DAYS: i64 = 5;
+
 /// Mỗi lô xoá của lịch dọn.
 const CLEANUP_BATCH: u64 = 500;
 
@@ -571,6 +574,25 @@ impl MessageLog {
         }
         update.exec().await?;
         self.user_of(transaction, id).await
+    }
+
+    /// Có thư thường nào của khách gửi được từ `since` không (chỉ hỏi khi máy chủ SMTP của khách đang lỗi, `crate::outage`).
+    /// Thư vào hàng quá [`SENT_LOOKBACK_DAYS`] ngày trước không xét: câu đọc dừng ở khoảng ID đó của index trạng thái.
+    pub(crate) async fn any_sent_since(
+        &self,
+        tenant: &TenantContext,
+        since: Timestamp,
+    ) -> Result<bool, Error> {
+        let oldest = since - Duration::from_hours(24 * SENT_LOOKBACK_DAYS);
+        tenant
+            .db()
+            .read_latest()
+            .find::<Row>()
+            .filter(Row::STATUS.eq(Status::Sent.as_str().to_owned()))
+            .filter(Row::ID.gte(v7_bound(oldest, false)))
+            .filter(Row::SENT_AT.gte(Some(since)))
+            .exists()
+            .await
     }
 
     /// Tài khoản nhận của thư `id` (dòng nhật ký của job gửi), đọc trong `transaction`.

@@ -495,10 +495,11 @@ new file in the background before it can be downloaded (e.g. `docker run -d -p 1
 | `pending_scan` | `409 files.scan_pending` |
 | `clean` | allowed |
 | `infected` | `409 files.infected`; quarantined, event `files.file_infected`, listed at `GET /api/v1/files/quarantine`; only `files.manage` deletes it (owner gets `409 files.quarantined`) |
-| `scan_failed` | `409 files.scan_failed`, after 10 retries (timeout `AUTOXIDE_FILES_SCAN_TIMEOUT_SECONDS`, 300) |
+| `scan_failed` | `409 files.scan_failed`, after 10 retries (timeout `AUTOXIDE_FILES_SCAN_TIMEOUT_SECONDS`, 300) or when the scanner refuses the file; event `files.scan_failed` |
 | `unscanned` | allowed (scanning off, or uploaded before it was on) |
 
-`POST /api/v1/files/{id}/scan` (`files.manage`) scans again. Set clamd's `StreamMaxLength` ≥ `AUTOXIDE_FILES_MAX_BYTES`
+`POST /api/v1/files/{id}/scan` (`files.manage`) scans again. The overview figure `files.blocked_by_scan` counts the
+`infected` and `scan_failed` files not yet in the trash. Set clamd's `StreamMaxLength` ≥ `AUTOXIDE_FILES_MAX_BYTES`
 (larger files fail at once; clamd caps at 4 GB, and the file must reach it within the timeout). `doctor` checks clamd.
 
 ## Tenants

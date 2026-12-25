@@ -306,6 +306,7 @@ async fn write_consents(
             party: "subject".to_owned(),
             guardian_relation: None,
             guardian_name: None,
+            proof_until: None,
         }
     })
     .await?;

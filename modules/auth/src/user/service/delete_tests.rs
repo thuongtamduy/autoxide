@@ -170,3 +170,132 @@ async fn email_chua_xac_minh_khong_xoa_loi_moi_cua_nguoi_khac() {
     .await
     .unwrap();
 }
+
+/// Dấu tài khoản khẩn cấp, lịch sử kích hoạt role (kèm lý do gõ tay) và client OAuth đã duyệt đi cùng tài khoản; của người
+/// khác thì ở lại.
+#[tokio::test]
+async fn xoa_tai_khoan_don_dau_khan_cap_kich_hoat_va_oauth() {
+    use crate::oauth::entity::{GrantRow, RevokedTokenRow};
+    use crate::role::activation::ActivationRow;
+    use crate::role::emergency::EmergencyRow;
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let tenant = &services.tenant;
+        let ann = account(&services, tenant, "ann@example.com", false).await;
+        let bob = account(&services, tenant, "bob@example.com", false).await;
+        let now = Timestamp::now();
+        let key = TenantKey::new(tenant.id());
+        let write = tenant.db().begin_write().await.unwrap();
+        for user_id in [ann, bob] {
+            let mark = EmergencyRow {
+                id: Uuid::now_v7(),
+                tenant_id: key,
+                user_id,
+                created_by: None,
+                created_at: now,
+            };
+            write.insert(mark).exec().await.unwrap();
+            for status in ["ended", "active"] {
+                let activation = ActivationRow {
+                    id: Uuid::now_v7(),
+                    tenant_id: key,
+                    user_id,
+                    role_id: Uuid::now_v7(),
+                    org_id: tenant.id().as_uuid(),
+                    reason: "Ann's ticket".to_owned(),
+                    minutes: 30,
+                    status: status.to_owned(),
+                    approval_id: None,
+                    decided_by: None,
+                    starts_at: Some(now),
+                    expires_at: Some(now + Duration::from_mins(30)),
+                    ended_at: None,
+                    created_at: now,
+                };
+                write.insert(activation).exec().await.unwrap();
+            }
+            for revoked_at in [None, Some(now)] {
+                let grant = GrantRow {
+                    tenant_id: key,
+                    id: Uuid::now_v7(),
+                    user_id,
+                    client_id: "client".to_owned(),
+                    client_name: "Client".to_owned(),
+                    registration: "dynamic".to_owned(),
+                    redirect_uri: "https://app.example.com".to_owned(),
+                    resource: "https://api.example.com".to_owned(),
+                    code_challenge: "x".to_owned(),
+                    scope: String::new(),
+                    created_at: now,
+                    expires_at: now + Duration::from_days(1),
+                    last_used_at: None,
+                    revoked_at,
+                    parent_grant_id: None,
+                    actor_name: None,
+                };
+                let trace = RevokedTokenRow {
+                    tenant_id: key,
+                    id: Uuid::now_v7(),
+                    grant_id: grant.id,
+                    token_hash: grant.id.to_string(),
+                    used: true,
+                    expires_at: now + Duration::from_days(1),
+                };
+                write.insert(grant).exec().await.unwrap();
+                write.insert(trace).exec().await.unwrap();
+            }
+        }
+        write.commit().await.unwrap();
+
+        services.users.delete(tenant, Actor::system(), ann).await.unwrap();
+
+        let read = tenant.db().read_latest();
+        let owners: Vec<Uuid> = read
+            .find::<EmergencyRow>()
+            .all()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|row| row.user_id)
+            .chain(read.find::<ActivationRow>().all().await.unwrap().into_iter().map(|r| r.user_id))
+            .chain(read.find::<GrantRow>().all().await.unwrap().into_iter().map(|r| r.user_id))
+            .collect();
+        assert_eq!(owners, [bob; 5]);
+        assert_eq!(read.find::<RevokedTokenRow>().count().await.unwrap(), 2);
+    })
+    .await
+    .unwrap();
+}
+
+/// Đánh dấu tài khoản khẩn cấp và xoá chính tài khoản đó cùng lúc: ai xong trước cũng không để lại dấu của người đã xoá.
+#[tokio::test]
+async fn danh_dau_khan_cap_va_xoa_cung_luc_khong_de_lai_dau() {
+    use crate::role::emergency::EmergencyRow;
+    use autoxide_kernel::access::Principal;
+    use autoxide_kernel::unstable::access::StepUp;
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let tenant = &services.tenant;
+        let boss = account(&services, tenant, "boss@example.com", false).await;
+        crate::testing::grant_admin(tenant, boss).await;
+        let fresh = StepUp::new(Some(Timestamp::now()), Duration::from_mins(15));
+        let boss =
+            Principal::with_all_permissions(boss).with_session(Uuid::now_v7()).with_step_up(fresh);
+        for round in 0..4 {
+            let ann = account(&services, tenant, &format!("ann{round}@example.com"), false).await;
+            crate::testing::grant_admin(tenant, ann).await;
+            let (marked, deleted) = tokio::join!(
+                services.roles.set_emergency(tenant, &boss, ann, true),
+                services.users.delete(tenant, Actor::system(), ann),
+            );
+            deleted.unwrap();
+            if let Err(error) = marked {
+                assert_eq!(error.code(), "auth.user_not_found");
+            }
+            let left = tenant.db().read_latest().find::<EmergencyRow>().all().await.unwrap();
+            assert!(left.is_empty(), "{left:?}");
+        }
+    })
+    .await
+    .unwrap();
+}

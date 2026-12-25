@@ -328,6 +328,7 @@ impl PrivacyService {
         principal: &Principal,
         id: Uuid,
         changes: RequestChanges,
+        expected: Option<Timestamp>,
     ) -> Result<Request, Error> {
         staff(principal, &REQUESTS_MANAGE)?;
         if changes.responded == Some(false) {
@@ -339,6 +340,7 @@ impl PrivacyService {
         }
         let transaction = tenant.db().begin_write().await?;
         let before = open_request(&transaction, id).await?;
+        autoxide_kernel::unstable::version::require(before.updated_at, expected)?;
         let mut after = before.clone();
         let at = Timestamp::now();
         if let Some(assignee) = changes.assignee_id {
@@ -372,6 +374,7 @@ impl PrivacyService {
         id: Uuid,
         days: i32,
         reason: String,
+        expected: Option<Timestamp>,
     ) -> Result<Request, Error> {
         staff(principal, &REQUESTS_MANAGE)?;
         let mut problems = Vec::new();
@@ -379,6 +382,7 @@ impl PrivacyService {
         invalid(problems)?;
         let transaction = tenant.db().begin_write().await?;
         let before = open_request(&transaction, id).await?;
+        autoxide_kernel::unstable::version::require(before.updated_at, expected)?;
         let rules = self.rules.at(before.received_at);
         let max = rule_of(rules, &before.kind)?.max_extension_days;
         if !(1..=max).contains(&i64::from(days)) {
@@ -491,6 +495,20 @@ impl PrivacyService {
         let subject = events::request_subject(after.id);
         let actor = Actor::from(principal);
         self.outbox.record(transaction, tenant, actor, subject.clone(), &event).await?;
+        if let Some(assignee_id) =
+            after.assignee_id.filter(|_| after.assignee_id != before.assignee_id)
+        {
+            let event = events::RequestAssigned(events::Assignment {
+                request_id: after.id,
+                kind: after.kind.clone(),
+                assignee_id,
+                previous_assignee_id: before.assignee_id,
+                respond_by: after.respond_by,
+                responded_at: after.responded_at,
+                due_at: after.due_at,
+            });
+            self.outbox.record(transaction, tenant, actor, subject, &event).await?;
+        }
         // Chủ thể phải được báo khi yêu cầu bị gia hạn (kèm lý do) hay đóng (làm xong / từ chối kèm lý do): Luật
         // 91/2025/QH15 Điều 13 khoản 3, Điều 14 khoản 5; Nghị định 356/2025/NĐ-CP Điều 5. Module gửi tin nghe event này.
         let outcome = if before.extension_days == 0 && after.extension_days > 0 {
@@ -650,23 +668,57 @@ pub(crate) async fn export(
         .order_asc(Request::ID)
         .all()
         .await?;
-    let requests: Vec<Value> = requests
-        .iter()
-        .map(|request| {
-            json!({
-                "id": request.id,
-                "kind": request.kind,
-                "status": request.status,
-                "details": request.details,
-                "received_at": request.received_at,
-                "due_at": request.due_at,
-                "resolution": request.resolution,
-                "closed_at": request.closed_at,
-                "evidence": request.evidence.as_deref().and_then(|text| serde_json::from_str::<Value>(text).ok()),
-            })
-        })
-        .collect();
-    Ok(requests)
+    Ok(requests.iter().map(exported).collect())
+}
+
+/// Bằng chứng đã xoá của yêu cầu, cho chính chủ thể đọc: bỏ ID nhân sự (`by`) đã xác nhận hay đã xoá.
+pub(crate) fn own_evidence(request: &Request) -> Option<Value> {
+    let text = request.evidence.as_deref()?;
+    // Chuỗi JSON do module tự ghi; hỏng (không xảy ra) thì coi như không có.
+    let mut evidence: Value = serde_json::from_str(text).ok()?;
+    for part in evidence.as_object_mut()?.values_mut().filter_map(Value::as_object_mut) {
+        part.remove("by");
+    }
+    Some(evidence)
+}
+
+/// Một yêu cầu trong bản xuất. Phần nói về người khác không đưa ra, nêu tên ở `left_out`: địa chỉ nhận tin khi người khác
+/// gửi thay hay khi chưa ai xác nhận nó là của người để lại (có thể là địa chỉ của người lạ gõ nhầm); lý do nhân sự xác
+/// nhận thay địa chỉ (có thể tả giấy tờ của người giám hộ — `RequestResponse::for_subject` cũng bỏ).
+fn exported(request: &Request) -> Value {
+    let own_contact = request.guardian_relation.is_none() && request.contact_confirm_by.is_none();
+    let contact_email = request.contact_email.as_deref().filter(|_| own_contact);
+    let mut left_out = Vec::new();
+    if request.contact_email.is_some() && contact_email.is_none() {
+        left_out.push("contact_email");
+    }
+    if request.contact_confirm_reason.is_some() {
+        left_out.push("contact_confirm_reason");
+    }
+    json!({
+        "id": request.id,
+        "kind": request.kind,
+        "status": request.status,
+        "details": request.details,
+        "purpose_id": request.purpose_id,
+        "channel": request.channel,
+        "guardian_relation": request.guardian_relation,
+        "guardian_name": request.guardian_name,
+        "contact_email": contact_email,
+        "received_at": request.received_at,
+        "respond_by": request.respond_by,
+        "responded_at": request.responded_at,
+        "due_at": request.due_at,
+        "extension_days": request.extension_days,
+        "extension_reason": request.extension_reason,
+        "resolution": request.resolution,
+        "refusal_basis": request.refusal_basis,
+        "closed_at": request.closed_at,
+        "evidence": own_evidence(request),
+        "lifted_at": request.lifted_at,
+        "lift_reason": request.lift_reason,
+        "left_out": left_out,
+    })
 }
 
 /// Tài khoản dịch vụ (bên gọi mang `ActorKind::Service`) không dùng được việc tự phục vụ: gửi yêu cầu về dữ liệu, đồng ý /

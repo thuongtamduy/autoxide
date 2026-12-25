@@ -67,6 +67,9 @@ pub(crate) struct UpdatePurposeInput {
     description: Option<String>,
     /// `false`: take no new consent, and existing consents stop counting until it is `true` again.
     active: Option<bool>,
+    /// The `etag` of the purpose you read. When given, the change is made only if nobody changed the purpose since
+    /// (otherwise `precondition_failed`). Omit to make it without checking.
+    version: Option<String>,
 }
 
 /// A new version of the notice of a purpose.
@@ -90,6 +93,9 @@ pub(crate) struct PublishNoticeInput {
     legal_basis: Option<String>,
     /// Required for a basis other than `consent`; omitted: kept when the basis stays.
     basis_detail: Option<String>,
+    /// The `etag` of the purpose you read. When given, the change is made only if nobody changed the purpose since
+    /// (otherwise `precondition_failed`). Omit to make it without checking.
+    version: Option<String>,
 }
 
 /// One version of the notice of a purpose.
@@ -229,8 +235,10 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                         description: input.description,
                         active: input.active,
                     };
-                    let purpose =
-                        service.update_purpose(&tenant, &principal, input.id, changes).await?;
+                    let expected = autoxide_kernel::unstable::version::expected(input.version.as_deref())?;
+                    let purpose = service
+                        .update_purpose(&tenant, &principal, input.id, changes, expected)
+                        .await?;
                     Ok::<_, Error>(PurposeResponse::from(purpose))
                 }
             },
@@ -252,8 +260,10 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                         legal_basis: input.legal_basis,
                         basis_detail: input.basis_detail,
                     };
-                    let purpose =
-                        service.publish_notice(&tenant, &principal, input.id, notice).await?;
+                    let expected = autoxide_kernel::unstable::version::expected(input.version.as_deref())?;
+                    let purpose = service
+                        .publish_notice(&tenant, &principal, input.id, notice, expected)
+                        .await?;
                     Ok::<_, Error>(PurposeResponse::from(purpose))
                 }
             },
@@ -296,7 +306,7 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                     let page = service
                         .consent_history(&tenant, &principal, principal.user_id(), &input.page()?)
                         .await?;
-                    Ok::<Page<ConsentRecordResponse>, Error>(page.map(ConsentRecordResponse::from))
+                    Ok::<Page<ConsentRecordResponse>, Error>(page.map(ConsentRecordResponse::for_subject))
                 }
             },
         )
@@ -326,7 +336,7 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                     let page = super::paging(input.limit, input.cursor, input.order, input.count)?;
                     let page =
                         service.consent_history(&tenant, &principal, input.user_id, &page).await?;
-                    Ok::<Page<ConsentRecordResponse>, Error>(page.map(ConsentRecordResponse::from))
+                    Ok::<Page<ConsentRecordResponse>, Error>(page.map(|record| ConsentRecordResponse::for_reader(&principal, record)))
                 }
             },
         )

@@ -536,6 +536,7 @@ impl PrivacyService {
                 party: "subject".to_owned(),
                 guardian_relation: None,
                 guardian_name: None,
+                proof_until: None,
             };
             transaction.insert(record.clone()).exec().await?;
             let key = purposes

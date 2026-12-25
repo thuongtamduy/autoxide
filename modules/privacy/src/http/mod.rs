@@ -13,6 +13,7 @@ mod subjects;
 
 use std::sync::Arc;
 
+use autoxide_kernel::access::Principal;
 use autoxide_kernel::http::{Routes, Schema};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantDirectory;
@@ -22,12 +23,13 @@ use uuid::Uuid;
 
 use crate::consent::CurrentConsent;
 use crate::entity::{Breach, Consent, Notice, Purpose, Request};
+use crate::permissions::{CONSENTS_READ, REQUESTS_READ};
 use crate::purposes::notice_kinds;
 use crate::service::{PrivacyService, split_kinds};
 
 pub(crate) use breaches::BreachRequest;
 pub(crate) use consent::ConsentRequest;
-pub(crate) use controller::{ControllerRequest, ControllerResponse};
+pub(crate) use controller::ControllerResponse;
 pub(crate) use dossiers::{
     DossierExport, DossierRequest, DossierResponse, responses as dossier_responses,
 };
@@ -180,6 +182,10 @@ pub(crate) struct PurposeResponse {
     pub consent_from_version: i32,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+    /// Changes with every edit of the purpose or its notice (not the notice version): the `ETag` of the REST responses.
+    /// Send it back as `version` of the MCP tools `update_purpose` and `publish_purpose_notice`.
+    #[schema(example = "1796112000000000")]
+    pub etag: String,
 }
 
 impl From<(Purpose, Notice)> for PurposeResponse {
@@ -195,6 +201,7 @@ impl From<(Purpose, Notice)> for PurposeResponse {
             consent_from_version: purpose.consent_from_version,
             created_at: purpose.created_at,
             updated_at: purpose.updated_at,
+            etag: autoxide_kernel::unstable::version::text(purpose.updated_at),
         }
     }
 }
@@ -253,7 +260,9 @@ impl From<CurrentConsent> for ConsentStateResponse {
     }
 }
 
-/// One entry of the consent history. Entries are never changed or removed.
+/// One entry of the consent history. Entries are never removed, nor changed while the person's data is kept: once it is
+/// erased, `guardian_name` and `evidence` are cleared after the period of `consents` in `GET /api/v1/privacy/rules` (for a
+/// withdrawal, at once).
 #[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct ConsentRecordResponse {
     pub id: Uuid,
@@ -271,11 +280,33 @@ pub(crate) struct ConsentRecordResponse {
     pub guardian_relation: Option<String>,
     /// For `party: guardian`: who consented on behalf of the child.
     pub guardian_name: Option<String>,
-    /// Who recorded it: the person, or a staff member on their behalf.
+    /// Who recorded it: the person, or a staff member on their behalf (`null` in what the person themselves reads).
     pub recorded_by: Option<Uuid>,
-    /// Proof attached by staff (a document number, a call recording id).
+    /// Proof attached by staff (a document number, a call recording id). `null` for `party: guardian` in what the
+    /// person themselves reads (their own history, their data export): it is about how someone else was identified.
     pub evidence: Option<String>,
     pub recorded_at: Timestamp,
+}
+
+impl ConsentRecordResponse {
+    /// Bản cho chính chủ thể (`/me/consents/history`, bản xuất gửi cho họ): xem [`crate::consent::own_evidence`]; nhân sự
+    /// nào ghi thay thì không nêu.
+    pub(crate) fn for_subject(mut record: Consent) -> Self {
+        record.evidence = crate::consent::own_evidence(&record).map(str::to_owned);
+        record.recorded_by = record.recorded_by.filter(|by| *by == record.user_id);
+        record.into()
+    }
+}
+
+impl ConsentRecordResponse {
+    /// Bản cho người gọi `principal` của đường nhân sự.
+    pub(crate) fn for_reader(principal: &Principal, record: Consent) -> Self {
+        let subject = record.user_id;
+        if crate::service::reads_as_subject(principal, subject, &CONSENTS_READ) {
+            return Self::for_subject(record);
+        }
+        record.into()
+    }
 }
 
 impl From<Consent> for ConsentRecordResponse {
@@ -325,6 +356,8 @@ pub(crate) struct RequestResponse {
     pub extension_days: i32,
     pub extension_reason: Option<String>,
     pub responded_at: Option<Timestamp>,
+    /// The staff member handling it. Like every other staff id here, always `null` on your own requests
+    /// (`/api/v1/privacy/me/requests`).
     pub assignee_id: Option<Uuid>,
     pub resolution: Option<String>,
     pub closed_at: Option<Timestamp>,
@@ -370,17 +403,36 @@ pub(crate) struct RequestResponse {
     pub contact_confirmed_by: Option<Uuid>,
     /// Why staff confirmed it for its owner. Always `null` on your own requests (`/api/v1/privacy/me/requests`).
     pub contact_confirm_reason: Option<String>,
+    /// Version of the request (it changes with every edit): the `ETag` of the REST responses for staff. Send it back as
+    /// `version` of the MCP tools that change the request.
+    #[schema(example = "1796112000000000")]
+    pub version: String,
 }
 
 impl RequestResponse {
-    /// Bản cho chính chủ thể (`/me/requests`, tool `*_my_request*`): bỏ nhân sự nào xác nhận thay địa chỉ và lý do —
-    /// lý do có thể nói về người giám hộ (giấy tờ, hoàn cảnh), và chủ thể không cần ID nhân sự.
+    /// Bản cho chính chủ thể (`/me/requests`, tool `*_my_request*`): bỏ lý do nhân sự xác nhận thay địa chỉ (có thể nói về
+    /// người giám hộ: giấy tờ, hoàn cảnh) và mọi ID nhân sự — chủ thể không cần.
     pub(crate) fn for_subject(request: Request) -> Self {
+        let evidence = crate::requests::own_evidence(&request);
         RequestResponse {
+            assignee_id: None,
+            evidence,
+            lifted_by: None,
             contact_confirmed_by: None,
             contact_confirm_reason: None,
             ..request.into()
         }
+    }
+}
+
+impl RequestResponse {
+    /// Bản cho người gọi `principal` của đường nhân sự.
+    pub(crate) fn for_reader(principal: &Principal, request: Request) -> Self {
+        let subject = request.user_id;
+        if crate::service::reads_as_subject(principal, subject, &REQUESTS_READ) {
+            return Self::for_subject(request);
+        }
+        request.into()
     }
 }
 
@@ -409,6 +461,7 @@ impl From<Request> for RequestResponse {
             evidence: request.evidence.as_deref().and_then(|text| serde_json::from_str(text).ok()),
             rule_version: request.rule_version,
             updated_at: request.updated_at,
+            version: autoxide_kernel::unstable::version::text(request.updated_at),
             lifted_at: request.lifted_at,
             lifted_by: request.lifted_by,
             lift_reason: request.lift_reason,

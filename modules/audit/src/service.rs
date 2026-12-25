@@ -47,8 +47,8 @@ pub(crate) struct AuditService {
     translations: autoxide_kernel::i18n::Translations,
     /// Khoá chuỗi và nơi lưu checkpoint, để kiểm chuỗi qua API (`None` ở test dựng service tay).
     pub(crate) chain: Option<ChainAccess>,
-    /// Nơi ghi event của module (lần xuất audit log); `None` ở test dựng service tay.
-    outbox: Option<autoxide_kernel::event::Outbox>,
+    /// Nơi ghi event của module (lần xuất audit log, chuỗi hỏng); `None` ở test dựng service tay.
+    pub(crate) outbox: Option<autoxide_kernel::event::Outbox>,
     /// Hàng đợi job của module (kiểm chuỗi chạy thành job); `None` ở test dựng service tay.
     pub(crate) jobs: Option<autoxide_kernel::job::JobQueue>,
 }
@@ -440,7 +440,7 @@ impl AuditService {
     /// Dòng audit cho người xem `principal`: event khai payload mang dữ liệu cá nhân (`EventInfo::personal`) mà người
     /// xem không có quyền đọc không che của module đó TẠI NÚT của dòng → bỏ `before` / `after` và phần còn lại của
     /// payload trong `details` (giá trị chứa email…; tên event, người làm, bản ghi và `access` — đường người làm vào
-    /// khách — vẫn còn). Có quyền mà phiên cần xác nhận lại: lỗi `step_up_required`.
+    /// khách — vẫn còn). Event không có trong danh mục thì luôn bỏ như vậy. Có quyền mà phiên cần xác nhận lại: lỗi `step_up_required`.
     /// `answers` nhớ câu trả lời theo (permission, nút) trong một trang.
     async fn shown(
         &self,
@@ -455,12 +455,12 @@ impl AuditService {
             row.client_ip = None;
             row.client_port = None;
         }
-        let personal = self
-            .events
-            .iter()
-            .find(|event| event.name() == row.action)
-            .and_then(|event| event.personal_permission());
-        let Some(permission) = personal else { return Ok(row) };
+        // Event không có trong danh mục (module của nó đang tắt, hay bản sau đã bỏ event): không còn biết payload có dữ
+        // liệu cá nhân không, nên che như không được xem.
+        let Some(event) = self.events.iter().find(|event| event.name() == row.action) else {
+            return Ok(without_payload(row));
+        };
+        let Some(permission) = event.personal_permission() else { return Ok(row) };
         let org = row.org_id;
         let sees = match answers.get(&(permission.name(), org)) {
             Some(answer) => *answer,
@@ -471,12 +471,7 @@ impl AuditService {
                 answer
             }
         };
-        if !sees {
-            row.before = None;
-            row.after = None;
-            row.details = access_only(row.details.as_deref());
-        }
-        Ok(row)
+        Ok(if sees { row } else { without_payload(row) })
     }
 
     // Giá trị lọc lạ báo lỗi (gom một lần), không trả danh sách rỗng như thể không có gì.
@@ -558,8 +553,14 @@ impl AuditService {
     }
 }
 
-/// Phần `details` còn cho người không được đọc dữ liệu cá nhân của dòng: chỉ `access` (bộ ghi thêm: đường vào khách và
-/// ID của lượt uỷ quyền / hỗ trợ / tự động hoá / grant OAuth — không phải dữ liệu cá nhân); phần còn lại bị bỏ.
+/// Dòng `row` bỏ payload của event: còn tên event, người làm, bản ghi và `access`.
+fn without_payload(mut row: AuditEntry) -> AuditEntry {
+    row.before = None;
+    row.after = None;
+    row.details = access_only(row.details.as_deref());
+    row
+}
+
 /// Thay mọi chỗ trống `{tên}` (chữ, số, `_`) còn lại trong câu bằng "—".
 fn blank_placeholders(sentence: &str) -> String {
     let mut out = String::with_capacity(sentence.len());
@@ -584,18 +585,27 @@ fn blank_placeholders(sentence: &str) -> String {
     out
 }
 
+/// Phần `details` còn cho người không được đọc dữ liệu cá nhân của dòng: chỉ `access` (bộ ghi thêm: đường vào khách, ID của
+/// lượt uỷ quyền / hỗ trợ / tự động hoá / grant OAuth, và dấu "qua MCP" — không phải dữ liệu cá nhân); phần còn lại bị bỏ.
 pub(crate) fn access_only(details: Option<&str>) -> Option<String> {
     let access = serde_json::from_str::<serde_json::Value>(details?).ok()?.get("access")?.clone();
     // Chỉ đúng dạng bộ ghi thêm (`{"kind": <đường vào khách>, "id": …}`): trường `access` của chính payload
     // một module (có thể mang dữ liệu cá nhân) không lọt qua.
     let fields = access.as_object()?;
     let kind = fields.get("kind")?.as_str()?;
-    let known = ["delegation", "support", "automation", "oauth_grant"].contains(&kind)
-        && fields
-            .get("id")
-            .and_then(serde_json::Value::as_str)
-            .is_some_and(|id| id.parse::<Uuid>().is_ok())
-        && fields.len() == 2;
+    let via = fields.get("via").and_then(serde_json::Value::as_str);
+    let id = fields.get("id").and_then(serde_json::Value::as_str);
+    // Vào thẳng khách thì không có `id`: chỉ ghi khi lời gọi tới qua MCP.
+    let path = match id {
+        Some(id) => {
+            ["delegation", "support", "automation", "oauth_grant"].contains(&kind)
+                && id.parse::<Uuid>().is_ok()
+        }
+        None => kind == "direct" && via.is_some(),
+    };
+    let known = path
+        && via.is_none_or(|via| via == crate::payload::VIA_MCP)
+        && fields.len() == 1 + usize::from(id.is_some()) + usize::from(via.is_some());
     known.then(|| serde_json::json!({ "access": access }).to_string())
 }
 
@@ -661,6 +671,21 @@ mod masking_tests {
             kept,
             serde_json::json!({"access": {"kind": "support", "id": "0190a5f4-3b7c-7d1e-8a2b-3c4d5e6f7a8b"}})
         );
+        // Dấu "qua MCP": có hay không có đường vào riêng; giá trị khác hay trường thừa thì bỏ.
+        for (kept, access) in [
+            (true, r#"{"kind":"direct","via":"mcp"}"#),
+            (
+                true,
+                r#"{"id":"0190a5f4-3b7c-7d1e-8a2b-3c4d5e6f7a8b","kind":"oauth_grant","via":"mcp"}"#,
+            ),
+            (false, r#"{"kind":"direct"}"#),
+            (false, r#"{"kind":"direct","via":"bob@example.com"}"#),
+            (false, r#"{"kind":"direct","via":"mcp","email":"bob@example.com"}"#),
+            (false, r#"{"kind":"direct","via":"mcp","id":"bob@example.com"}"#),
+        ] {
+            let details = format!(r#"{{"access":{access}}}"#);
+            assert_eq!(access_only(Some(&details)).is_some(), kept, "{access}");
+        }
         let spoofed = r#"{"access":{"kind":"support","id":"bob@example.com"}}"#;
         assert_eq!(access_only(Some(spoofed)), None);
         assert_eq!(access_only(Some(r#"{"referrer":"bob@example.com"}"#)), None);

@@ -75,7 +75,9 @@ async fn build(
     test: &TestDatabase,
     extra: impl FnOnce(TestAppBuilder) -> TestAppBuilder,
 ) -> TestApp {
-    let builder = TestApp::builder(test).user("admin", 1, &ALL).module(crate::module());
+    // `publish_users`: module hỏi được quyền đầy đủ của người đứng sau API key (dời nút), như với module tài khoản thật.
+    let builder =
+        TestApp::builder(test).user("admin", 1, &ALL).publish_users().module(crate::module());
     extra(builder).build().await.unwrap()
 }
 
@@ -646,6 +648,7 @@ async fn tim_toan_van_khong_lan_khach_va_xep_theo_muc_khop() {
 mod address;
 mod ancestors;
 mod archive_tree;
+mod find_export;
 mod groups;
 mod labels;
 mod moves;
@@ -659,6 +662,7 @@ mod settings;
 mod statements;
 mod subtree;
 mod upgrade;
+mod versions;
 
 #[tokio::test]
 async fn so_doi_tuong_tra_ten_nut_theo_lo() {

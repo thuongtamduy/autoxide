@@ -1,16 +1,21 @@
 //! Thông báo của nền tảng tới quản trị viên mọi khách: nhân sự nền tảng gửi một lần;
 //! job duyệt danh sách khách theo lô 50, mỗi khách gửi tới mọi quản trị viên (in-app + email). Khoá
 //! chống trùng theo ID thông báo: job chạy lại không gửi trùng ai.
+//!
+//! Khách lỗi tạm (database của khách không trả lời, đang bảo trì hay chuyển database) không chặn khách khác và không bị bỏ:
+//! mỗi khách như vậy thành một job riêng ([`TenantNoticeJob`]) ghi cùng transaction với lượt kế, thử lại theo job queue tới
+//! [`TENANT_ATTEMPTS`] lần rồi vào dead-letter cho người vận hành thấy. Khách không gửi được hẳn (đã xoá, tạm khoá) thì bỏ
+//! qua; khách đang dựng cũng vậy, vì chưa có ai ở đó khi thông báo được gửi.
 
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::pagination::{PageQuery, PageRequest};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
-use autoxide_kernel::unstable::tenancy::TenantFilter;
+use autoxide_kernel::unstable::tenancy::{TenantFilter, ensure_serving};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
@@ -23,6 +28,13 @@ use crate::service::NotificationsService;
 
 /// Số khách mỗi lượt job.
 const BATCH: u32 = 50;
+
+/// Số lần thử của job riêng một khách lỗi tạm: vài ngày (backoff của job queue tới một giờ mỗi lần, như thư của `mail`), vì
+/// database hỏng hay chuyển khách có thể lâu hơn nhiều một lỗi mạng.
+const TENANT_ATTEMPTS: i32 = 120;
+
+/// Trạng thái khách nhận được thông báo, ngay hay sau khi phục vụ lại.
+const REACHABLE: [&str; 3] = ["active", "maintenance", "moving"];
 
 /// Một thông báo của nền tảng cần gửi.
 #[derive(Debug, Clone)]
@@ -48,6 +60,25 @@ pub(crate) struct PlatformNoticeJob {
 
 impl Job for PlatformNoticeJob {
     const KIND: &'static str = "notifications.platform_notice";
+}
+
+/// Job gửi thông báo của nền tảng tới MỘT khách mà lượt chung không gửi được vì lỗi tạm.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct TenantNoticeJob {
+    pub tenant_id: Uuid,
+    pub notice: PlatformNoticeJob,
+}
+
+impl Job for TenantNoticeJob {
+    const KIND: &'static str = "notifications.platform_notice_tenant";
+}
+
+/// Lỗi mà thử lại cũng vậy: khách đã xoá hay tạm khoá, nội dung bị từ chối.
+fn refused_for_good(error: &Error) -> bool {
+    matches!(
+        error.kind(),
+        ErrorKind::NotFound | ErrorKind::Forbidden | ErrorKind::Validation | ErrorKind::BadRequest
+    )
 }
 
 impl NotificationsService {
@@ -137,7 +168,7 @@ impl NotificationsService {
         self.notify(tenant, notification).await.map(|_| ())
     }
 
-    /// Một lượt của job: một trang khách đang hoạt động; còn trang sau thì xếp lượt kế.
+    /// Một lượt của job: một trang khách (bỏ khách không ở [`REACHABLE`]); còn trang sau thì xếp lượt kế.
     pub(crate) async fn fan_out(&self, job: &PlatformNoticeJob) -> Result<(), Error> {
         let Some(tenants) = &self.tenants else {
             // Bản cài không có sổ khách (test tối giản): chỉ khách mặc định.
@@ -149,32 +180,41 @@ impl NotificationsService {
             job.cursor.clone(),
             Some("asc".to_owned()),
         ))?;
-        let filter = TenantFilter::new().status("active");
-        let page = tenants.list(&filter, &request).await?;
-        for tenant in &page.data {
-            let context = match self
-                .directory
-                .open_other_tenant(
-                    TenantId::from_uuid(tenant.id),
-                    &crate::cross_tenant::PLATFORM_NOTICE,
-                )
-                .await
-            {
-                Ok(context) => context,
-                Err(error) => {
-                    tracing::warn!(tenant_id = %tenant.id, error = %error, "platform notice skipped a tenant");
-                    continue;
-                }
-            };
-            // Một khách lỗi (database tạm không trả lời) không chặn các khách khác.
-            if let Err(error) = self.notice_to(&context, job).await {
-                tracing::warn!(tenant_id = %tenant.id, error = %error, "platform notice failed for a tenant");
+        // Không lọc `active` trong câu: khách đang bảo trì hay chuyển database phải có job riêng, không thì mất tin.
+        let page = tenants.list(&TenantFilter::new(), &request).await?;
+        let mut later = Vec::new();
+        for tenant in page.data.iter().filter(|row| REACHABLE.contains(&row.status.as_str())) {
+            // Một khách lỗi (database tạm không trả lời) không chặn các khách khác: gửi lại riêng cho khách đó.
+            if let Err(error) = self.notice_to_tenant(tenant.id, job).await {
+                tracing::warn!(tenant_id = %tenant.id, error = %error, "platform notice failed for a tenant; it is tried again on its own");
+                later.push(tenant.id);
             }
         }
+        if later.is_empty() && page.pagination.next_cursor.is_none() {
+            return Ok(());
+        }
+        let platform = self.directory.platform_tenant(&crate::cross_tenant::PLATFORM_NOTICE)?;
+        // Job của các khách lỗi và lượt kế cùng một transaction: ghi hỏng thì cả lượt chạy lại, không khách nào bị quên
+        // (khách đã nhận thì khoá chống trùng chặn). Lượt chạy lại không xếp thêm: khoá theo thông báo và khách.
+        let transaction = platform.db().begin_write().await?;
+        for tenant_id in later {
+            let retry = TenantNoticeJob {
+                tenant_id,
+                notice: PlatformNoticeJob { cursor: None, ..job.clone() },
+            };
+            self.jobs
+                .enqueue(
+                    &transaction,
+                    &platform,
+                    &retry,
+                    EnqueueOptions::default()
+                        .unique_key(format!("platform_notice:{}:tenant:{tenant_id}", job.notice_id))
+                        .max_attempts(TENANT_ATTEMPTS),
+                )
+                .await?;
+        }
         if let Some(next) = page.pagination.next_cursor {
-            let platform = self.directory.platform_tenant(&crate::cross_tenant::PLATFORM_NOTICE)?;
             let following = PlatformNoticeJob { cursor: Some(next.clone()), ..job.clone() };
-            let transaction = platform.db().begin_write().await?;
             self.jobs
                 .enqueue(
                     &transaction,
@@ -184,9 +224,42 @@ impl NotificationsService {
                         .unique_key(format!("platform_notice:{}:{next}", job.notice_id)),
                 )
                 .await?;
-            transaction.commit().await?;
         }
-        Ok(())
+        transaction.commit().await
+    }
+
+    /// Gửi thông báo tới quản trị viên của khách `id`. Khách không gửi được hẳn (đã xoá, tạm khoá) thì bỏ qua; `Err`: lỗi
+    /// tạm, gọi lại được (mỗi quản trị viên một khoá chống trùng).
+    async fn notice_to_tenant(&self, id: Uuid, job: &PlatformNoticeJob) -> Result<(), Error> {
+        let reason = &crate::cross_tenant::PLATFORM_NOTICE;
+        let sent = match self.directory.open_other_tenant(TenantId::from_uuid(id), reason).await {
+            // Khách đang bảo trì / chuyển database: chưa ghi gì vào đó, lỗi tạm `tenant_maintenance`.
+            Ok(tenant) => match ensure_serving(&tenant) {
+                Ok(()) => self.notice_to(&tenant, job).await,
+                Err(error) => Err(error),
+            },
+            Err(error) => Err(error),
+        };
+        match sent {
+            Err(error) if refused_for_good(&error) => {
+                tracing::warn!(tenant_id = %id, code = error.code(), "platform notice skipped a tenant");
+                Ok(())
+            }
+            other => other,
+        }
+    }
+}
+
+/// Bộ chạy job `notifications.platform_notice_tenant`.
+pub(crate) struct TenantNoticeRunner(pub Arc<NotificationsService>);
+
+#[autoxide_kernel::async_trait]
+impl JobHandler for TenantNoticeRunner {
+    async fn run(&self, job: &JobContext) -> Result<(), Error> {
+        let Ok(retry) = serde_json::from_value::<TenantNoticeJob>(job.payload.clone()) else {
+            return Ok(());
+        };
+        self.0.notice_to_tenant(retry.tenant_id, &retry.notice).await
     }
 }
 

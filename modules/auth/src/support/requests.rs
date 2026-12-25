@@ -381,6 +381,7 @@ impl SupportService {
         &self,
         tenant: &TenantContext,
         decision: &ApprovalDecided,
+        via_mcp: bool,
     ) -> Result<(), Error> {
         let Some(id) = decision.reference.as_deref().and_then(|raw| raw.parse::<Uuid>().ok())
         else {
@@ -481,7 +482,8 @@ impl SupportService {
             .filter(SupportRequestRow::ID.eq(id))
             .exec()
             .await?;
-        let actor = decision.decided_by.map_or_else(Actor::system, Actor::user);
+        let mut actor = decision.decided_by.map_or_else(Actor::system, Actor::user);
+        actor.via_mcp = via_mcp;
         let event = events::SupportAccessGranted(Change::created(describe(&grant)));
         self.outbox.record(&transaction, &platform, actor, subject(grant.id), &event).await?;
         transaction.commit().await?;
@@ -713,7 +715,7 @@ impl EventHandler for SupportDecisions {
         if decision.kind.as_deref() != Some(APPROVAL_KIND) {
             return Ok(());
         }
-        self.0.decided(&event.tenant, &decision).await
+        self.0.decided(&event.tenant, &decision, event.actor.via_mcp).await
     }
 }
 

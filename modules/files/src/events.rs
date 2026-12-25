@@ -27,6 +27,12 @@ pub(crate) const FILE_INFECTED: EventInfo = EventInfo::of::<FileInfected>(
 )
 .about_tenant();
 
+pub(crate) const SCAN_FAILED: EventInfo = EventInfo::of::<ScanFailed>(
+    "The virus scan of a file failed for good (every attempt failed, the scanner refused the file, or the scan did not \
+     finish in time); nobody can download the file until someone with `files.manage` scans it again or deletes it.",
+)
+.about_tenant();
+
 pub(crate) const FILE_ATTACHED: EventInfo = EventInfo::of::<FileAttached>(
     "A file was attached to a record of another module (`record`, `<module>.<kind>:<id>`).",
 )
@@ -332,6 +338,17 @@ impl Event for FileInfected {
     const NAME: &'static str = "files.file_infected";
 }
 
+/// Payload of `files.scan_failed`: only the id. Read the file for its name and the reason (`scan_threat`).
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct ScanFailed {
+    /// Id of the file that could not be scanned.
+    pub file_id: Uuid,
+}
+
+impl Event for ScanFailed {
+    const NAME: &'static str = "files.scan_failed";
+}
+
 pub(crate) fn all() -> Vec<EventInfo> {
     vec![
         FILE_UPLOADED,
@@ -340,6 +357,7 @@ pub(crate) fn all() -> Vec<EventInfo> {
         FILE_RESTORED,
         FILE_PURGED,
         FILE_INFECTED,
+        SCAN_FAILED,
         FILE_ATTACHED,
         FILE_DETACHED,
         SHARE_LINK_CREATED,

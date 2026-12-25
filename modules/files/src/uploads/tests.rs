@@ -152,9 +152,15 @@ async fn nhieu_phan_qua_may_chu() {
         assert_eq!(late.code(), "files.upload_completing");
         let cancel = files.cancel_upload(&tenant, &ada, id).await.unwrap_err();
         assert_eq!(cancel.code(), "files.upload_completing");
-        assert!(matches!(files.finish(&tenant, id).await.unwrap(), complete::Finished::Done));
+        assert!(matches!(
+            files.finish(&tenant, id, false).await.unwrap(),
+            complete::Finished::Done
+        ));
         // Job chạy lại (máy chủ chết sau khi commit): không làm gì thêm.
-        assert!(matches!(files.finish(&tenant, id).await.unwrap(), complete::Finished::Done));
+        assert!(matches!(
+            files.finish(&tenant, id, false).await.unwrap(),
+            complete::Finished::Done
+        ));
         let done = files.upload_state(&tenant, &ada, id).await.unwrap();
         assert_eq!(done.upload.status, "completed");
         let file = done.file.unwrap();
@@ -356,7 +362,7 @@ async fn s3_mot_phan_va_nhieu_phan() {
             files.complete_upload(&tenant, &ada, id).await.unwrap().upload.status,
             "completing"
         );
-        files.finish(&tenant, id).await.unwrap();
+        files.finish(&tenant, id, false).await.unwrap();
         assert_eq!(storage.open_multipart_uploads(), 0);
         assert_eq!(storage.bytes(&format!("files/{id}")).unwrap(), &big[..]);
         let done = files.upload_state(&tenant, &ada, id).await.unwrap();

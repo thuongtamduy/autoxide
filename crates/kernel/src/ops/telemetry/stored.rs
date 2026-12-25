@@ -86,7 +86,8 @@ fn register_trace_tables<T: Into<String>>(tables: impl IntoIterator<Item = T>) {
 pub(crate) async fn register_live_trace_tables(
     database: &crate::database::Database,
 ) -> Result<(), String> {
-    let connection = database.read();
+    // Database chính, không pool đọc: bản sao đọc trễ chưa có cột vừa thêm, mà sổ chỉ đọc một lần.
+    let connection = database.fresh_connection();
     let backend = connection.get_database_backend();
     let sql = match backend {
         DbBackend::Sqlite => {

@@ -12,7 +12,7 @@ use crate::error::Error;
 use crate::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use crate::time::{Duration, Timestamp};
 
-use super::rows::{ChunkRow, ErrorRow, ImportRunRow};
+use super::rows::ImportRunRow;
 
 /// The cleanup job.
 pub(crate) const CLEAN_IMPORTS: &str = "kernel.clean_imports";
@@ -85,21 +85,7 @@ impl JobHandler for CleanImports {
                 break;
             }
             let transaction = tenant.db().begin_write().await?;
-            transaction
-                .delete::<ErrorRow>()
-                .filter(ErrorRow::IMPORT_ID.is_in(ids.clone()))
-                .exec()
-                .await?;
-            transaction
-                .delete::<ChunkRow>()
-                .filter(ChunkRow::IMPORT_ID.is_in(ids.clone()))
-                .exec()
-                .await?;
-            deleted += transaction
-                .delete::<ImportRunRow>()
-                .filter(ImportRunRow::ID.is_in(ids))
-                .exec()
-                .await?;
+            deleted += super::personal::delete_runs(&transaction, ids).await?;
             transaction.commit().await?;
             if !full {
                 break;

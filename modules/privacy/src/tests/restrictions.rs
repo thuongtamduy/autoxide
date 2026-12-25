@@ -175,7 +175,7 @@ async fn yeu_cau_xoa_dong_kem_bang_chung() {
         let ada = Uuid::from_u128(ADA);
         let exported = crate::requests::export(&tenant, &[ada]).await.unwrap();
         let confirmed = &exported[0]["evidence"]["confirmed"];
-        assert_eq!(confirmed["by"], Uuid::from_u128(DPO).to_string());
+        assert_eq!(confirmed.get("by"), None, "bản cho chủ thể không nêu nhân sự");
         assert!(confirmed["checked_at"].is_string());
         // Module `leftover` còn hai mục; phần của `privacy` không tính (sổ đồng ý là bằng chứng phải giữ).
         assert_eq!(confirmed["remaining"], json!({"leftover": 2}));
@@ -198,6 +198,7 @@ async fn yeu_cau_xoa_dong_kem_bang_chung() {
             Outbox::standalone("privacy", crate::events::all()),
             crate::rules::Rules::vietnam().unwrap(),
             crate::service::KernelParts {
+                resources: Default::default(),
                 export: app.modules().personal_data(),
                 processors: Default::default(),
                 retention: Default::default(),

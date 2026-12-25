@@ -6,12 +6,14 @@ mod breaches;
 mod children;
 mod consent;
 mod consent_batch;
+mod consent_proof;
 mod contact_confirm;
 mod contact_races;
 mod contact_staff_confirm;
 mod controller;
 mod dossier_updates;
 mod dossiers;
+mod export;
 mod figures;
 mod key_rotation;
 mod legal_basis;
@@ -30,6 +32,7 @@ mod restrictions;
 mod subject_data;
 mod subject_requests;
 mod subjects;
+mod versions;
 
 use autoxide_kernel::access::{Grant, Principal, Scope};
 use autoxide_kernel::database::Database;
@@ -85,6 +88,8 @@ pub(crate) async fn app(test: &TestDatabase) -> TestApp {
         )
         // Chỉ xử lý yêu cầu, không có quyền xuất.
         .user("clerk", 0xc1e, &["privacy.requests.manage"])
+        // Ghi hồ sơ pháp nhân được mà không đọc được.
+        .user("writer", 0x3a1, &["privacy.dossiers.manage"])
         .module(crate::module())
         .build()
         .await

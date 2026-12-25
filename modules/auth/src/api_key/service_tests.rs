@@ -549,6 +549,7 @@ async fn insert_rows(services: &Services, owner: Uuid, prefix: &str, count: i64)
                 approved_by: None,
                 approved_at: None,
                 records_only: false,
+                expiry_noticed_at: None,
             })
             .exec()
             .await

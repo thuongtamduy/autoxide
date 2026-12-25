@@ -2,7 +2,7 @@
 //! sets it for the whole handling of each request, [`Outbox::record`](super::Outbox::record) stores it with the event,
 //! and the dispatcher hands it back in [`Delivered::origin`](super::Delivered::origin).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::net::IpAddr;
 use std::sync::{OnceLock, PoisonError, RwLock};
@@ -76,49 +76,67 @@ pub(crate) fn carry<F: Future>(future: F) -> impl Future<Output = F::Output> {
     }
 }
 
-// Sổ bảng event có ba cột nguồn của tiến trình, đọc từ schema thật ở `Modules::check_records` (sau migration); chỉ
-// thêm. Bước `h0002` thêm cột ngay sau lần tạo bảng ĐẦU TIÊN; module (có thể ở repo khác) bỏ rồi tạo lại bảng event ở
-// migration sau thì bảng mới không có cột — kernel khi đó không ghi, không đọc chúng: không làm hỏng việc giao event,
-// chỉ mất nguồn request (như `traceparent`).
-static ORIGIN_TABLES: OnceLock<RwLock<BTreeSet<String>>> = OnceLock::new();
+// Sổ cột → các bảng event có cột đó, cho các cột do bước nâng cấp bảng phụ thêm; đọc từ schema thật ở
+// `Modules::check_records` (sau migration), chỉ thêm. Bước `h…` thêm cột ngay sau lần tạo bảng ĐẦU TIÊN; module (có thể ở
+// repo khác) bỏ rồi tạo lại bảng event ở migration sau thì bảng mới không có cột — kernel khi đó không ghi, không đọc
+// chúng: không làm hỏng việc giao event, chỉ mất nguồn request và dấu "qua MCP" (như `traceparent`).
+type Tables = BTreeMap<&'static str, BTreeSet<String>>;
 
-fn origin_tables() -> &'static RwLock<BTreeSet<String>> {
-    ORIGIN_TABLES.get_or_init(|| RwLock::new(BTreeSet::new()))
+static ADDED_COLUMNS: OnceLock<RwLock<Tables>> = OnceLock::new();
+
+// `client_port` là cột cuối bước `h0002` thêm: có nó thì có đủ ba cột nguồn.
+const MARKERS: [&str; 2] = [super::migration::CLIENT_PORT, super::migration::VIA_MCP];
+
+fn added_columns() -> &'static RwLock<Tables> {
+    ADDED_COLUMNS.get_or_init(|| RwLock::new(Tables::new()))
+}
+
+fn carries(table: &str, column: &str) -> bool {
+    let known = added_columns().read().unwrap_or_else(PoisonError::into_inner);
+    known.get(column).is_some_and(|tables| tables.contains(table))
 }
 
 /// Whether the event table `table` has the origin columns (per the live schema read at startup).
 pub(crate) fn carries_origin(table: &str) -> bool {
-    origin_tables().read().unwrap_or_else(PoisonError::into_inner).contains(table)
+    carries(table, super::migration::CLIENT_PORT)
 }
 
-/// Registers every table of the live schema of `database` that has the origin columns. Called by
-/// `Modules::check_records`, after the migrations.
-pub(crate) async fn register_live_origin_tables(
+/// Whether the event table `table` has the "through MCP" column (per the live schema read at startup).
+pub(crate) fn carries_via_mcp(table: &str) -> bool {
+    carries(table, super::migration::VIA_MCP)
+}
+
+/// Registers every event table of the live schema of `database` that has the columns added by helper upgrades
+/// (request origin, "through MCP"). Called by `Modules::check_records`, after the migrations.
+pub(crate) async fn register_live_columns(
     database: &crate::database::Database,
 ) -> Result<(), String> {
     use sea_orm::ConnectionTrait as _;
-    let connection = database.read();
+    // Database chính (`fresh_connection`), không pool đọc: bản sao đọc trễ chưa có cột vừa thêm, mà sổ chỉ đọc một lần.
+    let connection = database.fresh_connection();
     let backend = connection.get_database_backend();
-    // `client_port` là cột cuối bước `h0002` thêm: có nó thì có đủ ba cột.
-    let sql = match backend {
-        sea_orm::DbBackend::Postgres => {
-            "SELECT table_name::text AS name FROM information_schema.columns \
-             WHERE table_schema = current_schema() AND column_name = 'client_port'"
-        }
-        _ => {
-            "SELECT m.name AS name FROM sqlite_master m JOIN pragma_table_info(m.name) p \
-             WHERE m.type = 'table' AND p.name = 'client_port'"
-        }
-    };
-    let rows = connection
-        .query_all_raw(crate::database::statement(backend, sql, Vec::<sea_orm::Value>::new()))
-        .await
-        .map_err(|error| error.to_string())?;
-    let mut tables = origin_tables().write().unwrap_or_else(PoisonError::into_inner);
-    for row in &rows {
-        let name: String = row.try_get("", "name").map_err(|error| error.to_string())?;
-        if name.ends_with("_events") {
-            tables.insert(name);
+    for column in MARKERS {
+        // Tên cột là hằng của kernel, không do người dùng nhập.
+        let sql = match backend {
+            sea_orm::DbBackend::Postgres => format!(
+                "SELECT table_name::text AS name FROM information_schema.columns \
+                 WHERE table_schema = current_schema() AND column_name = '{column}'"
+            ),
+            _ => format!(
+                "SELECT m.name AS name FROM sqlite_master m JOIN pragma_table_info(m.name) p \
+                 WHERE m.type = 'table' AND p.name = '{column}'"
+            ),
+        };
+        let rows = connection
+            .query_all_raw(crate::database::statement(backend, &sql, Vec::<sea_orm::Value>::new()))
+            .await
+            .map_err(|error| error.to_string())?;
+        let mut known = added_columns().write().unwrap_or_else(PoisonError::into_inner);
+        for row in &rows {
+            let name: String = row.try_get("", "name").map_err(|error| error.to_string())?;
+            if name.ends_with("_events") {
+                known.entry(column).or_default().insert(name);
+            }
         }
     }
     Ok(())
@@ -171,13 +189,17 @@ mod tests {
                 "CREATE TABLE origin_present_events (id INTEGER, request_id VARCHAR(64), \
                  client_ip VARCHAR(45), client_port INTEGER)",
                 "CREATE TABLE origin_other (client_port INTEGER)",
+                "CREATE TABLE channel_present_events (id INTEGER, actor_via_mcp BOOLEAN)",
             ] {
                 database.write().execute_unprepared(sql).await.unwrap();
             }
-            register_live_origin_tables(&database).await.unwrap();
+            register_live_columns(&database).await.unwrap();
             assert!(carries_origin("origin_present_events"));
             assert!(!carries_origin("origin_absent_events"));
             assert!(!carries_origin("origin_other"));
+            assert!(carries_via_mcp("channel_present_events"));
+            assert!(!carries_via_mcp("origin_present_events"));
+            assert!(!carries_origin("channel_present_events"));
             database.close().await.unwrap();
         })
         .await

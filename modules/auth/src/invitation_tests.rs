@@ -756,3 +756,45 @@ async fn loi_moi_o_khach_chi_sso_khong_mo_phien_khong_dat_mat_khau() {
     .await
     .unwrap();
 }
+
+/// Job gửi thư mời đọc bản vừa commit (bản sao đọc còn trễ thì thư vẫn đi), và lỗi database thì job hỏng để hàng đợi thử lại
+/// chứ không coi là xong; lời mời không còn thì xong việc.
+#[tokio::test]
+async fn job_gui_thu_moi_khong_bo_sot() {
+    use autoxide_kernel::unstable::db::SqlQueries as _;
+    TestDatabase::run(async |test| {
+        let services = services(test).await;
+        let tenant = &services.tenant;
+        let role = role(&services, &["auth.users.read"]).await;
+        let invitations = invitations(&services);
+        let boss = admin(&services).await;
+        test.freeze_reads(&services.database).await.unwrap();
+        let invited = invite("late@example.com", role);
+        invitations.create(tenant, Some(&boss), invited, Language::En).await.unwrap();
+        let payload = take_jobs(&services, SEND_INVITATION).await.remove(0);
+        let job: InvitationJob = serde_json::from_str(&payload).unwrap();
+        invitations.send(tenant, &job).await.unwrap();
+        let token = last_token(&services);
+        services.mails.clear();
+
+        let rename = async |from: &str, to: &str| {
+            let write = autoxide_testkit::all_tenants(&services.database).begin_write().await;
+            let write = write.unwrap();
+            write.sql(&format!("ALTER TABLE {from} RENAME TO {to}")).execute().await.unwrap();
+            write.commit().await.unwrap();
+        };
+        rename("auth_invitation", "auth_invitation_away").await;
+        assert!(invitations.send(tenant, &job).await.is_err());
+        let hidden = invitations.accept(Some(tenant), &token, None, None, Accepter::default());
+        assert_ne!(hidden.await.err().unwrap().code(), "auth.invitation_invalid");
+        rename("auth_invitation_away", "auth_invitation").await;
+        let unknown =
+            InvitationJob { invitation_id: uuid::Uuid::now_v7(), language: "en".to_owned() };
+        invitations.send(tenant, &unknown).await.unwrap();
+        assert!(services.mails.sent().is_empty());
+        // Nhận ngay sau khi mời, khi bản sao đọc chưa thấy lời mời.
+        invitations.accept(Some(tenant), &token, None, None, Accepter::default()).await.unwrap();
+    })
+    .await
+    .unwrap();
+}

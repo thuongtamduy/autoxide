@@ -308,8 +308,9 @@ async fn list_unit_mappings(
 ) -> Result<PublicCache<Page<UnitMapping>>, Error> {
     let page = PageRequest::try_from(page)?;
     let country = service.country(&query.country)?;
-    let found = service.mappings(&country, &query.into(), &page).await?;
+    // Trước dữ liệu, như `version` ở trên.
     let version = service.mapping_version(&country).await?;
+    let found = service.mappings(&country, &query.into(), &page).await?;
     Ok(PublicCache::new(found, CACHE_SECONDS).with_etag(version))
 }
 

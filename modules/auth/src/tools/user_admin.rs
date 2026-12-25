@@ -15,7 +15,7 @@ use autoxide_kernel::tenancy::TenantContext;
 use serde::Deserialize;
 use uuid::Uuid;
 
-use super::IdInput;
+use super::{IdInput, VersionedIdInput};
 use crate::http::HttpState;
 use crate::http::activations::EmergencyAccountResponse;
 use crate::http::end_users::{self, EndUserResponse};
@@ -58,6 +58,10 @@ pub(crate) struct UpdateEndUserInput {
     name: Option<String>,
     /// `true` disables the account and signs it out everywhere; `false` enables it.
     disabled: Option<bool>,
+    /// The version of the account you read (its `updated_at`, the `ETag` of REST). When given, the change is made only if nobody changed the record since;
+    /// otherwise `precondition_failed`. Omit to change it without checking.
+    #[validate(length(max = 64))]
+    version: Option<String>,
 }
 
 /// A user and one passkey of theirs.
@@ -119,11 +123,11 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
              cannot be undone: to only stop someone signing in, use `update_user` with `disabled: true`. You need \
              every permission the user has, and a recent sign-in when calling with a session; the last active \
              administrator cannot be deleted.",
-            move |tenant: TenantContext, principal: Principal, input: IdInput| {
+            move |tenant: TenantContext, principal: Principal, input: VersionedIdInput| {
                 let state = delete.clone();
                 async move {
                     crate::http::users::user_admin(&state)
-                        .delete_staff(&tenant, &principal, input.id)
+                        .delete_staff(&tenant, &principal, input.id, input.expected()?)
                         .await?;
                     Ok::<_, Error>(Deleted::new(input.id))
                 }
@@ -269,7 +273,7 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
                         input.id,
                         input.name,
                         input.disabled,
-                        None,
+                        super::expected(input.version.as_deref())?,
                     )
                     .await?;
                     Ok::<EndUserResponse, Error>(user)
@@ -284,11 +288,11 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
              other modules keep is deleted shortly after. This cannot be undone: to only stop them signing in, use \
              `update_end_user` with `disabled: true`. Needs the permission for the whole tenant and a recent sign-in, \
              which an API key cannot confirm.",
-            move |tenant: TenantContext, principal: Principal, input: IdInput| {
+            move |tenant: TenantContext, principal: Principal, input: VersionedIdInput| {
                 let state = end_delete.clone();
                 async move {
                     crate::http::users::user_admin(&state)
-                        .delete_end_user(&tenant, &principal, input.id)
+                        .delete_end_user(&tenant, &principal, input.id, input.expected()?)
                         .await?;
                     Ok::<_, Error>(Deleted::new(input.id))
                 }

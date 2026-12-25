@@ -10,15 +10,18 @@ use autoxide_kernel::http::{
     NoContent, Path, Routes, Schema, State, ValidJson, Validate, endpoint,
 };
 use autoxide_kernel::i18n::Language;
+use autoxide_kernel::privacy::mask_phone;
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::version::Precondition;
+use autoxide_kernel::version::IfMatch;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{HttpState, require_session};
-use crate::permissions::{READ_PERSONAL, USERS_MANAGE, USERS_READ};
+use crate::permissions::{USERS_MANAGE, USERS_READ};
 use crate::phone::PhoneStatus;
 
 pub(super) fn routes() -> Routes<Arc<HttpState>> {
@@ -51,6 +54,10 @@ pub(crate) struct PhoneResponse {
     pending_phone: Option<String>,
     /// When the code sent to `pending_phone` expires.
     code_expires_at: Option<Timestamp>,
+    /// Version of the record: an administrator sends it as it is in `If-Match` (MCP: `version`) when changing or removing
+    /// the number. `null`: there is no record yet (`If-None-Match: *`).
+    #[schema(example = "\"1766570000000000\"")]
+    version: Option<String>,
 }
 
 impl From<PhoneStatus> for PhoneResponse {
@@ -61,6 +68,7 @@ impl From<PhoneStatus> for PhoneResponse {
             verified_by: status.verified_by,
             pending_phone: status.pending_number,
             code_expires_at: status.code_expires_at,
+            version: status.version.map(autoxide_kernel::version::etag),
         }
     }
 }
@@ -173,7 +181,10 @@ async fn confirm_phone(
     ValidJson(input): ValidJson<PhoneCodeRequest>,
 ) -> Result<Data<PhoneResponse>, Error> {
     require_session(&principal)?;
-    let status = state.phones.confirm(&tenant, principal.user_id(), &input.code).await?;
+    let status = state
+        .phones
+        .confirm(&tenant, Actor::from(&principal), principal.user_id(), &input.code)
+        .await?;
     Ok(Data { data: status.into() })
 }
 
@@ -199,13 +210,16 @@ async fn remove_phone(
 ) -> Result<NoContent, Error> {
     require_session(&principal)?;
     let user_id = principal.user_id();
-    state.phones.remove(&tenant, Actor::from(&principal), user_id, "user").await?;
+    state
+        .phones
+        .remove(&tenant, Actor::from(&principal), user_id, "user", Precondition::Missing)
+        .await?;
     Ok(NoContent)
 }
 
 /// A user's phone number.
 ///
-/// Requires `auth.users.read` and `auth.read_personal` (a phone number is personal data).
+/// Requires `auth.users.read`. Without `auth.read_personal` the numbers are masked (`+84•••567`).
 #[endpoint(
     get,
     path = "/users/{id}/phone",
@@ -215,7 +229,7 @@ async fn remove_phone(
     responses(
         (status = 200, description = "The user's phone number; every field is `null` when they have none.", body = Data<PhoneResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.users.read` or `auth.read_personal`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `auth.users.read`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
     )
 )]
@@ -241,7 +255,11 @@ async fn get_user_phone(
     permission = "auth.users.manage",
     operation_id = "set_user_phone",
     approval = "agent",
-    params(("id" = Uuid, Path, description = "Id of the user.")),
+    params(
+        ("id" = Uuid, Path, description = "Id of the user."),
+        ("If-Match" = Option<String>, Header, description = "The `version` you read. When given, the change is made only if nobody changed the record since; otherwise `412`."),
+        ("If-None-Match" = Option<String>, Header, description = "`*`: there was no record when you looked. When given, the record is created only if there is still none; otherwise `412`."),
+    ),
     request_body = PhoneRequest,
     responses(
         (status = 200, description = "The user's verified number.", body = Data<PhoneResponse>),
@@ -250,6 +268,7 @@ async fn get_user_phone(
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
         (status = 409, description = "The user is a service account; code `auth.not_a_person`.", body = Problem),
         (status = 422, description = "The number is not a phone number; `errors` names the field `phone`.", body = Problem),
+        (status = 412, description = "`If-Match` or `If-None-Match` does not hold: the record changed, was created or was removed since you read it. Read it again and retry; code `precondition_failed`.", body = Problem),
     )
 )]
 async fn set_user_phone(
@@ -257,9 +276,11 @@ async fn set_user_phone(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
+    seen: Precondition,
     ValidJson(input): ValidJson<PhoneRequest>,
 ) -> Result<Data<PhoneResponse>, Error> {
-    Ok(Data { data: set_for_user(&state, &tenant, &principal, id, &input.phone).await?.into() })
+    let status = set_for_user(&state, &tenant, &principal, id, &input.phone, seen).await?;
+    Ok(Data { data: status.into() })
 }
 
 /// Remove a user's phone number.
@@ -273,12 +294,16 @@ async fn set_user_phone(
     permission = "auth.users.manage",
     operation_id = "remove_user_phone",
     approval = "agent",
-    params(("id" = Uuid, Path, description = "Id of the user.")),
+    params(
+        ("id" = Uuid, Path, description = "Id of the user."),
+        ("If-Match" = Option<String>, Header, description = "The `version` you read. When given, the number is removed only if nobody changed the record since; otherwise `412`."),
+    ),
     responses(
         (status = 204, description = "The user has no phone number now."),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.users.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`).", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
+        (status = 412, description = "`If-Match` does not match: the record changed since you read it. Read it again and retry; code `precondition_failed`.", body = Problem),
     )
 )]
 async fn remove_user_phone(
@@ -286,14 +311,16 @@ async fn remove_user_phone(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
+    if_match: IfMatch,
 ) -> Result<NoContent, Error> {
-    remove_for_user(&state, &tenant, &principal, id).await?;
+    remove_for_user(&state, &tenant, &principal, id, if_match.into()).await?;
     Ok(NoContent)
 }
 
 // Thân dùng chung của REST và tool MCP: kiểm quyền rồi gọi service.
 
-/// Số của người `id`, cho người có `auth.users.read` và `auth.read_personal`.
+/// Số của người `id`, cho người có `auth.users.read`; che khi thiếu `auth.read_personal` (như email ở `GET /users/{id}`): người đổi
+/// hay gỡ số vẫn đọc được phiên bản để gửi lại.
 pub(crate) async fn user_phone(
     state: &HttpState,
     tenant: &TenantContext,
@@ -301,7 +328,7 @@ pub(crate) async fn user_phone(
     id: Uuid,
 ) -> Result<PhoneStatus, Error> {
     principal.require(&USERS_READ)?;
-    principal.require(&READ_PERSONAL)?;
+    let personal = principal.user_id() == id || crate::http::users::sees_personal(principal)?;
     // Như `GET /users/{id}`: chỉ nhân sự; tài khoản người dùng cuối thuộc quyền `auth.end_users.*`.
     state
         .users
@@ -309,7 +336,13 @@ pub(crate) async fn user_phone(
         .await?
         .filter(|user| user.realm == autoxide_kernel::access::Realm::Staff)
         .ok_or_else(|| crate::user::user_not_found(id))?;
-    state.phones.status(tenant, id).await
+    let mut status = state.phones.status(tenant, id).await?;
+    if !personal {
+        let masked = |number: Option<String>| number.map(|number| mask_phone(&number));
+        status.number = masked(status.number);
+        status.pending_number = masked(status.pending_number);
+    }
+    Ok(status)
 }
 
 /// Quyền đổi số của người `id`: `auth.users.manage`, người dùng có thật, người gọi có mọi permission của họ.
@@ -330,9 +363,10 @@ pub(crate) async fn set_for_user(
     principal: &Principal,
     id: Uuid,
     phone: &str,
+    seen: Precondition,
 ) -> Result<PhoneStatus, Error> {
     may_manage(state, tenant, principal, id).await?;
-    state.phones.set_verified(tenant, Actor::from(principal), id, phone).await
+    state.phones.set_verified(tenant, Actor::from(principal), id, phone, seen).await
 }
 
 pub(crate) async fn remove_for_user(
@@ -340,7 +374,8 @@ pub(crate) async fn remove_for_user(
     tenant: &TenantContext,
     principal: &Principal,
     id: Uuid,
+    seen: Precondition,
 ) -> Result<(), Error> {
     may_manage(state, tenant, principal, id).await?;
-    state.phones.remove(tenant, Actor::from(principal), id, "administrator").await
+    state.phones.remove(tenant, Actor::from(principal), id, "administrator", seen).await
 }

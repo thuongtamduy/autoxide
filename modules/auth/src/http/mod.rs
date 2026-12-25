@@ -16,6 +16,7 @@ pub(crate) mod memberships;
 mod mfa;
 pub(crate) mod oauth;
 pub(crate) mod oidc;
+pub(crate) mod oidc_providers;
 pub(crate) mod passkeys;
 pub(crate) mod phone;
 mod reauth;
@@ -129,6 +130,7 @@ fn secret_routes() -> autoxide_kernel::http::Routes<Arc<HttpState>> {
         .merge(reauth::routes())
         .merge(login_link::routes())
         .merge(oidc::routes())
+        .merge(oidc_providers::routes())
         .merge(invitations::routes())
         .merge(view_as::routes())
         .merge(scim_admin::routes())

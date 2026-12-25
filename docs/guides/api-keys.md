@@ -28,6 +28,9 @@ turns a limit off) and restart; leave the defaults on a server other people use.
 Use one when a program must keep working whoever leaves the team: the key belongs to the service account, not to a
 person.
 
+Before a service account's key expires, the event `auth.api_key_expiring` is recorded once: 14 days ahead, or halfway
+through the life of a key that lives less than 28 days. Replace the key before `expires_at`. Keys of people get no such event.
+
 - A service account is not a person: no email, password or sign-in; it acts only through its keys, recorded in the
   audit log as `actor_kind` `service`. At most 50 per tenant (a tenant merged from two may hold more, but cannot create
   another until it is under the limit); not counted as a plan seat.

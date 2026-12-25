@@ -12,6 +12,7 @@ mod entity;
 mod events;
 mod export;
 mod figures;
+mod find;
 mod http;
 mod import;
 mod listing;
@@ -27,6 +28,8 @@ mod branch_tests;
 mod export_tests;
 #[cfg(test)]
 mod figures_tests;
+#[cfg(test)]
+mod find_tests;
 #[cfg(test)]
 mod flag_tests;
 #[cfg(test)]
@@ -63,6 +66,7 @@ use autoxide_kernel::db::trash::Trash;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
 use autoxide_kernel::figures::FigureSource;
+use autoxide_kernel::find::FinderSource;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{DataCategory, Keep, PersonalData, RetentionPolicy};
 use autoxide_kernel::tenancy::CrossTenant;
@@ -175,6 +179,8 @@ impl Module for NotesModule {
         context.contribute::<dyn PersonalData>(service.clone())?;
         // Con số của module trên trang tổng quan (`GET /api/v1/kernel/figures`).
         context.contribute::<dyn FigureSource>(Arc::new(figures::NoteCount))?;
+        // Tìm ghi chú từ ô tìm chung (`GET /api/v1/kernel/find`).
+        context.contribute::<dyn FinderSource>(Arc::new(find::NoteFinder))?;
         // Tài khoản bị xoá: xoá ghi chú của người đó.
         context.subscribe(Subscription::new(
             autoxide_kernel::privacy::USER_DELETED,

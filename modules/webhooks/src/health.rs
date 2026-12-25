@@ -6,14 +6,20 @@
 //!   ngày của cài đặt khách [`PAUSE_AFTER`] (mặc định [`DEFAULT_PAUSE_AFTER_DAYS`]; kiểm lại ngay trong câu `UPDATE`)
 //!   thì endpoint tạm dừng (`delivery_failing`), như Svix / Stripe: không gửi mãi vào một địa chỉ đã chết, người quản
 //!   lý được báo qua event `webhooks.endpoint_paused`, bật lại rồi gửi lại các lần hỏng (`POST /{id}/recover`).
+//! - Báo sớm, trước khi tắt nhiều ngày: event `webhooks.endpoint_failing` ghi một lần mỗi chuỗi hỏng, lúc nào tới trước:
+//!   lần thử lỗi liên tiếp thứ [`FAILING_AFTER`] (cùng transaction ghi kết quả lần thử, `load::failed`), hay lần gửi hỏng
+//!   hẳn đầu tiên (địa chỉ trong mạng riêng hỏng ngay, không có lần thử nào). Hai lối loại trừ nhau dưới khoá dòng
+//!   endpoint: lối thứ nhất chỉ báo khi `failing_since` còn trống, lối thứ hai chỉ khi `failures` chưa tới ngưỡng.
 
+use autoxide_kernel::db::TenantTx;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::tenancy::{TenantContext, TenantSetting, TenantSettings, parsed_setting};
 use autoxide_kernel::time::{Duration, Timestamp};
 
 use crate::entity::EndpointRow;
-use crate::service::{Endpoint, snapshot};
+use crate::events::{EndpointFailing, FailingEndpoint};
+use crate::service::{Endpoint, origin, snapshot};
 
 /// Lý do tạm dừng: không lần gửi nào thành công suốt [`PAUSE_AFTER`] ngày kể từ một lần hỏng hẳn.
 pub(crate) const DELIVERY_FAILING: &str = "delivery_failing";
@@ -26,6 +32,10 @@ pub(crate) const INSECURE_URL: &str = "insecure_url";
 
 /// Hỏng liên tục ngần này ngày thì endpoint tạm dừng (như Svix), khi khách không đặt [`PAUSE_AFTER`].
 pub(crate) const DEFAULT_PAUSE_AFTER_DAYS: i64 = 5;
+
+/// Lần thử lỗi liên tiếp (của mọi lần gửi tới endpoint) thứ ngần này là "bắt đầu hỏng": theo backoff của `load` và của
+/// job queue thì khoảng 10–20 phút không câu trả lời 2xx nào — bên nhận khởi động lại không tới ngưỡng.
+pub(crate) const FAILING_AFTER: i32 = 10;
 
 /// Khoảng ngày khách được chọn.
 const PAUSE_AFTER_RANGE: std::ops::RangeInclusive<i64> = 1..=90;
@@ -110,6 +120,35 @@ async fn pause_if(
     Ok(true)
 }
 
+/// Lần thử lỗi vừa ghi đưa endpoint (dòng `after`) tới ngưỡng báo: đúng lần thứ [`FAILING_AFTER`] — mỗi lần thử cộng một
+/// bằng một câu `UPDATE`, nên chỉ một lần thấy số này — và chuỗi hỏng này chưa được báo vì một lần gửi hỏng hẳn.
+pub(crate) fn starts_failing(after: &EndpointRow) -> bool {
+    after.failures == FAILING_AFTER && after.failing_since.is_none() && after.disabled_at.is_none()
+}
+
+/// Ghi event `webhooks.endpoint_failing` cho `endpoint`, trong `transaction` vừa đổi dòng đó.
+pub(crate) async fn tell_failing(
+    outbox: &Outbox,
+    transaction: &TenantTx,
+    tenant: &TenantContext,
+    endpoint: &EndpointRow,
+) -> Result<(), Error> {
+    let event = EndpointFailing(Change::new(
+        None,
+        Some(FailingEndpoint {
+            endpoint_id: endpoint.id,
+            url: origin(&endpoint.url),
+            failures: endpoint.failures,
+            org_id: endpoint.org_id,
+        }),
+    ));
+    let subject = crate::events::endpoint_subject(endpoint.id);
+    outbox.record(transaction, tenant, Actor::system(), subject, &event).await?;
+    tracing::warn!(endpoint_id = %endpoint.id, failures = endpoint.failures, "webhook endpoint started to fail");
+    metrics::counter!("webhooks_failing_total").increment(1);
+    Ok(())
+}
+
 /// Một lần gửi tới `endpoint` vừa hỏng hẳn (hết lần thử): đánh dấu bắt đầu hỏng, hay tạm dừng endpoint khi đã hỏng
 /// liên tục quá số ngày của [`PAUSE_AFTER`].
 pub(crate) async fn failed(
@@ -123,13 +162,17 @@ pub(crate) async fn failed(
         None => {
             // Điều kiện `IS NULL`: lần hỏng chạy song song không ghi đè mốc đầu tiên.
             let transaction = tenant.db().begin_write().await?;
-            transaction
+            let marked = transaction
                 .update::<EndpointRow>()
                 .set(EndpointRow::FAILING_SINCE, Some(now))
                 .filter(EndpointRow::ID.eq(endpoint.id))
                 .filter(EndpointRow::FAILING_SINCE.is_null())
-                .exec()
+                .returning()
                 .await?;
+            // Chuỗi lỗi đã qua ngưỡng thì đã báo ở lần thử thứ `FAILING_AFTER`.
+            if let Some(after) = marked.first().filter(|row| row.failures < FAILING_AFTER) {
+                tell_failing(outbox, &transaction, tenant, after).await?;
+            }
             transaction.commit().await
         }
         Some(since) => {

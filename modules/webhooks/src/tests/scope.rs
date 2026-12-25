@@ -243,7 +243,7 @@ async fn nhanh_khac_khong_thay_endpoint_va_lan_gui() {
         let error = service.rotate_secret(&setup.tenant, &south, in_a.id, 0).await.unwrap_err();
         assert_eq!(error.code(), hidden);
         assert_eq!(
-            service.delete(&setup.tenant, &south, in_a.id).await.unwrap_err().code(),
+            service.delete(&setup.tenant, &south, in_a.id, None).await.unwrap_err().code(),
             hidden
         );
 

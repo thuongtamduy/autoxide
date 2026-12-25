@@ -103,10 +103,24 @@ async fn settle(app: &TestApp) {
     }
 }
 
-/// Trước mọi lượt tách / gộp: chạy việc đến hạn, rồi các khách của lượt không được còn job hẹn trong 10 phút tới. Job
-/// như vậy tới hạn giữa lúc lượt chờ hàng đợi mà test không có worker: lượt hết giờ, chỉ trên máy chậm. Đỏ ngay ở đây và
-/// nêu tên job.
+/// Trước mọi lượt tách / gộp: chạy việc đến hạn và việc lịch đã xếp cho đêm nay, rồi các khách của lượt không được còn job
+/// hẹn trong 10 phút tới. Job như vậy tới hạn giữa lúc lượt chờ hàng đợi mà test không có worker: lượt hết giờ, chỉ trên
+/// máy chậm. Đỏ ngay ở đây và nêu tên job.
 async fn quiet(app: &TestApp, slugs: &[&str]) {
+    settle(app).await;
+    // Lịch theo khách rải giờ chạy theo ID khách (ngẫu nhiên), nên có lần rơi đúng vào 10 phút tới: chạy nốt ngay.
+    for slug in slugs {
+        let tenant = tenant(app, slug).await;
+        let update = Query::update()
+            .table(Alias::new("audit_jobs"))
+            .value(Alias::new("run_at"), Timestamp::now())
+            .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+            .and_where(Expr::col(Alias::new("kind")).eq("audit.scheduled_check"))
+            .and_where(Expr::col(Alias::new("completed_at")).is_null())
+            .and_where(Expr::col(Alias::new("failed_at")).is_null())
+            .to_owned();
+        tenant.database().write().execute(&update).await.unwrap();
+    }
     settle(app).await;
     let soon = Timestamp::now() + autoxide_kernel::time::Duration::from_mins(10);
     for slug in slugs {

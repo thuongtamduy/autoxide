@@ -9,7 +9,8 @@ pub(crate) const CLEANUP: CrossTenant = CrossTenant::new(
     "auth.cleanup",
     "The cleanup schedule (one job per database) deletes expired sign-in data of every tenant: refresh tokens, \
      sign-in challenges, one-time tokens of password resets and email checks, invitations, passkey ceremonies, \
-     OAuth tokens, clients and exchanged grants, view-as consents and sessions.",
+     OAuth tokens, clients and exchanged grants, view-as consents and sessions. The expiry notice schedule finds the \
+     service keys and SCIM tokens of every tenant that stop working soon, and records each in its own tenant.",
 );
 
 /// Job quét lần kích hoạt role hết hạn của mọi khách trên một database, rồi ghi ở khách của từng lần.

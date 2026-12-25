@@ -8,7 +8,8 @@ use autoxide_kernel::http::{Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::version::{IfMatch, Tagged};
+use autoxide_kernel::unstable::version::Precondition;
+use autoxide_kernel::version::Tagged;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -77,6 +78,10 @@ pub(crate) struct ControllerResponse {
     pub updated_by: Option<Uuid>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+    /// Version of the profile (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`
+    /// of the MCP tool `set_controller_profile`.
+    #[schema(example = "1796112000000000")]
+    pub version: String,
 }
 
 impl From<Controller> for ControllerResponse {
@@ -93,6 +98,7 @@ impl From<Controller> for ControllerResponse {
             updated_by: controller.updated_by,
             created_at: controller.created_at,
             updated_at: controller.updated_at,
+            version: autoxide_kernel::unstable::version::text(controller.updated_at),
         }
     }
 }
@@ -130,24 +136,26 @@ pub(super) async fn get_controller(
     put,
     path = "/controller",
     permission = "privacy.dossiers.manage",
-    params(("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the change is made only if nobody changed the profile since; otherwise `412`.")),
+    params(
+        ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the change is made only if nobody changed the profile since; otherwise `412`."),
+        ("If-None-Match" = Option<String>, Header, description = "`*`: there was no profile when you looked. When given, the profile is set only if there is still none; otherwise `412`."),
+    ),
     request_body = ControllerRequest,
     responses(
         (status = 200, description = "The profile after the change.", body = Data<ControllerResponse>, etag),
         (status = 403, description = "Missing permission `privacy.dossiers.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
-        (status = 412, description = "`If-Match` does not match: the profile changed (or was first set) since you read it; code `precondition_failed`. The body's `current` is the profile as it is now and `ETag` its version: merge your change and retry with it.", body = Problem),
-        (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
+        (status = 412, description = "The profile is not what `If-Match` or `If-None-Match` says you saw: it changed, or was first set, since; code `precondition_failed`. With `privacy.dossiers.read`, the body's `current` is the profile as it is now and `ETag` its version: merge your change and retry with it.", body = Problem),
+        (status = 422, description = "A value is invalid, or `If-None-Match` is not `*`; see `errors`.", body = Problem),
     )
 )]
 pub(super) async fn set_controller(
     State(service): State<Arc<PrivacyService>>,
     tenant: TenantContext,
     principal: Principal,
-    if_match: IfMatch,
+    seen: Precondition,
     ValidJson(input): ValidJson<ControllerRequest>,
 ) -> Result<Tagged<ControllerResponse>, Error> {
     principal.require(&DOSSIERS_MANAGE)?;
-    let expected = if_match.expected()?;
-    let controller = service.set_controller(&tenant, &principal, input.into(), expected).await?;
+    let controller = service.set_controller(&tenant, &principal, input.into(), seen).await?;
     Ok(Tagged { version: controller.updated_at, data: controller.into() })
 }

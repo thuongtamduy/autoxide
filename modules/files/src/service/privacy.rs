@@ -205,6 +205,15 @@ async fn erase_deleted_user(
             }
         }
         if let Some(entitlements) = entitlements {
+            // Hạn mức của chính các file, trả ngay như xoá vĩnh viễn, không chờ bộ đếm đối soát.
+            for id in &ids {
+                let reference = storage_reference(*id);
+                if let Err(error) =
+                    entitlements.release(tenant.id(), &STORAGE_LIMIT, &reference).await
+                {
+                    tracing::warn!(file_id = %id, error = %error, "cannot release a file's quota");
+                }
+            }
             for variant in &dropped {
                 let reference = crate::variants::variant_reference(variant);
                 if let Err(error) =

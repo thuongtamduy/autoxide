@@ -74,6 +74,9 @@ pub(crate) struct SendMail {
     /// Hỏi lại module gửi ngay trước khi gửi (`Mail::recheck`, `crate::recheck`).
     #[serde(default)]
     pub(crate) recheck: bool,
+    /// Tài khoản sở hữu địa chỉ nhận (`Mail::to_user`; chỉ bản `to`): bị xoá trong lúc thư chờ thì thư không gửi nữa.
+    #[serde(default)]
+    pub(crate) to_user: Option<uuid::Uuid>,
     /// Người nhận riêng tư (`crate::private`): payload job chỉ có cờ này ([`SendMail::placeholder`]) — cả thư ở bảng
     /// `mail_private_recipients` theo ID job, bộ chạy đọc lúc gửi.
     #[serde(default)]
@@ -103,6 +106,7 @@ impl SendMail {
             dedupe_key: None,
             account: false,
             recheck: false,
+            to_user: None,
             private: true,
         }
     }
@@ -538,6 +542,7 @@ impl MailService {
                 message_id: Some(message_id),
                 account: mail.priority == MailPriority::Account,
                 recheck: mail.recheck,
+                to_user: mail.to_user.filter(|_| copy == Role::To),
                 private: mail.private_recipient,
             };
             // Người nhận riêng tư: cả thư (người nhận, tiêu đề, thân) không vào payload (bảng job giữ 7 ngày sau khi

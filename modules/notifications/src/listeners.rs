@@ -4,6 +4,7 @@
 //! - `privacy.request_deadline`, `privacy.breach_deadline`, `privacy.dossier_deadline`: nhắc hạn luật định tới người xử lý việc đó.
 //! - `privacy.request_outcome`: báo chủ thể (tài khoản, hay địa chỉ để lại cùng yêu cầu) và người gửi thay yêu cầu của họ
 //!   được gia hạn / đóng.
+//! - `privacy.request_assigned`: yêu cầu của chủ thể dữ liệu vừa giao cho ai thì báo đúng người đó.
 //! - `auth.support_access_requested`: nhân sự nền tảng xin vào dữ liệu của khách, báo người duyệt được.
 //! - `privacy.request_link_requested`: chủ thể không tài khoản xin lại link yêu cầu — thư tới đúng địa chỉ người đó gõ.
 //! - `privacy.request_contact_added`: địa chỉ để lại cùng yêu cầu chưa được xác nhận — thư xin xác nhận tới địa chỉ đó.
@@ -12,17 +13,10 @@
 //! `dedupe_key` (ID của event, hay ID yêu cầu hỗ trợ — kèm người nhận) chặn tin thứ hai.
 //!
 //! Người nhận nhắc hạn `privacy` chọn theo permission, không theo role (luật kiến trúc 7): người giữ
-//! `privacy.requests.manage` (hạn yêu cầu của chủ thể dữ liệu) hay `privacy.breaches.manage` (hạn báo vi phạm) hay `privacy.dossiers.manage` (hạn cập nhật hồ sơ) qua
-//! membership ở chính nút gốc của khách (`HolderQuery::not_inherited`, kèm role toàn quyền) — `privacy` đòi các
-//! permission này ở gốc (`require_at_root`), grant ở chi nhánh không đủ, nên đúng những người xử lý được việc đó.
-//! Tra qua trait kernel `PermissionHolders` (`auth` cung cấp), gửi từng người ngay trong lượt nhận event (không qua job
-//! nền, để biết chắc có người nhận). Hạn luật định không bao giờ được mất, nên rơi về mọi quản trị viên của khách
-//! (`Recipient::TenantAdmins`) khi: không có bên tra người giữ quyền, permission không còn khai, không ai giữ, mọi người
-//! giữ đều bị bỏ (tài khoản vừa xoá…), hay bên tra từ chối (khách tạm khoá, khách đã xoá). Lỗi tạm (database, bảo
-//! trì) trả về để event giao lại. Giao lại không gửi trùng: khoá tin mỗi người `<event>:<id event>:<user id>`, cùng
-//! dạng với nhánh quản trị viên; riêng khi nhóm vừa đổi từ có người sang không ai giữa hai lần giao, quản trị viên
-//! nhận thêm một tin (thừa còn hơn mất hạn). Tối đa [`MAX_HOLDERS`] người (hay
-//! `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` nếu nhỏ hơn).
+//! `privacy.requests.manage` (hạn yêu cầu của chủ thể dữ liệu) hay `privacy.breaches.manage` (hạn báo vi phạm) hay
+//! `privacy.dossiers.manage` (hạn cập nhật hồ sơ) qua membership ở chính nút gốc của khách — `privacy` đòi các permission này ở
+//! gốc (`require_at_root`), grant ở chi nhánh không đủ, nên đúng những người xử lý được việc đó. Cách tra, trần số người và
+//! lúc rơi về quản trị viên: [`crate::responsible`] (hạn luật định không bao giờ được mất).
 //!
 //! Yêu cầu hỗ trợ (`auth.support_access_requested`) gửi người giữ `auth.support_access.approve` ở gốc khách (người
 //! duyệt được), theo cùng đường người giữ quyền ở trên; không ai giữ thì về mọi quản trị viên của khách.
@@ -36,14 +30,11 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use autoxide_kernel::error::ErrorKind;
-use autoxide_kernel::pagination::{Order, PageRequest};
-use autoxide_kernel::tenancy::{TenantContext, root_of};
-use autoxide_kernel::unstable::access::{HolderKind, HolderQuery};
 use autoxide_privacy::api::RequestLinkReply;
 
 use crate::api::{Notification, NotificationKind, Reason, Recipient};
-use crate::group::PAGE;
 use crate::registry;
+use crate::responsible::{Responsible, one_line, readable, subject_id, tell, tell_person, uuid_of};
 use crate::service::NotificationsService;
 
 /// Event của module `auth`: mật khẩu của một tài khoản vừa đổi (`subject` = `auth.user:<id>`).
@@ -57,6 +48,8 @@ pub(crate) const BREACH_DEADLINE: &str = "privacy.breach_deadline";
 
 /// Event của module `privacy`: hồ sơ đánh giá tác động đã nộp phải cập nhật, hạn sắp tới / đã qua.
 pub(crate) const DOSSIER_DEADLINE: &str = "privacy.dossier_deadline";
+/// Event của module `privacy`: yêu cầu của chủ thể dữ liệu vừa giao, hay chuyển, cho một người (`assignee_id`).
+pub(crate) const REQUEST_ASSIGNED: &str = "privacy.request_assigned";
 /// Event của module `privacy`: yêu cầu của chủ thể được gia hạn hay đóng.
 pub(crate) const REQUEST_OUTCOME: &str = autoxide_privacy::api::REQUEST_OUTCOME;
 
@@ -71,28 +64,6 @@ const REQUESTS_MANAGE: &str = "privacy.requests.manage";
 const BREACHES_MANAGE: &str = "privacy.breaches.manage";
 /// Permission của module `privacy` cho người soạn và cập nhật hồ sơ đánh giá tác động.
 const DOSSIERS_MANAGE: &str = "privacy.dossiers.manage";
-/// Trần số người giữ quyền nhận một nhắc hạn (thấp hơn nữa nếu `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` thấp hơn).
-/// Gửi ngay trong lượt nhận event, mà mọi bên nhận một event dùng chung quỹ thời gian của bộ phát: giữ nhỏ để không
-/// làm trễ webhook / audit. Người xử lý dữ liệu cá nhân của một khách thường chỉ vài người.
-const MAX_HOLDERS: u32 = 100;
-
-/// Mốc thời gian trong payload (RFC 3339) viết cho người đọc: `2026-12-10 08:00` (UTC); đọc không được thì để nguyên.
-fn readable(value: &Value) -> String {
-    let raw = value.as_str().unwrap_or_default();
-    Timestamp::parse_rfc3339(raw).map_or_else(|_| raw.to_owned(), |at| at.format("%Y-%m-%d %H:%M"))
-}
-
-/// Chữ tự do người khác gõ (lý do, tên) viết trên một dòng, tối đa `max` ký tự: xuống dòng hay ký tự điều khiển thành
-/// dấu cách, để chữ đó không tách thành đoạn riêng trông như câu của hệ thống trong mail.
-fn one_line(value: &Value, max: usize) -> String {
-    let raw = value.as_str().unwrap_or_default();
-    let words: Vec<&str> = raw
-        .split(|c: char| c.is_whitespace() || c.is_control())
-        .filter(|w| !w.is_empty())
-        .collect();
-    words.join(" ").chars().take(max).collect()
-}
-
 /// Địa chỉ để lại cùng một yêu cầu (`privacy`) cần chủ nhân xác nhận: hỏi `privacy` địa chỉ và token NGAY LÚC GỬI qua
 /// `ContactConfirmations` (event chỉ mang ID yêu cầu), rồi gửi thư xin xác nhận tới đúng địa chỉ đó. `privacy` trả `None`
 /// (đã xác nhận / xoá, quá hạn mức, module tắt) thì thôi. Giao lại event không gửi trùng: khoá tin theo ID yêu cầu.
@@ -229,11 +200,7 @@ pub(crate) struct PasswordChangedListener(pub Arc<NotificationsService>);
 #[autoxide_kernel::async_trait]
 impl EventHandler for PasswordChangedListener {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
-        let Some(user) = event
-            .subject
-            .as_deref()
-            .and_then(|subject| subject.strip_prefix("auth.user:"))
-            .and_then(|id| id.parse::<Uuid>().ok())
+        let Some(user) = subject_id(event, "auth.user:").and_then(|id| id.parse::<Uuid>().ok())
         else {
             return Ok(());
         };
@@ -266,7 +233,7 @@ impl EventHandler for PrivacyDeadlineListener {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let payload = &event.payload;
         let overdue = payload["overdue"].as_bool().unwrap_or(false);
-        let (kind, field, permission): (NotificationKind, &str, &str) =
+        let (kind, field, permission): (NotificationKind, &str, &'static str) =
             match (event.name.as_str(), overdue) {
                 (REQUEST_DEADLINE, false) => {
                     (registry::PRIVACY_REQUEST_DUE_SOON, "request", REQUESTS_MANAGE)
@@ -298,11 +265,32 @@ impl EventHandler for PrivacyDeadlineListener {
             format!("{}:{}", event.name, event.id),
         )
         .reason(Reason::Role);
-        if to_holders(&self.0, &event.tenant, permission, &notification).await? {
+        tell(&self.0, &event.tenant, Responsible::at_root(permission), None, notification).await
+    }
+}
+
+/// Yêu cầu của chủ thể dữ liệu vừa giao cho một người (hay chuyển sang người khác): báo người đó, trừ khi họ tự nhận.
+/// `privacy` chỉ ghi event này khi người xử lý đổi, ở yêu cầu còn mở. Tin chỉ nêu ID và hạn, không nội dung, không tên chủ thể.
+pub(crate) struct PrivacyRequestAssignedListener(pub Arc<NotificationsService>);
+
+#[autoxide_kernel::async_trait]
+impl EventHandler for PrivacyRequestAssignedListener {
+    async fn handle(&self, event: &Delivered) -> Result<(), Error> {
+        let payload = &event.payload;
+        let Some(assignee) = uuid_of(&payload["assignee_id"]) else {
+            return Ok(());
+        };
+        if event.actor.user_id == Some(assignee) {
             return Ok(());
         }
-        self.0.notify(&event.tenant, notification).await?;
-        Ok(())
+        let notification = Notification::new(
+            registry::PRIVACY_REQUEST_ASSIGNED.key(),
+            Recipient::User(assignee),
+            json!({"request": payload["request_id"], "due_at": readable(&payload["due_at"])}),
+            format!("privacy_request_assigned:{}", event.id),
+        )
+        .reason(Reason::Assigned);
+        tell_person(&self.0, &event.tenant, assignee, notification).await
     }
 }
 
@@ -391,93 +379,6 @@ impl EventHandler for PrivacyOutcomeListener {
     }
 }
 
-/// Gửi `notification` tới từng người giữ `permission` ở gốc của khách, ngay trong lượt nhận event (không qua job nền:
-/// biết chắc có ai nhận trước khi bỏ đường rơi về quản trị viên). `true`: ít nhất một người có tin (vừa ghi, hay đã
-/// có từ lần giao trước); `false`: không có bên tra, không ai giữ, mọi người giữ đều bị bỏ, hay bên tra từ chối — người
-/// gọi gửi quản trị viên thay. Lỗi tạm (database, bảo trì…) trả về để event giao lại.
-async fn to_holders(
-    service: &NotificationsService,
-    tenant: &TenantContext,
-    permission: &str,
-    notification: &Notification,
-) -> Result<bool, Error> {
-    let Some(holders) = &service.holders else {
-        return Ok(false);
-    };
-    // Permission không còn khai (module nguồn đổi tên mà quên sửa ở đây): không tra được → quản trị viên.
-    let Some(declared) = service.permissions.iter().find(|p| p.name() == permission).copied()
-    else {
-        tracing::warn!(
-            permission,
-            "notice for permission holders: permission not declared, sent to tenant admins"
-        );
-        return Ok(false);
-    };
-    // Gốc của khách (ID = ID khách), chỉ grant từ membership ở chính gốc (và role toàn quyền): đúng những người
-    // `require_at_root` của `privacy` / `auth` cho qua. Không `not_inherited` thì permission không theo nút (như của `privacy`)
-    // tính cả grant ở chi nhánh — người đó nhận nhắc mà mở yêu cầu thì bị 403.
-    let query = HolderQuery::new(declared, root_of(tenant.id())).not_inherited();
-    let max = service.config.group_max_recipients.min(MAX_HOLDERS);
-    let mut reached: u32 = 0;
-    let mut delivered = false;
-    let mut request = PageRequest::first(PAGE.min(max), Order::Asc);
-    loop {
-        let page = match holders.holders(tenant, &query, &request).await {
-            Ok(page) => page,
-            // Bên tra từ chối hẳn (khách tạm khoá → `tenant_suspended`, khách / đơn vị không có, truy vấn sai):
-            // giao lại cũng vậy, nên quản trị viên nhận thay — hạn luật định không được mất.
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    ErrorKind::Validation | ErrorKind::NotFound | ErrorKind::Forbidden
-                ) =>
-            {
-                tracing::warn!(
-                    permission,
-                    code = error.code(),
-                    "notice for permission holders: holder lookup refused, sent to tenant admins"
-                );
-                return Ok(delivered);
-            }
-            Err(error) => return Err(error),
-        };
-        for holder in page.data.iter().filter(|holder| holder.kind == HolderKind::Person) {
-            let mut one = notification.clone();
-            one.recipient = Recipient::User(holder.user_id);
-            // Cùng dạng khoá với nhánh quản trị viên của `notify`: người vừa là quản trị viên vừa giữ quyền không nhận
-            // hai lần khi lần giao lại rơi sang nhánh kia.
-            one.dedupe_key = format!("{}:{}", notification.dedupe_key, holder.user_id);
-            match service.notify(tenant, one).await {
-                Ok(outcome) => delivered |= !outcome.message_ids.is_empty(),
-                // Lỗi của riêng người này (tài khoản vừa xoá…): bỏ người đó, không kẹt cả nhóm.
-                Err(error)
-                    if matches!(error.kind(), ErrorKind::Validation | ErrorKind::NotFound) =>
-                {
-                    tracing::warn!(
-                        user_id = %holder.user_id,
-                        code = error.code(),
-                        "notice for permission holders skipped a holder"
-                    );
-                }
-                Err(error) => return Err(error),
-            }
-        }
-        reached = reached.saturating_add(u32::try_from(page.data.len()).unwrap_or(u32::MAX));
-        let (Some(_), Some(last)) = (&page.pagination.next_cursor, page.data.last()) else {
-            return Ok(delivered);
-        };
-        if reached >= max {
-            tracing::warn!(
-                permission,
-                max,
-                "notice for permission holders stopped at its most holders"
-            );
-            return Ok(delivered);
-        }
-        request = PageRequest::first(PAGE.min(max - reached), Order::Asc).after(last.user_id);
-    }
-}
-
 /// Nhân sự nền tảng xin vào dữ liệu của khách: mỗi người giữ `auth.support_access.approve` ở gốc của khách (đúng những
 /// người `auth` cho duyệt) nhận một tin; không có bên tra người giữ quyền hay không ai giữ thì quản trị viên. Khoá chống trùng
 /// theo ID yêu cầu, không theo ID event: `auth` có thể ghi event này hai lần cho cùng một yêu cầu (job mở yêu cầu duyệt
@@ -516,11 +417,8 @@ impl EventHandler for SupportRequestListener {
             format!("support_access_requested:{key}"),
         )
         .reason(Reason::Role);
-        if to_holders(&self.0, &event.tenant, SUPPORT_ACCESS_APPROVE, &notification).await? {
-            return Ok(());
-        }
-        self.0.notify(&event.tenant, notification).await?;
-        Ok(())
+        let who = Responsible::at_root(SUPPORT_ACCESS_APPROVE);
+        tell(&self.0, &event.tenant, who, None, notification).await
     }
 }
 

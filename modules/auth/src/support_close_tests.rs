@@ -238,7 +238,7 @@ async fn duyet_khoa_truoc_tat_thi_lan_cap_bi_thu_hoi() {
             Some(holder) => {
                 let decided = {
                     let (support, shop) = (support.clone(), setup.shop.clone());
-                    tokio::spawn(async move { support.decided(&shop, &decision).await })
+                    tokio::spawn(async move { support.decided(&shop, &decision, false).await })
                 };
                 until_waiting(setup.app.database(), 1).await;
                 write_disabled(&setup).await;
@@ -252,7 +252,7 @@ async fn duyet_khoa_truoc_tat_thi_lan_cap_bi_thu_hoi() {
                 closed.await.unwrap().unwrap();
             }
             None => {
-                support.decided(&setup.shop, &decision).await.unwrap();
+                support.decided(&setup.shop, &decision, false).await.unwrap();
                 write_disabled(&setup).await;
                 support.close_all_support(&setup.shop, &principal).await.unwrap();
             }
@@ -283,7 +283,7 @@ async fn tat_khoa_truoc_duyet_thi_khong_cap() {
                 until_waiting(setup.app.database(), 1).await;
                 let decided = {
                     let (support, shop) = (support.clone(), setup.shop.clone());
-                    tokio::spawn(async move { support.decided(&shop, &decision).await })
+                    tokio::spawn(async move { support.decided(&shop, &decision, false).await })
                 };
                 until_waiting(setup.app.database(), 2).await;
                 write_disabled(&setup).await;
@@ -293,7 +293,7 @@ async fn tat_khoa_truoc_duyet_thi_khong_cap() {
             }
             None => {
                 support.close_all_support(&setup.shop, &principal).await.unwrap();
-                support.decided(&setup.shop, &decision).await.unwrap();
+                support.decided(&setup.shop, &decision, false).await.unwrap();
             }
         }
         assert_eq!(stored_status(&setup, id).await, "cancelled");

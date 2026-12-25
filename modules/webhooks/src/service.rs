@@ -406,6 +406,9 @@ impl WebhookService {
         let transaction = tenant.db().begin_write().await?;
         let row = transaction
             .find::<EndpointRow>()
+            // Khoá dòng: hai lần sửa song song (Postgres) xét lần lượt. Không khoá thì một lần đổi địa chỉ đọc bản "chưa
+            // có header" trong lúc lần kia vừa ghi token cho địa chỉ cũ — nó không bỏ header, và token cũ đi tới máy mới.
+            .for_update()
             .filter(EndpointRow::ID.eq(id))
             .one()
             .await?
@@ -596,17 +599,21 @@ impl WebhookService {
         Ok(secret)
     }
 
-    /// Xoá endpoint `id` cùng lịch sử gửi của nó; lần gửi còn chờ bị bỏ.
+    /// Xoá endpoint `id` cùng lịch sử gửi của nó; lần gửi còn chờ bị bỏ. `expected`: chỉ khi endpoint còn đúng phiên
+    /// bản đó (412).
     pub(crate) async fn delete(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
+        expected: Option<Timestamp>,
     ) -> Result<(), Error> {
         principal.may_attempt(&WEBHOOKS_MANAGE)?;
         let transaction = tenant.db().begin_write().await?;
         let row = transaction
             .find::<EndpointRow>()
+            // Khoá dòng: phiên bản vừa so không đổi được nữa tới khi xoá xong.
+            .for_update()
             .filter(EndpointRow::ID.eq(id))
             .one()
             .await?
@@ -615,6 +622,10 @@ impl WebhookService {
         principal
             .require_write_at(&transaction, &WEBHOOKS_MANAGE, scope::target(tenant, row.org_id))
             .await?;
+        if expected.is_some_and(|expected| expected != row.updated_at) {
+            transaction.rollback().await?;
+            return Err(autoxide_kernel::version::changed());
+        }
         let deleted =
             transaction.delete::<EndpointRow>().filter(EndpointRow::ID.eq(id)).exec().await?;
         if deleted == 0 {
@@ -686,7 +697,7 @@ async fn visible<D: Executor>(
 }
 
 /// `scheme://host[:port]` của `url`, bỏ đường dẫn, query, thông tin đăng nhập.
-fn origin(url: &str) -> String {
+pub(crate) fn origin(url: &str) -> String {
     reqwest::Url::parse(url)
         .map(|url| url.origin().ascii_serialization())
         .unwrap_or_else(|_| "invalid".to_owned())

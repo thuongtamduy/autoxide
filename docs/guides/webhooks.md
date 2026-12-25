@@ -40,6 +40,12 @@ Read when: pushing events to another system's `https://` endpoint, building the 
   address, or whose host resolves only to such addresses (checked at every connection, since DNS can change after
   creation), fails at once without retries, with that reason in `last_error`; it counts as a final failure for the
   pause rule above. Once the URL or its DNS is fixed, resend with `redeliver` or `recover` (below).
+- **Early warning:** 10 failed attempts in a row, or a final failure when the endpoint was working, record
+  `webhooks.endpoint_failing` (once until a delivery succeeds); `notifications` tells the people who hold
+  `webhooks.manage` at the endpoint's unit, and again when the endpoint is paused.
+- **Concurrent changes:** `GET` and the write answers carry an `ETag` (also `version` in the body). Send it as `If-Match`
+  on `PATCH` and `DELETE` (`version` in the MCP tools): an endpoint changed since answers `412`, nothing is changed. An AI
+  agent whose `DELETE` waits for a person's approval must send it (`428` without).
 - **Per-endpoint load:** at most `AUTOXIDE_WEBHOOKS_ENDPOINT_CONCURRENCY` (default 2) deliveries to one endpoint are in
   flight at once; the others wait in the queue without using an attempt. After 3 failed attempts in a row (any
   deliveries), the endpoint backs off (5 s, doubling, at most 5 min): its other deliveries wait, and those sent after

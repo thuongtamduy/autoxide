@@ -40,6 +40,8 @@ impl RoleService {
         }
         actor.require_fresh_named(ACTION)?;
         let transaction = tenant.db().begin_write().await?;
+        // Khoá dòng tài khoản trước: xoá tài khoản hay đổi role chạy song song nối đuôi, không để lại dấu của người đã xoá.
+        crate::user::lock_row_in(&transaction, user_id).await?;
         let staff = transaction
             .find::<UserRow>()
             .filter(UserRow::ID.eq(user_id))
@@ -116,6 +118,12 @@ pub(crate) async fn is_emergency(tenant: &TenantContext, user_id: Uuid) -> Resul
         .filter(EmergencyRow::USER_ID.eq(user_id))
         .exists()
         .await
+}
+
+/// Bỏ dấu của người `user_id` vừa bị xoá, trong `transaction` của lệnh xoá.
+pub(crate) async fn forget_user_in(transaction: &TenantTx, user_id: Uuid) -> Result<(), Error> {
+    transaction.delete::<EmergencyRow>().filter(EmergencyRow::USER_ID.eq(user_id)).exec().await?;
+    Ok(())
 }
 
 /// Người `user_id` giữ role `admin` dựng sẵn ở nút gốc.

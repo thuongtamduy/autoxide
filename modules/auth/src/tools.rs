@@ -23,6 +23,7 @@ use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::{NoInput, PageInput, Tool};
 use autoxide_kernel::pagination::Page;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::version::IfMatch;
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -45,6 +46,10 @@ pub(crate) struct UpdateUserInput {
     name: Option<String>,
     /// `true` disables the account and signs it out everywhere; `false` enables it.
     disabled: Option<bool>,
+    /// The version of the user you read (its `updated_at`, the `ETag` of REST). When given, the change is made only if nobody changed the record since;
+    /// otherwise `precondition_failed`. Omit to change it without checking.
+    #[validate(length(max = 64))]
+    version: Option<String>,
 }
 
 /// Which users to list; paging as for every list.
@@ -163,6 +168,34 @@ pub(crate) struct IdInput {
     id: Uuid,
 }
 
+/// A record to delete, and the version you read.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct VersionedIdInput {
+    /// The id.
+    id: Uuid,
+    /// The version of the record you read (its `updated_at`, the `ETag` of REST). When given, the record is deleted only
+    /// if nobody changed it since; otherwise `precondition_failed`. Omit to delete it without checking.
+    #[validate(length(max = 64))]
+    version: Option<String>,
+}
+
+impl VersionedIdInput {
+    fn expected(&self) -> Result<Option<Timestamp>, Error> {
+        expected(self.version.as_deref())
+    }
+}
+
+/// Phiên bản tham số `version` đòi (`None`: không kiểm), đọc như header `If-Match`.
+fn expected(version: Option<&str>) -> Result<Option<Timestamp>, Error> {
+    version.map_or(IfMatch::Missing, IfMatch::from_value).expected()
+}
+
+/// Như [`expected`], cho lệnh tạo lần đầu hoặc thay.
+fn seen(version: Option<&str>) -> autoxide_kernel::unstable::version::Precondition {
+    version.map_or(IfMatch::Missing, IfMatch::from_value).into()
+}
+
 /// The full new content of a role.
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
@@ -190,6 +223,10 @@ pub(crate) struct ReplaceRoleInput {
     /// `true`: the role's permissions work only for accounts with two-step sign-in.
     #[serde(default)]
     requires_mfa: bool,
+    /// The version of the role you read (its `updated_at`, the `ETag` of REST). When given, the change is made only if nobody changed the record since;
+    /// otherwise `precondition_failed`. Omit to change it without checking.
+    #[validate(length(max = 64))]
+    version: Option<String>,
 }
 
 /// The complete list of roles a user should have.
@@ -201,6 +238,10 @@ pub(crate) struct SetUserRolesInput {
     /// Ids of the roles. Replaces every role the user had; `[]` removes all.
     #[validate(length(max = 100))]
     role_ids: Vec<Uuid>,
+    /// The version of the user you read before their roles (the `updated_at` of `get_user`, or of `get_service_account`). When given, the change is made only if nobody changed the user or their roles since;
+    /// otherwise `precondition_failed`. Omit to change it without checking.
+    #[validate(length(max = 64))]
+    version: Option<String>,
 }
 
 /// Changes to a sign-in provider; fields left out stay as they are, `null` clears.
@@ -239,6 +280,14 @@ pub(crate) struct UpdateOidcProviderInput {
     default_role_id: Option<Option<Uuid>>,
     /// `true` to allow signing in through this provider.
     enabled: Option<bool>,
+    /// `true`: you checked the stored `issuer` and `client_id` and answer for them from now on (needs `version`). Needed
+    /// for changes that open the provider wider when someone else set them.
+    #[serde(default)]
+    confirm_source: bool,
+    /// The version of the provider you read (its `updated_at`, the `ETag` of REST). When given, the change is made only if nobody changed the record since;
+    /// otherwise `precondition_failed`. Omit to change it without checking.
+    #[validate(length(max = 64))]
+    version: Option<String>,
 }
 
 /// The result of revoking an API key.
@@ -342,6 +391,7 @@ fn roles(state: &Arc<HttpState>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: ReplaceRoleInput| {
                 let state = replace.clone();
                 async move {
+                    let expected = expected(input.version.as_deref())?;
                     let role = RoleInput {
                         requires_mfa: input.requires_mfa,
                         name: input.name,
@@ -355,7 +405,7 @@ fn roles(state: &Arc<HttpState>) -> Vec<Tool> {
                         denies: input.denies,
                     };
                     let role =
-                        state.roles.update_as(&tenant, &principal, input.id, role, None).await?;
+                        state.roles.update_as(&tenant, &principal, input.id, role, expected).await?;
                     Ok::<_, Error>(RoleResponse::saved(role, &state.roles, autoxide_kernel::mcp::language()))
                 }
             },
@@ -368,10 +418,10 @@ fn roles(state: &Arc<HttpState>) -> Vec<Tool> {
             "Delete a role; users who had it lose its permissions. You can only delete a role you \
              could take away: you have its permissions as widely, and every permission it bans \
              (`auth.role_beyond_you`). The built-in `admin` role cannot be deleted.",
-            move |tenant: TenantContext, principal: Principal, input: IdInput| {
+            move |tenant: TenantContext, principal: Principal, input: VersionedIdInput| {
                 let state = delete.clone();
                 async move {
-                    state.roles.delete_as(&tenant, &principal, input.id).await?;
+                    state.roles.delete_as(&tenant, &principal, input.id, input.expected()?).await?;
                     Ok::<_, Error>(autoxide_kernel::mcp::Deleted::new(input.id))
                 }
             },
@@ -405,13 +455,15 @@ fn roles(state: &Arc<HttpState>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: SetUserRolesInput| {
                 let state = set.clone();
                 async move {
-                    let roles = state.roles.set_user_roles_as(
+                    let expected = expected(input.version.as_deref())?;
+                    let roles = state.roles.replace_user_roles(
                         &tenant,
                         &principal,
                         input.user_id,
                         input.role_ids,
+                        expected,
                     );
-                    Ok::<_, Error>(roles_response(roles.await?))
+                    Ok::<_, Error>(roles_response(roles.await?.0))
                 }
             },
         )
@@ -568,13 +620,14 @@ fn users(state: &Arc<HttpState>) -> Vec<Tool> {
                 let state = update.clone();
                 async move {
                     // Cùng hàm service với REST (mọi chốt phân quyền ở đó).
+                    let expected = expected(input.version.as_deref())?;
                     let changes = UserChanges {
                         name: input.name,
                         disabled: input.disabled,
                         ..Default::default()
                     };
                     let user = crate::http::users::user_admin(&state)
-                        .update_staff(&tenant, &principal, input.id, changes, None)
+                        .update_staff(&tenant, &principal, input.id, changes, expected)
                         .await?;
                     describe(&state.users, &tenant, &principal, user).await
                 }
@@ -598,7 +651,8 @@ mod tests;
 /// `/api/v1/auth/oidc-providers` và `/api/v1/auth/me/identities`. Luồng đăng nhập không có tool:
 /// nó cần trình duyệt, còn MCP xác thực bằng API key.
 fn oidc(state: &Arc<HttpState>) -> Vec<Tool> {
-    use crate::http::oidc::{IdentityResponse, ProviderRequest, ProviderResponse};
+    use crate::http::oidc::IdentityResponse;
+    use crate::http::oidc_providers::{ProviderRequest, ProviderResponse, provider_version};
     use crate::permissions::{OIDC_MANAGE, OIDC_READ};
     let (list, create, update, delete, mine) =
         (state.clone(), state.clone(), state.clone(), state.clone(), state.clone());
@@ -640,11 +694,15 @@ fn oidc(state: &Arc<HttpState>) -> Vec<Tool> {
             "update_oidc_provider",
             "Change a sign-in provider of this tenant (name, issuer, client, redirect pages, \
              allowed email domains, sign-up, default role, enabled). Its default role must be one \
-             you could give yourself (`auth.role_beyond_you`).",
+             you could give yourself (`auth.role_beyond_you`). When someone else set `issuer` and `client_id`, \
+             anything but the name, the secret, closing sign-up and turning it off needs `confirm_source`.",
             move |tenant: TenantContext, principal: Principal, input: UpdateOidcProviderInput| {
                 let state = update.clone();
                 async move {
                     let oidc = &state.oidc;
+                    let version = input.version.as_deref();
+                    let version = version.map_or(IfMatch::Missing, IfMatch::from_value);
+                    let expected = provider_version(version, input.confirm_source)?;
                     let changes = crate::oidc::provider::ProviderChanges {
                         name: input.name,
                         issuer: input.issuer,
@@ -657,10 +715,11 @@ fn oidc(state: &Arc<HttpState>) -> Vec<Tool> {
                         default_org_id: input.default_org_id,
                         default_role_id: input.default_role_id,
                         enabled: input.enabled,
+                        confirm_source: input.confirm_source,
                     };
                     let row = oidc
                         .providers
-                        .update(&tenant, &principal, &oidc.client, input.id, changes)
+                        .update(&tenant, &principal, &oidc.client, input.id, expected, changes)
                         .await?;
                     Ok::<_, Error>(ProviderResponse::from(row))
                 }
@@ -671,10 +730,11 @@ fn oidc(state: &Arc<HttpState>) -> Vec<Tool> {
         Tool::new(
             "delete_oidc_provider",
             "Remove a sign-in provider from this tenant, with every account link to it.",
-            move |tenant: TenantContext, principal: Principal, input: IdInput| {
+            move |tenant: TenantContext, principal: Principal, input: VersionedIdInput| {
                 let state = delete.clone();
                 async move {
-                    state.oidc.providers.delete(&tenant, &principal, input.id).await?;
+                    let expected = input.expected()?;
+                    state.oidc.providers.delete(&tenant, &principal, input.id, expected).await?;
                     Ok::<_, Error>(autoxide_kernel::mcp::Deleted::new(input.id))
                 }
             },

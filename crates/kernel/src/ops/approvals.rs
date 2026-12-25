@@ -14,7 +14,9 @@
 //!
 //! An endpoint that takes `If-Match` makes the agent name the version of the record it read; the version is shown to
 //! the person and bound to the approval ([`version`]). If the record changed by the time the approved command runs, it
-//! does nothing and answers 412 `kernel.approval_outdated`: the agent reads the record and asks again.
+//! does nothing and answers 412 `kernel.approval_outdated`: the agent reads the record and asks again. An endpoint that
+//! also takes `If-None-Match` (it creates the record the first time) lets an agent that saw no record say so with
+//! `If-None-Match: *`, bound and shown the same way: a record created meanwhile makes the approval outdated.
 //!
 //! An approval is used up BEFORE the command runs: a server that dies in between may leave the command undone, never
 //! done twice; the agent asks again.
@@ -149,8 +151,8 @@ struct Command {
     /// Full path template, `/api/v1/<module>/…`.
     path: String,
     permissions: Vec<String>,
-    /// The endpoint takes `If-Match`: an agent must name the version of the record (see [`version`]).
-    versioned: bool,
+    /// Which preconditions the endpoint takes: an agent must name the version of the record (see [`version`]).
+    takes: version::Takes,
     /// What the request schema says about the body's fields (secrets, declared names), for the details.
     schema: details::BodySchema,
 }
@@ -237,18 +239,24 @@ pub(crate) fn rules(module: &str, openapi: &mut OpenApi) -> Rules {
                 })
                 .map(|schema| details::BodySchema::of(&document, schema))
                 .unwrap_or_default();
-            let versioned = document
-                .pointer(&format!("{at}/parameters"))
-                .and_then(serde_json::Value::as_array)
-                .into_iter()
-                .flatten()
-                .any(|parameter| {
-                    parameter.get("in").is_some_and(|place| place == "header")
-                        && parameter
-                            .get("name")
-                            .and_then(serde_json::Value::as_str)
-                            .is_some_and(|name| name.eq_ignore_ascii_case("if-match"))
-                });
+            let takes_header = |header: &str| {
+                document
+                    .pointer(&format!("{at}/parameters"))
+                    .and_then(serde_json::Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .any(|parameter| {
+                        parameter.get("in").is_some_and(|place| place == "header")
+                            && parameter
+                                .get("name")
+                                .and_then(serde_json::Value::as_str)
+                                .is_some_and(|name| name.eq_ignore_ascii_case(header))
+                    })
+            };
+            let takes = version::Takes {
+                version: takes_header("if-match"),
+                absence: takes_header("if-none-match"),
+            };
             let response = utoipa::openapi::ResponseBuilder::new()
                 .description(
                     "Called by an AI agent (API key of kind `agent`): nothing was done yet. The \
@@ -285,16 +293,25 @@ pub(crate) fn rules(module: &str, openapi: &mut OpenApi) -> Rules {
                 )
                 .into()
             });
-            if versioned {
+            if takes.version || takes.absence {
                 operation.responses.responses.entry("412".to_owned()).or_insert_with(|| {
                     problem("The record changed since you read it (`precondition_failed`).").into()
                 });
                 operation.responses.responses.entry("428".to_owned()).or_insert_with(|| {
                     problem(
-                        "Called by an AI agent without the version of the record in `If-Match` \
-                         (`kernel.approval_version_required`): a person approves the command for \
-                         that version. If the record changed by the time the approved command runs, \
-                         nothing is done: 412 `kernel.approval_outdated`, ask again.",
+                        if takes.absence {
+                            "Called by an AI agent without the version of the record in `If-Match`, or \
+                             `If-None-Match: *` when there is no record yet \
+                             (`kernel.approval_version_required`): a person approves the command for \
+                             what the agent saw. If the record changed, or was created, by the time the \
+                             approved command runs, nothing is done: 412 `kernel.approval_outdated`, ask \
+                             again."
+                        } else {
+                            "Called by an AI agent without the version of the record in `If-Match` \
+                             (`kernel.approval_version_required`): a person approves the command for \
+                             that version. If the record changed by the time the approved command runs, \
+                             nothing is done: 412 `kernel.approval_outdated`, ask again."
+                        },
                     )
                     .into()
                 });
@@ -317,7 +334,7 @@ pub(crate) fn rules(module: &str, openapi: &mut OpenApi) -> Rules {
                 method,
                 path: format!("{}/{module}{path}", crate::http::API_PREFIX),
                 permissions,
-                versioned,
+                takes,
                 schema,
             });
         }
@@ -351,7 +368,7 @@ async fn checked(
     request: Request,
     next: Next,
 ) -> Result<Response, Error> {
-    let Command { permissions, schema, versioned, .. } = command;
+    let Command { permissions, schema, takes, .. } = command;
     let (mut parts, body) = request.into_parts();
     // Không xác thực được thì để handler trả 401 như thường.
     let Ok(principal) = Principal::from_request_parts(&mut parts, &()).await else {
@@ -375,7 +392,7 @@ async fn checked(
         .unwrap_or(&parts.uri)
         .path_and_query()
         .map_or_else(|| parts.uri.path(), |path| path.as_str());
-    let version = version::of(&parts.headers, versioned)?;
+    let version = version::of(&parts.headers, takes)?;
     // Băm byte thô của thân (không qua `from_utf8_lossy`: hai thân khác byte không được ra cùng băm).
     // HMAC với khoá máy chủ (không phải SHA-256 trần): băm giữ trong database, mà thân có thể là mật khẩu
     // (`PUT /users/{id}/password`) — ai có bản backup cũng không đoán ngược được khi không có khoá.
@@ -388,9 +405,9 @@ async fn checked(
         let mut mac = <Hmac<sha2::Sha256> as KeyInit>::new_from_slice(&key)
             .map_err(|error| Error::internal(format!("hmac key: {error}")))?;
         // Dòng phiên bản đứng TRƯỚC method (method không chứa `:`): không trùng được với thân của lệnh khác, và lệnh không gửi
-        // `If-Match` băm như bản trước (yêu cầu đang chờ lúc nâng cấp vẫn dùng được).
-        if let Some(version) = &version.hashed {
-            mac.update(format!("if-match: {version}\n").as_bytes());
+        // hai header này băm như bản trước (yêu cầu đang chờ lúc nâng cấp vẫn dùng được).
+        for line in &version.hashed {
+            mac.update(format!("{line}\n").as_bytes());
         }
         mac.update(format!("{}\n{target}\n", parts.method).as_bytes());
         mac.update(&bytes);
@@ -410,7 +427,7 @@ async fn checked(
             return Err(Error::conflict(
                 "kernel.approval_invalid",
                 "The `Autoxide-Approval` header names no approved request for exactly this \
-                 command (same method, address, `If-Match` and body) by you: it may be pending, rejected, \
+                 command (same method, address, `If-Match`, `If-None-Match` and body) by you: it may be pending, rejected, \
                  expired, already used, or for another command. `GET \
                  /api/v1/kernel/approvals` tells which. If it is used but you never got an answer, check \
                  whether the command took effect; to ask again, send the command without this header.",
@@ -425,7 +442,7 @@ async fn checked(
         parts.extensions.insert(crate::tenancy::request::Authenticated(bounded));
         let response = next.run(Request::from_parts(parts, Body::from(bytes))).await;
         // Bản ghi đổi sau lúc xin: lượt duyệt là cho phiên bản cũ, nói rõ phải xin lại thay vì "gửi ETag mới".
-        if version.shown.is_some() && response.status() == StatusCode::PRECONDITION_FAILED {
+        if version.seen.is_some() && response.status() == StatusCode::PRECONDITION_FAILED {
             let refused = response.extensions().get::<Arc<Error>>().map(Arc::as_ref);
             return Ok(version::outdated(refused).into_response());
         }
@@ -436,7 +453,7 @@ async fn checked(
         method: &parts.method,
         target,
         schema: &schema,
-        version: version.shown.as_deref(),
+        seen: version.seen.as_ref(),
         body: &bytes,
         permissions: &permissions,
         hash: &hash,

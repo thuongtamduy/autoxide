@@ -70,6 +70,8 @@ pub(crate) async fn narrow_providers(
     let mut narrowed = narrowed
         .write("auth_oidc_provider", "enabled", NarrowedValue::Bool(false), keys(&new))
         .write("auth_oidc_provider", "default_org_id", branch, unplaced)
+        // Bảo lãnh nơi phát là việc của người ở khách nhận: họ xác nhận khi bật lại.
+        .write("auth_oidc_provider", "configured_by", NarrowedValue::Null, keys(&new))
         .leave_out("auth_identity", "provider_id", keys(&known));
     let on: Vec<ProviderRow> = new.into_iter().filter(|row| row.enabled).collect();
     let closed = relying(context, &on, shared, true).await?;
@@ -80,7 +82,7 @@ pub(crate) async fn narrow_providers(
             format!(
                 "Sign-in providers of the merged tenant come turned off: {}. In brackets: people without a password \
                  or a passkey, who cannot sign in until an administrator of the receiving tenant reviews the \
-                 provider (its default role included) and turns it on, or they set a password from a reset email.",
+                 provider (its default role included) and turns it on with `confirm_source`, or they set a password from a reset email.",
                 list(closed)
             ),
         );

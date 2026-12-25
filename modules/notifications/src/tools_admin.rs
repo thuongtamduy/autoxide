@@ -45,6 +45,22 @@ pub(crate) struct TemplateInput {
     locale: String,
 }
 
+/// Which draft to throw away.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+#[schema(as = NotificationsDeleteDraftInput)]
+pub(crate) struct DeleteDraftInput {
+    /// Key of the kind, e.g. `orders.order_shipped`.
+    kind: String,
+    /// One channel of the kind, e.g. `email`.
+    channel: String,
+    /// `en` or `vi`.
+    locale: String,
+    /// The `version` of the draft you read. When given, the draft is thrown away only if nobody saved it since (error
+    /// `precondition_failed`).
+    version: Option<String>,
+}
+
 /// Which template, and one page of its published versions.
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
@@ -149,11 +165,13 @@ pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
             "Throw the draft of a notification template away; the published version, if any, stays in \
              use. An AI agent is refused here: ask for a person's approval with `DELETE \
              /api/v1/notifications/templates/{kind}/{channel}/{locale}/draft`.",
-            move |tenant: TenantContext, principal: Principal, input: TemplateInput| {
+            move |tenant: TenantContext, principal: Principal, input: DeleteDraftInput| {
                 let service = delete_draft.clone();
                 async move {
                     let target = (input.kind.as_str(), input.channel.as_str(), input.locale.as_str());
-                    service.delete_draft(&tenant, &principal, target).await?;
+                    // Cùng kiểm phiên bản như `If-Match` của REST (`version` thiếu = không kiểm).
+                    let expected = autoxide_kernel::unstable::version::expected(input.version.as_deref())?;
+                    service.delete_draft(&tenant, &principal, target, expected).await?;
                     Ok::<DraftDeleted, Error>(DraftDeleted { deleted: true })
                 }
             },

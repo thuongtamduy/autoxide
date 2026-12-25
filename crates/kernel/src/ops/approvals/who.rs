@@ -141,6 +141,20 @@ pub(super) fn may_decide(principal: &Principal, approval: &ApprovalView) -> bool
     approval.permissions.iter().any(|permission| principal.allows(permission))
 }
 
+/// Whether the way `principal` came into this tenant lets them decide `approval`: a request a module raised is decided
+/// by the tenant's own people, signed in to it directly (403 `kernel.approval_members_only` otherwise). Shared by
+/// `decide` and the inbox ([`decidable`]).
+//
+// Yêu cầu do module tạo (lệnh hai người, kích hoạt role, nhân sự nền tảng xin vào) do người của chính khách quyết: nhân
+// sự nền tảng vào bằng lần cấp hỗ trợ hay người khách cha vào bằng uỷ quyền không làm "người thứ hai" cho nhân viên của
+// khách. Không nằm trong `may_decide`: `may_see` dùng hàm đó, người ấy vẫn được thấy yêu cầu và nhận 403 nói rõ lý do,
+// không phải 404.
+pub(super) fn decides_from_here(principal: &Principal, approval: &ApprovalView) -> bool {
+    approval.kind.is_none()
+        || (principal.access() == crate::access::AccessPath::Direct
+            && principal.operator_from().is_none())
+}
+
 /// Clears `approval.details` unless the caller may read them: the agent's owner through the very credential that asked
 /// (or in their own session), or a person who may decide it AND reaches as far as the agent (`requester`, see
 /// [`covers_requester`]). The rest of the request stays visible as before ([`may_see`]).
@@ -177,8 +191,8 @@ pub(super) async fn show_details(
 const INBOX: usize = 200;
 const PAGES: usize = 20;
 
-/// The pending requests the caller can decide right now, newest first: [`may_decide`], and reaching as far as who
-/// asked ([`covers_requester`]) — a branch manager's inbox does not show (or count) what another branch asks.
+/// The pending requests the caller can decide right now, newest first: [`may_decide`], from where they came in
+/// ([`decides_from_here`]), and reaching as far as who asked ([`covers_requester`]) — a branch manager's inbox does not show (or count) what another branch asks.
 //
 // Lọc phạm vi TRONG vòng đọc: lấy một trang rồi mới lọc thì vài trăm lệnh mới hơn của agent nhánh khác che hết việc của
 // nhánh mình.
@@ -197,7 +211,7 @@ pub(super) async fn decidable(
         let last = page.len() < usize::try_from(PENDING_PAGE).unwrap_or(usize::MAX);
         before = page.last().map(|(approval, _)| approval.id);
         for (approval, requester) in page {
-            if !may_decide(principal, &approval) {
+            if !may_decide(principal, &approval) || !decides_from_here(principal, &approval) {
                 continue;
             }
             let key = (requester, approval.permissions.clone());

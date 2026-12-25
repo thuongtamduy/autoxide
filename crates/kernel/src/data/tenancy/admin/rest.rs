@@ -179,6 +179,40 @@ pub(crate) struct TenantRef {
     tenant: String,
 }
 
+// Đầu vào của tool `list_tenants`: bộ lọc và tham số trang của `GET /tenants`, phẳng.
+/// Which tenants to list, and what to add to each.
+#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ListTenantsInput {
+    /// Only tenants in this state: `provisioning`, `active`, `suspended`, `maintenance`, `moving`, `abandoned`,
+    /// `merged` or `deleted`.
+    status: Option<String>,
+    /// Only children of this tenant.
+    parent_id: Option<Uuid>,
+    /// Only read-only tenants (`true`) or writable ones (`false`).
+    read_only: Option<bool>,
+    /// Only tenants whose placement is of this kind: `shared` or `dedicated`.
+    placement_kind: Option<String>,
+    /// Only tenants whose placement is in this state: `ready`, `behind` (migrations pending) or `migrating`.
+    schema_state: Option<String>,
+    /// Only tenants whose subscription is in this state: `trialing`, `active`, `past_due`, `suspended`, `canceled` or
+    /// `deleted`. Subscriptions come with a billing module; without one the page is empty.
+    subscription_status: Option<String>,
+    /// `true`: only tenants using 80% or more of a limit of their plan. `false` filters nothing.
+    near_limit: Option<bool>,
+    /// Related records to add to each tenant under `expanded`, comma-separated: `placement`, `subscription`, `usage`.
+    #[schema(example = "placement,usage")]
+    expand: Option<String>,
+    /// Maximum number of items to return, 1 to 200. Defaults to 50.
+    limit: Option<u32>,
+    /// The `next_cursor` of the previous page.
+    cursor: Option<String>,
+    /// `desc` (newest first, the default) or `asc`.
+    order: Option<String>,
+    /// `true` to also get `pagination.total` (the number of matching items) on the first page.
+    count: Option<bool>,
+}
+
 // Đầu vào của tool `update_tenant`: các trường của `PATCH /tenants/{id}`.
 /// Which tenant to change, and how; omitted fields stay as they are.
 #[derive(Debug, Deserialize, Validate, ToSchema)]
@@ -195,7 +229,7 @@ pub(crate) struct UpdateTenantInput {
     read_only: Option<bool>,
     /// Why (1 to 500 characters), kept with the change in the audit log.
     reason: Option<String>,
-    /// The `version` of the tenant you read (its `updated_at`, the `ETag` of REST). When given, the change is made only
+    /// The version of the tenant you read (its `updated_at`, the `ETag` of REST). When given, the change is made only
     /// if nobody changed the tenant since; otherwise `precondition_failed`. Omit to change it without checking.
     version: Option<String>,
 }
@@ -218,12 +252,27 @@ pub(crate) fn tools(admin: Arc<TenantAdmin>) -> Vec<Tool> {
         .read_only(),
         Tool::new(
             "list_tenants",
-            "List the tenants of the platform, newest first (platform staff only).",
-            move |_tenant: TenantContext, principal: Principal, input: crate::mcp::PageInput| {
+            "List the tenants of the platform, newest first (platform staff only); filter by state, parent, \
+             placement, subscription or use of their limits, and add related records with `expand`.",
+            move |_tenant: TenantContext, principal: Principal, input: ListTenantsInput| {
                 let list = list.clone();
                 async move {
                     require_platform(&principal)?;
-                    list.list(&TenantFilter::default(), &input.page()?).await
+                    let page = crate::mcp::PageInput::new(input.limit, input.cursor, input.order)
+                        .with_count(input.count.unwrap_or(false))
+                        .page()?;
+                    // Ghi đủ mọi trường (không `..Default`): thêm bộ lọc ở REST mà quên tool thì không biên dịch được.
+                    let filter = TenantFilter {
+                        status: input.status,
+                        parent_id: input.parent_id,
+                        read_only: input.read_only,
+                        placement_kind: input.placement_kind,
+                        schema_state: input.schema_state,
+                        subscription_status: input.subscription_status,
+                        near_limit: input.near_limit,
+                        expand: input.expand,
+                    };
+                    list.list(&filter, &page).await
                 }
             },
         )
@@ -264,10 +313,7 @@ pub(crate) fn tools(admin: Arc<TenantAdmin>) -> Vec<Tool> {
                 async move {
                     require_platform(&principal)?;
                     // Cùng kiểm phiên bản như `If-Match` của REST (`version` thiếu = không kiểm), cùng lỗi 412.
-                    let expected = match &input.version {
-                        Some(version) => IfMatch::from_value(version).expected()?,
-                        None => None,
-                    };
+                    let expected = crate::data::tool_version::expected(input.version.as_deref())?;
                     // ID hay slug, như REST.
                     let id = update.get(&input.tenant).await?.id;
                     let changes = TenantChanges {

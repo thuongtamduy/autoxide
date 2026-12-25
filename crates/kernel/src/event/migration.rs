@@ -19,6 +19,11 @@ pub(crate) const ORIGIN_COLUMN_NAMES: [&str; 3] = [REQUEST_ID, CLIENT_IP, CLIENT
 const ORIGIN_COLUMNS: [(&str, &str); 3] =
     [(REQUEST_ID, "VARCHAR(64)"), (CLIENT_IP, "VARCHAR(45)"), (CLIENT_PORT, "INTEGER")];
 
+/// Whether the actor's call came through the MCP endpoint (`Actor::via_mcp`), added by the helper upgrade
+/// [`add_via_mcp_column`]. `NULL`: it did not, or the event is older than the column.
+pub(crate) const VIA_MCP: &str = "actor_via_mcp";
+const VIA_MCP_COLUMN: [(&str, &str); 1] = [(VIA_MCP, "BOOLEAN")];
+
 /// Adds the steps that create `<module>_events` to `plan`. Modules call it through
 /// [`helper_tables`](crate::migration::helper_tables).
 pub(crate) fn create_table(plan: &mut Plan, module: &str) {
@@ -74,26 +79,46 @@ pub(crate) fn drop_table(plan: &mut Plan, module: &str) {
 /// (where the request that recorded an event came from) to `<module>_events`. Re-runnable: adds only the columns
 /// missing.
 pub(crate) fn add_origin_columns(plan: &mut Plan, module: &str) {
-    plan.data(OriginColumns { table: super::table_name(module), add: true });
+    let table = super::table_name(module);
+    plan.data(NullableColumns { table, columns: &ORIGIN_COLUMNS, add: true });
 }
 
 /// The `down` of [`add_origin_columns`]: drops the columns that exist.
 pub(crate) fn drop_origin_columns(plan: &mut Plan, module: &str) {
-    plan.data(OriginColumns { table: super::table_name(module), add: false });
+    let table = super::table_name(module);
+    plan.data(NullableColumns { table, columns: &ORIGIN_COLUMNS, add: false });
+}
+
+/// Helper upgrade `h0004_events_via_mcp`: adds the nullable column [`VIA_MCP`] to `<module>_events`. Re-runnable.
+pub(crate) fn add_via_mcp_column(plan: &mut Plan, module: &str) {
+    let table = super::table_name(module);
+    plan.data(NullableColumns { table, columns: &VIA_MCP_COLUMN, add: true });
+}
+
+/// The `down` of [`add_via_mcp_column`].
+pub(crate) fn drop_via_mcp_column(plan: &mut Plan, module: &str) {
+    let table = super::table_name(module);
+    plan.data(NullableColumns { table, columns: &VIA_MCP_COLUMN, add: false });
 }
 
 // Bước dữ liệu thay vì `Alter`: SQLite không có `ADD COLUMN IF NOT EXISTS`, mà bước nâng cấp bảng phụ phải chạy lại
 // được trên cả hai database — nên đọc cột đang có từ catalog rồi chỉ thêm (hay bỏ) cột còn thiếu (hay còn đó).
-struct OriginColumns {
+struct NullableColumns {
     table: String,
+    // Tên và kiểu, cùng chữ trên cả hai database.
+    columns: &'static [(&'static str, &'static str)],
     add: bool,
 }
 
 #[async_trait::async_trait]
-impl DataStep for OriginColumns {
+impl DataStep for NullableColumns {
     async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
         let present = columns_of(db, &self.table).await?;
-        for (column, kind) in ORIGIN_COLUMNS {
+        // Module đã bỏ hẳn bảng event ở migration sau: không còn gì để nâng cấp.
+        if present.is_empty() {
+            return Ok(());
+        }
+        for (column, kind) in self.columns {
             let exists = present.iter().any(|name| name == column);
             // Tên bảng do kernel dựng (`<module>_events`, tên module đã kiểm là định danh), không do người dùng nhập.
             let statement = match (self.add, exists) {
@@ -129,7 +154,7 @@ mod tests {
     use crate::migration::{HelperTable, Migrator, ModuleMigrations, test_migration};
     use autoxide_testkit::TestDatabase;
 
-    const UPGRADE: &str = "h0002_events_request_origin";
+    const UPGRADES: [&str; 2] = ["h0002_events_request_origin", "h0004_events_via_mcp"];
 
     fn demo() -> Migrator {
         Migrator::new(vec![ModuleMigrations::new(
@@ -151,13 +176,15 @@ mod tests {
         Database::connect(&config.database).await.unwrap()
     }
 
-    async fn origin_columns(database: &Database) -> Vec<String> {
+    async fn added_columns(database: &Database) -> Vec<String> {
         let transaction = database.begin_write().await.unwrap();
         let columns = columns_of(&MigrationDb::of(&transaction), "demo_events").await.unwrap();
         transaction.rollback().await.unwrap();
         let mut found: Vec<String> = columns
             .into_iter()
-            .filter(|name| ORIGIN_COLUMNS.iter().any(|(column, _)| column == name))
+            .filter(|name| {
+                ORIGIN_COLUMNS.iter().chain(&VIA_MCP_COLUMN).any(|(column, _)| column == name)
+            })
             .collect();
         found.sort();
         found
@@ -171,40 +198,42 @@ mod tests {
         transaction.commit().await.unwrap();
     }
 
-    // Database của bản cũ (bảng event chưa có cột nguồn): `up` thêm đúng bước `h0002` và ba cột; chạy lại bước đó
-    // không lỗi; `down` gỡ ba cột trước khi bỏ bảng; lên lại như database mới.
+    // Database của bản cũ (bảng event chưa có cột nguồn, cột "qua MCP"): `up` thêm đúng hai bước `h…` và bốn cột; chạy lại
+    // các bước đó không lỗi; `down` gỡ các cột trước khi bỏ bảng; lên lại như database mới.
     #[tokio::test]
-    async fn nang_cap_bang_event_them_cot_nguon_request() {
+    async fn nang_cap_bang_event_them_cot() {
         TestDatabase::run(async |test| {
             let database = connect(test).await;
             let migrator = demo();
-            assert!(migrator.names().contains(&format!("demo/{UPGRADE}")));
-            let old = |_: &str, name: &str| name != UPGRADE;
+            let old = |_: &str, name: &str| !UPGRADES.contains(&name);
             migrator.up_where(&database, &old).await.unwrap();
-            assert!(origin_columns(&database).await.is_empty());
+            assert!(added_columns(&database).await.is_empty());
 
             let done = migrator.up(&database).await.unwrap();
             let names: Vec<&str> = done.iter().map(|state| state.name.as_str()).collect();
-            assert_eq!(names, [UPGRADE]);
-            let all = ["client_ip", "client_port", "request_id"];
-            assert_eq!(origin_columns(&database).await, all);
+            assert_eq!(names, UPGRADES);
+            let all = [VIA_MCP, "client_ip", "client_port", "request_id"];
+            assert_eq!(added_columns(&database).await, all);
 
             // Chạy lại cả hai chiều: không lỗi, chỉ đổi cột còn thiếu / còn đó.
             for _ in 0..2 {
                 run(&database, add_origin_columns).await;
+                run(&database, add_via_mcp_column).await;
             }
-            assert_eq!(origin_columns(&database).await, all);
+            assert_eq!(added_columns(&database).await, all);
             for _ in 0..2 {
                 run(&database, drop_origin_columns).await;
+                run(&database, drop_via_mcp_column).await;
             }
-            assert!(origin_columns(&database).await.is_empty());
+            assert!(added_columns(&database).await.is_empty());
             run(&database, add_origin_columns).await;
+            run(&database, add_via_mcp_column).await;
 
-            let reverted = migrator.down(&database, "demo", 2).await.unwrap();
+            let reverted = migrator.down(&database, "demo", 3).await.unwrap();
             let names: Vec<&str> = reverted.iter().map(|state| state.name.as_str()).collect();
-            assert_eq!(names, [UPGRADE, "m0001_events"]);
+            assert_eq!(names, [UPGRADES[1], UPGRADES[0], "m0001_events"]);
             migrator.up(&database).await.unwrap();
-            assert_eq!(origin_columns(&database).await, all);
+            assert_eq!(added_columns(&database).await, all);
             database.close().await.unwrap();
         })
         .await

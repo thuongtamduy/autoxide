@@ -52,12 +52,14 @@ mod privacy_outcome;
 mod private_mail;
 mod purge;
 mod request_links;
+mod responsible;
 mod schedule;
 mod support_requests;
 mod templates;
 mod tools;
 mod unsubscribe;
 mod unverified;
+mod waiting;
 mod web_push;
 
 // Bọc `NotificationTemplate::new` để `cargo xtask check` không đòi bản dịch cho loại chỉ có trong test.

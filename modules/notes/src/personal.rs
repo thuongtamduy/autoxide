@@ -79,6 +79,18 @@ pub(crate) async fn mask_unless_allowed<D: autoxide_kernel::db::Executor>(
     Ok(masked)
 }
 
+/// Che ghi chú của người khác trong thùng rác. Khác [`mask_unless_allowed`]: chia sẻ không bỏ che, vì thùng rác chỉ theo
+/// phạm vi (`NoteService::list_trash`).
+pub(crate) fn mask_trashed(principal: &Principal, notes: &mut [Note]) -> Result<(), Error> {
+    let me = principal.user_id();
+    // Hỏi quyền sau khi biết có ghi chú của người khác, như trên.
+    if notes.iter().all(|note| note.owner_id == me) || sees_all(principal)? {
+        return Ok(());
+    }
+    notes.iter_mut().filter(|note| note.owner_id != me).for_each(mask);
+    Ok(())
+}
+
 impl crate::service::NoteService {
     /// Che một ghi chú vừa ghi hay vừa đọc (đọc bản mới nhất: chia sẻ vừa cấp cũng tính).
     pub(crate) async fn view(

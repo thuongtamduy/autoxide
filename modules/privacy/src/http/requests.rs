@@ -11,12 +11,15 @@ use autoxide_kernel::pagination::{Page, PageQuery, PageRequest, SortChoicePageQu
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::version::{IfMatch, Masked, Tagged};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
 use super::{GuardianInput, RequestResponse};
+use crate::entity::Request;
 use crate::permissions::{REQUESTS_EXPORT, REQUESTS_MANAGE, REQUESTS_READ};
+use crate::request_closing::Closing;
 use crate::request_contact::Contact;
 use crate::request_lists::RequestFilter;
 use crate::requests::{NewRequest, ReceivedRequest, RequestChanges};
@@ -161,6 +164,11 @@ pub(crate) struct RequestsFilter {
     /// `order=desc`).
     #[param(example = "due")]
     pub sort: Option<String>,
+}
+
+/// Yêu cầu kèm phiên bản (`ETag`), cho nhân sự.
+fn tagged(request: Request) -> Tagged<RequestResponse> {
+    Tagged { version: request.updated_at, data: request.into() }
 }
 
 /// `contact_email` của đầu vào kèm ngôn ngữ của người gọi.
@@ -350,7 +358,7 @@ pub(super) async fn list_privacy_requests(
     permission = "privacy.requests.read",
     params(("id" = Uuid, Path, description = "Id of the request.")),
     responses(
-        (status = 200, description = "The request.", body = Data<RequestResponse>),
+        (status = 200, description = "The request.", body = Data<RequestResponse>, etag),
         (status = 403, description = "Missing permission `privacy.requests.read`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No request with this id you may see; code `privacy.request_not_found`.", body = Problem),
     )
@@ -360,10 +368,13 @@ pub(super) async fn get_privacy_request(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<Data<RequestResponse>, Error> {
+) -> Result<Masked<Tagged<RequestResponse>>, Error> {
     principal.require(&REQUESTS_READ)?;
     let request = service.get_request(&tenant, &principal, id).await?;
-    Ok(Data { data: request.into() })
+    let reduced = crate::service::reads_as_subject(&principal, request.user_id, &REQUESTS_READ);
+    let version = request.updated_at;
+    let data = RequestResponse::for_reader(&principal, request);
+    Ok(Masked::new(reduced, Tagged { version, data }))
 }
 
 /// Assign a request, mark that third parties must act, or record the first answer.
@@ -373,13 +384,14 @@ pub(super) async fn get_privacy_request(
     patch,
     path = "/requests/{id}",
     permission = "privacy.requests.manage",
-    params(("id" = Uuid, Path, description = "Id of the request.")),
+    params(("id" = Uuid, Path, description = "Id of the request."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.")),
     request_body = UpdateRequestBody,
     responses(
-        (status = 200, description = "The request after the change.", body = Data<RequestResponse>),
+        (status = 200, description = "The request after the change.", body = Data<RequestResponse>, etag),
         (status = 403, description = "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
         (status = 404, description = "No request with this id; code `privacy.request_not_found`.", body = Problem),
         (status = 409, description = "The request is closed; code `privacy.request_closed`.", body = Problem),
+        (status = 412, description = "`If-Match` does not match: the record changed since you read it. Get it again and retry; code `precondition_failed`.", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
 )]
@@ -388,16 +400,18 @@ pub(super) async fn update_privacy_request(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
+    if_match: IfMatch,
     ValidJson(input): ValidJson<UpdateRequestBody>,
-) -> Result<Data<RequestResponse>, Error> {
+) -> Result<Tagged<RequestResponse>, Error> {
     principal.require(&REQUESTS_MANAGE)?;
+    let expected = if_match.expected()?;
     let changes = RequestChanges {
         assignee_id: input.assignee_id,
         third_parties: input.third_parties,
         responded: input.responded,
     };
-    let request = service.update_request(&tenant, &principal, id, changes).await?;
-    Ok(Data { data: request.into() })
+    let request = service.update_request(&tenant, &principal, id, changes, expected).await?;
+    Ok(tagged(request))
 }
 
 /// Extend the deadline of a request, once.
@@ -407,13 +421,14 @@ pub(super) async fn update_privacy_request(
     post,
     path = "/requests/{id}/extend",
     permission = "privacy.requests.manage",
-    params(("id" = Uuid, Path, description = "Id of the request.")),
+    params(("id" = Uuid, Path, description = "Id of the request."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.")),
     request_body = ExtendRequest,
     responses(
-        (status = 200, description = "The request with its new deadline.", body = Data<RequestResponse>),
+        (status = 200, description = "The request with its new deadline.", body = Data<RequestResponse>, etag),
         (status = 403, description = "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
         (status = 404, description = "No request with this id; code `privacy.request_not_found`.", body = Problem),
         (status = 409, description = "Already extended (`privacy.request_already_extended`), or closed (`privacy.request_closed`).", body = Problem),
+        (status = 412, description = "`If-Match` does not match: the record changed since you read it. Get it again and retry; code `precondition_failed`.", body = Problem),
         (status = 422, description = "`days` is out of range or `reason` is empty; see `errors`.", body = Problem),
     )
 )]
@@ -422,11 +437,14 @@ pub(super) async fn extend_privacy_request(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
+    if_match: IfMatch,
     ValidJson(input): ValidJson<ExtendRequest>,
-) -> Result<Data<RequestResponse>, Error> {
+) -> Result<Tagged<RequestResponse>, Error> {
     principal.require(&REQUESTS_MANAGE)?;
-    let request = service.extend_request(&tenant, &principal, id, input.days, input.reason).await?;
-    Ok(Data { data: request.into() })
+    let expected = if_match.expected()?;
+    let request =
+        service.extend_request(&tenant, &principal, id, input.days, input.reason, expected).await?;
+    Ok(tagged(request))
 }
 
 /// Close a request as completed or rejected.
@@ -443,13 +461,14 @@ pub(super) async fn extend_privacy_request(
     path = "/requests/{id}/close",
     permission = "privacy.requests.manage",
     approval = "agent",
-    params(("id" = Uuid, Path, description = "Id of the request.")),
+    params(("id" = Uuid, Path, description = "Id of the request."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.")),
     request_body = CloseRequest,
     responses(
-        (status = 200, description = "The closed request.", body = Data<RequestResponse>),
+        (status = 200, description = "The closed request.", body = Data<RequestResponse>, etag),
         (status = 403, description = "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
         (status = 404, description = "No request with this id; code `privacy.request_not_found`.", body = Problem),
         (status = 409, description = "Already closed; code `privacy.request_closed`.", body = Problem),
+        (status = 412, description = "`If-Match` does not match: the record changed since you read it. Get it again and retry; code `precondition_failed`.", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
 )]
@@ -458,20 +477,18 @@ pub(super) async fn close_privacy_request(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
+    if_match: IfMatch,
     ValidJson(input): ValidJson<CloseRequest>,
-) -> Result<Data<RequestResponse>, Error> {
+) -> Result<Tagged<RequestResponse>, Error> {
     principal.require(&REQUESTS_MANAGE)?;
-    let request = service
-        .close_request(
-            &tenant,
-            &principal,
-            id,
-            input.outcome,
-            input.resolution,
-            input.refusal_basis,
-        )
-        .await?;
-    Ok(Data { data: request.into() })
+    let expected = if_match.expected()?;
+    let closing = Closing {
+        outcome: input.outcome,
+        resolution: input.resolution,
+        refusal_basis: input.refusal_basis,
+    };
+    let request = service.close_request(&tenant, &principal, id, closing, expected).await?;
+    Ok(tagged(request))
 }
 
 /// Lift a completed restriction or objection.
@@ -485,13 +502,14 @@ pub(super) async fn close_privacy_request(
     path = "/requests/{id}/lift",
     permission = "privacy.requests.manage",
     approval = "agent",
-    params(("id" = Uuid, Path, description = "Id of the request.")),
+    params(("id" = Uuid, Path, description = "Id of the request."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.")),
     request_body = LiftRequest,
     responses(
-        (status = 200, description = "The lifted request.", body = Data<RequestResponse>),
+        (status = 200, description = "The lifted request.", body = Data<RequestResponse>, etag),
         (status = 403, description = "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
         (status = 404, description = "No request with this id; code `privacy.request_not_found`.", body = Problem),
         (status = 409, description = "Not a `restrict` or `object` request (`privacy.request_not_restricting`), or not `completed` (`privacy.request_not_completed`).", body = Problem),
+        (status = 412, description = "`If-Match` does not match: the record changed since you read it. Get it again and retry; code `precondition_failed`.", body = Problem),
         (status = 422, description = "`reason` is empty or too long; see `errors`.", body = Problem),
     )
 )]
@@ -500,11 +518,13 @@ pub(super) async fn lift_privacy_request(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
+    if_match: IfMatch,
     ValidJson(input): ValidJson<LiftRequest>,
-) -> Result<Data<RequestResponse>, Error> {
+) -> Result<Tagged<RequestResponse>, Error> {
     principal.require(&REQUESTS_MANAGE)?;
-    let request = service.lift_restriction(&tenant, &principal, id, input.reason).await?;
-    Ok(Data { data: request.into() })
+    let expected = if_match.expected()?;
+    let request = service.lift_restriction(&tenant, &principal, id, input.reason, expected).await?;
+    Ok(tagged(request))
 }
 
 /// Confirm the email address left with a request, for its owner.
@@ -519,13 +539,14 @@ pub(super) async fn lift_privacy_request(
     path = "/requests/{id}/contact/confirm",
     permission = "privacy.requests.manage",
     approval = "agent",
-    params(("id" = Uuid, Path, description = "Id of the request.")),
+    params(("id" = Uuid, Path, description = "Id of the request."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.")),
     request_body = ConfirmContactRequest,
     responses(
-        (status = 200, description = "The request, its address `confirmed`.", body = Data<RequestResponse>),
+        (status = 200, description = "The request, its address `confirmed`.", body = Data<RequestResponse>, etag),
         (status = 403, description = "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
         (status = 404, description = "No request with this id; code `privacy.request_not_found`.", body = Problem),
         (status = 409, description = "No address waiting for confirmation: none was left, it was removed, or its time to confirm ran out; code `privacy.request_contact_missing`.", body = Problem),
+        (status = 412, description = "`If-Match` does not match: the record changed since you read it. Get it again and retry; code `precondition_failed`.", body = Problem),
         (status = 422, description = "`reason` is empty or too long; see `errors`.", body = Problem),
     )
 )]
@@ -534,11 +555,14 @@ pub(super) async fn confirm_privacy_request_contact(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
+    if_match: IfMatch,
     ValidJson(input): ValidJson<ConfirmContactRequest>,
-) -> Result<Data<RequestResponse>, Error> {
+) -> Result<Tagged<RequestResponse>, Error> {
     principal.require(&REQUESTS_MANAGE)?;
-    let request = service.confirm_contact_for(&tenant, &principal, id, input.reason).await?;
-    Ok(Data { data: request.into() })
+    let expected = if_match.expected()?;
+    let request =
+        service.confirm_contact_for(&tenant, &principal, id, input.reason, expected).await?;
+    Ok(tagged(request))
 }
 
 /// Export the data of the subject of an `access` or `provide` request.

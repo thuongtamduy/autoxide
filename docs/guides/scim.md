@@ -47,6 +47,8 @@ curl -sS "$API/api/v1/auth/scim/tokens" -H "Authorization: Bearer $TOKEN" -H "Id
 - `GET /api/v1/auth/scim/tokens` shows `creator_status`: `disabled`, `deleted`, `missing_permission` ⇒ rotate now;
   rotate also when the creator was demoted (still `active`). Rotate: create new, switch the provider,
   `DELETE /api/v1/auth/scim/tokens/{id}` the old one.
+- Before a token expires, the event `auth.scim_token_expiring` is recorded once: 14 days ahead, or halfway through the
+  life of a token that lives less than 28 days.
 - Ending a person's sessions (`DELETE /api/v1/auth/users/{id}/sessions`) keeps the SCIM tokens they created, like
   their API keys; disabling or deleting the account, or a password reset, revokes them.
 
@@ -103,7 +105,8 @@ A pushed group gives nothing until a **mapping rule** says "members of group X h
 1. Find the group: `GET /api/v1/auth/scim/groups` (unmapped groups also appear in the work inbox,
    `auth.scim_unmapped_groups`).
 2. `POST /api/v1/auth/scim/group-mappings` `{"group_id", "org_id", "role_id"}` (`org_id` = tenant id for the root).
-   You must be able to give that role there. The answer splits current members into `granted_user_ids`, `failed`
+   You must be able to give that role there, and the unit must be active (`403 org_frozen`; if it is deactivated later,
+   syncing gives no new roles there and keeps those already given). The answer splits current members into `granted_user_ids`, `failed`
    (with a code, e.g. staff limit; retried on the next sync) and `waiting_user_ids` (need approval).
 3. Afterwards, joining / leaving the group gives / takes the role at once — if the token's creator can give it, else
    `403` and nothing is written. Roles given by hand are never removed by SCIM; a role two groups give stays while

@@ -35,7 +35,8 @@ pub(crate) const REMIND_REASON: CrossTenant = CrossTenant::new(
      updates of every tenant that are near or past their legal deadline, then records the reminder in the tenant each \
      belongs to; it also deletes, across tenants, the email addresses kept for request-link mails once they are a day \
      old, the addresses kept to tell a person how a request stands once it closed a day ago or once they were not \
-     confirmed in time, and the breach records closed longer ago than the keeping period.",
+     confirmed in time, the proof kept with the consents of people erased longer ago than the keeping period, and \
+     the breach records closed longer ago than theirs.",
 );
 
 /// Số dòng mỗi loại mỗi lượt; còn thì lượt sau.
@@ -140,6 +141,16 @@ impl JobHandler for Reminders {
                 tracing::warn!(%error, "privacy request-link clean-up failed; retried next run")
             }
         }
+        // Bằng chứng kèm sổ đồng ý của người đã xoá, quá hạn giữ (`consent_proof.rs`). Lỗi thì lượt sau.
+        match crate::consent_proof::purge(&sweep).await {
+            Ok(0) => {}
+            Ok(cleared) => {
+                tracing::info!(cleared, "privacy consent proof of erased people cleared")
+            }
+            Err(error) => {
+                tracing::warn!(%error, "privacy consent proof clean-up failed; retried next run")
+            }
+        }
         // Địa chỉ nhận tin của yêu cầu đã đóng quá hạn giữ (`request_contact::CONTACT_KEEP_HOURS`). Lỗi thì lượt sau.
         match crate::service::PrivacyService::purge_contacts(&sweep).await {
             Ok(0) => {}
@@ -162,7 +173,8 @@ impl JobHandler for DormantSweep {
         let sweep = job.sweep_all_tenants(&REMIND_REASON)?;
         let links = crate::request_links::purge(&sweep).await?;
         let contacts = PrivacyService::purge_contacts(&sweep).await?;
-        tracing::info!(links, contacts, "privacy addresses purged (module turned off)");
+        let proofs = crate::consent_proof::purge(&sweep).await?;
+        tracing::info!(links, contacts, proofs, "privacy addresses purged (module turned off)");
         Ok(())
     }
 }

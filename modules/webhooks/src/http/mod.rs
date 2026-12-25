@@ -105,6 +105,10 @@ pub(crate) struct EndpointResponse {
     last_delivery: Option<Option<LastDelivery>>,
     created_at: Timestamp,
     updated_at: Timestamp,
+    /// Version of the endpoint (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`
+    /// (MCP tools) or `If-Match` (REST) when changing or deleting the endpoint.
+    #[schema(example = "1795000000000000")]
+    version: String,
 }
 
 /// The newest delivery to an endpoint.
@@ -168,6 +172,9 @@ impl From<Endpoint> for EndpointResponse {
             last_delivery: None,
             created_at: endpoint.created_at,
             updated_at: endpoint.updated_at,
+            version: autoxide_kernel::version::etag(endpoint.updated_at)
+                .trim_matches(|c: char| !c.is_ascii_alphanumeric())
+                .to_owned(),
         }
     }
 }
@@ -564,12 +571,13 @@ async fn update_endpoint_for(
     permission = "webhooks.manage",
     operation_id = "delete_webhook_endpoint",
     approval = "agent",
-    params(("id" = Uuid, Path, description = "Id of the endpoint.")),
+    params(("id" = Uuid, Path, description = "Id of the endpoint."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the endpoint is deleted only if nobody changed it since; otherwise `412`.")),
     responses(
         (status = 204, description = "Deleted."),
         (status = 401, description = "Not signed in.", body = Problem),
         (status = 403, description = "Missing permission `webhooks.manage` at the endpoint's unit, code `permission_denied`; or the unit is not active, code `org_frozen`.", body = Problem),
         (status = 404, description = "No endpoint you manage has this id; code `webhooks.endpoint_not_found`.", body = Problem),
+        (status = 412, description = "`If-Match` does not match: the endpoint changed since you read it. Get it again and retry; code `precondition_failed`.", body = Problem),
     )
 )]
 async fn delete_endpoint(
@@ -577,8 +585,9 @@ async fn delete_endpoint(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
+    if_match: IfMatch,
 ) -> Result<NoContent, Error> {
-    service.delete(&tenant, &principal, id).await?;
+    service.delete(&tenant, &principal, id, if_match.expected()?).await?;
     Ok(NoContent)
 }
 

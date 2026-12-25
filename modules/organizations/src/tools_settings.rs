@@ -12,7 +12,7 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::http_settings::{
-    SettingResponse, UnitSettingResponse, settings_catalog_page, unit_settings_page,
+    SettingResponse, UnitSettingRecord, settings_catalog_page, unit_settings_page,
 };
 use crate::permissions::{SETTINGS_WRITE, UNITS_READ};
 use crate::service::OrgService;
@@ -58,6 +58,19 @@ pub(crate) struct SetSettingInput {
     key: String,
     /// The new value, checked by the setting. To clear it use `clear_setting`.
     value: serde_json::Value,
+    /// The `version` of the value this unit sets itself, from `get_unit_setting`. When given, the change is made only if
+    /// the unit still sets that value (otherwise `precondition_failed`). Omit to change it without checking.
+    version: Option<String>,
+}
+
+/// One setting at a unit.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SettingInput {
+    /// Id of the unit.
+    id: Uuid,
+    /// Key of the setting, e.g. `organizations.timezone`.
+    key: String,
 }
 
 /// A setting to clear at a unit.
@@ -68,11 +81,15 @@ pub(crate) struct ClearSettingInput {
     id: Uuid,
     /// Key of the setting.
     key: String,
+    /// The `version` of the value this unit sets itself, from `get_unit_setting`. When given, the change is made only if
+    /// the unit still sets that value (otherwise `precondition_failed`). Omit to change it without checking.
+    version: Option<String>,
 }
 
 pub(crate) fn all(service: &Arc<OrgService>) -> Vec<Tool> {
     let (catalog, settings, set, clear) =
         (service.clone(), service.clone(), service.clone(), service.clone());
+    let get = service.clone();
     vec![
         Tool::new(
             "list_available_settings",
@@ -108,15 +125,31 @@ pub(crate) fn all(service: &Arc<OrgService>) -> Vec<Tool> {
         .requires(UNITS_READ)
         .read_only(),
         Tool::new(
+            "get_unit_setting",
+            "Get one setting in force at an organization unit, with the `version` of the value the unit \
+             sets itself (none while it inherits): send it back to `set_setting` or `clear_setting`.",
+            move |tenant: TenantContext, principal: Principal, input: SettingInput| {
+                let service = get.clone();
+                async move {
+                    let found =
+                        service.unit_setting(&tenant, &principal, input.id, &input.key).await?;
+                    Ok::<_, Error>(UnitSettingRecord::from(found))
+                }
+            },
+        )
+        .requires(UNITS_READ)
+        .read_only(),
+        Tool::new(
             "set_setting",
             "Set a setting of an organization unit (units below follow unless they set their own).",
             move |tenant: TenantContext, principal: Principal, input: SetSettingInput| {
                 let service = set.clone();
                 async move {
-                    let found = service
-                        .set_setting(&tenant, &principal, input.id, &input.key, Some(input.value))
-                        .await?;
-                    Ok::<_, Error>(UnitSettingResponse::from(found))
+                    let expected = autoxide_kernel::unstable::version::expected(input.version.as_deref())?;
+                    let (id, key, value) = (input.id, &input.key, Some(input.value));
+                    let found =
+                        service.set_setting(&tenant, &principal, id, key, value, expected).await?;
+                    Ok::<_, Error>(UnitSettingRecord::from(found))
                 }
             },
         )
@@ -129,9 +162,11 @@ pub(crate) fn all(service: &Arc<OrgService>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: ClearSettingInput| {
                 let service = clear.clone();
                 async move {
+                    let expected = autoxide_kernel::unstable::version::expected(input.version.as_deref())?;
+                    let (id, key) = (input.id, &input.key);
                     let found =
-                        service.set_setting(&tenant, &principal, input.id, &input.key, None).await?;
-                    Ok::<_, Error>(UnitSettingResponse::from(found))
+                        service.set_setting(&tenant, &principal, id, key, None, expected).await?;
+                    Ok::<_, Error>(UnitSettingRecord::from(found))
                 }
             },
         )

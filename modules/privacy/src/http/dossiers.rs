@@ -11,6 +11,7 @@ use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::version::{IfMatch, Tagged};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
@@ -124,6 +125,10 @@ pub(crate) struct DossierResponse {
     /// What set that deadline: `new_purpose` (a purpose was declared: the next six-month mark from the first filing)
     /// or `protection_contact` (the data protection unit or contact changed: 10 days).
     pub update_reason: Option<String>,
+    /// Changes with every edit of this record (not `version`, the number of the dossier version): the `ETag` of the REST
+    /// responses. Send it back as `version` of the MCP tools that change, complete or delete it.
+    #[schema(example = "1796112000000000")]
+    pub etag: String,
 }
 
 // Nội dung đọc qua đúng MỘT chỗ (`parse_content`): hỏng thì lỗi nội bộ, như service — không trả `null` lặng lẽ.
@@ -150,6 +155,7 @@ impl TryFrom<Dossier> for DossierResponse {
             updated_at: dossier.updated_at,
             update_due_at: dossier.update_due_at,
             update_reason: dossier.update_reason,
+            etag: autoxide_kernel::unstable::version::text(dossier.updated_at),
         })
     }
 }
@@ -213,6 +219,10 @@ impl From<Exported> for DossierExport {
             exported_at: Timestamp::now(),
         }
     }
+}
+
+fn tagged(dossier: Dossier) -> Result<Tagged<DossierResponse>, Error> {
+    Ok(Tagged { version: dossier.updated_at, data: dossier.try_into()? })
 }
 
 const NOT_FOUND: &str = "No dossier with this id; code `privacy.dossier_not_found`.";
@@ -283,7 +293,7 @@ pub(super) async fn list_dossiers(
     permission = "privacy.dossiers.read",
     params(("id" = Uuid, Path, description = "Id of the dossier version.")),
     responses(
-        (status = 200, description = "The dossier version.", body = Data<DossierResponse>),
+        (status = 200, description = "The dossier version.", body = Data<DossierResponse>, etag),
         (status = 403, description = "Missing permission `privacy.dossiers.read` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
         (status = 404, description = NOT_FOUND, body = Problem),
     )
@@ -293,10 +303,10 @@ pub(super) async fn get_dossier(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<Data<DossierResponse>, Error> {
+) -> Result<Tagged<DossierResponse>, Error> {
     principal.require(&DOSSIERS_READ)?;
     let dossier = service.get_dossier(&tenant, &principal, id).await?;
-    Ok(Data { data: dossier.try_into()? })
+    tagged(dossier)
 }
 
 /// Edit a draft dossier.
@@ -307,13 +317,14 @@ pub(super) async fn get_dossier(
     patch,
     path = "/dossiers/{id}",
     permission = "privacy.dossiers.manage",
-    params(("id" = Uuid, Path, description = "Id of the draft.")),
+    params(("id" = Uuid, Path, description = "Id of the draft."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.")),
     request_body = UpdateDossierBody,
     responses(
-        (status = 200, description = "The draft after the change.", body = Data<DossierResponse>),
+        (status = 200, description = "The draft after the change.", body = Data<DossierResponse>, etag),
         (status = 403, description = "Missing permission `privacy.dossiers.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
         (status = 404, description = NOT_FOUND, body = Problem),
         (status = 409, description = "Not a draft; code `privacy.dossier_not_draft`.", body = Problem),
+        (status = 412, description = "`If-Match` does not match: the record changed since you read it. Get it again and retry; code `precondition_failed`.", body = Problem),
         (status = 422, description = "`title` or an item of `content` is invalid; see `errors`.", body = Problem),
     )
 )]
@@ -322,11 +333,13 @@ pub(super) async fn update_dossier(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
+    if_match: IfMatch,
     ValidJson(input): ValidJson<UpdateDossierBody>,
-) -> Result<Data<DossierResponse>, Error> {
+) -> Result<Tagged<DossierResponse>, Error> {
     principal.require(&DOSSIERS_MANAGE)?;
-    let dossier = service.update_dossier(&tenant, &principal, id, input.into()).await?;
-    Ok(Data { data: dossier.try_into()? })
+    let expected = if_match.expected()?;
+    let dossier = service.update_dossier(&tenant, &principal, id, input.into(), expected).await?;
+    tagged(dossier)
 }
 
 /// Complete a draft dossier.
@@ -339,12 +352,13 @@ pub(super) async fn update_dossier(
     path = "/dossiers/{id}/finalize",
     permission = "privacy.dossiers.manage",
     approval = "agent",
-    params(("id" = Uuid, Path, description = "Id of the draft.")),
+    params(("id" = Uuid, Path, description = "Id of the draft."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.")),
     responses(
-        (status = 200, description = "The completed version.", body = Data<DossierResponse>),
+        (status = 200, description = "The completed version.", body = Data<DossierResponse>, etag),
         (status = 403, description = "Missing permission `privacy.dossiers.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
         (status = 404, description = NOT_FOUND, body = Problem),
         (status = 409, description = "Not a draft; code `privacy.dossier_not_draft`.", body = Problem),
+        (status = 412, description = "`If-Match` does not match: the record changed since you read it. Get it again and retry; code `precondition_failed`.", body = Problem),
         (status = 422, description = "Required items are missing (`required`) or an item is not in the rules in force (`unknown`); see `errors`, one per item.", body = Problem),
     )
 )]
@@ -353,10 +367,12 @@ pub(super) async fn finalize_dossier(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<Data<DossierResponse>, Error> {
+    if_match: IfMatch,
+) -> Result<Tagged<DossierResponse>, Error> {
     principal.require(&DOSSIERS_MANAGE)?;
-    let dossier = service.finalize_dossier(&tenant, &principal, id).await?;
-    Ok(Data { data: dossier.try_into()? })
+    let expected = if_match.expected()?;
+    let dossier = service.finalize_dossier(&tenant, &principal, id, expected).await?;
+    tagged(dossier)
 }
 
 /// Record that a completed dossier was filed with the authority.
@@ -369,13 +385,14 @@ pub(super) async fn finalize_dossier(
     path = "/dossiers/{id}/submission",
     permission = "privacy.dossiers.manage",
     approval = "agent",
-    params(("id" = Uuid, Path, description = "Id of the completed version.")),
+    params(("id" = Uuid, Path, description = "Id of the completed version."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.")),
     request_body = DossierSubmissionRequest,
     responses(
-        (status = 200, description = "The version, now `submitted`.", body = Data<DossierResponse>),
+        (status = 200, description = "The version, now `submitted`.", body = Data<DossierResponse>, etag),
         (status = 403, description = "Missing permission `privacy.dossiers.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
         (status = 404, description = NOT_FOUND, body = Problem),
         (status = 409, description = "Still a draft (`privacy.dossier_not_final`), already recorded (`privacy.dossier_already_submitted`), replaced by a newer version (`privacy.dossier_superseded`), or a kind that is kept, not filed (`privacy.dossier_not_filed`).", body = Problem),
+        (status = 412, description = "`If-Match` does not match: the record changed since you read it. Get it again and retry; code `precondition_failed`.", body = Problem),
         (status = 422, description = "`submitted_at` or `reference` is invalid; see `errors`.", body = Problem),
     )
 )]
@@ -384,13 +401,22 @@ pub(super) async fn record_dossier_submission(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
+    if_match: IfMatch,
     ValidJson(input): ValidJson<DossierSubmissionRequest>,
-) -> Result<Data<DossierResponse>, Error> {
+) -> Result<Tagged<DossierResponse>, Error> {
     principal.require(&DOSSIERS_MANAGE)?;
+    let expected = if_match.expected()?;
     let dossier = service
-        .record_dossier_submission(&tenant, &principal, id, input.submitted_at, input.reference)
+        .record_dossier_submission(
+            &tenant,
+            &principal,
+            id,
+            input.submitted_at,
+            input.reference,
+            expected,
+        )
         .await?;
-    Ok(Data { data: dossier.try_into()? })
+    tagged(dossier)
 }
 
 /// Draft the next version of a completed dossier.
@@ -456,12 +482,13 @@ pub(super) async fn export_dossier(
     path = "/dossiers/{id}",
     permission = "privacy.dossiers.manage",
     approval = "agent",
-    params(("id" = Uuid, Path, description = "Id of the draft.")),
+    params(("id" = Uuid, Path, description = "Id of the draft."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.")),
     responses(
         (status = 204, description = "Discarded."),
         (status = 403, description = "Missing permission `privacy.dossiers.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
         (status = 404, description = NOT_FOUND, body = Problem),
         (status = 409, description = "Not a draft; code `privacy.dossier_not_draft`.", body = Problem),
+        (status = 412, description = "`If-Match` does not match: the record changed since you read it. Get it again and retry; code `precondition_failed`.", body = Problem),
     )
 )]
 pub(super) async fn delete_dossier(
@@ -469,8 +496,10 @@ pub(super) async fn delete_dossier(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
+    if_match: IfMatch,
 ) -> Result<NoContent, Error> {
     principal.require(&DOSSIERS_MANAGE)?;
-    service.delete_dossier(&tenant, &principal, id).await?;
+    let expected = if_match.expected()?;
+    service.delete_dossier(&tenant, &principal, id, expected).await?;
     Ok(NoContent)
 }

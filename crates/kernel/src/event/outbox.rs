@@ -240,6 +240,11 @@ impl Outbox {
             values.push(origin.client_ip.map(|ip| ip.to_string()).into());
             values.push(origin.client_port.map(i32::from).into());
         }
+        // Chỉ nêu cột khi có dấu (NULL là không), nên lệnh ngoài MCP không tốn thêm gì. Bảng chưa có cột (`h0004`): bỏ qua.
+        if actor.via_mcp && super::origin::carries_via_mcp(&self.table) {
+            columns.push(Alias::new(super::migration::VIA_MCP));
+            values.push(true.into());
+        }
         // Trace của request ghi event: lần giao nối span vào đó. Bảng chưa có cột: bỏ qua.
         if crate::telemetry::carries_trace(&self.table)
             && let Some(traceparent) = crate::telemetry::current_traceparent()

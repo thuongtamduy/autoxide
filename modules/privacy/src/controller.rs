@@ -7,11 +7,12 @@
 //! nguyên bản chụp, không đổi theo khi hồ sơ pháp nhân sửa sau này.
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::db::{Queries as _, TenantKey, is_unique_violation};
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::version::Precondition;
 use uuid::Uuid;
 
 use crate::entity::Controller;
@@ -42,15 +43,15 @@ impl PrivacyService {
         tenant.db().read().find::<Controller>().one().await?.ok_or_else(not_set)
     }
 
-    /// Khai hay sửa (thay toàn bộ) hồ sơ pháp nhân. `expected` là phiên bản (`ETag`) người gọi đã đọc: khác bản đang
-    /// lưu thì 412; chưa có bản nào mà đòi phiên bản cũng 412. Gửi lại đúng giá trị đang lưu là không làm gì (không
+    /// Khai hay sửa (thay toàn bộ) hồ sơ pháp nhân. `seen` là điều người gọi đã thấy (phiên bản họ đọc, hay chưa có hồ sơ):
+    /// khác bản đang lưu thì 412, kèm bản hiện tại nếu có và người gọi đọc được. Gửi lại đúng giá trị đang lưu là không làm gì (không
     /// đổi phiên bản, không event). Cần `privacy.dossiers.manage` ở nút gốc.
     pub(crate) async fn set_controller(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         input: ControllerInput,
-        expected: Option<Timestamp>,
+        seen: Precondition,
     ) -> Result<Controller, Error> {
         staff(principal, &DOSSIERS_MANAGE)?;
         let mut problems = Vec::new();
@@ -64,14 +65,17 @@ impl PrivacyService {
         let protection_contact =
             text(&mut problems, "protection_contact", &input.protection_contact, 0, 500);
         invalid(problems)?;
-        let at = Timestamp::now();
         let transaction = tenant.db().begin_write().await?;
+        // Hai lần khai đầu tiên cùng lúc: chưa có dòng nào để khoá, nên xếp hàng ở khoá này rồi mới đọc.
+        transaction.lock_key("privacy.controller").await?;
         let before = transaction.find::<Controller>().for_update().all().await?.into_iter().next();
+        let at = Timestamp::now();
+        // Lệch thì trả kèm bản đang lưu, để người gọi gộp thay đổi của mình vào đó — chỉ khi họ đọc được hồ sơ.
+        let readable = before.as_ref().filter(|_| staff(principal, &DOSSIERS_READ).is_ok());
+        seen.check(before.as_ref().map(|row| row.updated_at))
+            .map_err(|refused| readable.map_or(refused, changed))?;
         let after = match before {
             None => {
-                if expected.is_some() {
-                    return Err(autoxide_kernel::version::changed());
-                }
                 let created = Controller {
                     id: Uuid::now_v7(),
                     tenant_id: TenantKey::new(tenant.id()),
@@ -86,23 +90,13 @@ impl PrivacyService {
                     created_at: at,
                     updated_at: at,
                 };
-                // Hai lần khai đầu tiên cùng lúc: bên thua đụng chỉ mục duy nhất, đọc lại rồi sửa.
-                transaction.insert(created.clone()).exec().await.map_err(|error| {
-                    if is_unique_violation(&error) {
-                        autoxide_kernel::version::changed()
-                    } else {
-                        error
-                    }
-                })?;
+                transaction.insert(created.clone()).exec().await?;
                 let event =
                     events::ControllerUpdated(Change::created(ControllerSnapshot::from(&created)));
                 self.record_controller(&transaction, tenant, principal, created.id, &event).await?;
                 created
             }
             Some(before) => {
-                if expected.is_some_and(|version| version != before.updated_at) {
-                    return Err(changed(&before));
-                }
                 let mut after = before.clone();
                 after.name = name;
                 after.tax_code = tax_code;

@@ -393,8 +393,8 @@ class ApprovalDetails(TypedDict):
     """What the command would do, for the person who decides."""
 
     #: `@path` when the summary had to cut or mask the path, `@if_match` (the `ETag` of the version of the record the
-    #: approval is for) when the endpoint takes `If-Match`, every query parameter, then every body field, complete
-    #: (never cut).
+    #: approval is for) when the endpoint takes `If-Match`, or `@if_none_match` (`*`: the agent saw no record yet, the
+    #: command runs only if there is still none), every query parameter, then every body field, complete (never cut).
     fields: list[ApprovalField]
 
 
@@ -405,7 +405,7 @@ class ApprovalField(TypedDict):
     #: may see, read when shown (never stored). Absent when there are none.
     labels: NotRequired[dict[str, str]]
 
-    #: `@path`, `@if_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that
+    #: `@path`, `@if_match`, `@if_none_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that
     #: starts with `@`, `?` or `body.`, so it never passes for one of the others).
     name: str
 
@@ -535,7 +535,8 @@ class AuditEntryResponse(TypedDict):
     before: NotRequired[Any]
 
     #: Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how
-    #: the actor reached the tenant: delegation or support) when you lack its `personal_permission`.
+    #: the actor reached the tenant: delegation or support; `via: "mcp"` when an agent or client called through MCP) when
+    #: you lack its `personal_permission`.
     details: NotRequired[Any]
 
     #: Id of the event that recorded the change; ids sort by time.
@@ -1152,12 +1153,16 @@ class ConnectionWebhook(TypedDict):
 
 
 class ConsentRecordResponse(TypedDict):
-    """One entry of the consent history. Entries are never changed or removed."""
+    """One entry of the consent history. Entries are never removed, nor changed while the person's data is kept: once it is
+    erased, `guardian_name` and `evidence` are cleared after the period of `consents` in `GET /api/v1/privacy/rules` (for a
+    withdrawal, at once).
+    """
 
     #: Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail).
     channel: str
 
-    #: Proof attached by staff (a document number, a call recording id).
+    #: Proof attached by staff (a document number, a call recording id). `null` for `party: guardian` in what the
+    #: person themselves reads (their own history, their data export): it is about how someone else was identified.
     evidence: NotRequired[str | None]
 
     #: `true`: consent given; `false`: refused or withdrawn.
@@ -1181,7 +1186,7 @@ class ConsentRecordResponse(TypedDict):
 
     recorded_at: str
 
-    #: Who recorded it: the person, or a staff member on their behalf.
+    #: Who recorded it: the person, or a staff member on their behalf (`null` in what the person themselves reads).
     recorded_by: NotRequired[str | None]
 
     user_id: str
@@ -1203,6 +1208,17 @@ class ConsentRequest(TypedDict):
     #: The notice version the person read. Consent must be given to the version in use
     #: (`notice.version` of the purpose), otherwise `privacy.notice_outdated`.
     notice_version: int
+
+
+class ConsentRule(TypedDict):
+    """How long the proof kept with a person's consents stays once their data is erased."""
+
+    #: The legal basis (Vietnamese citation).
+    basis: str
+
+    #: Years, from the erasure, the name of the parent or guardian who consented and the evidence recorded by staff are
+    #: kept to prove the consent; then only the bare entry of the history stays.
+    proof_years_after_erasure: int
 
 
 class ConsentStateResponse(TypedDict):
@@ -1317,6 +1333,10 @@ class ControllerResponse(TypedDict):
 
     #: Who made the last change.
     updated_by: NotRequired[str | None]
+
+    #: Version of the profile (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`
+    #: of the MCP tool `set_controller_profile`.
+    version: str
 
 
 class CreateApiKeyRequestRecordsItem(TypedDict):
@@ -1669,6 +1689,10 @@ class CreatedEndpointResponse(TypedDict):
     updated_at: str
 
     url: str
+
+    #: Version of the endpoint (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`
+    #: (MCP tools) or `If-Match` (REST) when changing or deleting the endpoint.
+    version: str
 
     #: Verify the `webhook-signature` header of each request with this secret (Standard
     #: Webhooks). Store it now: it cannot be shown again, only replaced.
@@ -2725,11 +2749,11 @@ class Data_UnitResponse(TypedDict):
     data: UnitResponse
 
 
-class Data_UnitSettingResponse(TypedDict):
+class Data_UnitSettingRecord(TypedDict):
     """Envelope of a single result."""
 
-    #: The value of a setting at a unit.
-    data: UnitSettingResponse
+    #: The value of one setting at a unit, with the version of the unit's own value.
+    data: UnitSettingRecord
 
 
 class Data_UnitTypeResponse(TypedDict):
@@ -3143,6 +3167,10 @@ class DossierResponse(TypedDict):
 
     created_by: NotRequired[str | None]
 
+    #: Changes with every edit of this record (not `version`, the number of the dossier version): the `ETag` of the REST
+    #: responses. Send it back as `version` of the MCP tools that change, complete or delete it.
+    etag: str
+
     finalized_at: NotRequired[str | None]
 
     id: str
@@ -3315,6 +3343,10 @@ class EndpointResponse(TypedDict):
     updated_at: str
 
     url: str
+
+    #: Version of the endpoint (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`
+    #: (MCP tools) or `If-Match` (REST) when changing or deleting the endpoint.
+    version: str
 
 
 class EraseRequest(TypedDict):
@@ -3612,6 +3644,10 @@ class FileResponse(TypedDict):
     #: never). The `ETag` of the file is this version.
     updated_at: str
 
+    #: Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`
+    #: to the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.
+    version: str
+
     #: Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden
     #: (for example after a complaint): its public address and share links answer `404` and no new ones can be made,
     #: until that record is shown again. `null`: not withheld.
@@ -3761,6 +3797,10 @@ class GroupResponse(TypedDict):
 
     updated_at: str
 
+    #: Version of the group (it changes with every edit, its units included): the `ETag` of the REST responses. Send it
+    #: back as `version` of the MCP tools that change or delete the group.
+    version: str
+
 
 class GuardianInput(TypedDict):
     """A parent or guardian answering on behalf of a child."""
@@ -3798,6 +3838,10 @@ class GuardrailResponse(TypedDict):
     #: Who set it last, and when.
     updated_by: str
 
+    #: Version of the guardrail: the tenant that set it sends it as it is in `If-Match` (MCP: `version`) when changing or
+    #: removing it.
+    version: str
+
 
 class Health(TypedDict):
     """Health of the service."""
@@ -3834,6 +3878,11 @@ class Home(TypedDict):
 
 class IdentityResponse(TypedDict):
     """A sign-in with an outside provider linked to your account."""
+
+    #: `true`: you linked it yourself, and it always signs you in. `false`: it was linked by email or came with the
+    #: account, and stops signing you in when your permissions grow beyond those of the person who answers for the
+    #: provider; link it again from your account to make it yours.
+    by_owner: bool
 
     created_at: str
 
@@ -5627,6 +5676,10 @@ class NotificationTemplateDraft(TypedDict):
 
     updated_at: str
 
+    #: Version of the draft (it changes with every save): the `ETag` of the REST responses. Send it back as `version`
+    #: (MCP tool) or `If-Match` (REST) when throwing the draft away.
+    version: str
+
 
 class NotificationTemplateDraftRequest(TypedDict):
     """A template written with the template engine (`{{ name }}`, `{% if %}`, `{% for %}`). Only the
@@ -5723,6 +5776,10 @@ class NotificationTemplateVersion(TypedDict):
 
     #: This version is the one in use.
     live: bool
+
+    #: With `live`: the `ETag` to send in `If-Match` when you stop using it (`DELETE …/published`); it changes each time
+    #: a version is published or used again. `null` on the other versions.
+    live_etag: NotRequired[str | None]
 
     locale: str
 
@@ -6530,6 +6587,10 @@ class PhoneResponse(TypedDict):
     #: administrator); `null` when there is none.
     verified_by: NotRequired[str | None]
 
+    #: Version of the record: an administrator sends it as it is in `If-Match` (MCP: `version`) when changing or removing
+    #: the number. `null`: there is no record yet (`If-None-Match: *`).
+    version: NotRequired[str | None]
+
 
 class Placement(TypedDict):
     """Where tenants' data is kept: one database. Connection URLs are never shown."""
@@ -6741,6 +6802,10 @@ class ProviderPatch(TypedDict):
     #: removes it (`oidc` public clients).
     client_secret: NotRequired[str | None]
 
+    #: `true`: you checked the stored `issuer` and `client_id` and answer for them from now on (needs `If-Match`). Setting
+    #: a new `issuer` or `client_id` while sending both (Google: `client_id`) makes you answer for them without it.
+    confirm_source: NotRequired[bool]
+
     default_org_id: NotRequired[str | None]
 
     default_role_id: NotRequired[str | None]
@@ -6818,6 +6883,11 @@ class ProviderResponse(TypedDict):
     allowed_email_domains: NotRequired[list[str] | None]
 
     client_id: str
+
+    #: Who answers for `issuer` and `client_id`: the person who set them, or confirmed them last (`confirm_source`).
+    #: `null`: nobody now. Accounts linked by email or created by the provider open only while this person has every
+    #: permission of the account.
+    configured_by: NotRequired[str | None]
 
     created_at: str
 
@@ -6955,6 +7025,10 @@ class PurposeResponse(TypedDict):
     created_at: str
 
     description: str
+
+    #: Changes with every edit of the purpose or its notice (not the notice version): the `ETag` of the REST responses.
+    #: Send it back as `version` of the MCP tools `update_purpose` and `publish_purpose_notice`.
+    etag: str
 
     id: str
 
@@ -7390,6 +7464,8 @@ class RequestOriginResponse(TypedDict):
 class RequestResponse(TypedDict):
     """A data subject request and its legal deadlines."""
 
+    #: The staff member handling it. Like every other staff id here, always `null` on your own requests
+    #: (`/api/v1/privacy/me/requests`).
     assignee_id: NotRequired[str | None]
 
     #: `self` when the subject sent it signed in, `link` when sent through a request link without an account;
@@ -7488,6 +7564,10 @@ class RequestResponse(TypedDict):
 
     #: The data subject.
     user_id: str
+
+    #: Version of the request (it changes with every edit): the `ETag` of the REST responses for staff. Send it back as
+    #: `version` of the MCP tools that change the request.
+    version: str
 
 
 class RequestRule(TypedDict):
@@ -7728,6 +7808,8 @@ class RuleVersion(TypedDict):
 
     #: Who must consent for a child.
     children: ChildrenRule
+
+    consents: ConsentRule
 
     #: What each dossier kind (`processing_activities`, `processing_impact`, `transfer_impact`) must contain.
     dossiers: dict[str, DossierRule]
@@ -8336,7 +8418,8 @@ class SubjectExport(TypedDict):
     #: (`skip_modules`).
     modules: NotRequired[dict[str, Any] | None]
 
-    #: The requests they made about their data, oldest first.
+    #: The requests they made about their data, oldest first. Each lists in `left_out` what it does not show because it is
+    #: about somebody else (an address another person left, how a guardian was identified).
     requests: list[dict[str, Any]]
 
     #: The subject asked for. `consents` and `requests` also cover another registration of the same person, left by a
@@ -9033,6 +9116,10 @@ class TenantPlanStatus(TypedDict):
 
     tenant_id: str
 
+    #: Version of this tenant's assignment (it changes each time the tenant is put on a plan): send it as it is in
+    #: `If-Match` (MCP: `version`) when taking the tenant off its plan. `null`: no plan is assigned to the tenant itself.
+    version: NotRequired[str | None]
+
 
 class TenantRelocation(TypedDict):
     """A split or merge of tenants."""
@@ -9106,6 +9193,10 @@ class TenantSettingState(TypedDict):
 
     #: The value, for settings that are not secret and are set.
     value: NotRequired[str | None]
+
+    #: Version of the stored value (it changes each time the setting is set): send it as it is in `If-Match` (MCP:
+    #: `version`) when removing the setting. `null`: this tenant has not set it.
+    version: NotRequired[str | None]
 
 
 class TenantSettingValue(TypedDict):
@@ -9273,6 +9364,30 @@ class UnitResponse(TypedDict):
 
     updated_at: str
 
+    #: Version of the unit (it changes with every edit): the `ETag` of the REST responses. Send it back as `version` of
+    #: the MCP tool `update_unit`.
+    version: str
+
+
+class UnitSettingRecord(TypedDict):
+    """The value of one setting at a unit, with the version of the unit's own value."""
+
+    #: `true` when the value comes from a unit above or the default, not from this unit.
+    inherited: bool
+
+    #: Key of the setting.
+    key: str
+
+    #: The unit that set this value (this unit or one above it); `null`: the default.
+    source_unit_id: NotRequired[str | None]
+
+    #: The value in force; `null` when nothing sets it and it has no default.
+    value: NotRequired[Any]
+
+    #: Version of the value this unit sets itself: the `ETag` of the REST responses. Send it back as `version` of the
+    #: MCP tools that set or clear the setting; `null` while the unit inherits.
+    version: NotRequired[str | None]
+
 
 class UnitSettingResponse(TypedDict):
     """The value of a setting at a unit."""
@@ -9315,6 +9430,10 @@ class UnitTypeResponse(TypedDict):
     name: str
 
     updated_at: str
+
+    #: Version of the unit type (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`
+    #: of the MCP tools that change or delete the type.
+    version: str
 
 
 class UpdateBreachBody(TypedDict):

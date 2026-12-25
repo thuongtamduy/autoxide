@@ -8,7 +8,7 @@ use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::time::{Duration, Timestamp};
 
 use super::entity::MailBounce as Row;
-use super::{Bounces, Reason};
+use super::{Bounces, erasable};
 
 /// Xoá dòng quá thời hạn giữ (`retention_days` ngày) của mọi khách trên database của `sweep`, tính từ lần dội và lần
 /// bỏ thư cuối. Dùng chung cho module bật ([`Cleanup`]) và tắt ([`DormantCleanup`]).
@@ -29,11 +29,7 @@ pub(super) async fn cleanup(
         )
         // Lời từ chối nhận thư (khiếu nại spam, chặn tay theo yêu cầu) giữ tới khi được gỡ hay xoá theo yêu cầu của
         // chủ dữ liệu: dọn theo hạn thì thư lại đi tới người đã từ chối. Chặn vì dội cứng vẫn dọn theo hạn.
-        .filter(
-            Cond::any()
-                .with(Row::SUPPRESSED_AT.is_null())
-                .with(Row::SUPPRESSED_REASON.eq(Some(Reason::Bounces.as_str().to_owned()))),
-        )
+        .filter(erasable())
         .exec()
         .await?;
     transaction.commit().await?;

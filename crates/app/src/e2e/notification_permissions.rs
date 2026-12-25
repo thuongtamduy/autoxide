@@ -55,6 +55,55 @@ fn permission_listener_notifications_dung_la_permission_privacy_khai() {
     );
 }
 
+/// `const TÊN: &str = "…";` không `pub` trong `source`: cách `incidents.rs` và `approval_notices.rs` khai tên permission (tên
+/// event thì `pub(crate) const`).
+fn private_names(source: &str) -> BTreeSet<&str> {
+    source
+        .lines()
+        .filter_map(|line| {
+            line.strip_prefix("const ")?.split_once(": &str = \"")?.1.split('"').next()
+        })
+        .collect()
+}
+
+/// `pub(crate) const TÊN: &str = "…";` trong `source`: tên event mà module nghe.
+fn event_names(source: &str) -> BTreeSet<&str> {
+    let lines = source.lines().filter_map(|line| line.strip_prefix("pub(crate) const "));
+    lines.filter_map(|line| line.split_once(": &str = \"")?.1.split('"').next()).collect()
+}
+
+/// Tin tới người phụ trách và tin chờ duyệt: permission và event viết thẳng tên phải còn khai ở app thật. Sai tên thì tin
+/// lặng lẽ rơi về quản trị viên, hay không bao giờ tới.
+#[tokio::test]
+async fn ten_permission_va_event_cua_tin_su_co_con_khai() {
+    autoxide_testkit::TestDatabase::run(async |test| {
+        let mut builder = autoxide_testkit::TestApp::builder(test);
+        for module in crate::modules::all() {
+            builder = builder.boxed_module(module);
+        }
+        let app = builder.build().await.unwrap();
+        let sources = [
+            include_str!("../../../../modules/notifications/src/incidents.rs"),
+            include_str!("../../../../modules/notifications/src/approval_notices.rs"),
+        ];
+        let permissions: BTreeSet<&str> = sources.iter().flat_map(|s| private_names(s)).collect();
+        assert!(permissions.len() >= 9, "{permissions:?}");
+        for name in permissions {
+            assert!(
+                app.modules().permissions().contains(name),
+                "permission `{name}` is not declared"
+            );
+        }
+        let events: BTreeSet<&str> = sources.iter().flat_map(|s| event_names(s)).collect();
+        assert!(events.len() >= 12, "{events:?}");
+        for name in events {
+            assert!(app.modules().events().contains(name), "event `{name}` is not declared");
+        }
+    })
+    .await
+    .unwrap();
+}
+
 #[test]
 fn bo_quet_ten_permission_chi_lay_dung_hinh_dang() {
     let source = r#"

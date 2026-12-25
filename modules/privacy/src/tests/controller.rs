@@ -7,7 +7,10 @@ use serde_json::{Value, json};
 
 use super::{ALL, app, events, rest};
 
-/// `PUT /controller` với `If-Match` tuỳ chọn; trả trạng thái, `ETag` (rỗng khi không có) và thân.
+/// "Tôi thấy chưa có hồ sơ" ở tham số `if_match` của [`put`]: gửi `If-None-Match: *` thay `If-Match`.
+const NONE_YET: &str = "none yet";
+
+/// `PUT /controller` với `If-Match` tuỳ chọn (hay [`NONE_YET`]); trả trạng thái, `ETag` (rỗng khi không có) và thân.
 async fn put(
     app: &TestApp,
     who: &str,
@@ -16,8 +19,9 @@ async fn put(
 ) -> (StatusCode, String, Value) {
     let mut request =
         app.request(Method::from_name("PUT").unwrap(), "/api/v1/privacy/controller").token(who);
-    if let Some(version) = if_match {
-        request = request.header("if-match", version);
+    if let Some(seen) = if_match {
+        let header = if seen == NONE_YET { "if-none-match" } else { "if-match" };
+        request = request.header(header, if seen == NONE_YET { "*" } else { seen });
     }
     let answer = request.json(body).send().await.unwrap();
     (answer.status_code(), answer.header("etag").to_owned(), answer.json())
@@ -77,8 +81,8 @@ async fn khai_sua_doc_voi_if_match() {
             "{problem}"
         );
 
-        // Khai lần đầu (không `If-Match`); chỉ `name` bắt buộc.
-        let (status, first, created) = put(&app, "dpo", None, profile()).await;
+        // Khai lần đầu, nói rõ "tôi thấy chưa có"; chỉ `name` bắt buộc.
+        let (status, first, created) = put(&app, "dpo", Some(NONE_YET), profile()).await;
         assert_eq!(status, StatusCode::OK, "{created}");
         assert!(!first.is_empty());
         assert_eq!(created["data"]["tax_code"], "0101234567");
@@ -102,6 +106,16 @@ async fn khai_sua_doc_voi_if_match() {
         let (status, _, problem) = put(&app, "dpo", Some(&first), profile()).await;
         assert_eq!(status, StatusCode::PRECONDITION_FAILED);
         assert_eq!(problem["current"]["name"], "Công ty Mới", "{problem}");
+
+        // Đã có hồ sơ mà nói "tôi thấy chưa có": 412 kèm bản hiện tại, không ghi đè.
+        let (status, _, problem) = put(&app, "dpo", Some(NONE_YET), profile()).await;
+        assert_eq!(status, StatusCode::PRECONDITION_FAILED);
+        assert_eq!(problem["current"]["name"], "Công ty Mới", "{problem}");
+
+        // Người ghi được mà không đọc được: 412 không mang bản hiện tại.
+        let (status, etag, problem) = put(&app, "writer", Some(NONE_YET), profile()).await;
+        assert_eq!((status, etag.as_str()), (StatusCode::PRECONDITION_FAILED, ""), "{problem}");
+        assert!(problem.get("current").is_none_or(Value::is_null), "{problem}");
 
         // Lỗi dữ liệu: gom một lần (tên rỗng, mã số quá dài).
         let bad = json!({"name": "  ", "tax_code": "x".repeat(51)});
@@ -271,17 +285,23 @@ async fn ghi_dong_thoi_ho_so_phap_nhan() {
             let etag = etag.map(str::to_owned);
             async move { put(app, "dpo", etag.as_deref(), body).await }
         };
-        // Lần đầu: mỗi lệnh hoặc tạo, hoặc sửa, hoặc thua chỉ mục duy nhất (412).
-        let (a, b, c, d) =
-            tokio::join!(race(None, "a"), race(None, "b"), race(None, "c"), race(None, "d"));
-        let firsts = [a, b, c, d];
-        for (status, _, body) in &firsts {
-            assert!(
-                [StatusCode::OK, StatusCode::PRECONDITION_FAILED].contains(status),
-                "{status} {body}"
-            );
+        // Cùng nói "tôi thấy chưa có hồ sơ": đúng một người khai được, người khác nhận 412 kèm bản vừa khai.
+        let (a, b, c, d) = tokio::join!(
+            race(Some(NONE_YET), "a"),
+            race(Some(NONE_YET), "b"),
+            race(Some(NONE_YET), "c"),
+            race(Some(NONE_YET), "d")
+        );
+        let (won, lost): (Vec<_>, Vec<_>) =
+            [a, b, c, d].into_iter().partition(|(status, _, _)| *status == StatusCode::OK);
+        assert_eq!((won.len(), lost.len()), (1, 3), "{won:?} {lost:?}");
+        for (status, _, body) in &lost {
+            assert_eq!(*status, StatusCode::PRECONDITION_FAILED, "{body}");
+            assert_eq!(body["current"]["name"], won[0].2["data"]["name"], "{body}");
         }
-        assert!(firsts.iter().any(|(status, _, _)| *status == StatusCode::OK));
+        // Không nêu điều kiện: ai cũng ghi được, lần lượt.
+        let (a, b) = tokio::join!(race(None, "x"), race(None, "y"));
+        assert_eq!((a.0, b.0), (StatusCode::OK, StatusCode::OK), "{a:?} {b:?}");
         let (_, version, _) = get(&app, "dpo").await;
         let rows: Vec<(i64,)> = {
             use autoxide_kernel::unstable::db::SqlQueries as _;

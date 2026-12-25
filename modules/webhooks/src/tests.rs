@@ -41,6 +41,7 @@ mod mcp_tools;
 mod private_dns;
 mod scope;
 mod skipped;
+mod versions;
 
 const DEMO_EVENT: &str = "demo.thing_happened";
 /// Event có `stream_permission`: chỉ người có `demo.read` được xem qua luồng event.

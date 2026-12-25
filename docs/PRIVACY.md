@@ -27,7 +27,9 @@ texts. A request or breach keeps the version in force on the day it was received
    Changing a purpose's `key` also ends every consent to it: publish a new notice version, then ask again.
 4. Every answer is appended to an unchangeable history (`GET /me/consents/history`), the proof the controller must keep
    (Decree 356/2025, Article 6). Staff record paper / phone answers with `privacy.consents.record` (`channel`,
-   `evidence`) and read anyone's with `privacy.consents.read`.
+   `evidence`) and read anyone's with `privacy.consents.read`. The person reads the evidence of their own answers, not
+   that of answers a parent or guardian gave for them (it describes the guardian's papers), nor which member of staff
+   recorded an answer.
 5. Other modules ask before processing:
 
    ```rust
@@ -119,7 +121,7 @@ entered by staff.
 - **Export and erase** cover every module. `POST /subjects/{id}/export` (`privacy.requests.export`, audited) returns the
   kind, birth date, consent history, their requests and `modules`: what each other module holds. `POST /subjects/{id}/erase`
   (`privacy.requests.manage`) has every other module erase its part, then removes the hash, the birth date and the
-  current consents; the history stays under the bare id as proof (Decree 356/2025, Article 6). An AI agent's call to
+  current consents; the history stays under the bare id as [proof](#consent-history-after-an-erasure). An AI agent's call to
   either waits for a person's approval.
   - Send `{"value": "<the email address or phone number>"}` for kinds `email` and `phone`: only a hash of it is kept, so
     it is checked against the hash and passed to the modules, never kept. `value` may also be omitted while a request of the
@@ -246,7 +248,7 @@ Two deadlines per request (Decree 356/2025, Article 5):
 
 Working days skip Saturday and Sunday (Vietnam time); public holidays are unknown, so a computed deadline can only be
 earlier than the real one. With `privacy.requests.manage`, staff record the first answer, assignee or third-party
-involvement (`PATCH /requests/{id}`), extend once with a reason before the deadline (`POST /requests/{id}/extend`) and
+involvement (`PATCH /requests/{id}`; a new assignee also records `privacy.request_assigned`), extend once with a reason before the deadline (`POST /requests/{id}/extend`) and
 close as `completed` / `rejected` (`POST /requests/{id}/close`; a completed `withdraw_consent` records the withdrawal
 for its purpose, or for every purpose the person still consents to when it names none). Refusing a `delete`,
 `withdraw_consent`, `restrict` or `object` request needs a `refusal_basis`: one of `legal_bases` whose `refuses` lists
@@ -270,7 +272,8 @@ account, `POST /subjects/{id}/export` (the request endpoint answers `409 privacy
 `DELETE /api/v1/auth/users/{id}` for staff, or the person's own `DELETE /api/v1/auth/me`): the
 `auth.user_deleted` event closes the person's open requests (`delete` → `completed`, others → `cancelled`), erases
 their free text (every request's `resolution` becomes "The account and its data were deleted." and
-`subject_deleted_at` is set) and drops their current consents. The consent history stays, holding only the person's id. Other
+`subject_deleted_at` is set) and drops their current consents. The consent history stays as
+[proof](#consent-history-after-an-erasure). Other
 modules erase their own part on the same event; `mail`, for instance, deletes the mail log entries and bounce records
 linked to the account (a sender links them with `Mail::to_user`), keeping only an address's spam complaint or manual
 suppression — the person's own refusal of mail — unlinked from the account. The event carries the id only, so no email
@@ -282,6 +285,26 @@ audit log); closed by staff as `completed` → `{"confirmed": {"by", "checked_at
 what the person's export still held then outside `privacy` (a partial deletion is allowed; the remainder is on record).
 A `delete` request of a subject without an account is carried out with `POST /subjects/{id}/erase`, which closes it.
 Closing it by hand as `completed`, for a deletion done in part, records `remaining: null`: what is left was not checked.
+
+### Consent history after an erasure
+
+The controller must keep the consents and prove them in a dispute (Decree 356/2025, Article 6, clause 2); the right to
+erasure does not remove that duty (Law 91/2025, Article 4, clause 3, point b; Article 14, clause 2), but nothing is kept
+longer than its purpose needs (Article 3, clause 3). So, once a person (with or without an account) is erased:
+
+| Of each history entry | Kept |
+| --- | --- |
+| Id of the person, purpose, notice version, channel, party, answer, time | Until the tenant is deleted |
+| Name of the parent or guardian and `evidence`, of a **consent given** | 3 years from the erasure (`consents` in `GET /rules`; retention `privacy.consent_proof`), then removed by the job `privacy.remind` |
+| The same, of a **withdrawal** | Removed at once |
+
+No law names the period: 3 years is the general time limit for civil claims (Civil Code 2015, Articles 429 and 588).
+**Tell the person**: whoever asks to be erased must be told what could not be erased and why (Law 91/2025, Article 14,
+clause 5). For example, in the `resolution` of the request or your account deletion page: "We keep the record of the
+consents given, with the proof of who gave them, for 3 years in case of a dispute." For people erased before
+the upgrade the 3 years count from the upgrade; an account deleted before it that never sent a request is not known to this
+module, so its proof has no end date. Staff cannot record an answer for a deleted account (`404
+privacy.subject_not_found`); another module that does so keeps its `evidence` with no end date.
 
 ### Restriction and objection
 
@@ -377,7 +400,7 @@ The controller's own details that Forms 09 and 10 ask for (Decree 356/2025, Arti
 19 clause 3 point a and b) are kept once per tenant, in `GET` / `PUT /controller`: organisation `name` (the only
 required text), `tax_code` (enterprise or tax code), `address` of the head office, `representative`, `contact`, and
 the unit or staff in charge of personal data protection (`protection_unit`, `protection_contact`). `PUT` replaces the
-whole profile (an omitted text is cleared), sends `ETag` / takes `If-Match` (`412` carries the current profile), and
+whole profile (an omitted text is cleared), sends `ETag` / takes `If-Match`, or `If-None-Match: *` when you saw no profile yet (`412` carries the current profile), and
 sending the stored values again changes nothing. Reading needs `privacy.dossiers.read`, writing
 `privacy.dossiers.manage`, as for the dossiers it feeds. MCP: `get_controller_profile`, `set_controller_profile`; event
 `privacy.controller_updated`.
@@ -386,6 +409,33 @@ A dossier started with `prefill: true` copies the profile into `parties` (first 
 parties abroad) and `protection_contacts`; nothing is copied while the profile is not set. The copy is the dossier's
 own text: editing the profile later changes no dossier, and a completed or filed version stays exactly as filed. A new
 version of a dossier copies the previous version, not the profile.
+
+## Concurrent edits
+
+One request, dossier, purpose and the legal-entity profile carry a version, returned as `ETag`. Send it back in `If-Match`
+and a change made in between answers `412 precondition_failed` instead of being overwritten. It is accepted on:
+`PATCH /requests/{id}`, its `/extend`, `/close`, `/lift` and `/contact/confirm`; `PATCH` and `DELETE /dossiers/{id}`, its
+`/finalize` and `/submission`; `PATCH /purposes/{id}` and `POST /purposes/{id}/notices`; `PUT /controller`. MCP tools take
+the same value as `version`. It is in the body too: `version` of a request and of the profile, `etag` of a dossier and of a
+purpose (whose `version` is something else).
+
+An AI agent's call that waits for a person's approval must send it (`428 kernel.approval_version_required`): the person
+approves one version of the record.
+
+## CSV files
+
+Two [bulk exports](guides/bulk-export.md), with what the lists show and no more: `privacy.requests`
+(`privacy.requests.read`) and `privacy.breaches` (`privacy.breaches.read`), both at the root unit. The contact address of
+a request is never in the file. The consent history has no such file: it is given person by person.
+
+## Personal data export
+
+The part of this module in a person's data export (account or subject): their consents and history, and every request with
+its deadlines, the reason it was extended, refused or lifted, the proof of an erasure, and the contact address they left.
+What describes someone else is left out and named in `left_out` (for consents, in the account's export only): `evidence` of
+an answer a guardian gave,
+`contact_email` when someone else made the request or nobody confirmed the address, `contact_confirm_reason`. Ids of staff
+are not given, here or under `/me`.
 
 ## Splitting and merging tenants
 

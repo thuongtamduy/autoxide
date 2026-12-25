@@ -74,7 +74,8 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
                     crate::access::require_session(&principal)?;
                     let language =
                         mail_language(&state, &tenant, &principal, input.language.as_deref()).await?;
-                    state.verifications.send_current(&tenant, principal.user_id(), language).await?;
+                    let (actor, id) = (Actor::from(&principal), principal.user_id());
+                    state.verifications.send_current_by(&tenant, actor, id, language).await?;
                     Ok::<_, Error>(MailQueued { queued: true })
                 }
             },

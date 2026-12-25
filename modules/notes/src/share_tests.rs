@@ -189,6 +189,22 @@ pub(super) async fn share(
     call(app, "POST", "/kernel/shares", who, Some(body)).await
 }
 
+/// Chọn ghi chú `note` cho key chỉ-bản-ghi-đã-chọn `key`, như lúc tạo key của `north`.
+pub(super) async fn choose_for_key(app: &TestApp, tree: &Tree, note: &str, relation: &str) {
+    let tenant = app.default_tenant();
+    let owner = member(
+        1,
+        tree.a,
+        &[(READ, Scope::Subtree), (WRITE, Scope::Subtree), (PERSONAL, Scope::Subtree)],
+    );
+    let shares = app.api::<Shares>().unwrap();
+    let chosen = [("notes.note".to_owned(), note.parse().unwrap(), relation.to_owned())];
+    let records = shares.prepare_for_key(&tenant, &owner, &chosen).await.unwrap();
+    let write = tenant.db().begin_write().await.unwrap();
+    shares.grant_to_key(&write, &tenant, KEY, &owner, &records, None).await.unwrap();
+    write.commit().await.unwrap();
+}
+
 #[tokio::test]
 async fn chia_se_mo_rong_ban_ghi_khong_them_quyen() {
     TestDatabase::run(async |test| {

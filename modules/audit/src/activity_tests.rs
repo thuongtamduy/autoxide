@@ -169,7 +169,7 @@ async fn hoat_dong_che_du_lieu_ca_nhan() {
         let full = sentences(&app, "full").await;
         assert!(full[0].contains("ada@example.com") && full[0].contains("0902222222"), "{full:?}");
         assert!(!full[0].contains("hunter2-secret"), "bí mật không bao giờ hiện: {full:?}");
-        assert!(full[0].contains(crate::recorder::REDACTED), "{full:?}");
+        assert!(full[0].contains(crate::payload::REDACTED), "{full:?}");
     })
     .await
     .unwrap();

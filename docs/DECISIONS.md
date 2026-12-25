@@ -166,10 +166,45 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   6. **Số liệu tổng quan:** khai `FigureSource` cho vài con số chính, đúng quyền và đúng nút tổ chức (`GET /kernel/figures`).
 - **Có hiệu lực theo chỗ cắm:** MCP, thông báo, nhập / xuất file, tìm kiếm chung, số liệu tổng quan đã có chỗ cắm nên áp dụng
   ngay với module mới. Chỉ AI chưa có chỗ cắm chung; thêm vào kernel khi chủ dự án giao và có module thật cần.
-  Giới hạn: module nền chưa rà theo luật này; rà và làm bù là việc riêng, khi chủ dự án giao.
+  Mọi module nền đã rà (24/12/2026): phần không làm và lý do ở các mục dưới; còn thiếu duy nhất nhập lời mời bằng file của `auth`.
+- **Phần không làm của `organizations`, `privacy`, `audit`, `idempotency`** (24/12/2026, do AI chọn; phần không nêu là đã có). Lý do chung cho **AI**: kernel
+  chưa có chỗ khai; khi có, xét như ghi ở từng dòng.
+  - `organizations`: **nhập file** — cây phải tạo cha trước con, mỗi nút giữ hạn mức và có thể chờ duyệt, nên tạo qua
+    `POST /units` theo thứ tự; khách có vài chục tới vài trăm nút, tạo một lần. **AI** — tên, mã nút và nhóm do nhân
+    sự đặt, không công khai: chỉ quét từ khoá.
+  - `privacy`: **tìm kiếm chung** — yêu cầu, sự cố, chủ thể là dữ liệu cá nhân và chỉ người phụ trách đọc; tìm qua ô chung
+    làm lộ ai đang khiếu nại điều gì, đã có bộ lọc ở danh sách. **Nhập file** — đồng ý và yêu cầu là bằng chứng của từng lần
+    (lúc nào, bản thông báo nào, ai ghi); nhập hàng loạt là chép lời khai không kiểm được. **AI** — nội dung yêu cầu,
+    sự cố, bằng chứng là dữ liệu cá nhân: không quét. Xuất file có sổ yêu cầu và sổ sự cố; sổ đồng ý lấy theo từng người
+    (bản xuất dữ liệu cá nhân), không xuất cả khách.
+  - `audit`: **nhập file** — nhật ký chỉ nhận event của máy chủ; nhập được là giả được. **Tìm kiếm chung** — dòng nhật ký
+    không phải thứ mở ra bằng tên; lọc ở `GET /audit`, và lịch sử có ở từng bản ghi. **Số liệu tổng quan** — sổ ghi, không
+    có việc chờ người; chuỗi hỏng thì báo bằng event. **AI** — `before` / `after` là dữ liệu của mọi module: không quét. Xuất
+    file dùng endpoint riêng (có từ trước khung `exports`, có bộ lọc, NDJSON và để lại event).
+  - `idempotency`: không thứ nào. Module chỉ là kho kỹ thuật của lớp HTTP (key và câu trả lời giữ 24 giờ), không có
+    endpoint, không có dữ liệu người dùng nhập hay việc chờ người: không có gì để MCP gọi, báo, tìm, đếm, nhập hay xuất;
+    câu trả lời đã lưu có thể mang dữ liệu cá nhân nên cũng không quét, không mở ra.
 - **Số liệu tổng quan của module nền** (24/12/2026, do AI chọn): `privacy` (yêu cầu, sự cố chưa đóng), `organizations` (đơn vị chờ
   duyệt), `auth` (API key chờ duyệt), `notes` (ví dụ). Không cần: `address` (danh mục), `audit` (sổ ghi), `idempotency`
-  (bảng kỹ thuật), `mail` và `webhooks` (hàng đợi chờ máy, không chờ người). `files`, `notifications`: chưa xét.
+  (bảng kỹ thuật), `mail` và `webhooks` (hàng đợi chờ máy, không chờ người), `notifications` (mục dưới). `files`: file bị
+  cách ly hay quét hỏng (`files.blocked_by_scan`; file đã vào thùng rác là đã xử lý, không đếm).
+- **Ô không cần của `mail`, `webhooks`, `notifications`** (24/12/2026, do AI chọn). Số liệu tổng quan: `notifications` không cần
+  vì tin chưa đọc là việc riêng của từng người và đã có `GET /notifications/me/inbox/unread-count`. Tìm kiếm chung: `mail`
+  (địa chỉ dội, nhật ký thư) và `notifications` (hộp thư riêng, nhật ký gửi) là dữ liệu cá nhân, chỉ xem ở danh sách có
+  permission riêng; `webhooks` có ít endpoint, danh sách của module là đủ. Nhập / xuất file: endpoint webhook mang secret,
+  sổ dội và nhật ký gửi do máy ghi, không phải thứ người dùng soạn hàng loạt; bản xuất dữ liệu khách đã gồm chúng. AI: chữ
+  của tin và thư do module gửi hay do người có quyền soạn mẫu, không phải nội dung người dùng đăng cho người khác xem.
+- **Ô không cần của `address`, `files`, `notes`** (24/12/2026, do AI chọn):
+  - `address`: thông báo — danh mục đổi thì hệ thống tự nhập, không ai phải xử lý; nhập / xuất file — danh mục là dữ liệu của
+    nền tảng, không của khách, nhập bằng lệnh `address.import`, ai cũng đọc hết được qua API; tìm kiếm chung — người dùng
+    chọn đơn vị trong ô địa chỉ (`GET /address/units?q=`), không đi tìm nó như một bản ghi.
+  - `files`: nhập / xuất file — nội dung của module đã là file, tải lên và tải xuống là đường nhập / xuất của nó.
+  - `notes`: thông báo — ghi chú cá nhân không tự đổi và không chờ ai xử lý; chia sẻ là việc của kernel.
+- **Tìm kiếm chung của `files` hỏi theo `files.upload`** (một nguồn khai một quyền): có thêm `files.manage` thì tìm file của
+  mọi người. Giới hạn: người chỉ có `files.manage`, và API key gắn một nút (quyền không theo đơn vị nên kernel hỏi ở nút
+  gốc), không có loại này trong ô tìm chung, dùng `GET /files?q=`.
+- **Nhập / xuất của `auth`:** xuất thành viên + role + đơn vị (`auth.members`, `modules/auth/src/member_export.rs`, đòi
+  `auth.read_personal`). Nhập lời mời bằng CSV: chưa có, chờ chủ dự án.
 - **Phủ AI là việc bắt buộc khi làm module; bật là quyền của từng khách** (chủ dự án, 24/12/2026). Khách chưa bật thì phần AI
   nằm yên, mọi việc khác của module chạy đủ. Khách bật và gắn tài khoản của mình là dùng được ngay, cả với dữ liệu đã có,
   không phải viết thêm code. Có test cho cả hai trạng thái, và cho lúc nhà cung cấp lỗi (việc chính không hỏng theo).
@@ -350,7 +385,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   ranh giới bảo mật.
 - **Xoá mềm / thùng rác dùng chung** (record khai `soft_delete`; áp cho `notes`, `files`): đọc mặc định bỏ dòng đã xoá;
   `delete` xoá cả thùng rác (xoá dữ liệu cá nhân dọn cả thùng rác); unique chỉ trên dòng sống (`Index::live_only`);
-  kernel dọn sau `AUTOXIDE_TRASH_RETENTION_DAYS` (30). Dòng trong thùng rác vẫn tính hạn mức tới khi xoá vĩnh viễn, để
+  kernel dọn sau `AUTOXIDE_TRASH_RETENTION_DAYS` (30). Thùng rác (xem, khôi phục, xoá vĩnh viễn) chỉ theo phạm vi, không theo
+  chia sẻ: chủ không thu hồi được chia sẻ của bản ghi đã xoá, nên người được chia mất nó tới khi nó được khôi phục. Dòng trong thùng rác vẫn tính hạn mức tới khi xoá vĩnh viễn, để
   khôi phục không cần giữ chỗ và không lệch sổ khi khôi phục đồng thời. Xoá vĩnh viễn do agent AI gọi cần người duyệt.
 
 ### Thời gian
@@ -597,6 +633,19 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `broken`; khoá đã ký đã nghỉ → `unchecked`. Vì: đọc cả chuỗi trong request quá lâu với khách lớn.
   Giới hạn: kẻ ghi được database có thể xoá dòng (→ `unchecked`) hay đặt lại một kết quả cũ đã ký (lộ qua `checked_at`
   cũ); bằng chứng thật vẫn là checkpoint ngoài database và `autoxide doctor`.
+- **Kiểm chuỗi định kỳ** (24/12/2026, do AI chọn): lịch theo khách `audit.scheduled_check`, 01:00 giờ Việt Nam, rải bốn giờ,
+  mỗi khách một lần mỗi tuần (ngày lấy theo ID khách; vừa kiểm tay thì bỏ qua, lỡ lượt thì kiểm đêm sau), chạy cả khi
+  khách chỉ đọc. Vì: kiểm là đọc mọi dòng của khách; mỗi đêm chỉ một phần bảy số khách. Thấy hỏng (lịch hay bấm tay) thì
+  ghi event `audit.chain_broken` (chỉ `broken_sequence`, `checked_at`) cùng transaction với kết quả. Không lặp ở lần kiểm sau;
+  báo thêm khi hỏng ở chỗ sớm hơn, hay hỏng sau một lần kiểm nguyên vẹn. "Đã báo" chỉ tin kết quả còn đúng chữ ký, nên ghi
+  sẵn "đã hỏng" vào database không bịt được event, và ghi một giờ kiểm mới vào đó không hoãn được lịch.
+  Giới hạn: kẻ ghi được database còn có thể xoá chính event hay job, hay phá khoá chuỗi đang dùng rồi ghi sẵn kết quả "khoá bị
+  sửa" (kết quả đọc ra vẫn là `broken`); đặt lại một kết quả "đã hỏng" thật, cũ, thì lần hỏng
+  sau ở cùng chỗ hay muộn hơn không báo lại (kết quả ở `GET /audit/verification` vẫn là `broken`).
+- **Event không module nào khai thì che** (24/12/2026): dòng của module đã tắt hay đã gỡ còn tên event, người làm, bản ghi và
+  `access`; `before`, `after`, phần còn lại của `details` không trả, ở mọi đường đọc và file xuất, với mọi người. Vì: chính module
+  đó khai payload có dữ liệu cá nhân hay không và cần quyền nào; không còn ai khai thì không biết. Bật lại module là thấy lại.
+  Ngoại lệ: bản xuất dữ liệu cá nhân của chính chủ tài khoản vẫn có trước / sau về tài khoản của họ — đó là dữ liệu của họ.
 - **Tách / gộp khách chép audit theo lô** 1000 dòng (keyset `sequence`) trong snapshot đã kiểm chuỗi nguồn, mỗi lô một
   transaction ở đích (khoá đầu chuỗi, ghi, ký lại đầu chuỗi); chạy lại bỏ dòng đã có (`id`). Hợp đồng
   `RelocateTable::copy_into`: chạy sau khi phần kernel tự chép đã commit, bảng tự mở transaction mỗi lô
@@ -855,6 +904,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: vẫn chậm hơn không key khoảng 25%; bỏ hẳn cần ghi kết quả trong transaction của lệnh (chưa làm).
 - **ETag mạnh = `"<micro giây của updated_at>"`;** `If-Match` nằm ngay trong câu `UPDATE` → 412 `precondition_failed`.
   Không gửi thì sửa bình thường; `*` không kiểm; ETag yếu không khớp; bản nén mang hậu tố `-gzip` / `-br`.
+  `organizations` và `privacy` kiểm trong transaction ghi, sau khi khoá dòng (lệnh chạm nhiều dòng), cả với xoá và lệnh đổi
+  trạng thái. Hồ sơ và mục đích của `privacy` đã có trường `version` nghĩa khác, nên phiên bản để sửa nằm ở trường `etag`.
 - **`no-store` cho lệnh ghi:** chỉ route trả secret / token mang `Cache-Control: no-store`, để lớp idempotency không lưu
   thứ đó mà vẫn phát lại được response của mọi route ghi khác. (Mọi `GET` có `Authorization` / cookie mà handler không
   đặt header đã nhận `private, no-store`, xem mục Cache ở Vận hành.)
@@ -911,7 +962,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Route nhập của kernel tự áp chốt gói của module đích** (403 `module_not_enabled` / `tenant_read_only`); hạn mức là
   của module đích, áp qua handler. Người thấy lượt: người tạo và người có `kernel.imports.manage` cùng khách.
 - **Lượt và lỗi dòng giữ `AUTOXIDE_IMPORT_RETENTION_DAYS` (30)** (`Manifest::retention` `kernel.imports`, loại `basic` —
-  lỗi dòng có thể trích giá trị trong file), dọn bằng job theo khách tự hoãn mỗi ngày.
+  lỗi dòng có thể trích giá trị trong file), dọn bằng job theo khách tự hoãn mỗi ngày. Xoá tài khoản thì xoá ngay lượt của
+  người đó cùng lỗi và file còn giữ (`ops/imports/personal.rs`); bản xuất dữ liệu cá nhân liệt kê các lượt (`imports`), không chép
+  nội dung file hay lỗi dòng vì đó thường là dữ liệu của người khác. Dòng module đã ghi từ file là của module.
+  Mọi giao dịch ghi lỗi hay khối đều cập nhật dòng của lượt trước, và mọi chỗ xoá xoá dòng của lượt trước: lô hay phần tải lên
+  đang chạy không để lại gì sau khi lượt bị xoá. Người nhập được kiểm lại sau khi dòng của lượt commit, nên tài khoản bị xoá lúc
+  còn chờ phần đầu của file cũng không để lại lượt.
+  Giới hạn: request đứt đúng giữa hai bước đó thì còn dòng `uploading` (không có nội dung file) tới lần dọn kế, sau 24 giờ.
   Căn cứ thời hạn: Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 (hiệu lực 01/01/2026) Điều 3 khoản 3: lưu trong khoảng
   thời gian phù hợp với mục đích xử lý; do AI rà 17/12/2026, đọc bản Công báo số 971+972, congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45578/57730-1-2025971-97291-2025-qh15.pdf.
 - **Lỗi dòng giữ câu mẫu và tham số, không giữ câu đã điền** (`message` + `params`, `ops/imports/message.rs`): dịch lúc đọc theo
@@ -981,7 +1038,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 
 ### Tool, resource, prompt
 - **Tool tên `<module>.<động_từ>_<danh_từ>`,** đầu vào phẳng (không kiểu lồng, không `$ref`, vì client không đọc
-  `$ref`), khai permission hoặc `for_any_signed_in()`. Tool sửa nhận `version` (= `ETag`) thay `If-Match`.
+  `$ref`), khai permission hoặc `for_any_signed_in()`. Tool sửa nhận `version` (= `ETag`) thay `If-Match` (gate
+  `mcp-parity`, không có danh sách miễn); `updated_at` như câu trả lời ghi cũng được, vì tool không có header `ETag`.
 - **Gợi ý tool ghi đủ bốn, cả `false`** (mặc định của đặc tả là `destructiveHint` / `openWorldHint` = `true`).
   `open_world` xét theo tác dụng cuối (người ngoài nhận tin, đối tác bị gọi — trực tiếp, qua job hay event); phân vân
   thì đánh open world. `idempotent`: tạo mới chỉ khi khoá chống trùng bắt buộc trong đầu vào; chuyển trạng thái khi gọi
@@ -989,6 +1047,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Dấu "qua MCP" (`Principal::via_mcp`)** đặt ở đúng một chỗ, lớp xác thực của `/mcp`, và đi theo `PrincipalSnapshot`
   vào job; module không tự đặt được, client không khai hay bỏ được. Không đổi `actor_kind` thành `agent`: loại bên gọi
   nói về credential và quyết định duyệt lệnh, nhật ký; một người gọi tool bằng phiên của mình vẫn là người đó.
+  Event mang dấu này riêng (`Actor::via_mcp`; cột `actor_via_mcp` của `<module>_events`, bước bảng phụ
+  `h0004_events_via_mcp`, chỉ ghi khi có dấu), và nhật ký kiểm toán ghi `details.access.via = "mcp"`: người đọc nhật ký thấy
+  "người này, qua một agent hay client MCP", mà `actor_kind` giữ nghĩa cũ. Vì: không có dấu thì lệnh agent làm bằng phiên của
+  một người trông y như chính tay họ làm. Dòng nhật ký cũ không có dấu; bảng event bị tạo lại sau `h0004` thì thiếu cột,
+  kernel không ghi / đọc (như nguồn request). Event ghi thay người bấm (hoàn tất lượt tải file, kết quả duyệt role và quyền
+  hỗ trợ) mang dấu của lệnh gốc.
+  Giới hạn: các bước chạy nền của lượt dời / tách / gộp khách dựng lại người làm từ dòng lượt nên không có dấu (event mở lượt
+  thì có); webhook và luồng SSE chỉ đưa loại người làm, chưa đưa dấu; lúc triển khai cuốn chiếu, tiến trình bản cũ giao event
+  thì dòng nhật ký không có dấu.
 - **`tools/list` chỉ hiện tool người gọi dùng được** (cùng điều kiện lời gọi, `Tool::listed_for`); tool khác như không
   tồn tại. Người gọi / khách / gói chỉ đọc không thấy tool ghi.
 - **API key chỉ mang permission mức đọc vẫn gọi được tool và endpoint chỉ cần `signed_in`** (việc của chính người dùng
@@ -1079,6 +1146,16 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   → 428 `kernel.approval_version_required`), vào băm lệnh và hiện ở `@if_match`; chạy mà handler trả 412 thì thành
   `kernel.approval_outdated`. Endpoint không khai header thì không đòi, header thừa vẫn băm nhưng không hiện (khỏi tưởng
   là đã gắn). Vì: lệnh chờ tới 24 giờ, bản ghi đổi thì người duyệt xem một bản mà lệnh ghi lên bản khác.
+- **Lệnh "tạo lần đầu hoặc thay":** chưa có bản ghi thì chưa có `ETag` để nêu, nên agent gửi `If-None-Match: *` ("tôi thấy
+  chưa có gì"; RFC 9110 §13.1.2), vào băm và hiện ở `@if_none_match`; lúc chạy đã có bản ghi thì 412 `kernel.approval_outdated`.
+  Chỉ endpoint khai header `If-None-Match`; handler nhận `unstable::version::Precondition` thay `IfMatch`.
+  Giới hạn: tool MCP chỉ có `version`, chưa có cách nói "tôi thấy chưa có gì"; không gửi `version` là không kiểm.
+  Handler nhận `IfMatch` gặp `If-None-Match: *` ở lệnh ghi thì 412, để khai nhầm kiểu không thành ghi đè lặng lẽ.
+- **Đọc và so tham số `version` của tool ở một chỗ:** `unstable::version::{text, expected, require}` (trường `version` của câu
+  trả lời, tham số `version` đọc như `If-Match`, 412 khi dòng đã khoá khác bản đã đọc). Module không tự chép.
+- **Phiên bản nằm trong thân (`version`) khi câu trả lời không phải đúng một bản ghi:** danh sách cài đặt khách, gói của khách
+  (kèm lượng đang dùng). Vì: danh sách không có một `ETag`; `ETag` theo lần gán gói sẽ làm `If-None-Match` trả 304 với lượng
+  dùng cũ.
 - **Một lượt duyệt chạy nhiều nhất một lần:** đánh `used` TRƯỚC khi handler chạy, transaction riêng. Tiến trình chết ở
   giữa thì lệnh có thể chưa chạy, agent xin lại. Vì: kernel không biết handler đã commit chưa; chạy sót thì xin lại
   được, chạy hai lần thì không gỡ được. Lời từ chối của chính lớp duyệt không giữ theo `Idempotency-Key`.
@@ -2019,8 +2096,17 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   không bao giờ `none` / `HS*`; gọi qua bộ lọc SSRF. `bind_browser` mặc định bật (callback phải gửi `browser_secret`);
   client không mang được secret thì gửi `false` rõ ràng. `private_key_jwt` để sau 1.x.
 - **Liên kết theo email** chỉ khi email đã xác minh ở CẢ nhà cung cấp lẫn Autoxide, VÀ tài khoản là người mua / không
-  permission / được người cấu hình nhà cung cấp bao trùm quyền; email chưa xác minh không tạo tài khoản. Vì: chặn chiếm
+  permission / được người bảo lãnh nhà cung cấp bao trùm quyền; email chưa xác minh không tạo tài khoản. Vì: chặn chiếm
   tài khoản dựng sẵn và tự nâng quyền qua nhà cung cấp.
+- **Liên kết tự gộp xét lại ở mỗi lần đăng nhập** (`auth_identity.by_owner = false`: gộp theo email, hay tài khoản do
+  nhà cung cấp tạo): người bảo lãnh phải còn bao trùm mọi role tài khoản đang giữ (cả role chờ kích hoạt, lần cấp hỗ
+  trợ), không thì 409 `auth.oidc_link_required`. Liên kết chủ tài khoản tự gắn (`by_owner = true`) không xét. Vì: tài khoản lên
+  quyền sau khi gộp thì điều kiện lúc gộp không còn đúng; xét lúc đăng nhập phủ mọi đường lên quyền ở một chỗ.
+  Giới hạn: liên kết có trước cột này tính là tự gộp.
+- **Người bảo lãnh nhà cung cấp OIDC** (`configured_by`) là người đặt cả `issuer` lẫn `client_id`, hay người xác nhận rõ
+  (`confirm_source`, đòi `If-Match` đúng phiên bản). Sửa trường khác không đổi người bảo lãnh; sửa làm mở rộng thêm mà
+  không phải người bảo lãnh thì phải xác nhận. Người bảo lãnh rời đi thì tài khoản có quyền gắn bằng liên kết tự gộp
+  không vào được bằng SSO tới khi có người xác nhận (khách bật `auth.sso_only` cần tài khoản khẩn cấp cho lúc đó).
 - **Liên kết gắn với nơi phát danh tính** (`issuer` + `client_id` lúc tạo; `modules/auth/src/oidc/source.rs`): đổi một
   trong hai thì mọi liên kết của nhà cung cấp bị gỡ trong cùng transaction, lượt đang dở hết hiệu lực; response và event
   nêu số liên kết đã gỡ. Tự liên kết / tự đăng ký còn đòi cả dòng nhà cung cấp chưa đổi từ lúc callback đọc nó. Đổi `issuer` phải gửi lại `client_secret`. Vì: `sub` chỉ có nghĩa ở nơi đã phát nó. Đổi lại: đổi
@@ -2036,6 +2122,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: phiên đang mở và API key, client OAuth đã duyệt vẫn chạy tới khi hết hạn / bị thu hồi; lượt chờ mã MFA mở
   ngay trước lúc bật chính sách vẫn hoàn tất được trong hạn của nó (vài phút); tắt IdP mà chưa đánh dấu tài khoản khẩn
   cấp thì chỉ người vận hành (CLI) gỡ được.
+- **Đơn vị đã ngừng không nhận role mới**, bằng đường nào cũng vậy: gán tay, role mặc định của OIDC, luật ánh xạ SCIM.
+  Lưu cấu hình trỏ vào đó: 403 `org_frozen`; lúc đồng bộ SCIM thì bỏ qua, role đã có giữ nguyên.
+  Giới hạn: đơn vị mở lại thì role SCIM bị bỏ qua chỉ được thêm ở lần đồng bộ kế.
+- **Báo trước khi hết hạn** (job `auth.expiry_notices`): key của tài khoản dịch vụ và token SCIM ra event
+  `auth.api_key_expiring` / `auth.scim_token_expiring` một lần, trước 14 ngày (nửa đời nếu sống dưới 28 ngày). Key của
+  người không báo: họ thấy hạn ở màn hình của mình, còn key dịch vụ và token SCIM hỏng thì hỏng cả hệ thống nối vào.
 - **SCIM 2.0** với token riêng `axscim1_…`; lệch envelope chung có chủ đích (`application/scim+json`, OFFSET, lỗi SCIM)
   để tương thích Entra / Okta. SCIM không bao giờ ghi mật khẩu, MFA, passkey.
 - **SCIM không mạnh hơn người chịu trách nhiệm:** token mạnh đúng bằng quyền HIỆN TẠI của người tạo; luật nhóm chỉ cấp
@@ -2571,6 +2663,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   mới ở một nút bỏ luôn dòng khoá cũ ở nút đó (cùng transaction), để giá trị cũ không hiện lại.
   Giới hạn: lúc đọc, nút có dòng không chuyển được dùng giá trị kế thừa / mặc định (chỉ báo qua log) tới khi người vận
   hành sửa dòng đó.
+- **Dời nút không mở rộng quyền của người dời** (`service/widening.rs`): tính như kernel tính quyền ghi. Grant `own` ghi được bản
+  ghi của mình ở cả nhánh, nên dời nút vào dưới nút có grant `own` là thêm quyền với bản ghi của mình ở nút đó. API key, client
+  OAuth, luật tự động, job: xét theo quyền đầy đủ của người đứng sau (`Recheck`), không tra được thì 403
+  `organizations.move_needs_session` — quyền hẹp của credential không nói gì về quyền người đó nhận thêm.
+  Giới hạn: quyền còn chờ bật xác thực hai bước không tính (module không đọc được); chỉ người đứng sau, không xét đồng nghiệp.
+- **Từ chối nút chờ duyệt** là `pending → archived` (`organizations.units.manage`), không thêm trạng thái hay lệnh riêng: nút
+  vào lưu trữ kèm lý do, trả chỗ hạn mức, vẫn mở lại được; event `organizations.unit_status_changed` như mọi lần đổi.
 - **Lưu trữ theo cây** (`organizations`): lưu trữ nút còn nút con chưa lưu trữ → 409 `organizations.unit_has_children`;
   bỏ lưu trữ nút dưới cha đang lưu trữ → 409 `organizations.parent_archived`. Không lưu trữ cả nhánh một lần.
   Vì: nút con `active` dưới nút lưu trữ vẫn tính hạn mức mà không ghi được; chặn đơn giản hơn và không lặng lẽ đổi
@@ -2655,7 +2754,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ### Khung quản trị và mặt tiền (chủ dự án)
 - **Menu:** mục hiện khi module bật cho khách và người dùng có permission ở nút đang chọn; thiếu tính năng gói thì vẫn
   hiện kèm nhãn khoá. Module khai mục menu, kernel không viết cứng phân hệ.
-- **Hộp việc chỉ hiện yêu cầu duyệt mà người xem quyết được** (phủ phạm vi agent, như lúc quyết), không hiện của nhánh khác.
+- **Hộp việc chỉ hiện yêu cầu duyệt mà người xem quyết được** (phủ phạm vi agent, như lúc quyết), không hiện của nhánh khác; yêu cầu do
+  module tạo thì không hiện cho người vào từ khách khác (duyệt sẽ nhận `kernel.approval_members_only`), họ vẫn mở được yêu cầu đó.
 - **Hộp việc không nêu `org_id`:** hỏi mọi nguồn mà người gọi có quyền theo đơn vị ở ĐÂU ĐÓ (cùng một luật với tìm kiếm chung: `Gate` ở `ops/sources.rs`), nguồn tự lọc
   dòng theo phạm vi của họ. Vì: đòi quyền ở nút gốc thì người chỉ làm ở một nhánh không bao giờ thấy việc của mình.
 - **Hộp việc** tính từ dữ liệu module, không có "Đã xử lý", vì đánh dấu tay làm lệch dữ liệu thật.
@@ -2726,6 +2826,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Chặn địa chỉ theo khách** sau `AUTOXIDE_MAIL_HARD_BOUNCE_LIMIT` (3) lần dội cứng, một khiếu nại spam hay chặn tay.
   Gửi tới địa chỉ chặn trả `Ok` nhưng bỏ thư, vì không được lộ địa chỉ nào bị chặn (vd qua quên mật khẩu). Chặn vì
   khiếu nại / chặn tay là lời từ chối nhận thư: giữ tới khi gỡ hay chủ dữ liệu xin xoá, không dọn theo hạn.
+  Địa chỉ đang chặn vì dội mà bị khiếu nại hay chặn tay thì lý do được nâng lên (event `mail.address_suppressed` ghi lại);
+  xoá tài khoản chỉ xoá dòng chưa chặn hay chặn vì dội, giữ dòng là lời từ chối (do AI chọn, 24/12/2026).
+  Vì: xoá dòng đó thì thư lại tới người đã từ chối (NĐ 91/2020/NĐ-CP Điều 13 khoản 4). Giữ địa chỉ thường, không
+  thay bằng mã băm: khoá băm suy từ `AUTOXIDE_SECRET_KEY`, xoay khoá là mất lời từ chối; chủ địa chỉ vẫn xin xoá được.
+- **Thư chờ gửi tới tài khoản đã xoá thì bỏ** (24/12/2026, do AI chọn): bộ gửi hỏi `Users` ngay trước khi gửi, chỉ với bản
+  `to` của thư mang `Mail::to_user`; tra lỗi thì thử lại, module `auth` tắt thì gửi như thường.
+- **SMTP riêng của khách hỏng thì phát `mail.smtp_failing`** (24/12/2026, do AI chọn) khi một thư tới lần thử 10 vì lỗi của máy chủ
+  (không phải lỗi người nhận hay greylisting) mà 15 phút qua không thư nào của khách gửi được; thiếu người gửi thì báo ngay.
+  Tối đa một lần mỗi 24 giờ mỗi lý do. SMTP chung hỏng là việc của người vận hành (số đo, log), không báo khách.
 - **Hạn mức gửi theo khách** (`Throttle`, phút + giờ): trần từ gói hay máy chủ, khách chỉ HẠ được; thư vượt mức chờ
   FIFO trong ngân sách của nó (thư tài khoản có ngân sách riêng, mục dưới).
 - **Nhật ký từng thư** (`mail_messages`) không lưu tiêu đề / thân; người nhận che bớt + HMAC khoá riêng từng khách.
@@ -2902,7 +3011,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   từ chối, vì khai sai nhóm thường là đội lốt; cùng nhóm thì file mang loại thật.
 - **Quét virus**: bộ nối ClamAV tự viết (clamd INSTREAM, không thêm thư viện), bật bằng
   `AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS`. Chỉ `clean` / `unscanned` tải được; trạng thái khác, kể cả lạ, bị chặn — đóng khi
-  nghi ngờ.
+  nghi ngờ. Quét hỏng hẳn (hết lượt thử, máy quét từ chối, chờ quá hạn) phát `files.scan_failed`, payload chỉ có ID file:
+  tên file có thể là dữ liệu cá nhân, bên nhận đọc file theo quyền của mình.
 - **Range chỉ một khoảng**; nhiều khoảng thì trả cả file (RFC 9110 cho phép), không `multipart/byteranges`, vì client
   thực tế chỉ xin một khoảng.
 - **Link tải xuống không qua máy chủ** (`/download-url`): S3 / R2 ký sẵn, ổ đĩa trả link token về máy chủ — một cách cho
@@ -3100,6 +3210,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   liên tục. Không dùng hàng đợi riêng mỗi endpoint hay `unique_key` (không giới hạn được số chạy cùng lúc). Giữ hợp
   đồng: thứ tự không hứa, chữ ký và `webhook-id` không đổi, hoãn không kéo dài lần gửi mãi — sắp hoãn mà đã quá cửa
   sổ thử (cửa sổ thử của mục "Thử lại 50 lần" + 15 phút, tính từ `retry_from`: tạo, gửi lại, mở lại) thì thành `failed` không gửi.
+- **Báo sớm endpoint hỏng:** `webhooks.endpoint_failing` khi 10 lần thử liên tiếp lỗi hay một lần gửi hỏng hẳn lúc endpoint còn
+  tốt, một lần cho tới khi có lần gửi thành công (24/12/2026, do AI chọn).
+  Vì: máy chủ chỉ tắt endpoint sau nhiều ngày; 10 lần ≈ 10–20 phút, đủ để không báo lỗi thoáng qua.
+- **Sửa, xoá endpoint khoá dòng khi đọc** (`for_update`), nên hai lần sửa cùng lúc không gửi header của địa chỉ cũ tới địa chỉ mới.
 - **Header tuỳ biến** lưu mã hoá như secret, API / event chỉ nêu tên. Đổi URL sang origin khác mà không khai lại thì
   header cũ bị bỏ, như trình duyệt bỏ `Authorization` khi chuyển origin.
 - **Thử lại 50 lần**, chờ 2^n giây trần 1 giờ, nhân jitter 0,5–1: danh nghĩa ≈ 39 giờ, trung bình ≈ 29 giờ
@@ -3305,9 +3419,22 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: tin ghi trước `m0006` có `recipient_key` rỗng, yêu cầu gọi lại qua lần nâng cấp có thể gửi thêm một lần —
   kể cả tin sự cố tự động gửi quản trị viên (`webhooks.endpoint_paused`, `files.file_infected`,
   `mail.address_suppressed` giao lại sau nâng cấp); gửi lại tới địa chỉ thô sau hạn lưu cũng gửi thêm một lần.
-- **Báo sự cố tới quản trị khách** (`webhooks.endpoint_paused`, `files.file_infected`, `mail.address_suppressed` →
-  `TenantAdmins`), vì không ai khác thấy chúng. File nhiễm là `security` (không tắt được); webhook tắt và địa chỉ bị chặn là
-  `transactional`. Gom bằng `dedupe_key` theo sự cố và khoảng thời gian tính từ `occurred_at` của event (không phải lúc
+- **Báo sự cố và việc chờ duyệt tới người phụ trách** (`modules/notifications/src/responsible.rs`; 24/12/2026, do AI chọn): người giữ
+  permission xử lý được việc đó, tại đơn vị của nó (giữ ở đơn vị cha cũng tính; việc chỉ xử lý được ở gốc thì tra ở gốc; role chờ duyệt chỉ tính
+  membership ở đơn vị đó hay trên nó, vì `auth` coi người nhánh khác duyệt là từ chối), trừ
+  người vừa làm việc đó; không tới được ai thì mọi quản trị viên. Tên permission viết thẳng như nhắc hạn `privacy.*`.
+  File nhiễm và địa chỉ bị chặn vẫn tới mọi quản trị viên. Bảng loại tin và người nhận: `docs/NOTIFICATIONS.md`.
+  Bảo mật (không tắt được): role chờ duyệt, sự cố dữ liệu cá nhân, file nhiễm, nhật ký kiểm toán hỏng; còn lại `transactional`.
+  SMTP riêng của khách hỏng thì không báo qua email, vì thư đi đúng máy chủ đang hỏng.
+  Việc chờ duyệt gộp một tin mỗi người mỗi giờ: nhập trăm đơn vị một lúc không thành trăm email.
+  Giới hạn: việc chờ duyệt phát sinh thêm trong cùng giờ không báo lại (câu chữ nói rõ; số còn chờ ở số liệu tổng quan).
+- **Chỉ nghe event có module khai** (`context.events().contains`): module nguồn tắt hay bản chưa có event đó thì loại tin nằm yên,
+  không chặn khởi động.
+- **Tắt một loại tin có hiệu lực cả với tin đang chờ** (24/12/2026, do AI chọn): lần gửi và bản gộp đọc lại lựa chọn ngay trước khi
+  gửi (`preference_off`); tin bảo mật không xét.
+- **Hạn lưu áp mọi kênh:** quá hạn thì xoá địa chỉ, tham số và link của tin ở nhật ký gửi, cả trong ứng dụng và push; gửi lại tin đã
+  xoá giá trị → 409 `notifications.message_expired`.
+- **Khoá gộp của tin sự cố.** Gom bằng `dedupe_key` theo sự cố và khoảng thời gian tính từ `occurred_at` của event (không phải lúc
   nhận, nên giao lại không gửi trùng): một tin mỗi endpoint mỗi ngày UTC; file nhiễm và địa chỉ bị chặn một tin mỗi khách
   mỗi giờ UTC (đợt tải lên hàng loạt hay gửi tới danh sách hỏng không thành hàng trăm tin; câu chữ nói rõ sự cố cùng giờ
   không báo lại). Tin chỉ mang ID, mã lý do, `scheme://host` của webhook, tên mối đe doạ (lọc ký tự) — không địa chỉ
@@ -3472,7 +3599,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   service của Cục Thống kê (nguồn chính thức).
 - **Tự nhập bộ đóng gói**: job `address.import_bundled` mỗi giờ trên database điều khiển (lượt đầu ngay khi khởi động)
   nhập các bộ đóng gói khi chưa có gì hay bản cập nhật mang bộ mới hơn; bộ đóng gói cũ hơn bộ đang dùng thì bỏ qua.
-  Vì: bản cài mới không kiểm được địa chỉ tới khi người vận hành nhớ chạy `address.import`.
+  Vì: bản cài mới không kiểm được địa chỉ tới khi người vận hành nhớ chạy `address.import`. Bảng đổi đóng gói có điều kiện
+  riêng (chưa từng nhập, và bảng đang dùng có ngày tải cũ hơn), nên lượt trước hỏng giữa chừng thì lượt sau nhập nốt.
+- **"Đã nhập" nghĩa là đang dùng** (24/12/2026, do AI chọn): nhập đích danh (`path`) một bộ từng nhập nhưng đã bị thay thì
+  nhập lại — cách bỏ một bộ đính chính sai. Bộ đóng gói (không nêu `path`, hay job) thì từng nhập là bỏ qua, để không đè bộ
+  đính chính của người vận hành. Cột `sha256` không được trùng nên cùng nội dung với ngày hiệu lực khác ghi mã băm kèm ngày
+  (`import.rs`, `dated`), không thêm migration.
 - **`AdministrativeUnits::validate` trả hai lớp lỗi**: `Result<Result<Address, Vec<FieldError>>, Error>` — lỗi nhập
   liệu bên trong để bên gọi gộp vào lỗi của mình, lỗi máy chủ bên ngoài (503 `address.unavailable`), không gói lỗi
   database thành 422.
@@ -3489,7 +3621,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `partial`, suy ra từ chữ "phần" trong ghi chú) và `note` nguyên văn nguồn; nguồn không có tỷ lệ. Bảng `address_mapping_set`
   (mỗi file nhập, SHA-256 của `mappings.csv`) và `address_unit_mapping`, migration `m0003`. Nhập cùng lệnh
   `address.import` (không nêu `path` thì nhập luôn bảng đóng gói; thư mục có `mappings.csv` thì nhập bảng đổi): cùng SHA-256
-  thì bỏ qua, nội dung khác thì thay cả bảng trong một transaction (dữ liệu dẫn xuất từ một file, không có lịch sử từng
+  với bảng đang dùng thì bỏ qua, nội dung khác thì thay cả bảng trong một transaction (dữ liệu dẫn xuất từ một file, không có lịch sử từng
   dòng). Tra: `GET /api/v1/address/unit-mappings` (lọc `old_province`, `old_district`, `old_commune`, `new_commune`),
   tool `address.list_unit_mappings`, `AdministrativeUnits::replacements`; công khai như các endpoint danh mục; bộ lọc
   không khớp → 404 `address.mapping_not_found`. Tên đơn vị mới là tên trong file nguồn (tên danh mục có thể khác dấu
@@ -3716,6 +3848,10 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **Rút đồng ý không nêu mục đích** đóng `completed` thì rút mọi đồng ý còn giữ của người đó mà đã có TRƯỚC lúc ghi
   yêu cầu, cùng transaction — đóng "đã làm" mà không rút gì là sai với điều họ xin; đồng ý đưa ra sau yêu cầu là ý chí
   mới hơn, giữ.
+- **Giao yêu cầu cho ai** ghi thêm event `privacy.request_assigned` (ID yêu cầu, loại, người mới, người cũ, các hạn; không nội
+  dung) khi `assignee_id` đổi sang một người: `notifications` nghe đúng event này, không so trước / sau của
+  `privacy.request_updated`. Sự cố vừa
+  ghi đã có `privacy.breach_recorded`.
 - **Danh sách yêu cầu cho nhân sự** lọc `kind`, `assignee_id`, `due_before` (chỉ yêu cầu còn mở), sắp `sort=due`.
   Index (`m0012_request_lists`) cho các cách dùng hằng ngày: sắp theo hạn (cả khi lọc `status` hay `due_before`), lọc
   người xử lý, lọc chủ thể + trạng thái. Lọc `kind` (8 giá trị) và các tổ hợp hiếm khác chạy trong thứ tự của index
@@ -3769,7 +3905,28 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   Giới hạn: ngày làm việc chỉ bỏ thứ Bảy / Chủ nhật, không biết ngày lễ — hạn tính ra không bao giờ muộn hơn hạn thật.
   Mức phạt và mẫu biểu không có trong module (khách tự dùng Mẫu số 08).
 - **Yêu cầu dùng đường có sẵn**: "xem" / "cung cấp" bằng `PersonalDataExport`, "xoá" bằng xoá tài khoản (`privacy` nghe
-  `auth.user_deleted`); sổ đồng ý giữ (chỉ ID) làm bằng chứng. `privacy` không phụ thuộc `auth`.
+  `auth.user_deleted`); sổ đồng ý giữ làm bằng chứng (mục dưới). `privacy` không phụ thuộc `auth`.
+- **Bằng chứng đồng ý sau khi xoá người** (24/12/2026, do AI chọn; tài khoản và chủ thể không tài khoản như nhau): dòng sổ
+  (mục đích, bản thông báo, kênh, bên trả lời, lúc nào) ở lại dưới ID trần. Tên cha mẹ / người giám hộ và `evidence` thì: lần
+  RÚT bỏ ngay (không chứng minh việc đã đồng ý); lần ĐỒNG Ý giữ 3 năm từ lúc xoá (`proof_until`), rồi job `privacy.remind` bỏ.
+  Hạn là dữ liệu có ngày hiệu lực (`consents` trong `rules/vn.json`); hạn lưu khai ở `privacy.consent_proof`.
+  Vì: không có tên người đồng ý thay và cách nhận ra họ thì không chứng minh được sự đồng ý cho trẻ em; giữ mãi thì vượt mục đích.
+  Căn cứ (do AI rà 24/12/2026): Luật 91/2025/QH15 (hiệu lực 01/01/2026; đọc bản Công báo số 971+972) Điều 4 khoản 1 điểm
+  d và Điều 14 khoản 1 (quyền xoá), Điều 4 khoản 3 điểm b và Điều 14 khoản 2 (không cản nghĩa vụ của bên kiểm soát),
+  Điều 3 khoản 3 (lưu trong thời gian phù hợp mục đích), Điều 14 khoản 5 (không xoá được phần nào thì báo chủ thể);
+  NĐ 356/2025/NĐ-CP (hiệu lực 01/01/2026; đọc bản ký số, trang 6) Điều 6 khoản 2 (lưu trữ sự đồng ý, bên kiểm soát chứng minh
+  khi có tranh chấp). Không văn bản nào nêu số năm: lấy thời hiệu khởi kiện 03 năm của Bộ luật Dân sự 2015 (91/2015/QH13)
+  Điều 429, Điều 588 — xác nhận qua kết quả tìm trên trang Bộ Tư pháp, chưa mở được nguyên văn (vbpl.vn từ chối máy rà).
+  Giới hạn: người đã xoá trước khi nâng cấp tính 3 năm từ lúc nâng cấp; tài khoản xoá trước đó mà chưa từng gửi yêu cầu thì
+  module không biết đã xoá, nên bằng chứng của họ không có hạn. Ghi thêm cho tài khoản đã xoá:
+  nhân sự bị 404 (hỏi loại `auth.user` ở sổ đối tượng của kernel); module khác ghi thì không hỏi (bản sao đọc trễ sẽ chặn nhầm
+  tài khoản vừa tạo), và một lần ghi đúng lúc tài khoản đang bị xoá có thể lọt: phần kèm của các dòng đó không có hạn. Không
+  đánh dấu "đã xoá" theo khách, vì tách rồi gộp khách sẽ chặn nhầm người còn tài khoản. Báo cho người đó phần còn giữ là việc của khách
+  (câu mẫu ở `docs/PRIVACY.md`). Vụ kiện đang chạy lúc hết 3 năm: khách tự xuất bằng chứng trước.
+- **Bản xuất dữ liệu cá nhân bỏ phần nói về người khác và nêu tên phần bỏ ở `left_out`**: bằng chứng của lần cha mẹ / người giám hộ
+  trả lời thay (tả giấy tờ của họ), địa chỉ nhận tin khi người khác gửi thay hay chưa ai xác nhận, lý do nhân sự xác nhận
+  thay địa chỉ. Tên người gửi thay / đồng ý thay thì có: chủ thể cần biết ai đã quyết thay mình. ID nhân sự (người xử lý, người
+  ghi, người gỡ, người xác nhận xoá) không đưa ra ở bản xuất và mọi đường chủ thể tự đọc.
 - **Hạn chế / phản đối có hiệu lực từ lúc GHI yêu cầu**, không chờ đóng: `has_consent` trả `false`, `is_restricted` trả
   `true` cho mục đích nêu (không nêu: mọi mục đích); event `privacy.processing_restricted`. Chặt hơn hạn thực hiện 15
   ngày của NĐ 356 Điều 5: trong lúc nhân sự xử lý, việc xử lý người đó đã phản đối không tiếp tục. Từ chối hay huỷ (tài

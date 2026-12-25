@@ -274,7 +274,7 @@ pub(crate) fn all(service: &Arc<AuditService>) -> Vec<Tool> {
 
 #[cfg(test)]
 mod tests {
-    use autoxide_kernel::event::{Delivered, EventHandler};
+    use autoxide_kernel::event::{Delivered, EventHandler, EventInfo};
     use autoxide_testkit::TestDatabase;
     use serde_json::json;
 
@@ -298,7 +298,14 @@ mod tests {
             let tenant =
                 autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone())
                     .default_tenant();
-            let tools = all(&Arc::new(AuditService::new(Default::default())));
+            let known = autoxide_kernel::unstable::event::EventCatalog::new(vec![
+                ("auth", vec![EventInfo::new("auth.user_updated", "Test.")]),
+                ("files", vec![EventInfo::new("files.file_deleted", "Test.")]),
+            ])
+            .unwrap();
+            let service =
+                AuditService::new(Default::default()).with_events(known, Default::default());
+            let tools = all(&Arc::new(service));
             let auditor = Principal::new(Uuid::now_v7(), ["audit.read".to_owned()]);
             let nobody = Principal::new(Uuid::now_v7(), []);
             // "Hoạt động gần đây" mở cho mọi người đăng nhập (lọc theo quyền đọc của từng event), như REST.

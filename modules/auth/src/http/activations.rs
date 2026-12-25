@@ -14,6 +14,8 @@ use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::version::Precondition;
+use autoxide_kernel::version::{IfMatch, Tagged};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -193,7 +195,7 @@ fn rule_not_found(role_id: Uuid) -> Error {
     operation_id = "get_role_activation_rule",
     params(("id" = Uuid, Path, description = "Id of the role.")),
     responses(
-        (status = 200, description = "The activation rule.", body = Data<ActivationRuleResponse>),
+        (status = 200, description = "The activation rule.", body = Data<ActivationRuleResponse>, headers(("ETag" = String, description = "Version of the rule: send it back in `If-Match` when changing or removing it."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.roles.read`; code `permission_denied`.", body = Problem),
         (status = 404, description = "The role has no activation rule; code `auth.role_activation_rule_not_found`.", body = Problem),
@@ -204,10 +206,10 @@ async fn get_activation_rule(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<Data<ActivationRuleResponse>, Error> {
+) -> Result<Tagged<ActivationRuleResponse>, Error> {
     principal.require(&ROLES_READ)?;
     let rule = state.roles.activation_rule(&tenant, id).await?.ok_or_else(|| rule_not_found(id))?;
-    Ok(Data { data: rule.into() })
+    Ok(Tagged { version: rule.updated_at, data: rule.into() })
 }
 
 /// Let a role be activated just in time.
@@ -221,14 +223,19 @@ async fn get_activation_rule(
     permission = "auth.roles.manage",
     operation_id = "set_role_activation_rule",
     approval = "agent",
-    params(("id" = Uuid, Path, description = "Id of the role.")),
+    params(
+        ("id" = Uuid, Path, description = "Id of the role."),
+        ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the change is made only if nobody changed the rule since; otherwise `412`."),
+        ("If-None-Match" = Option<String>, Header, description = "`*`: there was no rule when you looked. When given, the rule is created only if there is still none; otherwise `412`."),
+    ),
     request_body = ActivationRuleRequest,
     responses(
-        (status = 200, description = "The activation rule now.", body = Data<ActivationRuleResponse>),
+        (status = 200, description = "The activation rule now.", body = Data<ActivationRuleResponse>, headers(("ETag" = String, description = "Version of the rule: send it back in `If-Match` when changing or removing it."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.roles.manage` (code `permission_denied`), or the role has permissions you do not have (code `auth.role_beyond_you`).", body = Problem),
         (status = 404, description = "No role has this id; code `auth.role_not_found`.", body = Problem),
         (status = 422, description = "`max_minutes` is out of range; see `errors`.", body = Problem),
+        (status = 412, description = "`If-Match` or `If-None-Match` does not hold: the record changed, was created or was removed since you read it. Read it again and retry; code `precondition_failed`.", body = Problem),
     )
 )]
 async fn set_activation_rule(
@@ -236,13 +243,14 @@ async fn set_activation_rule(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
+    seen: Precondition,
     ValidJson(input): ValidJson<ActivationRuleRequest>,
-) -> Result<Data<ActivationRuleResponse>, Error> {
+) -> Result<Tagged<ActivationRuleResponse>, Error> {
     principal.require(&ROLES_MANAGE)?;
     let rule = Some((input.max_minutes, input.requires_approval));
-    let rule = state.roles.set_activation_rule(&tenant, &principal, id, rule).await?;
+    let rule = state.roles.set_activation_rule(&tenant, &principal, id, rule, seen).await?;
     let rule = rule.ok_or_else(|| rule_not_found(id))?;
-    Ok(Data { data: rule.into() })
+    Ok(Tagged { version: rule.updated_at, data: rule.into() })
 }
 
 /// Stop a role from being activated.
@@ -256,12 +264,16 @@ async fn set_activation_rule(
     permission = "auth.roles.manage",
     operation_id = "remove_role_activation_rule",
     approval = "agent",
-    params(("id" = Uuid, Path, description = "Id of the role.")),
+    params(
+        ("id" = Uuid, Path, description = "Id of the role."),
+        ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the rule is removed only if nobody changed it since; otherwise `412`."),
+    ),
     responses(
         (status = 204, description = "Removed (or there was none)."),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.roles.manage` (code `permission_denied`), or the role has permissions you do not have (code `auth.role_beyond_you`).", body = Problem),
         (status = 404, description = "No role has this id; code `auth.role_not_found`.", body = Problem),
+        (status = 412, description = "`If-Match` does not match: the record changed since you read it. Read it again and retry; code `precondition_failed`.", body = Problem),
     )
 )]
 async fn remove_activation_rule(
@@ -269,9 +281,10 @@ async fn remove_activation_rule(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
+    if_match: IfMatch,
 ) -> Result<NoContent, Error> {
     principal.require(&ROLES_MANAGE)?;
-    state.roles.set_activation_rule(&tenant, &principal, id, None).await?;
+    state.roles.set_activation_rule(&tenant, &principal, id, None, if_match.into()).await?;
     Ok(NoContent)
 }
 

@@ -9,6 +9,7 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::{NoInput, Tool};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::version::Precondition;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -46,6 +47,18 @@ pub(crate) struct UserPhoneInput {
     id: Uuid,
 }
 
+/// A user whose phone number to remove.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RemoveUserPhoneInput {
+    /// Id of the user.
+    id: Uuid,
+    /// The `version` of the record you read (`get_user_phone`). When given, the change is made only if nobody changed the record since;
+    /// otherwise `precondition_failed`. Omit to change it without checking.
+    #[validate(length(max = 64))]
+    version: Option<String>,
+}
+
 /// A user and the phone number to set as verified.
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
@@ -55,6 +68,10 @@ pub(crate) struct SetUserPhoneInput {
     /// The number, as for `start_phone_verification`.
     #[validate(length(min = 1, max = 32))]
     phone: String,
+    /// The `version` of the record you read (`get_user_phone`). When given, the change is made only if nobody changed the record since;
+    /// otherwise `precondition_failed`. Omit to change it without checking.
+    #[validate(length(max = 64))]
+    version: Option<String>,
 }
 
 /// The phone number was removed.
@@ -121,7 +138,7 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
                 async move {
                     crate::access::require_session(&principal)?;
                     let status =
-                        state.phones.confirm(&tenant, principal.user_id(), &input.code).await?;
+                        state.phones.confirm(&tenant, Actor::from(&principal), principal.user_id(), &input.code).await?;
                     Ok::<_, Error>(PhoneResponse::from(status))
                 }
             },
@@ -137,7 +154,7 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
                 async move {
                     crate::access::require_session(&principal)?;
                     let user_id = principal.user_id();
-                    state.phones.remove(&tenant, Actor::from(&principal), user_id, "user").await?;
+                    state.phones.remove(&tenant, Actor::from(&principal), user_id, "user", Precondition::Missing).await?;
                     Ok::<_, Error>(PhoneRemoved { removed: true })
                 }
             },
@@ -148,7 +165,7 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
         .not_for_api_keys(),
         Tool::new(
             "get_user_phone",
-            "A user's phone number (verified and waiting). Needs `auth.read_personal` as well.",
+            "A user's phone number (verified and waiting), masked without `auth.read_personal`.",
             move |tenant: TenantContext, principal: Principal, input: UserPhoneInput| {
                 let state = user_get.clone();
                 async move {
@@ -159,7 +176,6 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
             },
         )
         .read_only()
-        // Như REST (`GET /users/{id}/phone`): `auth.read_personal` kiểm trong `user_phone`, hàm dùng chung.
         .requires(USERS_READ),
         Tool::new(
             "set_user_phone",
@@ -174,6 +190,7 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
                         &principal,
                         input.id,
                         &input.phone,
+                        super::seen(input.version.as_deref()),
                     )
                     .await?;
                     Ok::<_, Error>(PhoneResponse::from(status))
@@ -186,10 +203,11 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
         Tool::new(
             "remove_user_phone",
             "Remove a user's phone number (verified and waiting). You need every permission the user has.",
-            move |tenant: TenantContext, principal: Principal, input: UserPhoneInput| {
+            move |tenant: TenantContext, principal: Principal, input: RemoveUserPhoneInput| {
                 let state = user_remove.clone();
                 async move {
-                    crate::http::phone::remove_for_user(&state, &tenant, &principal, input.id).await?;
+                    let seen = super::seen(input.version.as_deref());
+                    crate::http::phone::remove_for_user(&state, &tenant, &principal, input.id, seen).await?;
                     Ok::<_, Error>(PhoneRemoved { removed: true })
                 }
             },

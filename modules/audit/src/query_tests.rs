@@ -11,6 +11,7 @@ use autoxide_testkit::{TestApp, TestDatabase, branch_leak_check, tool};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::declared_events::Declared;
 use crate::recorder::Recorder;
 
 fn recorder(app: &TestApp) -> Recorder {
@@ -254,6 +255,7 @@ async fn xuat_ndjson_va_csv() {
         let app = TestApp::builder(test)
             .user("auditor", 9, &["audit.read"])
             .user("nobody", 8, &[])
+            .module(Declared("auth", &["auth.user_updated"]))
             .module(crate::module())
             .build()
             .await
@@ -488,6 +490,7 @@ async fn che_bi_mat_khi_ghi() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test)
             .user("auditor", 9, &["audit.read", "audit.verify"])
+            .module(Declared("auth", &["auth.user_updated"]))
             .module(crate::module())
             .build()
             .await
@@ -499,9 +502,9 @@ async fn che_bi_mat_khi_ghi() {
         record(&app, Uuid::now_v7(), None, Timestamp::now(), payload).await;
         let (_, page) = get(&app, "/api/v1/audit", "auditor").await;
         let entry = &page["data"][0];
-        assert_eq!(entry["after"]["password"], crate::recorder::REDACTED, "{page}");
+        assert_eq!(entry["after"]["password"], crate::payload::REDACTED, "{page}");
         assert_eq!(entry["after"]["secret_changed"], true);
-        assert_eq!(entry["details"]["access_token"], crate::recorder::REDACTED);
+        assert_eq!(entry["details"]["access_token"], crate::payload::REDACTED);
         assert!(!page.to_string().contains("hunter2") && !page.to_string().contains("tok-123"));
         let checked = verified(&app, "auditor").await;
         assert_eq!(checked["data"]["status"], "intact", "{checked}");

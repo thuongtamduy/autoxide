@@ -14,6 +14,8 @@ pub mod api;
 mod bench_seed;
 mod chain;
 mod cross_tenant;
+#[cfg(test)]
+mod declared_events;
 mod entity;
 mod erase_seal;
 mod erased;
@@ -30,6 +32,7 @@ mod list_plan_tests;
 mod migration;
 #[cfg(test)]
 mod origin_tests;
+mod payload;
 mod personal;
 #[cfg(test)]
 mod personal_tests;
@@ -41,6 +44,9 @@ mod relocation;
 mod relocation_tests;
 mod retention;
 mod rotation;
+mod scheduled_check;
+#[cfg(test)]
+mod scheduled_check_tests;
 mod service;
 mod tools;
 mod unkeyed;
@@ -117,10 +123,10 @@ impl Module for AuditModule {
         // Tách / gộp khách: ghi lại dòng vào chuỗi băm của khách nhận, nguồn giữ nguyên.
         .relocation(relocation::relocation(self.keys.clone()))
         // Ký checkpoint neo chuỗi ra ngoài mỗi 15 phút (không có nơi lưu thì job không làm gì); dọn dòng quá hạn
-        // lưu mỗi ngày.
-        .schedules([anchor::schedule(), retention::schedule()])
+        // lưu mỗi ngày; kiểm chuỗi băm của từng khách mỗi tuần một đêm.
+        .schedules([anchor::schedule(), retention::schedule(), scheduled_check::schedule()])
         .permissions([http::AUDIT_READ.permission(), http::AUDIT_VERIFY, http::AUDIT_READ_ORIGIN])
-        // Mỗi lần xuất audit log để lại dấu vết (`events.rs`).
+        // Mỗi lần xuất audit log để lại dấu vết; chuỗi băm hỏng thì báo (`events.rs`).
         .events(events::all())
         // Mọi lý do chạm khách khác khách được trao: một chỗ, xem `cross_tenant.rs`.
         .cross_tenant(cross_tenant::all().into_iter().chain([BENCH_SEED]))
@@ -207,10 +213,23 @@ impl Module for AuditModule {
                 tenants: tenants.clone(),
             }),
         ))?;
-        context.job(autoxide_kernel::job::JobRegistration::new(
-            verification::VERIFY_JOB,
-            Arc::new(verification::VerifyJob(service.clone())),
-        ))?;
+        // Đọc cả audit log của khách: lâu hơn hạn mặc định của job, như bước kiểm của doctor.
+        context.job(
+            autoxide_kernel::job::JobRegistration::new(
+                verification::VERIFY_JOB,
+                Arc::new(verification::VerifyJob(service.clone())),
+            )
+            .timeout(chain::VERIFY_TIMEOUT),
+        )?;
+        // Nhật ký của khách chỉ đọc vẫn có thể bị sửa: vẫn kiểm.
+        context.job(
+            autoxide_kernel::job::JobRegistration::new(
+                scheduled_check::SCHEDULED_CHECK,
+                Arc::new(scheduled_check::ScheduledCheck(service.clone())),
+            )
+            .timeout(chain::VERIFY_TIMEOUT)
+            .allowed_while_read_only(),
+        )?;
         context.job(autoxide_kernel::job::JobRegistration::new(
             retention::PURGE_JOB,
             Arc::new(retention::PurgeJob {

@@ -10,6 +10,7 @@ use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
+use super::entity::PERSON;
 use super::{UserChanges, UserService, not_a_person};
 use crate::api::User;
 use crate::permissions::{END_USERS_MANAGE, READ_PERSONAL, USERS_MANAGE};
@@ -53,18 +54,20 @@ impl<'a> UserAdmin<'a> {
     }
 
     /// Xoá hẳn tài khoản nhân sự `id` (`DELETE /users/{id}`, tool `delete_user`). Đòi xác nhận lại như đặt mật khẩu
-    /// đầu, gỡ MFA: phiên cũ bị lấy cắp không được xoá tài khoản người khác.
+    /// đầu, gỡ MFA: phiên cũ bị lấy cắp không được xoá tài khoản người khác. `expected`: phiên bản (`updated_at`) người gọi
+    /// đã đọc.
     pub(crate) async fn delete_staff(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
+        expected: Option<Timestamp>,
     ) -> Result<(), Error> {
         principal.require(&USERS_MANAGE)?;
         self.require_person(tenant, id).await?;
         principal.require_fresh(&USERS_MANAGE)?;
         self.roles.require_covers(tenant, principal, id).await?;
-        self.users.delete(tenant, Actor::from(principal), id).await
+        self.users.delete_account(tenant, Actor::from(principal), id, PERSON, expected).await
     }
 
     /// Đặt mật khẩu đầu cho tài khoản nhân sự `id` chưa có mật khẩu (`PUT /users/{id}/password`).
@@ -122,12 +125,14 @@ impl<'a> UserAdmin<'a> {
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
+        expected: Option<Timestamp>,
     ) -> Result<(), Error> {
         // Người dùng cuối là của cả khách, không thuộc nút nào; xoá không hoàn tác được, nên quyền chỉ ở một nhánh không đủ.
         principal.require_at_root(&END_USERS_MANAGE)?;
         self.require_end_user(tenant, id).await?;
         principal.require_fresh(&END_USERS_MANAGE)?;
-        let deleted = self.users.delete(tenant, Actor::from(principal), id).await;
+        let actor = Actor::from(principal);
+        let deleted = self.users.delete_account(tenant, actor, id, PERSON, expected).await;
         // Vừa bị người khác (hay chính họ) xoá sau bước kiểm trên: cùng mã lỗi như không có từ đầu.
         deleted.map_err(|error| match error.code() {
             "auth.user_not_found" => end_user_not_found(id),

@@ -477,13 +477,14 @@ async fn update_user(
     path = "/users/{id}",
     permission = "auth.users.manage", approval = "agent",
     operation_id = "delete_user",
-    params(("id" = Uuid, Path, description = "Id of the user.")),
+    params(("id" = Uuid, Path, description = "Id of the user."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the record is deleted only if nobody changed it since; otherwise `412`.")),
     responses(
         (status = 204, description = "The account was deleted."),
         (status = 401, description = "Not signed in (see `GET /api/v1/auth/me` for the codes), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
         (status = 403, description = "Missing permission `auth.users.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`).", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
         (status = 409, description = "This is the last active administrator (code `auth.last_admin`), or a service account: delete it with `DELETE /api/v1/auth/service-accounts/{id}` (code `auth.not_a_person`).", body = Problem),
+        (status = 412, description = "`If-Match` does not match: the record changed since you read it. Read it again and retry; code `precondition_failed`.", body = Problem),
     )
 )]
 async fn delete_user(
@@ -491,8 +492,10 @@ async fn delete_user(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
+    if_match: IfMatch,
 ) -> Result<NoContent, Error> {
-    user_admin(&state).delete_staff(&tenant, &principal, id).await?;
+    let expected = if_match.expected()?;
+    user_admin(&state).delete_staff(&tenant, &principal, id, expected).await?;
     Ok(NoContent)
 }
 

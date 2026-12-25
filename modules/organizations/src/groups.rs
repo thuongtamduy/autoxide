@@ -9,7 +9,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::db::{Col, Cond, Queries, TenantKey, count, is_unique_violation};
+use autoxide_kernel::db::{
+    AcceptedBy, Col, Cond, Queries, Tenant, TenantKey, TenantTx, count, is_unique_violation,
+};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::pagination::{Page, PageRequest};
@@ -23,6 +25,7 @@ use crate::entity::{Group, GroupMember, Unit};
 use crate::events::{self, GroupSnapshot, MembersDelta};
 use crate::permissions::{GROUPS_MANAGE, UNITS_READ};
 use crate::service::OrgService;
+use autoxide_kernel::unstable::version;
 
 /// Số nút tối đa của một nhóm.
 pub(crate) const MAX_MEMBERS: usize = 1000;
@@ -87,6 +90,20 @@ fn check(name: Option<&str>, description: Option<Option<&str>>) -> Result<GroupC
             FieldError::new("name", "length", "must be 1 to {max} characters, not only spaces")
                 .with_param("max", NAME_MAX),
         );
+    } else if let Some(folded) = name.map(|name| fold(name).chars().count())
+        && folded > NAME_MAX
+    {
+        // Dạng so trùng tên tách chữ ra (một âm tiết tiếng Hàn thành hai ba chữ) nên có thể dài hơn tên, quá cột
+        // `name_folded`: PostgreSQL từ chối, SQLite nhận. Báo như nhau trên cả hai.
+        problems.push(
+            FieldError::new(
+                "name",
+                "length",
+                "is too long: written letter by letter to compare names it has {length} characters, at most {max}",
+            )
+            .with_param("length", folded)
+            .with_param("max", NAME_MAX),
+        );
     }
     let description = description.map(|text| text.map(str::trim).filter(|text| !text.is_empty()));
     if let Some(Some(text)) = description
@@ -109,13 +126,86 @@ fn check(name: Option<&str>, description: Option<Option<&str>>) -> Result<GroupC
 // `H`: handle đọc hay transaction ghi của khách — handle tự lọc theo khách.
 async fn find<H: Queries>(handle: &H, id: Uuid) -> Result<GroupRow, Error>
 where
-    autoxide_kernel::db::Tenant: autoxide_kernel::db::AcceptedBy<H::Access>,
+    Tenant: AcceptedBy<H::Access>,
 {
     handle.find::<Group>().filter(Group::ID.eq(id)).one().await?.ok_or_else(|| group_not_found(id))
 }
 
+/// Nhóm `id`, dòng đã khoá tới hết transaction: hai lệnh cùng nhóm nối đuôi nhau, nên lệnh thêm nút không ghi vào nhóm
+/// một lệnh khác vừa xoá (dòng thành viên mồ côi), và ngược lại.
+async fn find_locked(transaction: &TenantTx, id: Uuid) -> Result<GroupRow, Error> {
+    transaction
+        .find::<Group>()
+        .filter(Group::ID.eq(id))
+        .for_update()
+        .one()
+        .await?
+        .ok_or_else(|| group_not_found(id))
+}
+
+/// Ghi dấu nhóm vừa đổi (`updated_at` = phiên bản, `ETag`): số thành viên cũng là nội dung của nhóm.
+async fn touch(transaction: &TenantTx, id: Uuid) -> Result<(), Error> {
+    transaction
+        .update::<Group>()
+        .set(Group::UPDATED_AT, Timestamp::now())
+        .filter(Group::ID.eq(id))
+        .exec()
+        .await?;
+    Ok(())
+}
+
 fn unique_name(error: Error, name: &str) -> Error {
     if is_unique_violation(&error) { name_taken(name) } else { error }
+}
+
+/// `(trong phạm vi người gọi, tổng)` số thành viên của từng nhóm `ids` — hai câu `GROUP BY`. Người gọi không có
+/// `organizations.units.read` (quản lý nhóm mà không xem nút): không nút nào trong phạm vi.
+async fn member_counts<H: Queries>(
+    handle: &H,
+    principal: &Principal,
+    ids: &[Uuid],
+) -> Result<BTreeMap<Uuid, (u64, u64)>, Error>
+where
+    Tenant: AcceptedBy<H::Access>,
+{
+    if ids.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let scope =
+        match principal.scope(&UNITS_READ, GroupMember::ORG_ID, None::<Col<GroupMember, Uuid>>) {
+            Err(error) if error.code() == "permission_denied" => Cond::any(),
+            scope => scope?,
+        };
+    let count = async |scope: Option<Cond<GroupMember>>| -> Result<Vec<(Uuid, i64)>, Error> {
+        let mut select =
+            handle.find::<GroupMember>().filter(GroupMember::GROUP_ID.is_in(ids.to_vec()));
+        if let Some(scope) = scope {
+            select = select.filter(scope);
+        }
+        select.select((GroupMember::GROUP_ID, count())).group_by(GroupMember::GROUP_ID).all().await
+    };
+    let mut counts: BTreeMap<Uuid, (u64, u64)> = BTreeMap::new();
+    for (id, total) in count(None).await? {
+        counts.entry(id).or_default().1 = u64::try_from(total).unwrap_or(0);
+    }
+    for (id, visible) in count(Some(scope)).await? {
+        counts.entry(id).or_default().0 = u64::try_from(visible).unwrap_or(0);
+    }
+    Ok(counts)
+}
+
+/// Nhóm `row` kèm số thành viên trong phạm vi người gọi.
+async fn view<H: Queries>(
+    handle: &H,
+    principal: &Principal,
+    row: GroupRow,
+) -> Result<GroupView, Error>
+where
+    Tenant: AcceptedBy<H::Access>,
+{
+    let counts = member_counts(handle, principal, &[row.id]).await?;
+    let (member_count, total) = counts.get(&row.id).copied().unwrap_or_default();
+    Ok(GroupView { row, member_count, excluded_org_count: total.saturating_sub(member_count) })
 }
 
 /// Tìm toàn văn trong danh sách nhóm: theo từ / đầu từ của tên, xếp theo mức khớp, trang keyset.
@@ -135,46 +225,11 @@ impl OrgService {
         let read = tenant.db().read();
         let page = GROUP_SEARCH.page(read.find::<Group>(), q, page).await?;
         let ids: Vec<Uuid> = page.data.iter().map(|row| row.id).collect();
-        let counts = self.member_counts(tenant, principal, &ids).await?;
+        let counts = member_counts(&read, principal, &ids).await?;
         Ok(page.map(|row| {
             let (member_count, total) = counts.get(&row.id).copied().unwrap_or_default();
             GroupView { row, member_count, excluded_org_count: total.saturating_sub(member_count) }
         }))
-    }
-
-    /// `(trong phạm vi người gọi, tổng)` số thành viên của từng nhóm `ids` — hai câu `GROUP BY`.
-    async fn member_counts(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        ids: &[Uuid],
-    ) -> Result<BTreeMap<Uuid, (u64, u64)>, Error> {
-        if ids.is_empty() {
-            return Ok(BTreeMap::new());
-        }
-        let scope =
-            principal.scope(&UNITS_READ, GroupMember::ORG_ID, None::<Col<GroupMember, Uuid>>)?;
-        let read = tenant.db().read();
-        let count = async |scope: Option<Cond<GroupMember>>| -> Result<Vec<(Uuid, i64)>, Error> {
-            let mut select =
-                read.find::<GroupMember>().filter(GroupMember::GROUP_ID.is_in(ids.to_vec()));
-            if let Some(scope) = scope {
-                select = select.filter(scope);
-            }
-            select
-                .select((GroupMember::GROUP_ID, count()))
-                .group_by(GroupMember::GROUP_ID)
-                .all()
-                .await
-        };
-        let mut counts: BTreeMap<Uuid, (u64, u64)> = BTreeMap::new();
-        for (id, total) in count(None).await? {
-            counts.entry(id).or_default().1 = u64::try_from(total).unwrap_or(0);
-        }
-        for (id, visible) in count(Some(scope)).await? {
-            counts.entry(id).or_default().0 = u64::try_from(visible).unwrap_or(0);
-        }
-        Ok(counts)
     }
 
     /// Nhóm `id` kèm số thành viên trong phạm vi người gọi.
@@ -185,14 +240,9 @@ impl OrgService {
         id: Uuid,
     ) -> Result<GroupView, Error> {
         principal.may_attempt(&UNITS_READ)?;
-        let row = find(&tenant.db().read(), id).await?;
-        let (member_count, total) = self
-            .member_counts(tenant, principal, &[id])
-            .await?
-            .get(&id)
-            .copied()
-            .unwrap_or_default();
-        Ok(GroupView { row, member_count, excluded_org_count: total.saturating_sub(member_count) })
+        let read = tenant.db().read();
+        let row = find(&read, id).await?;
+        view(&read, principal, row).await
     }
 
     pub(crate) async fn create_group(
@@ -233,7 +283,8 @@ impl OrgService {
         Ok(row)
     }
 
-    /// Đổi tên / mô tả. `expected`: `updated_at` người gọi đã đọc (`If-Match`).
+    /// Đổi tên / mô tả. `expected`: `updated_at` người gọi đã đọc (`If-Match`). Trả nhóm sau khi đổi; người gọi không có
+    /// `organizations.units.read` thì mọi thành viên là "ngoài phạm vi".
     pub(crate) async fn update_group(
         &self,
         tenant: &TenantContext,
@@ -241,14 +292,14 @@ impl OrgService {
         id: Uuid,
         changes: GroupChanges,
         expected: Option<Timestamp>,
-    ) -> Result<GroupRow, Error> {
+    ) -> Result<GroupView, Error> {
         principal.require(&GROUPS_MANAGE)?;
         let checked = check(
             changes.name.as_deref(),
             changes.description.as_ref().map(|text| text.as_deref()),
         )?;
         let transaction = tenant.db().begin_write().await?;
-        let before = find(&transaction, id).await?;
+        let before = find_locked(&transaction, id).await?;
         // Chỉ ghi cột lệnh này đổi (không ghi lại cả dòng đã đọc).
         let mut update = transaction
             .update::<Group>()
@@ -279,20 +330,26 @@ impl OrgService {
                 &events::GroupUpdated(change),
             )
             .await?;
+        // Đếm thành viên ngay trong transaction: đọc lại bằng `read()` sau khi ghi có thể gặp bản sao trễ.
+        let after = view(&transaction, principal, after).await?;
         transaction.commit().await?;
         Ok(after)
     }
 
-    /// Xoá nhóm cùng danh sách thành viên; số liệu báo cáo không bị xoá.
+    /// Xoá nhóm cùng danh sách thành viên; số liệu báo cáo không bị xoá. `expected`: như `update_group`.
     pub(crate) async fn delete_group(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
+        expected: Option<Timestamp>,
     ) -> Result<(), Error> {
         principal.require(&GROUPS_MANAGE)?;
         let transaction = tenant.db().begin_write().await?;
-        let before = find(&transaction, id).await?;
+        // Khoá dòng nhóm TRƯỚC khi xoá thành viên: lệnh thêm nút đang chạy hoặc xong trước (dòng của nó bị xoá ở đây),
+        // hoặc chờ rồi thấy nhóm không còn.
+        let before = find_locked(&transaction, id).await?;
+        version::require(before.updated_at, expected)?;
         transaction.delete::<GroupMember>().filter(GroupMember::GROUP_ID.eq(id)).exec().await?;
         transaction.delete::<Group>().filter(Group::ID.eq(id)).exec().await?;
         let change = Change::deleted(snapshot(&before));
@@ -348,15 +405,9 @@ impl OrgService {
             ]));
         }
         let transaction = tenant.db().begin_write().await?;
-        let before = find(&transaction, id).await?;
-        // Chạm dòng nhóm trước: hai lệnh thêm cùng nhóm nối đuôi nhau (khoá dòng trên Postgres,
-        // single-writer trên SQLite), nên trần 1 000 nút đếm đúng.
-        transaction
-            .update::<Group>()
-            .set(Group::UPDATED_AT, Timestamp::now())
-            .filter(Group::ID.eq(id))
-            .exec()
-            .await?;
+        let before = find_locked(&transaction, id).await?;
+        // Dòng nhóm đã khoá: hai lệnh thêm cùng nhóm nối đuôi nhau (khoá dòng trên Postgres, single-writer trên SQLite),
+        // nên trần 1 000 nút đếm đúng.
         let found: BTreeSet<Uuid> = transaction
             .find::<Unit>()
             .filter(Unit::ID.is_in(wanted.iter().copied()))
@@ -399,6 +450,7 @@ impl OrgService {
             return Err(too_large());
         }
         if inserted > 0 {
+            touch(&transaction, id).await?;
             let change = events::GroupMembersChanged {
                 before: snapshot(&before),
                 after: MembersDelta { id, added: inserted, removed: 0 },
@@ -421,7 +473,7 @@ impl OrgService {
     ) -> Result<(), Error> {
         principal.require(&GROUPS_MANAGE)?;
         let transaction = tenant.db().begin_write().await?;
-        let before = find(&transaction, id).await?;
+        let before = find_locked(&transaction, id).await?;
         let removed = transaction
             .delete::<GroupMember>()
             .filter(GroupMember::GROUP_ID.eq(id))
@@ -429,6 +481,7 @@ impl OrgService {
             .exec()
             .await?;
         if removed > 0 {
+            touch(&transaction, id).await?;
             let change = events::GroupMembersChanged {
                 before: snapshot(&before),
                 after: MembersDelta { id, added: 0, removed },

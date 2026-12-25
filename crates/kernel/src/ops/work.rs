@@ -254,8 +254,8 @@ pub(crate) struct WorkState {
 }
 
 /// Counters already computed per (tenant, caller, node), with the time of computation.
-/// Key: tenant, node (`Uuid::nil()` for the root) and the fingerprint of the caller's access.
-type CountCache = HashMap<(Uuid, Uuid, [u8; 32]), (Instant, WorkCounts)>;
+/// Key: tenant, unit asked about (`None`: wherever the caller may work) and the fingerprint of the caller's access.
+type CountCache = HashMap<(Uuid, Option<Uuid>, [u8; 32]), (Instant, WorkCounts)>;
 
 impl WorkState {
     pub(crate) fn new(
@@ -376,8 +376,8 @@ impl WorkState {
         // Nguồn nào được đếm và đếm tới đâu tuỳ toàn bộ quyền của người gọi (grant theo nút, rào API key, grant
         // OAuth của agent, chia sẻ…), không chỉ tuỳ người: khoá theo dấu vân tay của ảnh chụp quyền, để hai credential
         // của cùng một người (phiên đăng nhập và API key / agent MCP thiếu quyền) không dùng chung số đếm.
-        let key = access_fingerprint(principal)
-            .map(|access| (tenant.id().as_uuid(), org_id.unwrap_or(Uuid::nil()), access));
+        let key =
+            access_fingerprint(principal).map(|access| (tenant.id().as_uuid(), org_id, access));
         if let Some(key) = &key {
             let cache = self.counts.lock().unwrap_or_else(PoisonError::into_inner);
             if let Some((at, counts)) = cache.get(key)

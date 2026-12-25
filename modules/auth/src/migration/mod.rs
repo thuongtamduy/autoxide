@@ -15,6 +15,9 @@ mod m0012_user_name_search;
 mod m0013_scim_token_limits;
 mod m0014_user_phone;
 mod m0015_identity_verification;
+mod m0016_identity_by_owner;
+mod m0017_deleted_account_leftovers;
+mod m0018_expiry_notices;
 #[cfg(test)]
 mod upgrade_tests;
 
@@ -37,5 +40,8 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         Box::new(m0013_scim_token_limits::Migration),
         Box::new(m0014_user_phone::Migration),
         Box::new(m0015_identity_verification::Migration),
+        Box::new(m0016_identity_by_owner::Migration),
+        Box::new(m0017_deleted_account_leftovers::Migration),
+        Box::new(m0018_expiry_notices::Migration),
     ]
 }

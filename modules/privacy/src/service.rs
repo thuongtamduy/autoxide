@@ -40,6 +40,8 @@ pub(crate) struct PrivacyService {
     pub(crate) jobs: autoxide_kernel::job::JobQueue,
     /// Link trong thư theo khách.
     pub(crate) links: autoxide_kernel::tenancy::SiteLinks,
+    /// Hỏi một ID còn là tài khoản không, mà không phụ thuộc module tài khoản.
+    pub(crate) resources: autoxide_kernel::unstable::resource::ResourceDirectory,
 }
 
 /// Công cụ kernel service cần (sổ bên xử lý, hạn lưu, bản xuất dữ liệu cá nhân).
@@ -50,18 +52,39 @@ pub(crate) struct KernelParts {
     pub secrets: Arc<SecretKey>,
     pub jobs: autoxide_kernel::job::JobQueue,
     pub links: autoxide_kernel::tenancy::SiteLinks,
+    pub resources: autoxide_kernel::unstable::resource::ResourceDirectory,
 }
 
 impl PrivacyService {
     pub(crate) fn new(outbox: Outbox, rules: Rules, parts: KernelParts) -> Self {
-        let KernelParts { export, processors, retention, secrets, jobs, links } = parts;
-        PrivacyService { outbox, rules, export, processors, retention, secrets, jobs, links }
+        let KernelParts { export, processors, retention, secrets, jobs, links, resources } = parts;
+        PrivacyService {
+            outbox,
+            rules,
+            export,
+            processors,
+            retention,
+            secrets,
+            jobs,
+            links,
+            resources,
+        }
     }
 }
 
 /// Việc của nhân sự: `permission` ở nút gốc của khách.
 pub(crate) fn staff(principal: &Principal, permission: &Permission) -> Result<(), Error> {
     principal.require_at_root(permission)
+}
+
+/// Người gọi đọc bản ghi về CHÍNH MÌNH qua đường của nhân sự mà không giữ `permission` ở nút gốc: được đọc vì là chủ thể, nên
+/// nhận bản cho chủ thể (không ID nhân sự, không phần nói về người khác), như đường `/me/…`.
+pub(crate) fn reads_as_subject(
+    principal: &Principal,
+    subject: Uuid,
+    permission: &Permission,
+) -> bool {
+    principal.user_id() == subject && staff(principal, permission).is_err()
 }
 
 /// Kiểm độ dài văn bản (bỏ khoảng trắng hai đầu): `min` tới `max` ký tự; lỗi thêm vào `problems`. Trả bản đã cắt.
@@ -226,8 +249,9 @@ async fn export_part(tenant: &TenantContext, user_id: Uuid) -> Result<Value, Err
 }
 
 /// Tài khoản bị xoá (`auth.user_deleted`): đóng các yêu cầu còn mở của người đó (yêu cầu xoá đã được thực hiện qua
-/// đúng đường xoá tài khoản), xoá nội dung tự do của yêu cầu, bỏ trạng thái đồng ý hiện tại. Sổ đồng ý giữ (chỉ ID):
-/// bằng chứng bên kiểm soát phải giữ (Nghị định 356/2025 Điều 6 khoản 2). Nhận lại event không sao: lần sau không còn
+/// đúng đường xoá tài khoản), xoá nội dung tự do của yêu cầu, bỏ trạng thái đồng ý hiện tại. Sổ đồng ý giữ:
+/// bằng chứng bên kiểm soát phải giữ (Nghị định 356/2025 Điều 6 khoản 2), tên người giám hộ và `evidence` có hạn
+/// (`consent_proof.rs`). Nhận lại event không sao: lần sau không còn
 /// gì để đổi.
 #[autoxide_kernel::async_trait]
 impl EventHandler for PrivacyService {

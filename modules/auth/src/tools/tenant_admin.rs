@@ -15,14 +15,14 @@ use autoxide_kernel::tenancy::TenantContext;
 use serde::Deserialize;
 use uuid::Uuid;
 
-use super::IdInput;
+use super::{IdInput, VersionedIdInput};
 use crate::http::HttpState;
 use crate::http::api_keys::{ApiKeyResponse, ManagedApiKeyResponse};
 use crate::http::delegations::ChildTenantResponse;
 use crate::http::delegations::{DelegationResponse, Direction};
 use crate::http::guardrails::GuardrailResponse;
 use crate::http::invitations::InvitationResponse;
-use crate::http::oidc::ProviderResponse;
+use crate::http::oidc_providers::ProviderResponse;
 use crate::http::scim_admin::{
     ApprovedScimMemberResponse, CreatedScimGroupMappingResponse, ScimGroupMappingResponse,
     ScimGroupSummaryResponse, ScimTokenResponse,
@@ -78,14 +78,22 @@ pub(crate) struct SetGuardrailInput {
     tenant_id: Uuid,
     /// The permissions its roles may grant at most (see `list_permissions`). `[]` leaves no permission.
     max_permissions: Vec<String>,
+    /// The `version` of the record you read (`list_guardrails`). When given, the change is made only if nobody changed the record since;
+    /// otherwise `precondition_failed`. Omit to change it without checking.
+    #[validate(length(max = 64))]
+    version: Option<String>,
 }
 
-/// A tenant below this one.
+/// The guardrail of a tenant below this one.
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct TenantIdInput {
+pub(crate) struct RemoveGuardrailInput {
     /// Id of the tenant.
     tenant_id: Uuid,
+    /// The `version` of the record you read (`list_guardrails`). When given, the change is made only if nobody changed the record since;
+    /// otherwise `precondition_failed`. Omit to change it without checking.
+    #[validate(length(max = 64))]
+    version: Option<String>,
 }
 
 /// Which delegations to list; paging as for every list.
@@ -214,10 +222,11 @@ fn api_keys(state: &Arc<HttpState>) -> Vec<Tool> {
             "delete_service_account",
             "Delete a service account and revoke all its API keys. This cannot be undone; to only stop it, use \
              `update_service_account` with `disabled: true`.",
-            move |tenant: TenantContext, principal: Principal, input: IdInput| {
+            move |tenant: TenantContext, principal: Principal, input: VersionedIdInput| {
                 let state = delete_account.clone();
                 async move {
-                    state.service_accounts().delete(&tenant, &principal, input.id).await?;
+                    let expected = input.expected()?;
+                    state.service_accounts().delete(&tenant, &principal, input.id, expected).await?;
                     Ok::<_, Error>(Deleted::new(input.id))
                 }
             },
@@ -285,9 +294,10 @@ fn config(state: &Arc<HttpState>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: SetGuardrailInput| {
                 let state = set_rail.clone();
                 async move {
+                    let seen = super::seen(input.version.as_deref());
                     let view = state
                         .guardrails
-                        .set(&tenant, &principal, input.tenant_id, input.max_permissions)
+                        .set(&tenant, &principal, input.tenant_id, input.max_permissions, seen)
                         .await?;
                     Ok::<GuardrailResponse, Error>(view.into())
                 }
@@ -299,10 +309,11 @@ fn config(state: &Arc<HttpState>) -> Vec<Tool> {
         Tool::new(
             "remove_guardrail",
             "Remove the guardrail this tenant set for a tenant below it.",
-            move |tenant: TenantContext, principal: Principal, input: TenantIdInput| {
+            move |tenant: TenantContext, principal: Principal, input: RemoveGuardrailInput| {
                 let state = remove_rail.clone();
                 async move {
-                    state.guardrails.remove(&tenant, &principal, input.tenant_id).await?;
+                    let seen = super::seen(input.version.as_deref());
+                    state.guardrails.remove(&tenant, &principal, input.tenant_id, seen).await?;
                     Ok::<_, Error>(Deleted::new(input.tenant_id))
                 }
             },

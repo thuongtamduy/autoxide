@@ -234,7 +234,7 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                 async move {
                     let page = super::paging(input.limit, input.cursor, input.order, input.count)?;
                     let page = service.consent_history(&tenant, &principal, input.id, &page).await?;
-                    Ok::<Page<ConsentRecordResponse>, Error>(page.map(ConsentRecordResponse::from))
+                    Ok::<Page<ConsentRecordResponse>, Error>(page.map(|record| ConsentRecordResponse::for_reader(&principal, record)))
                 }
             },
         )

@@ -152,3 +152,28 @@ async fn ban_xuat_du_moi_phan() {
     .await
     .unwrap();
 }
+
+/// Hồ sơ có cả ngôn ngữ, múi giờ người đó chọn và lần đăng nhập gần nhất.
+#[tokio::test]
+async fn ho_so_co_ngon_ngu_mui_gio_va_lan_dang_nhap_cuoi() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let tenant = &services.tenant;
+        let input = NewUser { email: "ada@example.com".into(), name: "Ada".into(), password: None };
+        let ada = services.users.create(tenant, Actor::system(), input).await.unwrap().id;
+        let changes = crate::user::UserChanges {
+            locale: Some(Some("vi".to_owned())),
+            time_zone: Some(Some("Asia/Ho_Chi_Minh".to_owned())),
+            ..Default::default()
+        };
+        services.users.update(tenant, Actor::user(ada), ada, changes, None).await.unwrap();
+        services.sessions.open_session(tenant, ada, "password", None).await.unwrap();
+        let export = services.personal_data.export(tenant, ada).await.unwrap();
+        let profile = &serde_json::to_value(&export).unwrap()["auth"]["profile"];
+        assert_eq!(profile["locale"], "vi", "{profile}");
+        assert_eq!(profile["time_zone"], "Asia/Ho_Chi_Minh", "{profile}");
+        assert!(profile["last_sign_in_at"].is_string(), "{profile}");
+    })
+    .await
+    .unwrap();
+}

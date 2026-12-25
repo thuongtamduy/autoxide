@@ -1278,7 +1278,7 @@
                 "description": "State before the change, when it applies. `null` for an event whose payload carries personal data\n(`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission."
               },
               "details": {
-                "description": "Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how\nthe actor reached the tenant: delegation or support) when you lack its `personal_permission`."
+                "description": "Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how\nthe actor reached the tenant: delegation or support; `via: \"mcp\"` when an agent or client called through MCP) when\nyou lack its `personal_permission`."
               },
               "id": {
                 "description": "Id of the event that recorded the change; ids sort by time.",
@@ -1796,7 +1796,7 @@
                 "description": "State before the change, when it applies. `null` for an event whose payload carries personal data\n(`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission."
               },
               "details": {
-                "description": "Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how\nthe actor reached the tenant: delegation or support) when you lack its `personal_permission`."
+                "description": "Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how\nthe actor reached the tenant: delegation or support; `via: \"mcp\"` when an agent or client called through MCP) when\nyou lack its `personal_permission`."
               },
               "id": {
                 "description": "Id of the event that recorded the change; ids sort by time.",
@@ -2263,6 +2263,11 @@
                 "description": "Who set it last, and when.",
                 "format": "uuid",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the guardrail: the tenant that set it sends it as it is in `If-Match` (MCP: `version`) when changing or\nremoving it.",
+                "example": "\"1766570000000000\"",
+                "type": "string"
               }
             },
             "required": [
@@ -2270,7 +2275,8 @@
               "set_by_tenant_id",
               "max_permissions",
               "updated_by",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -2506,6 +2512,14 @@
               "verified_by": {
                 "description": "How `phone` was verified: `sms` (the owner typed the code sent to it) or `administrator` (set by an\nadministrator); `null` when there is none.",
                 "example": "sms",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "description": "Version of the record: an administrator sends it as it is in `If-Match` (MCP: `version`) when changing or removing\nthe number. `null`: there is no record yet (`If-None-Match: *`).",
+                "example": "\"1766570000000000\"",
                 "type": [
                   "string",
                   "null"
@@ -3413,6 +3427,14 @@
               "client_id": {
                 "type": "string"
               },
+              "configured_by": {
+                "description": "Who answers for `issuer` and `client_id`: the person who set them, or confirmed them last (`confirm_source`).\n`null`: nobody now. Accounts linked by email or created by the provider open only while this person has every\npermission of the account.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "created_at": {
                 "format": "date-time",
                 "type": "string"
@@ -4005,13 +4027,20 @@
       "description": "Delete an end-user account and everything it owns, when the person asks to have their data deleted; data other modules keep is deleted shortly after. This cannot be undone: to only stop them signing in, use `update_end_user` with `disabled: true`. Needs the permission for the whole tenant and a recent sign-in, which an API key cannot confirm.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "A role or user to act on.",
+        "description": "A record to delete, and the version you read.",
         "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "The id.",
             "format": "uuid",
             "type": "string"
+          },
+          "version": {
+            "description": "The version of the record you read (its `updated_at`, the `ETag` of REST). When given, the record is deleted only\nif nobody changed it since; otherwise `precondition_failed`. Omit to delete it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -4062,13 +4091,20 @@
       "description": "Remove a sign-in provider from this tenant, with every account link to it.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "A role or user to act on.",
+        "description": "A record to delete, and the version you read.",
         "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "The id.",
             "format": "uuid",
             "type": "string"
+          },
+          "version": {
+            "description": "The version of the record you read (its `updated_at`, the `ETag` of REST). When given, the record is deleted only\nif nobody changed it since; otherwise `precondition_failed`. Omit to delete it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -4119,13 +4155,20 @@
       "description": "Delete a role; users who had it lose its permissions. You can only delete a role you could take away: you have its permissions as widely, and every permission it bans (`auth.role_beyond_you`). The built-in `admin` role cannot be deleted.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "A role or user to act on.",
+        "description": "A record to delete, and the version you read.",
         "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "The id.",
             "format": "uuid",
             "type": "string"
+          },
+          "version": {
+            "description": "The version of the record you read (its `updated_at`, the `ETag` of REST). When given, the record is deleted only\nif nobody changed it since; otherwise `precondition_failed`. Omit to delete it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -4233,13 +4276,20 @@
       "description": "Delete a service account and revoke all its API keys. This cannot be undone; to only stop it, use `update_service_account` with `disabled: true`.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "A role or user to act on.",
+        "description": "A record to delete, and the version you read.",
         "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "The id.",
             "format": "uuid",
             "type": "string"
+          },
+          "version": {
+            "description": "The version of the record you read (its `updated_at`, the `ETag` of REST). When given, the record is deleted only\nif nobody changed it since; otherwise `precondition_failed`. Omit to delete it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -4290,13 +4340,20 @@
       "description": "Delete a user account and everything it owns; data other modules keep is deleted shortly after. This cannot be undone: to only stop someone signing in, use `update_user` with `disabled: true`. You need every permission the user has, and a recent sign-in when calling with a session; the last active administrator cannot be deleted.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "A role or user to act on.",
+        "description": "A record to delete, and the version you read.",
         "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "The id.",
             "format": "uuid",
             "type": "string"
+          },
+          "version": {
+            "description": "The version of the record you read (its `updated_at`, the `ETag` of REST). When given, the record is deleted only\nif nobody changed it since; otherwise `precondition_failed`. Omit to delete it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -4900,6 +4957,14 @@
               "client_id": {
                 "type": "string"
               },
+              "configured_by": {
+                "description": "Who answers for `issuer` and `client_id`: the person who set them, or confirmed them last (`confirm_source`).\n`null`: nobody now. Accounts linked by email or created by the provider open only while this person has every\npermission of the account.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "created_at": {
                 "format": "date-time",
                 "type": "string"
@@ -5067,6 +5132,14 @@
               "verified_by": {
                 "description": "How `phone` was verified: `sms` (the owner typed the code sent to it) or `administrator` (set by an\nadministrator); `null` when there is none.",
                 "example": "sms",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "description": "Version of the record: an administrator sends it as it is in `If-Match` (MCP: `version`) when changing or removing\nthe number. `null`: there is no record yet (`If-None-Match: *`).",
+                "example": "\"1766570000000000\"",
                 "type": [
                   "string",
                   "null"
@@ -5999,7 +6072,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "A user's phone number (verified and waiting). Needs `auth.read_personal` as well.",
+      "description": "A user's phone number (verified and waiting), masked without `auth.read_personal`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A user.",
@@ -6059,6 +6132,14 @@
               "verified_by": {
                 "description": "How `phone` was verified: `sms` (the owner typed the code sent to it) or `administrator` (set by an\nadministrator); `null` when there is none.",
                 "example": "sms",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "description": "Version of the record: an administrator sends it as it is in `If-Match` (MCP: `version`) when changing or removing\nthe number. `null`: there is no record yet (`If-None-Match: *`).",
+                "example": "\"1766570000000000\"",
                 "type": [
                   "string",
                   "null"
@@ -7643,6 +7724,11 @@
                 "description": "Who set it last, and when.",
                 "format": "uuid",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the guardrail: the tenant that set it sends it as it is in `If-Match` (MCP: `version`) when changing or\nremoving it.",
+                "example": "\"1766570000000000\"",
+                "type": "string"
               }
             },
             "required": [
@@ -7650,7 +7736,8 @@
               "set_by_tenant_id",
               "max_permissions",
               "updated_by",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           },
@@ -8170,6 +8257,10 @@
           "IdentityResponse": {
             "description": "A sign-in with an outside provider linked to your account.",
             "properties": {
+              "by_owner": {
+                "description": "`true`: you linked it yourself, and it always signs you in. `false`: it was linked by email or came with the\naccount, and stops signing you in when your permissions grow beyond those of the person who answers for the\nprovider; link it again from your account to make it yours.",
+                "type": "boolean"
+              },
               "created_at": {
                 "format": "date-time",
                 "type": "string"
@@ -8219,7 +8310,8 @@
               "provider_name",
               "kind",
               "email_verified",
-              "created_at"
+              "created_at",
+              "by_owner"
             ],
             "type": "object"
           },
@@ -8820,6 +8912,14 @@
               },
               "client_id": {
                 "type": "string"
+              },
+              "configured_by": {
+                "description": "Who answers for `issuer` and `client_id`: the person who set them, or confirmed them last (`confirm_source`).\n`null`: nobody now. Accounts linked by email or created by the provider open only while this person has every\npermission of the account.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "created_at": {
                 "format": "date-time",
@@ -11003,13 +11103,20 @@
       "description": "Remove the guardrail this tenant set for a tenant below it.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "A tenant below this one.",
+        "description": "The guardrail of a tenant below this one.",
         "maxProperties": 1000,
         "properties": {
           "tenant_id": {
             "description": "Id of the tenant.",
             "format": "uuid",
             "type": "string"
+          },
+          "version": {
+            "description": "The `version` of the record you read (`list_guardrails`). When given, the change is made only if nobody changed the record since;\notherwise `precondition_failed`. Omit to change it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -11287,13 +11394,20 @@
       "description": "Remove a user's phone number (verified and waiting). You need every permission the user has.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "A user.",
+        "description": "A user whose phone number to remove.",
         "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the user.",
             "format": "uuid",
             "type": "string"
+          },
+          "version": {
+            "description": "The `version` of the record you read (`get_user_phone`). When given, the change is made only if nobody changed the record since;\notherwise `precondition_failed`. Omit to change it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -11410,6 +11524,13 @@
           "requires_mfa": {
             "description": "`true`: the role's permissions work only for accounts with two-step sign-in.",
             "type": "boolean"
+          },
+          "version": {
+            "description": "The version of the role you read (its `updated_at`, the `ETag` of REST). When given, the change is made only if nobody changed the record since;\notherwise `precondition_failed`. Omit to change it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -12574,6 +12695,13 @@
             "description": "The tenant to limit (below this one).",
             "format": "uuid",
             "type": "string"
+          },
+          "version": {
+            "description": "The `version` of the record you read (`list_guardrails`). When given, the change is made only if nobody changed the record since;\notherwise `precondition_failed`. Omit to change it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -12617,6 +12745,11 @@
                 "description": "Who set it last, and when.",
                 "format": "uuid",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the guardrail: the tenant that set it sends it as it is in `If-Match` (MCP: `version`) when changing or\nremoving it.",
+                "example": "\"1766570000000000\"",
+                "type": "string"
               }
             },
             "required": [
@@ -12624,7 +12757,8 @@
               "set_by_tenant_id",
               "max_permissions",
               "updated_by",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -12786,6 +12920,13 @@
             "description": "Id of the user.",
             "format": "uuid",
             "type": "string"
+          },
+          "version": {
+            "description": "The version of the user you read before their memberships (the `updated_at` of `get_user`, or of\n`get_service_account`). When given, the change is made only if nobody changed the user or their memberships since;\notherwise `precondition_failed`. Omit to change it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -13105,6 +13246,13 @@
           "phone": {
             "description": "The number, as for `start_phone_verification`.",
             "type": "string"
+          },
+          "version": {
+            "description": "The `version` of the record you read (`get_user_phone`). When given, the change is made only if nobody changed the record since;\notherwise `precondition_failed`. Omit to change it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -13160,6 +13308,14 @@
                   "string",
                   "null"
                 ]
+              },
+              "version": {
+                "description": "Version of the record: an administrator sends it as it is in `If-Match` (MCP: `version`) when changing or removing\nthe number. `null`: there is no record yet (`If-None-Match: *`).",
+                "example": "\"1766570000000000\"",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "type": "object"
@@ -13206,6 +13362,13 @@
             "description": "Id of the user.",
             "format": "uuid",
             "type": "string"
+          },
+          "version": {
+            "description": "The version of the user you read before their roles (the `updated_at` of `get_user`, or of `get_service_account`). When given, the change is made only if nobody changed the user or their roles since;\notherwise `precondition_failed`. Omit to change it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -13443,6 +13606,14 @@
                   "string",
                   "null"
                 ]
+              },
+              "version": {
+                "description": "Version of the record: an administrator sends it as it is in `If-Match` (MCP: `version`) when changing or removing\nthe number. `null`: there is no record yet (`If-None-Match: *`).",
+                "example": "\"1766570000000000\"",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "type": "object"
@@ -13554,6 +13725,13 @@
               "string",
               "null"
             ]
+          },
+          "version": {
+            "description": "The version of the account you read (its `updated_at`, the `ETag` of REST). When given, the change is made only if nobody changed the record since;\notherwise `precondition_failed`. Omit to change it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -13638,7 +13816,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Change a sign-in provider of this tenant (name, issuer, client, redirect pages, allowed email domains, sign-up, default role, enabled). Its default role must be one you could give yourself (`auth.role_beyond_you`).",
+      "description": "Change a sign-in provider of this tenant (name, issuer, client, redirect pages, allowed email domains, sign-up, default role, enabled). Its default role must be one you could give yourself (`auth.role_beyond_you`). When someone else set `issuer` and `client_id`, anything but the name, the secret, closing sign-up and turning it off needs `confirm_source`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Changes to a sign-in provider; fields left out stay as they are, `null` clears.",
@@ -13675,6 +13853,10 @@
               "string",
               "null"
             ]
+          },
+          "confirm_source": {
+            "description": "`true`: you checked the stored `issuer` and `client_id` and answer for them from now on (needs `version`). Needed\nfor changes that open the provider wider when someone else set them.",
+            "type": "boolean"
           },
           "default_org_id": {
             "description": "Organization a new account joins; send `null` to clear it.",
@@ -13735,6 +13917,13 @@
               "string",
               "null"
             ]
+          },
+          "version": {
+            "description": "The version of the provider you read (its `updated_at`, the `ETag` of REST). When given, the change is made only if nobody changed the record since;\notherwise `precondition_failed`. Omit to change it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -13774,6 +13963,14 @@
               },
               "client_id": {
                 "type": "string"
+              },
+              "configured_by": {
+                "description": "Who answers for `issuer` and `client_id`: the person who set them, or confirmed them last (`confirm_source`).\n`null`: nobody now. Accounts linked by email or created by the provider open only while this person has every\npermission of the account.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "created_at": {
                 "format": "date-time",
@@ -13916,6 +14113,13 @@
               "string",
               "null"
             ]
+          },
+          "version": {
+            "description": "The version of the service account you read (its `updated_at`, the `ETag` of REST). When given, the change is made only if nobody changed the record since;\notherwise `precondition_failed`. Omit to change it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -14006,6 +14210,13 @@
           },
           "name": {
             "description": "New display name, 1 to 200 characters.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "description": "The version of the user you read (its `updated_at`, the `ETag` of REST). When given, the change is made only if nobody changed the record since;\notherwise `precondition_failed`. Omit to change it without checking.",
             "type": [
               "string",
               "null"
@@ -14577,6 +14788,11 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "version": {
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "example": "1795132800000000",
+                "type": "string"
+              },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
                 "format": "date-time",
@@ -14594,7 +14810,8 @@
               "sha256",
               "scan_status",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           },
@@ -15144,6 +15361,11 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "version": {
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "example": "1795132800000000",
+                "type": "string"
+              },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
                 "format": "date-time",
@@ -15161,7 +15383,8 @@
               "sha256",
               "scan_status",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -15283,6 +15506,11 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "version": {
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "example": "1795132800000000",
+                "type": "string"
+              },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
                 "format": "date-time",
@@ -15300,7 +15528,8 @@
               "sha256",
               "scan_status",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           },
@@ -15824,6 +16053,11 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "version": {
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "example": "1795132800000000",
+                "type": "string"
+              },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
                 "format": "date-time",
@@ -15841,7 +16075,8 @@
               "sha256",
               "scan_status",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           },
@@ -16040,6 +16275,11 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "version": {
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "example": "1795132800000000",
+                "type": "string"
+              },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
                 "format": "date-time",
@@ -16057,7 +16297,8 @@
               "sha256",
               "scan_status",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           },
@@ -16469,6 +16710,11 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "version": {
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "example": "1795132800000000",
+                "type": "string"
+              },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
                 "format": "date-time",
@@ -16486,7 +16732,8 @@
               "sha256",
               "scan_status",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           },
@@ -16951,16 +17198,25 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Get a file with its content as base64, for files up to 1 MiB; download larger ones with `GET /api/v1/files/{id}/content`. Same access as `get_file`. A file not cleared by the virus scan answers `files.scan_pending`, `files.infected` or `files.scan_failed`.",
+      "description": "Get a file with its content as base64, for files up to 1 MiB; download larger ones with `GET /api/v1/files/{id}/content`. With `variant`, the content is that thumbnail of an image (sizes: `files.list_file_variants`), whatever the size of the file. Same access as `get_file`. A file not cleared by the virus scan answers `files.scan_pending`, `files.infected` or `files.scan_failed`.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "A file to act on.",
+        "description": "A file (or one of its thumbnails) to read.",
         "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the file.",
             "format": "uuid",
             "type": "string"
+          },
+          "variant": {
+            "description": "A thumbnail size (from `files.list_file_variants`) instead of the file itself: a small picture of an image too\nlarge to read whole.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [
@@ -17045,6 +17301,11 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "version": {
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "example": "1795132800000000",
+                "type": "string"
+              },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
                 "format": "date-time",
@@ -17062,7 +17323,35 @@
               "sha256",
               "scan_status",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
+            ],
+            "type": "object"
+          },
+          "ReadVariant": {
+            "description": "The thumbnail that was read.",
+            "properties": {
+              "bytes": {
+                "description": "Size of the thumbnail in bytes.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "content_type": {
+                "description": "Media type of the thumbnail (it can differ from the type of the file).",
+                "type": "string"
+              },
+              "size": {
+                "description": "The size asked for: the longest side, in pixels.",
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "size",
+              "content_type",
+              "bytes"
             ],
             "type": "object"
           }
@@ -17076,8 +17365,19 @@
               {
                 "properties": {
                   "content_base64": {
-                    "description": "The content, base64-encoded.",
+                    "description": "The content of the file, or of the thumbnail asked for, base64-encoded.",
                     "type": "string"
+                  },
+                  "variant": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/ReadVariant",
+                        "description": "What `content_base64` holds when a thumbnail was asked for; `null`: the file itself."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -17112,7 +17412,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Rename a file (the content and its type do not change). The name is cleaned like at upload and becomes the name in `Content-Disposition` on download. Always overwrites the current name (there is no `If-Match`; use `PATCH /api/v1/files/{id}` to guard against a rename made meanwhile). Same access as `get_file`.",
+      "description": "Rename a file (the content and its type do not change). The name is cleaned like at upload and becomes the name in `Content-Disposition` on download. Send the `version` you read so that you do not overwrite a rename someone else made since (`precondition_failed`). Same access as `get_file`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A new name for a file.",
@@ -17126,6 +17426,13 @@
           "name": {
             "description": "New file name, 1 to 255 characters, without `/`, `\\\\`, control or invisible formatting characters.",
             "type": "string"
+          },
+          "version": {
+            "description": "The `version` of the file you read. When given, the rename is made only if nobody changed the file since;\notherwise the error `precondition_failed` carries the file as it is now. `*` renames it whatever its version.\nOmit to overwrite without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -17211,6 +17518,11 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "version": {
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "example": "1795132800000000",
+                "type": "string"
+              },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
                 "format": "date-time",
@@ -17228,7 +17540,8 @@
               "sha256",
               "scan_status",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -17420,6 +17733,11 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "version": {
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "example": "1795132800000000",
+                "type": "string"
+              },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
                 "format": "date-time",
@@ -17437,7 +17755,8 @@
               "sha256",
               "scan_status",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -17623,6 +17942,11 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "version": {
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "example": "1795132800000000",
+                "type": "string"
+              },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
                 "format": "date-time",
@@ -17640,7 +17964,8 @@
               "sha256",
               "scan_status",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -17782,6 +18107,11 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "version": {
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "example": "1795132800000000",
+                "type": "string"
+              },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
                 "format": "date-time",
@@ -17799,7 +18129,8 @@
               "sha256",
               "scan_status",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           },
@@ -18158,6 +18489,11 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "version": {
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "example": "1795132800000000",
+                "type": "string"
+              },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
                 "format": "date-time",
@@ -18175,7 +18511,8 @@
               "sha256",
               "scan_status",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           },
@@ -20084,7 +20421,7 @@
             "description": "What the command would do, for the person who decides.",
             "properties": {
               "fields": {
-                "description": "`@path` when the summary had to cut or mask the path, `@if_match` (the `ETag` of the version of the record the\napproval is for) when the endpoint takes `If-Match`, every query parameter, then every body field, complete\n(never cut).",
+                "description": "`@path` when the summary had to cut or mask the path, `@if_match` (the `ETag` of the version of the record the\napproval is for) when the endpoint takes `If-Match`, or `@if_none_match` (`*`: the agent saw no record yet, the\ncommand runs only if there is still none), every query parameter, then every body field, complete (never cut).",
                 "items": {
                   "$ref": "#/$defs/ApprovalField"
                 },
@@ -20113,7 +20450,7 @@
                 "type": "object"
               },
               "name": {
-                "description": "`@path`, `@if_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that\nstarts with `@`, `?` or `body.`, so it never passes for one of the others).",
+                "description": "`@path`, `@if_match`, `@if_none_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that\nstarts with `@`, `?` or `body.`, so it never passes for one of the others).",
                 "example": "bcc",
                 "type": "string"
               },
@@ -20317,12 +20654,19 @@
       "description": "Delete a plan no tenant is on (platform staff only).",
       "input_schema": {
         "additionalProperties": false,
-        "description": "Which plan.",
+        "description": "Which plan to delete.",
         "maxProperties": 1000,
         "properties": {
           "plan": {
             "description": "Id or code of the plan.",
             "type": "string"
+          },
+          "version": {
+            "description": "The version of the plan you read (its `updated_at`, the `ETag` of REST). When given, the plan is deleted only if\nnobody changed it since; otherwise `precondition_failed`. Omit to delete it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -20437,6 +20781,13 @@
             "description": "Name of the setting.",
             "example": "kernel.public_url",
             "type": "string"
+          },
+          "version": {
+            "description": "The `version` of the setting in `kernel.list_settings`. When given, the setting is removed only if nobody set or\nremoved it since; otherwise `precondition_failed`. Omit to remove it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -20499,6 +20850,13 @@
           "tenant": {
             "description": "Id or slug of the tenant.",
             "type": "string"
+          },
+          "version": {
+            "description": "The `version` of the setting in `kernel.list_settings_of_tenant`. When given, the setting is removed only if nobody set or\nremoved it since; otherwise `precondition_failed`. Omit to remove it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -21243,7 +21601,7 @@
             "description": "What the command would do, for the person who decides.",
             "properties": {
               "fields": {
-                "description": "`@path` when the summary had to cut or mask the path, `@if_match` (the `ETag` of the version of the record the\napproval is for) when the endpoint takes `If-Match`, every query parameter, then every body field, complete\n(never cut).",
+                "description": "`@path` when the summary had to cut or mask the path, `@if_match` (the `ETag` of the version of the record the\napproval is for) when the endpoint takes `If-Match`, or `@if_none_match` (`*`: the agent saw no record yet, the\ncommand runs only if there is still none), every query parameter, then every body field, complete (never cut).",
                 "items": {
                   "$ref": "#/$defs/ApprovalField"
                 },
@@ -21272,7 +21630,7 @@
                 "type": "object"
               },
               "name": {
-                "description": "`@path`, `@if_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that\nstarts with `@`, `?` or `body.`, so it never passes for one of the others).",
+                "description": "`@path`, `@if_match`, `@if_none_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that\nstarts with `@`, `?` or `body.`, so it never passes for one of the others).",
                 "example": "bcc",
                 "type": "string"
               },
@@ -24409,6 +24767,14 @@
               "tenant_id": {
                 "format": "uuid",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of this tenant's assignment (it changes each time the tenant is put on a plan): send it as it is in\n`If-Match` (MCP: `version`) when taking the tenant off its plan. `null`: no plan is assigned to the tenant itself.",
+                "example": "\"1766570000000000\"",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -24497,7 +24863,7 @@
             "description": "What the command would do, for the person who decides.",
             "properties": {
               "fields": {
-                "description": "`@path` when the summary had to cut or mask the path, `@if_match` (the `ETag` of the version of the record the\napproval is for) when the endpoint takes `If-Match`, every query parameter, then every body field, complete\n(never cut).",
+                "description": "`@path` when the summary had to cut or mask the path, `@if_match` (the `ETag` of the version of the record the\napproval is for) when the endpoint takes `If-Match`, or `@if_none_match` (`*`: the agent saw no record yet, the\ncommand runs only if there is still none), every query parameter, then every body field, complete (never cut).",
                 "items": {
                   "$ref": "#/$defs/ApprovalField"
                 },
@@ -24526,7 +24892,7 @@
                 "type": "object"
               },
               "name": {
-                "description": "`@path`, `@if_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that\nstarts with `@`, `?` or `body.`, so it never passes for one of the others).",
+                "description": "`@path`, `@if_match`, `@if_none_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that\nstarts with `@`, `?` or `body.`, so it never passes for one of the others).",
                 "example": "bcc",
                 "type": "string"
               },
@@ -29324,6 +29690,14 @@
                   "string",
                   "null"
                 ]
+              },
+              "version": {
+                "description": "Version of the stored value (it changes each time the setting is set): send it as it is in `If-Match` (MCP:\n`version`) when removing the setting. `null`: this tenant has not set it.",
+                "example": "\"1766570000000000\"",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -29526,6 +29900,14 @@
               },
               "value": {
                 "description": "The value, for settings that are not secret and are set.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "description": "Version of the stored value (it changes each time the setting is set): send it as it is in `If-Match` (MCP:\n`version`) when removing the setting. `null`: this tenant has not set it.",
+                "example": "\"1766570000000000\"",
                 "type": [
                   "string",
                   "null"
@@ -30150,10 +30532,10 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List the tenants of the platform, newest first (platform staff only).",
+      "description": "List the tenants of the platform, newest first (platform staff only); filter by state, parent, placement, subscription or use of their limits, and add related records with `expand`.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "description": "Which tenants to list, and what to add to each.",
         "maxProperties": 1000,
         "properties": {
           "count": {
@@ -30164,7 +30546,15 @@
             ]
           },
           "cursor": {
-            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page.",
+            "description": "The `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expand": {
+            "description": "Related records to add to each tenant under `expanded`, comma-separated: `placement`, `subscription`, `usage`.",
+            "example": "placement,usage",
             "type": [
               "string",
               "null"
@@ -30173,15 +30563,64 @@
           "limit": {
             "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
             "format": "int32",
-            "maximum": 200,
-            "minimum": 1,
+            "minimum": 0,
             "type": [
               "integer",
               "null"
             ]
           },
+          "near_limit": {
+            "description": "`true`: only tenants using 80% or more of a limit of their plan. `false` filters nothing.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "order": {
-            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
+            "description": "`desc` (newest first, the default) or `asc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parent_id": {
+            "description": "Only children of this tenant.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "placement_kind": {
+            "description": "Only tenants whose placement is of this kind: `shared` or `dedicated`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "read_only": {
+            "description": "Only read-only tenants (`true`) or writable ones (`false`).",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "schema_state": {
+            "description": "Only tenants whose placement is in this state: `ready`, `behind` (migrations pending) or `migrating`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "description": "Only tenants in this state: `provisioning`, `active`, `suspended`, `maintenance`, `moving`, `abandoned`,\n`merged` or `deleted`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subscription_status": {
+            "description": "Only tenants whose subscription is in this state: `trialing`, `active`, `past_due`, `suspended`, `canceled` or\n`deleted`. Subscriptions come with a billing module; without one the page is empty.",
             "type": [
               "string",
               "null"
@@ -31229,6 +31668,14 @@
               "tenant_id": {
                 "format": "uuid",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of this tenant's assignment (it changes each time the tenant is put on a plan): send it as it is in\n`If-Match` (MCP: `version`) when taking the tenant off its plan. `null`: no plan is assigned to the tenant itself.",
+                "example": "\"1766570000000000\"",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -32268,12 +32715,19 @@
       "description": "Take a tenant off its plan: it gets the default plan, or no limits when there is none (platform staff only).",
       "input_schema": {
         "additionalProperties": false,
-        "description": "Which tenant.",
+        "description": "Which tenant to take off its plan.",
         "maxProperties": 1000,
         "properties": {
           "tenant": {
             "description": "Id or slug of the tenant.",
             "type": "string"
+          },
+          "version": {
+            "description": "The `version` of `kernel.get_tenant_plan`. When given, the tenant is taken off its plan only if its assignment is\nstill the one you read; otherwise `precondition_failed`. Omit to do it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -32415,6 +32869,14 @@
               "tenant_id": {
                 "format": "uuid",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of this tenant's assignment (it changes each time the tenant is put on a plan): send it as it is in\n`If-Match` (MCP: `version`) when taking the tenant off its plan. `null`: no plan is assigned to the tenant itself.",
+                "example": "\"1766570000000000\"",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -33768,6 +34230,14 @@
                   "string",
                   "null"
                 ]
+              },
+              "version": {
+                "description": "Version of the stored value (it changes each time the setting is set): send it as it is in `If-Match` (MCP:\n`version`) when removing the setting. `null`: this tenant has not set it.",
+                "example": "\"1766570000000000\"",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -33890,6 +34360,14 @@
               },
               "value": {
                 "description": "The value, for settings that are not secret and are set.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "description": "Version of the stored value (it changes each time the setting is set): send it as it is in `If-Match` (MCP:\n`version`) when removing the setting. `null`: this tenant has not set it.",
+                "example": "\"1766570000000000\"",
                 "type": [
                   "string",
                   "null"
@@ -34211,6 +34689,14 @@
               "tenant_id": {
                 "format": "uuid",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of this tenant's assignment (it changes each time the tenant is put on a plan): send it as it is in\n`If-Match` (MCP: `version`) when taking the tenant off its plan. `null`: no plan is assigned to the tenant itself.",
+                "example": "\"1766570000000000\"",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -34675,6 +35161,13 @@
           "plan": {
             "description": "Id or code of the plan.",
             "type": "string"
+          },
+          "version": {
+            "description": "The version of the plan you read (its `updated_at`, the `ETag` of REST). When given, the change is made only if\nnobody changed the plan since; otherwise `precondition_failed`. Omit to change it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -34826,7 +35319,7 @@
             "type": "string"
           },
           "version": {
-            "description": "The `version` of the tenant you read (its `updated_at`, the `ETag` of REST). When given, the change is made only\nif nobody changed the tenant since; otherwise `precondition_failed`. Omit to change it without checking.",
+            "description": "The version of the tenant you read (its `updated_at`, the `ETag` of REST). When given, the change is made only\nif nobody changed the tenant since; otherwise `precondition_failed`. Omit to change it without checking.",
             "type": [
               "string",
               "null"
@@ -36842,7 +37335,7 @@
       "description": "Throw the draft of a notification template away; the published version, if any, stays in use. An AI agent is refused here: ask for a person's approval with `DELETE /api/v1/notifications/templates/{kind}/{channel}/{locale}/draft`.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "Which template: kind, channel and language.",
+        "description": "Which draft to throw away.",
         "maxProperties": 1000,
         "properties": {
           "channel": {
@@ -36856,6 +37349,13 @@
           "locale": {
             "description": "`en` or `vi`.",
             "type": "string"
+          },
+          "version": {
+            "description": "The `version` of the draft you read. When given, the draft is thrown away only if nobody saved it since (error\n`precondition_failed`).",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -37284,6 +37784,11 @@
               "updated_at": {
                 "format": "date-time",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the draft (it changes with every save): the `ETag` of the REST responses. Send it back as `version`\n(MCP tool) or `If-Match` (REST) when throwing the draft away.",
+                "example": "1795000000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -37293,7 +37798,8 @@
               "subject",
               "body_text",
               "short",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -38519,6 +39025,14 @@
               "live": {
                 "description": "This version is the one in use.",
                 "type": "boolean"
+              },
+              "live_etag": {
+                "description": "With `live`: the `ETag` to send in `If-Match` when you stop using it (`DELETE …/published`); it changes each time\na version is published or used again. `null` on the other versions.",
+                "example": "\"1795000000000000\"",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "locale": {
                 "type": "string"
@@ -40189,6 +40703,11 @@
               "updated_at": {
                 "format": "date-time",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the draft (it changes with every save): the `ETag` of the REST responses. Send it back as `version`\n(MCP tool) or `If-Match` (REST) when throwing the draft away.",
+                "example": "1795000000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -40198,7 +40717,8 @@
               "subject",
               "body_text",
               "short",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -40300,7 +40820,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Approve, suspend, archive or reactivate an organization unit. While a unit is not active, nothing can be written to it or to the units below it.",
+      "description": "Approve, reject (`archived` on a pending unit, with a `reason`), suspend, archive or reactivate an organization unit. While a unit is not active, nothing can be written to it or to the units below it.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A new status for a unit.",
@@ -40319,7 +40839,7 @@
             ]
           },
           "status": {
-            "description": "`active`, `suspended` or `archived`.",
+            "description": "`active`, `suspended` or `archived` (which rejects a pending unit).",
             "type": "string"
           }
         },
@@ -40447,6 +40967,11 @@
               "updated_at": {
                 "format": "date-time",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the unit (it changes with every edit): the `ETag` of the REST responses. Send it back as `version` of\nthe MCP tool `update_unit`.",
+                "example": "1796112000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -40455,7 +40980,8 @@
               "name",
               "status",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -40496,6 +41022,13 @@
           "key": {
             "description": "Key of the setting.",
             "type": "string"
+          },
+          "version": {
+            "description": "The `version` of the value this unit sets itself, from `get_unit_setting`. When given, the change is made only if\nthe unit still sets that value (otherwise `precondition_failed`). Omit to change it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -40508,7 +41041,7 @@
       "output_schema": {
         "properties": {
           "data": {
-            "description": "The value of a setting at a unit.",
+            "description": "The value of one setting at a unit, with the version of the unit's own value.",
             "properties": {
               "inherited": {
                 "description": "`true` when the value comes from a unit above or the default, not from this unit.",
@@ -40529,6 +41062,14 @@
               },
               "value": {
                 "description": "The value in force; `null` when nothing sets it and it has no default."
+              },
+              "version": {
+                "description": "Version of the value this unit sets itself: the `ETag` of the REST responses. Send it back as `version` of the\nMCP tools that set or clear the setting; `null` while the unit inherits.",
+                "example": "1796112000000000",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -40623,6 +41164,11 @@
               "updated_at": {
                 "format": "date-time",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the group (it changes with every edit, its units included): the `ETag` of the REST responses. Send it\nback as `version` of the MCP tools that change or delete the group.",
+                "example": "1796112000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -40631,7 +41177,8 @@
               "member_count",
               "excluded_org_count",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -40855,6 +41402,11 @@
               "updated_at": {
                 "format": "date-time",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the unit (it changes with every edit): the `ETag` of the REST responses. Send it back as `version` of\nthe MCP tool `update_unit`.",
+                "example": "1796112000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -40863,7 +41415,8 @@
               "name",
               "status",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -40941,6 +41494,11 @@
               "updated_at": {
                 "format": "date-time",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the unit type (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`\nof the MCP tools that change or delete the type.",
+                "example": "1796112000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -40948,7 +41506,8 @@
               "name",
               "description",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -40978,13 +41537,20 @@
       "description": "Delete a unit group. The units stay; only the group and its member list go.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "A group to act on.",
+        "description": "A group to delete.",
         "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the group.",
             "format": "uuid",
             "type": "string"
+          },
+          "version": {
+            "description": "The `version` of the group you read. When given, the deletion is done only if nobody changed the group since\n(otherwise `precondition_failed`). Omit to delete without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -41041,6 +41607,13 @@
           "code": {
             "description": "Code of the unit type.",
             "type": "string"
+          },
+          "version": {
+            "description": "The `version` of the unit type you read. When given, the deletion is done only if nobody changed the unit type since\n(otherwise `precondition_failed`). Omit to delete without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -41143,6 +41716,11 @@
               "updated_at": {
                 "format": "date-time",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the group (it changes with every edit, its units included): the `ETag` of the REST responses. Send it\nback as `version` of the MCP tools that change or delete the group.",
+                "example": "1796112000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -41151,7 +41729,8 @@
               "member_count",
               "excluded_org_count",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -41470,6 +42049,11 @@
               "updated_at": {
                 "format": "date-time",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the unit (it changes with every edit): the `ETag` of the REST responses. Send it back as `version` of\nthe MCP tool `update_unit`.",
+                "example": "1796112000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -41478,7 +42062,8 @@
               "name",
               "status",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -41493,6 +42078,172 @@
       ],
       "stability": "official",
       "title": "Get unit"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Get one setting in force at an organization unit, with the `version` of the value the unit sets itself (none while it inherits): send it back to `set_setting` or `clear_setting`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "One setting at a unit.",
+        "maxProperties": 1000,
+        "properties": {
+          "id": {
+            "description": "Id of the unit.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "key": {
+            "description": "Key of the setting, e.g. `organizations.timezone`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "key"
+        ],
+        "type": "object"
+      },
+      "name": "organizations.get_unit_setting",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The value of one setting at a unit, with the version of the unit's own value.",
+            "properties": {
+              "inherited": {
+                "description": "`true` when the value comes from a unit above or the default, not from this unit.",
+                "type": "boolean"
+              },
+              "key": {
+                "description": "Key of the setting.",
+                "example": "organizations.timezone",
+                "type": "string"
+              },
+              "source_unit_id": {
+                "description": "The unit that set this value (this unit or one above it); `null`: the default.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "value": {
+                "description": "The value in force; `null` when nothing sets it and it has no default."
+              },
+              "version": {
+                "description": "Version of the value this unit sets itself: the `ETag` of the REST responses. Send it back as `version` of the\nMCP tools that set or clear the setting; `null` while the unit inherits.",
+                "example": "1796112000000000",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "key",
+              "inherited"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "organizations.units.read"
+      ],
+      "stability": "official",
+      "title": "Get unit setting"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Get one unit type of the tenant.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A unit type to read.",
+        "maxProperties": 1000,
+        "properties": {
+          "code": {
+            "description": "Code of the unit type.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "name": "organizations.get_unit_type",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A kind of unit the tenant uses, e.g. `store` or `warehouse`.",
+            "properties": {
+              "code": {
+                "example": "store",
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "name": {
+                "example": "Store",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "version": {
+                "description": "Version of the unit type (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`\nof the MCP tools that change or delete the type.",
+                "example": "1796112000000000",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "name",
+              "description",
+              "created_at",
+              "updated_at",
+              "version"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "organizations.units.read"
+      ],
+      "stability": "official",
+      "title": "Get unit type"
     },
     {
       "annotations": {
@@ -41882,6 +42633,11 @@
               "updated_at": {
                 "format": "date-time",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the group (it changes with every edit, its units included): the `ETag` of the REST responses. Send it\nback as `version` of the MCP tools that change or delete the group.",
+                "example": "1796112000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -41890,7 +42646,8 @@
               "member_count",
               "excluded_org_count",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           },
@@ -42227,6 +42984,11 @@
               "updated_at": {
                 "format": "date-time",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the unit type (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`\nof the MCP tools that change or delete the type.",
+                "example": "1796112000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -42234,7 +42996,8 @@
               "name",
               "description",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -42497,6 +43260,11 @@
               "updated_at": {
                 "format": "date-time",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the unit (it changes with every edit): the `ETag` of the REST responses. Send it back as `version` of\nthe MCP tool `update_unit`.",
+                "example": "1796112000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -42505,7 +43273,8 @@
               "name",
               "status",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           },
@@ -42697,6 +43466,11 @@
               "updated_at": {
                 "format": "date-time",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the unit (it changes with every edit): the `ETag` of the REST responses. Send it back as `version` of\nthe MCP tool `update_unit`.",
+                "example": "1796112000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -42705,7 +43479,8 @@
               "name",
               "status",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -42813,6 +43588,13 @@
             "description": "The new value, checked by the setting. To clear it use `clear_setting`.",
             "maxItems": 1000,
             "maxProperties": 1000
+          },
+          "version": {
+            "description": "The `version` of the value this unit sets itself, from `get_unit_setting`. When given, the change is made only if\nthe unit still sets that value (otherwise `precondition_failed`). Omit to change it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -42826,7 +43608,7 @@
       "output_schema": {
         "properties": {
           "data": {
-            "description": "The value of a setting at a unit.",
+            "description": "The value of one setting at a unit, with the version of the unit's own value.",
             "properties": {
               "inherited": {
                 "description": "`true` when the value comes from a unit above or the default, not from this unit.",
@@ -42847,6 +43629,14 @@
               },
               "value": {
                 "description": "The value in force; `null` when nothing sets it and it has no default."
+              },
+              "version": {
+                "description": "Version of the value this unit sets itself: the `ETag` of the REST responses. Send it back as `version` of the\nMCP tools that set or clear the setting; `null` while the unit inherits.",
+                "example": "1796112000000000",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -42878,7 +43668,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Rename a unit group or change its description.",
+      "description": "Rename a unit group or change its description. Send the `version` you read so that you do not overwrite a change someone else made since (`precondition_failed`).",
       "input_schema": {
         "additionalProperties": false,
         "description": "Changes to a unit group; omitted fields stay as they are.",
@@ -42898,6 +43688,13 @@
           },
           "name": {
             "description": "New name, 1 to 200 characters.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "description": "The `version` of the group you read. When given, the change is made only if nobody changed the group since\n(otherwise `precondition_failed`). Omit to overwrite without checking.",
             "type": [
               "string",
               "null"
@@ -42948,6 +43745,11 @@
               "updated_at": {
                 "format": "date-time",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the group (it changes with every edit, its units included): the `ETag` of the REST responses. Send it\nback as `version` of the MCP tools that change or delete the group.",
+                "example": "1796112000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -42956,7 +43758,8 @@
               "member_count",
               "excluded_org_count",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -42983,7 +43786,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Rename an organization unit, change its internal code, its unit type (the new type must exist; the unit then counts against the new type's limit) or its postal address.",
+      "description": "Rename an organization unit, change its internal code, its unit type (the new type must exist; the unit then counts against the new type's limit) or its postal address. Send the `version` you read so that you do not overwrite a change someone else made since (`precondition_failed`).",
       "input_schema": {
         "additionalProperties": false,
         "description": "Changes to a unit; omitted fields stay as they are.",
@@ -43060,6 +43863,13 @@
           },
           "unit_type": {
             "description": "New unit type (its code); not `tenant`, and not for the root. Counts against the new type's limit.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "description": "The `version` of the unit you read. When given, the change is made only if nobody changed the unit since\n(otherwise `precondition_failed`). Omit to overwrite without checking.",
             "type": [
               "string",
               "null"
@@ -43189,6 +43999,11 @@
               "updated_at": {
                 "format": "date-time",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the unit (it changes with every edit): the `ETag` of the REST responses. Send it back as `version` of\nthe MCP tool `update_unit`.",
+                "example": "1796112000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -43197,7 +44012,8 @@
               "name",
               "status",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -43247,6 +44063,13 @@
               "string",
               "null"
             ]
+          },
+          "version": {
+            "description": "The `version` of the unit type you read. When given, the change is made only if nobody changed the unit type since\n(otherwise `precondition_failed`). Omit to overwrite without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -43278,6 +44101,11 @@
               "updated_at": {
                 "format": "date-time",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the unit type (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`\nof the MCP tools that change or delete the type.",
+                "example": "1796112000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -43285,7 +44113,8 @@
               "name",
               "description",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -43337,6 +44166,13 @@
           "resolution": {
             "description": "What was done, or why not; 1 to 5000 characters.",
             "type": "string"
+          },
+          "version": {
+            "description": "The `version` of the request you read. When given, the change is made only if nobody changed the request since\n(otherwise `precondition_failed`). Omit to make it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -43353,6 +44189,7 @@
             "description": "A data subject request and its legal deadlines.",
             "properties": {
               "assignee_id": {
+                "description": "The staff member handling it. Like every other staff id here, always `null` on your own requests\n(`/api/v1/privacy/me/requests`).",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -43545,6 +44382,11 @@
                 "description": "The data subject.",
                 "format": "uuid",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the request (it changes with every edit): the `ETag` of the REST responses for staff. Send it back as\n`version` of the MCP tools that change the request.",
+                "example": "1796112000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -43560,7 +44402,8 @@
               "third_parties",
               "extension_days",
               "rule_version",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -43601,6 +44444,13 @@
           "reason": {
             "description": "How staff know the address is theirs (e.g. the parent came in person and showed it); 1 to 1000 characters.",
             "type": "string"
+          },
+          "version": {
+            "description": "The `version` of the request you read. When given, the change is made only if nobody changed the request since\n(otherwise `precondition_failed`). Omit to make it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -43616,6 +44466,7 @@
             "description": "A data subject request and its legal deadlines.",
             "properties": {
               "assignee_id": {
+                "description": "The staff member handling it. Like every other staff id here, always `null` on your own requests\n(`/api/v1/privacy/me/requests`).",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -43808,6 +44659,11 @@
                 "description": "The data subject.",
                 "format": "uuid",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the request (it changes with every edit): the `ETag` of the REST responses for staff. Send it back as\n`version` of the MCP tools that change the request.",
+                "example": "1796112000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -43823,7 +44679,8 @@
               "third_parties",
               "extension_days",
               "rule_version",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -43902,6 +44759,11 @@
                   "string",
                   "null"
                 ]
+              },
+              "etag": {
+                "description": "Changes with every edit of this record (not `version`, the number of the dossier version): the `ETag` of the REST\nresponses. Send it back as `version` of the MCP tools that change, complete or delete it.",
+                "example": "1796112000000000",
+                "type": "string"
               },
               "finalized_at": {
                 "format": "date-time",
@@ -43989,7 +44851,8 @@
               "content",
               "rule_version",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "etag"
             ],
             "type": "object"
           }
@@ -44161,6 +45024,11 @@
               "description": {
                 "type": "string"
               },
+              "etag": {
+                "description": "Changes with every edit of the purpose or its notice (not the notice version): the `ETag` of the REST responses.\nSend it back as `version` of the MCP tools `update_purpose` and `publish_purpose_notice`.",
+                "example": "1796112000000000",
+                "type": "string"
+              },
               "id": {
                 "format": "uuid",
                 "type": "string"
@@ -44197,7 +45065,8 @@
               "notice",
               "consent_from_version",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "etag"
             ],
             "type": "object"
           }
@@ -44227,13 +45096,20 @@
       "description": "Discard a draft dossier (a completed version is never deleted).",
       "input_schema": {
         "additionalProperties": false,
-        "description": "One dossier version.",
+        "description": "A draft dossier to complete or discard.",
         "maxProperties": 1000,
         "properties": {
           "id": {
-            "description": "Id of the dossier version.",
+            "description": "Id of the draft.",
             "format": "uuid",
             "type": "string"
+          },
+          "version": {
+            "description": "The `etag` of the draft you read. When given, the change is made only if nobody changed the draft since\n(otherwise `precondition_failed`). Omit to make it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -44623,14 +45499,14 @@
       "output_schema": {
         "$defs": {
           "ConsentRecordResponse": {
-            "description": "One entry of the consent history. Entries are never changed or removed.",
+            "description": "One entry of the consent history. Entries are never removed, nor changed while the person's data is kept: once it is\nerased, `guardian_name` and `evidence` are cleared after the period of `consents` in `GET /api/v1/privacy/rules` (for a\nwithdrawal, at once).",
             "properties": {
               "channel": {
                 "description": "Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail).",
                 "type": "string"
               },
               "evidence": {
-                "description": "Proof attached by staff (a document number, a call recording id).",
+                "description": "Proof attached by staff (a document number, a call recording id). `null` for `party: guardian` in what the\nperson themselves reads (their own history, their data export): it is about how someone else was identified.",
                 "type": [
                   "string",
                   "null"
@@ -44675,7 +45551,7 @@
                 "type": "string"
               },
               "recorded_by": {
-                "description": "Who recorded it: the person, or a staff member on their behalf.",
+                "description": "Who recorded it: the person, or a staff member on their behalf (`null` in what the person themselves reads).",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -44777,7 +45653,7 @@
                 ]
               },
               "requests": {
-                "description": "The requests they made about their data, oldest first.",
+                "description": "The requests they made about their data, oldest first. Each lists in `left_out` what it does not show because it is\nabout somebody else (an address another person left, how a guardian was identified).",
                 "items": {
                   "type": "object"
                 },
@@ -44837,6 +45713,13 @@
           "reason": {
             "description": "Why, as told to the subject; 1 to 1000 characters.",
             "type": "string"
+          },
+          "version": {
+            "description": "The `version` of the request you read. When given, the change is made only if nobody changed the request since\n(otherwise `precondition_failed`). Omit to make it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -44853,6 +45736,7 @@
             "description": "A data subject request and its legal deadlines.",
             "properties": {
               "assignee_id": {
+                "description": "The staff member handling it. Like every other staff id here, always `null` on your own requests\n(`/api/v1/privacy/me/requests`).",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -45045,6 +45929,11 @@
                 "description": "The data subject.",
                 "format": "uuid",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the request (it changes with every edit): the `ETag` of the REST responses for staff. Send it back as\n`version` of the MCP tools that change the request.",
+                "example": "1796112000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -45060,7 +45949,8 @@
               "third_parties",
               "extension_days",
               "rule_version",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -45090,13 +45980,20 @@
       "description": "Complete a draft dossier once every required item is filled in; it no longer changes afterwards.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "One dossier version.",
+        "description": "A draft dossier to complete or discard.",
         "maxProperties": 1000,
         "properties": {
           "id": {
-            "description": "Id of the dossier version.",
+            "description": "Id of the draft.",
             "format": "uuid",
             "type": "string"
+          },
+          "version": {
+            "description": "The `etag` of the draft you read. When given, the change is made only if nobody changed the draft since\n(otherwise `precondition_failed`). Omit to make it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -45124,6 +46021,11 @@
                   "string",
                   "null"
                 ]
+              },
+              "etag": {
+                "description": "Changes with every edit of this record (not `version`, the number of the dossier version): the `ETag` of the REST\nresponses. Send it back as `version` of the MCP tools that change, complete or delete it.",
+                "example": "1796112000000000",
+                "type": "string"
               },
               "finalized_at": {
                 "format": "date-time",
@@ -45211,7 +46113,8 @@
               "content",
               "rule_version",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "etag"
             ],
             "type": "object"
           }
@@ -45509,6 +46412,11 @@
                   "string",
                   "null"
                 ]
+              },
+              "version": {
+                "description": "Version of the profile (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`\nof the MCP tool `set_controller_profile`.",
+                "example": "1796112000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -45521,7 +46429,8 @@
               "protection_unit",
               "protection_contact",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -45585,6 +46494,11 @@
                   "string",
                   "null"
                 ]
+              },
+              "etag": {
+                "description": "Changes with every edit of this record (not `version`, the number of the dossier version): the `ETag` of the REST\nresponses. Send it back as `version` of the MCP tools that change, complete or delete it.",
+                "example": "1796112000000000",
+                "type": "string"
               },
               "finalized_at": {
                 "format": "date-time",
@@ -45672,7 +46586,8 @@
               "content",
               "rule_version",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "etag"
             ],
             "type": "object"
           }
@@ -45723,6 +46638,7 @@
             "description": "A data subject request and its legal deadlines.",
             "properties": {
               "assignee_id": {
+                "description": "The staff member handling it. Like every other staff id here, always `null` on your own requests\n(`/api/v1/privacy/me/requests`).",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -45915,6 +46831,11 @@
                 "description": "The data subject.",
                 "format": "uuid",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the request (it changes with every edit): the `ETag` of the REST responses for staff. Send it back as\n`version` of the MCP tools that change the request.",
+                "example": "1796112000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -45930,7 +46851,8 @@
               "third_parties",
               "extension_days",
               "rule_version",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -45979,6 +46901,7 @@
             "description": "A data subject request and its legal deadlines.",
             "properties": {
               "assignee_id": {
+                "description": "The staff member handling it. Like every other staff id here, always `null` on your own requests\n(`/api/v1/privacy/me/requests`).",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -46171,6 +47094,11 @@
                 "description": "The data subject.",
                 "format": "uuid",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the request (it changes with every edit): the `ETag` of the REST responses for staff. Send it back as\n`version` of the MCP tools that change the request.",
+                "example": "1796112000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -46186,7 +47114,8 @@
               "third_parties",
               "extension_days",
               "rule_version",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -46319,6 +47248,11 @@
               "description": {
                 "type": "string"
               },
+              "etag": {
+                "description": "Changes with every edit of the purpose or its notice (not the notice version): the `ETag` of the REST responses.\nSend it back as `version` of the MCP tools `update_purpose` and `publish_purpose_notice`.",
+                "example": "1796112000000000",
+                "type": "string"
+              },
               "id": {
                 "format": "uuid",
                 "type": "string"
@@ -46355,7 +47289,8 @@
               "notice",
               "consent_from_version",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "etag"
             ],
             "type": "object"
           }
@@ -46731,6 +47666,13 @@
           "reason": {
             "description": "Why processing may resume (e.g. the subject withdrew the request); 1 to 1000 characters.",
             "type": "string"
+          },
+          "version": {
+            "description": "The `version` of the request you read. When given, the change is made only if nobody changed the request since\n(otherwise `precondition_failed`). Omit to make it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -46746,6 +47688,7 @@
             "description": "A data subject request and its legal deadlines.",
             "properties": {
               "assignee_id": {
+                "description": "The staff member handling it. Like every other staff id here, always `null` on your own requests\n(`/api/v1/privacy/me/requests`).",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -46938,6 +47881,11 @@
                 "description": "The data subject.",
                 "format": "uuid",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the request (it changes with every edit): the `ETag` of the REST responses for staff. Send it back as\n`version` of the MCP tools that change the request.",
+                "example": "1796112000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -46953,7 +47901,8 @@
               "third_parties",
               "extension_days",
               "rule_version",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -47361,6 +48310,11 @@
                   "null"
                 ]
               },
+              "etag": {
+                "description": "Changes with every edit of this record (not `version`, the number of the dossier version): the `ETag` of the REST\nresponses. Send it back as `version` of the MCP tools that change, complete or delete it.",
+                "example": "1796112000000000",
+                "type": "string"
+              },
               "finalized_at": {
                 "format": "date-time",
                 "type": [
@@ -47447,7 +48401,8 @@
               "content",
               "rule_version",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "etag"
             ],
             "type": "object"
           },
@@ -47572,14 +48527,14 @@
       "output_schema": {
         "$defs": {
           "ConsentRecordResponse": {
-            "description": "One entry of the consent history. Entries are never changed or removed.",
+            "description": "One entry of the consent history. Entries are never removed, nor changed while the person's data is kept: once it is\nerased, `guardian_name` and `evidence` are cleared after the period of `consents` in `GET /api/v1/privacy/rules` (for a\nwithdrawal, at once).",
             "properties": {
               "channel": {
                 "description": "Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail).",
                 "type": "string"
               },
               "evidence": {
-                "description": "Proof attached by staff (a document number, a call recording id).",
+                "description": "Proof attached by staff (a document number, a call recording id). `null` for `party: guardian` in what the\nperson themselves reads (their own history, their data export): it is about how someone else was identified.",
                 "type": [
                   "string",
                   "null"
@@ -47624,7 +48579,7 @@
                 "type": "string"
               },
               "recorded_by": {
-                "description": "Who recorded it: the person, or a staff member on their behalf.",
+                "description": "Who recorded it: the person, or a staff member on their behalf (`null` in what the person themselves reads).",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -47997,6 +48952,7 @@
             "description": "A data subject request and its legal deadlines.",
             "properties": {
               "assignee_id": {
+                "description": "The staff member handling it. Like every other staff id here, always `null` on your own requests\n(`/api/v1/privacy/me/requests`).",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -48189,6 +49145,11 @@
                 "description": "The data subject.",
                 "format": "uuid",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the request (it changes with every edit): the `ETag` of the REST responses for staff. Send it back as\n`version` of the MCP tools that change the request.",
+                "example": "1796112000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -48204,7 +49165,8 @@
               "third_parties",
               "extension_days",
               "rule_version",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -48342,6 +49304,27 @@
             "required": [
               "child_under_age",
               "own_consent_from_age",
+              "basis"
+            ],
+            "type": "object"
+          },
+          "ConsentRule": {
+            "additionalProperties": false,
+            "description": "How long the proof kept with a person's consents stays once their data is erased.",
+            "properties": {
+              "basis": {
+                "description": "The legal basis (Vietnamese citation).",
+                "type": "string"
+              },
+              "proof_years_after_erasure": {
+                "description": "Years, from the erasure, the name of the parent or guardian who consented and the evidence recorded by staff are\nkept to prove the consent; then only the bare entry of the history stays.",
+                "example": 3,
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "proof_years_after_erasure",
               "basis"
             ],
             "type": "object"
@@ -48606,6 +49589,9 @@
                 "$ref": "#/$defs/ChildrenRule",
                 "description": "Who must consent for a child."
               },
+              "consents": {
+                "$ref": "#/$defs/ConsentRule"
+              },
               "dossiers": {
                 "additionalProperties": {
                   "$ref": "#/$defs/DossierRule"
@@ -48654,6 +49640,7 @@
               "sources",
               "requests",
               "breach",
+              "consents",
               "reminders",
               "children",
               "legal_bases",
@@ -49053,6 +50040,11 @@
               "description": {
                 "type": "string"
               },
+              "etag": {
+                "description": "Changes with every edit of the purpose or its notice (not the notice version): the `ETag` of the REST responses.\nSend it back as `version` of the MCP tools `update_purpose` and `publish_purpose_notice`.",
+                "example": "1796112000000000",
+                "type": "string"
+              },
               "id": {
                 "format": "uuid",
                 "type": "string"
@@ -49089,7 +50081,8 @@
               "notice",
               "consent_from_version",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "etag"
             ],
             "type": "object"
           }
@@ -49259,6 +50252,7 @@
             "description": "A data subject request and its legal deadlines.",
             "properties": {
               "assignee_id": {
+                "description": "The staff member handling it. Like every other staff id here, always `null` on your own requests\n(`/api/v1/privacy/me/requests`).",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -49451,6 +50445,11 @@
                 "description": "The data subject.",
                 "format": "uuid",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the request (it changes with every edit): the `ETag` of the REST responses for staff. Send it back as\n`version` of the MCP tools that change the request.",
+                "example": "1796112000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -49466,7 +50465,8 @@
               "third_parties",
               "extension_days",
               "rule_version",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -49558,14 +50558,14 @@
       "output_schema": {
         "$defs": {
           "ConsentRecordResponse": {
-            "description": "One entry of the consent history. Entries are never changed or removed.",
+            "description": "One entry of the consent history. Entries are never removed, nor changed while the person's data is kept: once it is\nerased, `guardian_name` and `evidence` are cleared after the period of `consents` in `GET /api/v1/privacy/rules` (for a\nwithdrawal, at once).",
             "properties": {
               "channel": {
                 "description": "Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail).",
                 "type": "string"
               },
               "evidence": {
-                "description": "Proof attached by staff (a document number, a call recording id).",
+                "description": "Proof attached by staff (a document number, a call recording id). `null` for `party: guardian` in what the\nperson themselves reads (their own history, their data export): it is about how someone else was identified.",
                 "type": [
                   "string",
                   "null"
@@ -49610,7 +50610,7 @@
                 "type": "string"
               },
               "recorded_by": {
-                "description": "Who recorded it: the person, or a staff member on their behalf.",
+                "description": "Who recorded it: the person, or a staff member on their behalf (`null` in what the person themselves reads).",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -49958,14 +50958,14 @@
       "output_schema": {
         "$defs": {
           "ConsentRecordResponse": {
-            "description": "One entry of the consent history. Entries are never changed or removed.",
+            "description": "One entry of the consent history. Entries are never removed, nor changed while the person's data is kept: once it is\nerased, `guardian_name` and `evidence` are cleared after the period of `consents` in `GET /api/v1/privacy/rules` (for a\nwithdrawal, at once).",
             "properties": {
               "channel": {
                 "description": "Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail).",
                 "type": "string"
               },
               "evidence": {
-                "description": "Proof attached by staff (a document number, a call recording id).",
+                "description": "Proof attached by staff (a document number, a call recording id). `null` for `party: guardian` in what the\nperson themselves reads (their own history, their data export): it is about how someone else was identified.",
                 "type": [
                   "string",
                   "null"
@@ -50010,7 +51010,7 @@
                 "type": "string"
               },
               "recorded_by": {
-                "description": "Who recorded it: the person, or a staff member on their behalf.",
+                "description": "Who recorded it: the person, or a staff member on their behalf (`null` in what the person themselves reads).",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -50354,6 +51354,13 @@
           "text": {
             "description": "1 to 20000 characters.",
             "type": "string"
+          },
+          "version": {
+            "description": "The `etag` of the purpose you read. When given, the change is made only if nobody changed the purpose since\n(otherwise `precondition_failed`). Omit to make it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -50451,6 +51458,11 @@
               "description": {
                 "type": "string"
               },
+              "etag": {
+                "description": "Changes with every edit of the purpose or its notice (not the notice version): the `ETag` of the REST responses.\nSend it back as `version` of the MCP tools `update_purpose` and `publish_purpose_notice`.",
+                "example": "1796112000000000",
+                "type": "string"
+              },
               "id": {
                 "format": "uuid",
                 "type": "string"
@@ -50487,7 +51499,8 @@
               "notice",
               "consent_from_version",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "etag"
             ],
             "type": "object"
           }
@@ -51069,6 +52082,13 @@
               "string",
               "null"
             ]
+          },
+          "version": {
+            "description": "The `etag` of the dossier version you read. When given, the change is made only if nobody changed the dossier version since\n(otherwise `precondition_failed`). Omit to make it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -51096,6 +52116,11 @@
                   "string",
                   "null"
                 ]
+              },
+              "etag": {
+                "description": "Changes with every edit of this record (not `version`, the number of the dossier version): the `ETag` of the REST\nresponses. Send it back as `version` of the MCP tools that change, complete or delete it.",
+                "example": "1796112000000000",
+                "type": "string"
               },
               "finalized_at": {
                 "format": "date-time",
@@ -51183,7 +52208,8 @@
               "content",
               "rule_version",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "etag"
             ],
             "type": "object"
           }
@@ -51285,6 +52311,7 @@
             "description": "A data subject request and its legal deadlines.",
             "properties": {
               "assignee_id": {
+                "description": "The staff member handling it. Like every other staff id here, always `null` on your own requests\n(`/api/v1/privacy/me/requests`).",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -51477,6 +52504,11 @@
                 "description": "The data subject.",
                 "format": "uuid",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the request (it changes with every edit): the `ETag` of the REST responses for staff. Send it back as\n`version` of the MCP tools that change the request.",
+                "example": "1796112000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -51492,7 +52524,8 @@
               "third_parties",
               "extension_days",
               "rule_version",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -51958,6 +52991,11 @@
                   "null"
                 ]
               },
+              "etag": {
+                "description": "Changes with every edit of this record (not `version`, the number of the dossier version): the `ETag` of the REST\nresponses. Send it back as `version` of the MCP tools that change, complete or delete it.",
+                "example": "1796112000000000",
+                "type": "string"
+              },
               "finalized_at": {
                 "format": "date-time",
                 "type": [
@@ -52044,7 +53082,8 @@
               "content",
               "rule_version",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "etag"
             ],
             "type": "object"
           }
@@ -52071,10 +53110,10 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Set or replace the tenant's legal-entity profile for personal data protection; an omitted text is cleared. Dossiers already started or completed keep the details they were made with.",
+      "description": "Set or replace the tenant's legal-entity profile for personal data protection; an omitted text is cleared. Dossiers already started or completed keep the details they were made with. Send the `version` you read so that you do not overwrite a change someone else made since (`precondition_failed`).",
       "input_schema": {
         "additionalProperties": false,
-        "description": "The tenant's legal-entity profile, as the personal data forms (Decree 356/2025/ND-CP, Forms 09 and 10) ask for the\ncontroller. It replaces the whole profile: an omitted text means \"not given\".",
+        "description": "The tenant's legal-entity profile; it replaces the whole profile, so an omitted text means \"not given\".",
         "maxProperties": 1000,
         "properties": {
           "address": {
@@ -52087,7 +53126,6 @@
           },
           "name": {
             "description": "Name of the organisation, 1 to 200 characters.",
-            "example": "Example Trading Co., Ltd.",
             "type": "string"
           },
           "protection_contact": {
@@ -52104,8 +53142,14 @@
           },
           "tax_code": {
             "description": "Enterprise or tax code, up to 50 characters.",
-            "example": "0101234567",
             "type": "string"
+          },
+          "version": {
+            "description": "The `version` of the profile you read. When given, the change is made only if nobody changed the profile since\n(otherwise `precondition_failed`); `*`: only if there is a profile. Omit to make it without checking: read first,\na profile set meanwhile is replaced.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -52161,6 +53205,11 @@
                   "string",
                   "null"
                 ]
+              },
+              "version": {
+                "description": "Version of the profile (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`\nof the MCP tool `set_controller_profile`.",
+                "example": "1796112000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -52173,7 +53222,8 @@
               "protection_unit",
               "protection_contact",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -52691,6 +53741,7 @@
             "description": "A data subject request and its legal deadlines.",
             "properties": {
               "assignee_id": {
+                "description": "The staff member handling it. Like every other staff id here, always `null` on your own requests\n(`/api/v1/privacy/me/requests`).",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -52883,6 +53934,11 @@
                 "description": "The data subject.",
                 "format": "uuid",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the request (it changes with every edit): the `ETag` of the REST responses for staff. Send it back as\n`version` of the MCP tools that change the request.",
+                "example": "1796112000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -52898,7 +53954,8 @@
               "third_parties",
               "extension_days",
               "rule_version",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -53269,6 +54326,13 @@
               "string",
               "null"
             ]
+          },
+          "version": {
+            "description": "The `etag` of the dossier version you read. When given, the change is made only if nobody changed the dossier version since\n(otherwise `precondition_failed`). Omit to make it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -53296,6 +54360,11 @@
                   "string",
                   "null"
                 ]
+              },
+              "etag": {
+                "description": "Changes with every edit of this record (not `version`, the number of the dossier version): the `ETag` of the REST\nresponses. Send it back as `version` of the MCP tools that change, complete or delete it.",
+                "example": "1796112000000000",
+                "type": "string"
               },
               "finalized_at": {
                 "format": "date-time",
@@ -53383,7 +54452,8 @@
               "content",
               "rule_version",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "etag"
             ],
             "type": "object"
           }
@@ -53442,6 +54512,13 @@
               "boolean",
               "null"
             ]
+          },
+          "version": {
+            "description": "The `version` of the request you read. When given, the change is made only if nobody changed the request since\n(otherwise `precondition_failed`). Omit to make it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -53456,6 +54533,7 @@
             "description": "A data subject request and its legal deadlines.",
             "properties": {
               "assignee_id": {
+                "description": "The staff member handling it. Like every other staff id here, always `null` on your own requests\n(`/api/v1/privacy/me/requests`).",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -53648,6 +54726,11 @@
                 "description": "The data subject.",
                 "format": "uuid",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the request (it changes with every edit): the `ETag` of the REST responses for staff. Send it back as\n`version` of the MCP tools that change the request.",
+                "example": "1796112000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -53663,7 +54746,8 @@
               "third_parties",
               "extension_days",
               "rule_version",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -53724,6 +54808,13 @@
           },
           "name": {
             "description": "A label.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "description": "The `etag` of the purpose you read. When given, the change is made only if nobody changed the purpose since\n(otherwise `precondition_failed`). Omit to make it without checking.",
             "type": [
               "string",
               "null"
@@ -53824,6 +54915,11 @@
               "description": {
                 "type": "string"
               },
+              "etag": {
+                "description": "Changes with every edit of the purpose or its notice (not the notice version): the `ETag` of the REST responses.\nSend it back as `version` of the MCP tools `update_purpose` and `publish_purpose_notice`.",
+                "example": "1796112000000000",
+                "type": "string"
+              },
               "id": {
                 "format": "uuid",
                 "type": "string"
@@ -53860,7 +54956,8 @@
               "notice",
               "consent_from_version",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "etag"
             ],
             "type": "object"
           }
@@ -54024,6 +55121,11 @@
               "url": {
                 "example": "https://example.com/hooks/autoxide",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the endpoint (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`\n(MCP tools) or `If-Match` (REST) when changing or deleting the endpoint.",
+                "example": "1795000000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -54033,7 +55135,8 @@
               "events",
               "header_names",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           },
@@ -54131,13 +55234,20 @@
       "description": "Delete a webhook endpoint and its delivery history; pending retries are dropped. Cannot be undone. An AI agent needs a person's approval first (error `approval_required`: ask for it with `DELETE /api/v1/webhooks/{id}`).",
       "input_schema": {
         "additionalProperties": false,
-        "description": "One endpoint.",
+        "description": "An endpoint to delete.",
         "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the endpoint.",
             "format": "uuid",
             "type": "string"
+          },
+          "version": {
+            "description": "The `version` of the endpoint you read. When given, the endpoint is deleted only if nobody changed it since\n(error `precondition_failed`).",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -54473,6 +55583,11 @@
               "url": {
                 "example": "https://example.com/hooks/autoxide",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the endpoint (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`\n(MCP tools) or `If-Match` (REST) when changing or deleting the endpoint.",
+                "example": "1795000000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -54482,7 +55597,8 @@
               "events",
               "header_names",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }
@@ -55112,6 +56228,11 @@
               "url": {
                 "example": "https://example.com/hooks/autoxide",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the endpoint (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`\n(MCP tools) or `If-Match` (REST) when changing or deleting the endpoint.",
+                "example": "1795000000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -55121,7 +56242,8 @@
               "events",
               "header_names",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           },
@@ -55840,7 +56962,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Change a webhook endpoint (`url`, `description`, `events`, `headers`), or turn it off (`disabled: true`, pending retries are dropped) and on (`disabled: false`). Omitted fields stay as they are. Changing `url` or `events`, or turning it on, needs a recent sign-in (error `step_up_required`) and the `stream_permission` of every event it receives. Never shows the secret.",
+      "description": "Change a webhook endpoint (`url`, `description`, `events`, `headers`), or turn it off (`disabled: true`, pending retries are dropped) and on (`disabled: false`). Omitted fields stay as they are. Send the `version` you read so that you do not overwrite a change someone else made since (`precondition_failed`). Changing `url` or `events`, or turning it on, needs a recent sign-in (error `step_up_required`) and the `stream_permission` of every event it receives. Never shows the secret.",
       "input_schema": {
         "additionalProperties": false,
         "description": "An endpoint to change: omitted fields stay as they are.",
@@ -55894,6 +57016,13 @@
           },
           "url": {
             "description": "New address: an `https://` address, up to 2048 characters.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "description": "The `version` of the endpoint you read. When given, the change is made only if nobody changed the endpoint\nsince (error `precondition_failed`: get it again and retry). `*` changes it whatever its version. Omit to\noverwrite without checking.",
             "type": [
               "string",
               "null"
@@ -56032,6 +57161,11 @@
               "url": {
                 "example": "https://example.com/hooks/autoxide",
                 "type": "string"
+              },
+              "version": {
+                "description": "Version of the endpoint (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`\n(MCP tools) or `If-Match` (REST) when changing or deleting the endpoint.",
+                "example": "1795000000000000",
+                "type": "string"
               }
             },
             "required": [
@@ -56041,7 +57175,8 @@
               "events",
               "header_names",
               "created_at",
-              "updated_at"
+              "updated_at",
+              "version"
             ],
             "type": "object"
           }

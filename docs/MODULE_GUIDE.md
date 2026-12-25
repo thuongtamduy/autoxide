@@ -489,7 +489,8 @@ and registered with `context.routes(…)`. A module declares only the tail; it i
   mark a secret request field `#[schema(write_only)]` (or `format = Password`) so it is masked. For a command on a
   record people edit, take `if_match: IfMatch` and document the `If-Match` header: the kernel then makes the agent name
   the version it read (428), shows it to the person and, when the record changed before the approved command ran, turns
-  your 412 into `kernel.approval_outdated` (nothing done, ask again).
+  your 412 into `kernel.approval_outdated` (nothing done, ask again). A command that creates the record the first time
+  and replaces it afterwards takes [`Precondition`](#create-or-replace) instead.
 - **Docs**: a `///` summary, the permission, and a `description` for every response naming its error `code`s —
   English, for callers.
 - **Input**: JSON bodies with `ValidJson<T>`. A field the service checks is checked only there; the service collects
@@ -511,8 +512,28 @@ and registered with `context.routes(…)`. A module declares only the tail; it i
 - **Versions**: a changeable record has `updated_at`; return `Tagged { version: row.updated_at, data }` (adds
   `ETag`); the update takes `if_match: IfMatch`, passes `if_match.expected()?` (or `.required()?`: 428 when missing)
   to the service, which answers `version::changed()` (412) when no row matched. `If-None-Match` → 304 needs no code.
-  The tool of the same update takes `version` (`IfMatch::from_value`), and the response carries it
-  (`modules/notes`: `NoteResponse::version`, `update_note`).
+  The tool of the same update takes `version` (`unstable::version::expected`), and the response carries it (`version::text`)
+  (`modules/notes`: `NoteResponse::version`, `update_note`). `cargo xtask check` (`mcp-parity`) requires it wherever the
+  REST operation documents `If-Match`. An answer that is not exactly the record (a list, a status with live counters)
+  carries `version` in its body instead of an `ETag`.
+- <a id="create-or-replace"></a>**Create or replace** (`PUT` on a fixed address): a caller who saw no record has no `ETag`,
+  and says so with `If-None-Match: *`. Take `seen: Precondition` (`autoxide_kernel::unstable::version`), not `IfMatch`,
+  and document both headers:
+
+  ```rust
+  params(
+      ("If-Match" = Option<String>, Header, description = "The `ETag` you read. …otherwise `412`."),
+      ("If-None-Match" = Option<String>, Header, description = "`*`: there was no record when you looked. …otherwise `412`."),
+  )
+  // Service, in the write transaction, after a lock that two first writes both take:
+  transaction.lock_key("crm.profile").await?;
+  let current = transaction.find::<Profile>().filter(…).one().await?;
+  seen.check(current.as_ref().map(|row| row.updated_at))?; // 412 `precondition_failed`
+  ```
+
+  With `approval = "agent"` the agent must send one of the two (428); the person sees `@if_match` or `@if_none_match`, and
+  a record created meanwhile answers `kernel.approval_outdated`. A handler that takes `IfMatch` answers `If-None-Match: *` with
+  412: it only changes a record that exists. A tool passes `IfMatch::from_value(version).into()`.
 - **Sending a file**: `Download` for content already in memory (an export of a few rows). A larger file, or one whose
   size a user decides, is a `StreamedDownload`, never held in memory: take `range: RangeRequest` as an input of the
   handler and answer the `Range` of a client that resumes an interrupted download:
@@ -614,7 +635,8 @@ match checked.claim(&transaction, Some(&id.to_string())).await? { // INSIDE it: 
 - A person or an agent? `principal.via_mcp()` is true for every call through `/mcp`, the kernel's tools included, and
   in work that runs later from its snapshot (the rows of a bulk import started with `kernel.create_import`); a client
   cannot set or drop it. `principal.actor_kind()` tells the credential (`Agent`: an agent's API key or OAuth client),
-  over REST and GraphQL too. "A person did this directly" = `actor_kind() == ActorKind::Human && !via_mcp()`.
+  over REST and GraphQL too. "A person did this directly" = `actor_kind() == ActorKind::Human && !via_mcp()`. Events
+  recorded with `Actor::from(&principal)` carry both (`event.actor.kind()`, `event.actor.via_mcp`).
 - **Resources** (`context.mcp_resource`): `McpResource::text(…, include_str!("guide.md"))` or
   `McpResource::schema::<T>`, named `autoxide://<module>/<path>`. **Prompts** (`context.prompt`): `Prompt::new(…)`
   with `.uses("tool")` for each tool it leads to, user input inside `arguments.fenced(…)`. A wrong declaration stops
@@ -1043,7 +1065,8 @@ sentence, shown in `/llms.txt` and the catalog).
 ### Global search
 
 A `FinderSource` per record kind people look for, contributed in `start`; `GET /api/v1/kernel/find` and the MCP tool
-`kernel.find_records` ask it. Example: `modules/auth/src/find.rs`.
+`kernel.find_records` ask it. Examples: `modules/notes/src/find.rs` (units and shares, titles that are personal data),
+`modules/files/src/find.rs` (own records, or everyone's with a second permission), `modules/auth/src/find.rs` (masking).
 
 ```rust
 #[autoxide_kernel::async_trait]
@@ -1063,9 +1086,10 @@ impl FinderSource for Orders {
 - `scope.filter(org, owner)` is the caller's permission **and** the units the request names. The kernel checked only that
   the caller holds the permission somewhere: a query without it shows one branch the records of the others. No owner
   column: `None::<Col<Order, Uuid>>`. Records that can be shared: `principal.scope_on(…)` and
-  `scope.within(org)` (`modules/notes/src/figures.rs`).
+  `scope.within(org)` (`modules/notes/src/find.rs`).
 - A permission that is not a `ScopedPermission` belongs to records of the whole tenant: check in the source what the
   module's own list checks (`require_at_root`, masking).
+- A match reveals the field searched: whoever sees it masked in the list must not find other people's records by it.
 - `fields()` names the filters the source reads from `query.filters` (`status:open`). While the box filters by a field
   some kind has, a source without it is not asked. A value the source cannot read matches nothing.
 - `SearchQuery::parse` and `CallerScope::new` build the arguments in a test.

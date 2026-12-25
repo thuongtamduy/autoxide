@@ -23,12 +23,14 @@ mod breaches;
 mod children;
 mod consent;
 mod consent_batch;
+mod consent_proof;
 mod controller;
 mod dossier_prefill;
 mod dossier_updates;
 mod dossiers;
 mod entity;
 mod events;
+mod export;
 mod figures;
 mod forget;
 mod http;
@@ -106,6 +108,7 @@ impl Module for PrivacyModule {
         ])
         .permissions(permissions::all())
         .events(events::all())
+        .exporters([export::REQUESTS_EXPORT, export::BREACHES_EXPORT])
         .translation("vi", include_str!("../locales/vi.json"))
         .schedules([reminders::schedule()])
         .tenant_settings([request_links::REQUEST_LINK_PAGE, request_contact::CONTACT_CONFIRM_PAGE])
@@ -166,10 +169,19 @@ impl Module for PrivacyModule {
             RetentionPolicy::new(
                 "privacy.consents",
                 "Every consent and withdrawal, with the notice version and channel: the proof the tenant must \
-                 keep (Decree 356/2025/ND-CP, Article 6). Kept until the tenant is deleted; holds only the \
-                 person's id.",
+                 keep (Decree 356/2025/ND-CP, Article 6). Kept until the tenant is deleted, under the \
+                 person's id; what names a parent or guardian or was written by staff goes earlier \
+                 (`privacy.consent_proof`).",
                 DataCategory::Accounting,
                 Keep::UntilDeleted,
+            ),
+            RetentionPolicy::new(
+                "privacy.consent_proof",
+                "The name of the parent or guardian who consented and the evidence staff recorded, once the person's \
+                 account or subject record is erased: kept this many days to prove the consent in a dispute (Decree \
+                 356/2025/ND-CP, Article 6, clause 2), then removed. For a withdrawal they go at the erasure.",
+                DataCategory::Basic,
+                Keep::Days(rules::consent_proof_days()),
             ),
             RetentionPolicy::new(
                 "privacy.breaches",
@@ -203,6 +215,8 @@ impl Module for PrivacyModule {
                 .require::<autoxide_kernel::tenancy::SiteLinks>()
                 .map(|links| (*links).clone())
                 .unwrap_or_default(),
+            // Hỏi một ID còn là tài khoản không, không phụ thuộc module tài khoản.
+            resources: context.kernel()?,
         };
         let service = Arc::new(PrivacyService::new(context.kernel()?, rules, parts));
         context.job(autoxide_kernel::job::JobRegistration::new(
@@ -223,6 +237,14 @@ impl Module for PrivacyModule {
         context.contribute::<dyn autoxide_kernel::figures::FigureSource>(Arc::new(
             figures::OpenBreaches,
         ))?;
+        context.export_handler(
+            &export::REQUESTS_EXPORT,
+            Arc::new(export::RequestsExport(service.clone())),
+        )?;
+        context.export_handler(
+            &export::BREACHES_EXPORT,
+            Arc::new(export::BreachesExport(service.clone())),
+        )?;
         context.subscribe(Subscription::new(
             autoxide_kernel::privacy::USER_DELETED,
             service.clone(),

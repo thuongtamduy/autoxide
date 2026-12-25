@@ -2,6 +2,7 @@
 //! Moved out of `settings.rs` unchanged.
 
 use super::*;
+use crate::version::IfMatch;
 
 // --- REST -----------------------------------------------------------------------------------
 
@@ -106,11 +107,12 @@ async fn set_setting(
     extensions(("x-approval" = json!("agent")), ("x-permissions" = json!(["kernel.settings.manage"]))),
     operation_id = "delete_tenant_setting",
     security(("bearer" = [])),
-    params(("name" = String, Path, description = "Name of the setting.")),
+    params(("name" = String, Path, description = "Name of the setting."), ("If-Match" = Option<String>, Header, description = "The `version` of the setting in `GET /api/v1/kernel/settings`. When given, the setting is removed only if nobody set or removed it since; otherwise `412`.")),
     responses(
         (status = 204, description = "The setting is unset (or never was)."),
         (status = 401, description = "Not signed in (code `unauthorized` or the code of the authentication module), or a setting of the `connection` group (or another security setting such as `auth.step_up`) needs a recent sign-in: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
         (status = 403, description = "Missing permission `kernel.settings.manage` (code `permission_denied`), or it is held only below the tenant's root unit (code `org_out_of_scope`). A setting that needs a recent sign-in cannot be changed with an API key or OAuth client (`step_up_not_delegable`). A module's check of the tenant's data may also refuse the value with its own code (`<module>.…`, 409 or 422).", body = Problem),
+        (status = 412, description = "`If-Match` does not match: the setting was set or removed since you read it; code `precondition_failed`.", body = Problem),
         (status = 422, description = "No module takes this setting; code `tenant_setting_unknown`.", body = Problem),
     )
 )]
@@ -119,9 +121,10 @@ async fn delete_setting(
     tenant: TenantContext,
     principal: Principal,
     Path(name): Path<String>,
+    if_match: IfMatch,
 ) -> Result<StatusCode, Error> {
     principal.require_at_root(&SETTINGS_MANAGE)?;
-    service.delete(&tenant, &principal, &name).await?;
+    service.delete(&tenant, &principal, &name, if_match.expected()?).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -246,6 +249,7 @@ async fn set_tenant_setting(
     params(
         ("id" = String, Path, description = "Id or slug of the tenant."),
         ("name" = String, Path, description = "Name of the setting."),
+        ("If-Match" = Option<String>, Header, description = "The `version` of the setting in `GET /api/v1/kernel/tenants/{id}/settings`. When given, the setting is removed only if nobody set or removed it since; otherwise `412`."),
     ),
     responses(
         (status = 204, description = "The setting is unset (or never was)."),
@@ -253,6 +257,7 @@ async fn set_tenant_setting(
         (status = 403, description = "Missing permission `kernel.tenants.manage` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`). A setting that needs a recent sign-in cannot be changed with an API key or OAuth client (`step_up_not_delegable`). A module's check of the tenant's data may also refuse the value with its own code (`<module>.…`, 409 or 422).", body = Problem),
         (status = 404, description = "No such tenant; code `tenant_not_found`.", body = Problem),
         (status = 409, description = "The tenant is being moved to another placement; code `tenant_moving`.", body = Problem),
+        (status = 412, description = "`If-Match` does not match: the setting was set or removed since you read it; code `precondition_failed`.", body = Problem),
         (status = 422, description = "No module takes this setting; code `tenant_setting_unknown`.", body = Problem),
     )
 )]
@@ -260,11 +265,13 @@ async fn delete_tenant_setting(
     State(platform): State<PlatformSettings>,
     principal: Principal,
     Path((id, name)): Path<(String, String)>,
+    if_match: IfMatch,
 ) -> Result<StatusCode, Error> {
     principal.require(&super::super::TENANTS_MANAGE)?;
     super::super::require_platform(&principal)?;
+    let expected = if_match.expected()?;
     let tenant = platform.tenant(&id, true).await?;
-    platform.service.delete(&tenant, &principal, &name).await?;
+    platform.service.delete(&tenant, &principal, &name, expected).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

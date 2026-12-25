@@ -21,7 +21,10 @@ complaints back.
 - **A tenant's own SMTP server:** settings `mail.connection.smtp.url` and `mail.connection.smtp.from`, set together.
   With the URL and no sender, the tenant's mail fails at once (`failure` `mail.sender_missing` in the mail log; the
   connection test says so): the server's own sender is never used through a tenant's server (it would fail SPF / DMARC
-  and impersonate the operator's domain). The tenant's sender is also its envelope sender.
+  and impersonate the operator's domain). The tenant's sender is also its envelope sender. When that server keeps
+  failing (a mail on its 10th attempt or later with no mail of the tenant sent in the last 15 minutes, or no sender set),
+  the event `mail.smtp_failing` (`reason`, `error`) is recorded, at most once a day per reason; `notifications` tells the
+  people who hold `kernel.settings.manage`, never by email.
 - **Test mail** (`POST /api/v1/mail/test`, `mail.test`): checks queue + SMTP + mailbox (`POST
   /api/v1/kernel/settings/{name}/test` only opens the connection). Fixed subject and text, so it cannot send your own
   content. 10 per hour per tenant (`429 mail.test_throttled`). Not arriving? See the setting's last SMTP error, the
@@ -35,7 +38,8 @@ complaints back.
   newsletter to someone who unsubscribed while it waited. Not wanted: never sent, status `withdrawn`, no event. While that
   module is not running, the mail is held without using up attempts, for up to 30 days (then `failed`, `failure`
   `mail.sender_module_absent`);
-  a module that fails to answer uses up an attempt, like any temporary error. Metric: `mail_withdrawn_total`.
+  a module that fails to answer uses up an attempt, like any temporary error. Metric: `mail_withdrawn_total`. Mail sent to
+  an account (`Mail::to_user`) that was deleted while it waited is not sent either.
 - **Account mail has its own budget:** mail a module marks `MailPriority::Account` (email verification, password reset,
   sign-in link) counts against `AUTOXIDE_MAIL_ACCOUNT_PER_MINUTE` / `_PER_HOUR` instead, so a big batch of other mail
   does not hold it back past the expiry of its link. Within each budget the queue is FIFO.
@@ -54,6 +58,8 @@ complaints back.
     5.1.1, 5.1.2, 5.1.3, 5.1.6, 5.1.10 only; full mailbox or sender errors never count) → `"bounces"`;
   - a provider reported a spam complaint → `"complaint"`, at once;
   - an administrator suppressed it → `"manual"`.
+  A complaint or a manual suppression of an address suppressed for `"bounces"` replaces the reason (and records the event
+  again): it is a refusal to receive mail, kept until released or deleted, also when the account is deleted.
 - Sending to a suppressed address answers as usual (no leak of which addresses are suppressed); the mail is dropped
   and counted (`skipped`, `last_skipped_source`). Event `mail.address_suppressed` with `reason`.
 - **Event `mail.delivery_failed`** (a recipient refused for good) carries `message_id` (the mail log row), `user_id`

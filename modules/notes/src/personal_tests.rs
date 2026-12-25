@@ -211,8 +211,12 @@ async fn trang_tron_chu_pham_vi_va_chia_se() {
         assert_eq!(status, StatusCode::OK, "{trash}");
         let notes: Vec<Value> =
             trash["data"].as_array().unwrap().iter().map(|row| row["note"].clone()).collect();
-        // `dan` xoá ghi chú đã chia sẻ cho `cara`: thùng rác vẫn thuộc phạm vi đọc của chia sẻ.
-        check(&json!({ "data": notes }), "trash");
+        // `dan` xoá ghi chú đã chia sẻ cho `cara`: chia sẻ không mở thùng rác, chỉ còn ghi chú trong phạm vi.
+        assert_eq!(notes.len(), 2, "{trash}");
+        for (id, want) in &expect[..2] {
+            let row = notes.iter().find(|row| row["id"] == *id).unwrap();
+            assert_eq!(texts(row), *want, "trash");
+        }
     })
     .await
     .unwrap();
@@ -291,9 +295,13 @@ async fn sua_qua_pham_vi_tra_ban_che_ca_o_loi_412() {
         let ada = stale("ada").await;
         assert_eq!(texts(&ada["current"]), ("của ada", "sếp sửa"), "{ada}");
 
-        // Khôi phục từ thùng rác cũng che cho người chỉ có phạm vi.
+        // Khôi phục từ thùng rác cũng che cho người chỉ có phạm vi; trong thùng rác thì chia sẻ cũng không bỏ che.
+        share_with(&app, &id, CARA).await;
+        assert_eq!(texts(&get(&app, "cara", &id).await.0), ("của ada", "sếp sửa"));
         let (status, _, _) = call(&app, "DELETE", &format!("/notes/{id}"), "ada", None).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
+        let (_, trash, _) = call(&app, "GET", "/notes/trash", "cara", None).await;
+        assert_eq!(texts(&trash["data"][0]["note"]), (MASK, MASK), "{trash}");
         let (status, restored, _) =
             call(&app, "POST", &format!("/notes/{id}/restore"), "boss", None).await;
         assert_eq!(status, StatusCode::OK, "{restored}");

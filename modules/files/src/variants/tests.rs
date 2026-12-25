@@ -129,6 +129,25 @@ async fn dung_tai_va_xoa_anh_thu_nho() {
             .unwrap();
         assert_ne!(listed.is_error, Some(true));
         assert_eq!(listed.structured_content.unwrap()["data"][1]["size"], 256);
+        // `read_file` trả nội dung ảnh thu nhỏ đúng như REST, cùng lỗi khi không có cỡ đó.
+        let read = async |input| {
+            let answer = mcp.call_tool(autoxide_testkit::tool("files.read_file", input)).await;
+            answer.unwrap().structured_content.unwrap()
+        };
+        let small = read(serde_json::json!({"id": id, "variant": 256})).await;
+        use base64::Engine as _;
+        let content = small["data"]["content_base64"].as_str().unwrap();
+        let content = base64::engine::general_purpose::STANDARD.decode(content).unwrap();
+        assert_eq!(content, thumbnail.body());
+        assert_eq!(
+            small["data"]["variant"],
+            serde_json::json!({"size": 256, "content_type": "image/jpeg", "bytes": content.len()})
+        );
+        assert_eq!(small["data"]["content_type"], "image/png");
+        let whole = read(serde_json::json!({"id": id})).await;
+        assert!(whole["data"]["variant"].is_null(), "{whole}");
+        let missing = read(serde_json::json!({"id": id, "variant": 100})).await;
+        assert_eq!(missing["code"], "files.variant_not_found");
 
         // Tính vào hạn mức: bộ đếm đối soát cộng ảnh thu nhỏ.
         let tenant = app.default_tenant();

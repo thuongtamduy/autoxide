@@ -550,8 +550,8 @@ What the command would do, for the person who decides.
 type ApprovalDetails {
 	"""
 	`@path` when the summary had to cut or mask the path, `@if_match` (the `ETag` of the version of the record the
-	approval is for) when the endpoint takes `If-Match`, every query parameter, then every body field, complete
-	(never cut).
+	approval is for) when the endpoint takes `If-Match`, or `@if_none_match` (`*`: the agent saw no record yet, the
+	command runs only if there is still none), every query parameter, then every body field, complete (never cut).
 	"""
 	fields: [ApprovalField]
 }
@@ -566,7 +566,7 @@ type ApprovalField {
 	"""
 	labels: JSON
 	"""
-	`@path`, `@if_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that
+	`@path`, `@if_match`, `@if_none_match`, a query parameter (`?force`), or a body field (`cc`; `body.` goes before a name that
 	starts with `@`, `?` or `body.`, so it never passes for one of the others).
 	"""
 	name: String
@@ -766,7 +766,8 @@ type AuditEntryResponse {
 	before: JSON
 	"""
 	Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how
-	the actor reached the tenant: delegation or support) when you lack its `personal_permission`.
+	the actor reached the tenant: delegation or support; `via: "mcp"` when an agent or client called through MCP) when
+	you lack its `personal_permission`.
 	"""
 	details: JSON
 	"""
@@ -1595,7 +1596,9 @@ type ConnectionWebhookEdge {
 }
 
 """
-One entry of the consent history. Entries are never changed or removed.
+One entry of the consent history. Entries are never removed, nor changed while the person's data is kept: once it is
+erased, `guardian_name` and `evidence` are cleared after the period of `consents` in `GET /api/v1/privacy/rules` (for a
+withdrawal, at once).
 """
 type ConsentRecordResponse {
 	"""
@@ -1603,7 +1606,8 @@ type ConsentRecordResponse {
 	"""
 	channel: String
 	"""
-	Proof attached by staff (a document number, a call recording id).
+	Proof attached by staff (a document number, a call recording id). `null` for `party: guardian` in what the
+	person themselves reads (their own history, their data export): it is about how someone else was identified.
 	"""
 	evidence: String
 	"""
@@ -1628,7 +1632,7 @@ type ConsentRecordResponse {
 	purpose_id: ID
 	recorded_at: String
 	"""
-	Who recorded it: the person, or a staff member on their behalf.
+	Who recorded it: the person, or a staff member on their behalf (`null` in what the person themselves reads).
 	"""
 	recorded_by: ID
 	user_id: ID
@@ -1680,6 +1684,21 @@ input ConsentRequestInput {
 	(`notice.version` of the purpose), otherwise `privacy.notice_outdated`.
 	"""
 	notice_version: Int!
+}
+
+"""
+How long the proof kept with a person's consents stays once their data is erased.
+"""
+type ConsentRule {
+	"""
+	The legal basis (Vietnamese citation).
+	"""
+	basis: String
+	"""
+	Years, from the erasure, the name of the parent or guardian who consented and the evidence recorded by staff are
+	kept to prove the consent; then only the bare entry of the history stays.
+	"""
+	proof_years_after_erasure: Int64
 }
 
 """
@@ -1838,6 +1857,11 @@ type ControllerResponse {
 	Who made the last change.
 	"""
 	updated_by: ID
+	"""
+	Version of the profile (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`
+	of the MCP tool `set_controller_profile`.
+	"""
+	version: String
 }
 
 """
@@ -2593,6 +2617,11 @@ type DossierResponse {
 	content: JSON
 	created_at: String
 	created_by: ID
+	"""
+	Changes with every edit of this record (not `version`, the number of the dossier version): the `ETag` of the REST
+	responses. Send it back as `version` of the MCP tools that change, complete or delete it.
+	"""
+	etag: String
 	finalized_at: String
 	id: ID
 	kind: String
@@ -2822,6 +2851,11 @@ type EndpointResponse {
 	paused_reason: String
 	updated_at: String
 	url: String
+	"""
+	Version of the endpoint (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`
+	(MCP tools) or `If-Match` (REST) when changing or deleting the endpoint.
+	"""
+	version: String
 }
 
 """
@@ -3262,6 +3296,11 @@ type FileResponse {
 	"""
 	updated_at: String
 	"""
+	Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`
+	to the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.
+	"""
+	version: String
+	"""
 	Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden
 	(for example after a complaint): its public address and share links answer `404` and no new ones can be made,
 	until that record is shown again. `null`: not withheld.
@@ -3407,6 +3446,11 @@ type GroupResponse {
 	member_count: Int64
 	name: String
 	updated_at: String
+	"""
+	Version of the group (it changes with every edit, its units included): the `ETag` of the REST responses. Send it
+	back as `version` of the MCP tools that change or delete the group.
+	"""
+	version: String
 }
 
 """
@@ -3480,6 +3524,11 @@ type GuardrailResponse {
 	Who set it last, and when.
 	"""
 	updated_by: ID
+	"""
+	Version of the guardrail: the tenant that set it sends it as it is in `If-Match` (MCP: `version`) when changing or
+	removing it.
+	"""
+	version: String
 }
 
 """
@@ -3510,6 +3559,12 @@ type GuardrailResponseEdge {
 A sign-in with an outside provider linked to your account.
 """
 type IdentityResponse {
+	"""
+	`true`: you linked it yourself, and it always signs you in. `false`: it was linked by email or came with the
+	account, and stops signing you in when your permissions grow beyond those of the person who answers for the
+	provider; link it again from your account to make it yours.
+	"""
+	by_owner: Boolean
 	created_at: String
 	"""
 	The email the provider gave at the last sign-in.
@@ -5557,6 +5612,10 @@ type Mutation {
 		"""
 		id: ID!,
 		"""
+		The `ETag` you read. When given, the record is deleted only if nobody changed it since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
 		idempotency_key: String,
@@ -5598,6 +5657,10 @@ type Mutation {
 		Id of the provider.
 		"""
 		id: ID!,
+		"""
+		The `ETag` you read. The provider changed since then: 412, nothing is removed.
+		"""
+		if_match: String,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -5658,6 +5721,10 @@ type Mutation {
 		"""
 		id: ID!,
 		"""
+		The `ETag` you read. When given, the record is deleted only if nobody changed it since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
 		idempotency_key: String,
@@ -5708,6 +5775,10 @@ type Mutation {
 		"""
 		id: ID!,
 		"""
+		The `ETag` you read. When given, the record is deleted only if nobody changed it since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
 		idempotency_key: String,
@@ -5732,6 +5803,10 @@ type Mutation {
 		Id of the user.
 		"""
 		id: ID!,
+		"""
+		The `ETag` you read. When given, the record is deleted only if nobody changed it since; otherwise `412`.
+		"""
+		if_match: String,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -6166,6 +6241,10 @@ type Mutation {
 		"""
 		tenant_id: ID!,
 		"""
+		The `version` you read. When given, it is removed only if nobody changed the guardrail since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
 		idempotency_key: String,
@@ -6202,6 +6281,10 @@ type Mutation {
 		Id of the role.
 		"""
 		id: ID!,
+		"""
+		The `ETag` you read. When given, the rule is removed only if nobody changed it since; otherwise `412`.
+		"""
+		if_match: String,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -6311,6 +6394,10 @@ type Mutation {
 		"""
 		id: ID!,
 		"""
+		The `version` you read. When given, the number is removed only if nobody changed the record since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
 		idempotency_key: String,
@@ -6367,6 +6454,10 @@ type Mutation {
 		"""
 		id: ID!,
 		"""
+		The `ETag` of `GET /api/v1/auth/users/{id}` (a service account: `GET /api/v1/auth/service-accounts/{id}`), read before the list you are editing: it changes when somebody replaces the user's memberships, or an invitation or SCIM changes them (not when a role itself is edited or deleted). When given, the change is made only if nothing changed since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
 		idempotency_key: String,
@@ -6391,6 +6482,10 @@ type Mutation {
 		Id of the user.
 		"""
 		id: ID!,
+		"""
+		The `ETag` of `GET /api/v1/auth/users/{id}` (a service account: `GET /api/v1/auth/service-accounts/{id}`), read before the list you are editing: it changes when somebody replaces the user's roles, or an invitation or SCIM changes them (not when a role itself is edited or deleted). When given, the change is made only if nothing changed since; otherwise `412`.
+		"""
+		if_match: String,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -6824,6 +6919,14 @@ type Mutation {
 		"""
 		tenant_id: ID!,
 		"""
+		The `version` you read. When given, the change is made only if nobody changed the guardrail since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
+		`*`: there was no guardrail when you looked. When given, the guardrail is created only if there is still none; otherwise `412`.
+		"""
+		if_none_match: String,
+		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
 		idempotency_key: String,
@@ -6846,6 +6949,14 @@ type Mutation {
 		Id of the role.
 		"""
 		id: ID!,
+		"""
+		The `ETag` you read. When given, the change is made only if nobody changed the rule since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
+		`*`: there was no rule when you looked. When given, the rule is created only if there is still none; otherwise `412`.
+		"""
+		if_none_match: String,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -6911,6 +7022,14 @@ type Mutation {
 		Id of the user.
 		"""
 		id: ID!,
+		"""
+		The `version` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
+		`*`: there was no record when you looked. When given, the record is created only if there is still none; otherwise `412`.
+		"""
+		if_none_match: String,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -7057,6 +7176,10 @@ type Mutation {
 		"""
 		id: ID!,
 		"""
+		The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
 		idempotency_key: String,		input: UpdateEndUserRequestInput!
@@ -7089,6 +7212,10 @@ type Mutation {
 	again as at a first sign-in, and those who signed in only with it may have to reset their password by email (not
 	possible for staff while `auth.sso_only` is on). To move without a gap, add a second provider first.
 	
+	`configured_by` is the person who answers for `issuer` and `client_id`. When that is not you, renaming the provider,
+	replacing its secret, turning `allow_signup` off or turning the provider off keeps them; any other change needs
+	`confirm_source: true`, which makes it you; so does changing `issuer` or `client_id` while sending both.
+	
 	REST: `PATCH /api/v1/auth/oidc-providers/{id}`. Permission: `auth.oidc.manage`.
 	"""
 	auth_update_oidc_provider(
@@ -7096,6 +7223,10 @@ type Mutation {
 		Id of the provider.
 		"""
 		id: ID!,
+		"""
+		The `ETag` you read. The provider changed since then: 412, nothing is changed. Required with `confirm_source`, where `*` is not enough: 428.
+		"""
+		if_match: String,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -7693,6 +7824,10 @@ type Mutation {
 		"""
 		plan: String!,
 		"""
+		The `ETag` you read. When given, the plan is deleted only if nobody changed it since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
 		idempotency_key: String,
@@ -7746,6 +7881,10 @@ type Mutation {
 		"""
 		name: String!,
 		"""
+		The `version` of the setting in `GET /api/v1/kernel/tenants/{id}/settings`. When given, the setting is removed only if nobody set or removed it since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
 		idempotency_key: String,
@@ -7787,6 +7926,10 @@ type Mutation {
 		Name of the setting.
 		"""
 		name: String!,
+		"""
+		The `version` of the setting in `GET /api/v1/kernel/settings`. When given, the setting is removed only if nobody set or removed it since; otherwise `412`.
+		"""
+		if_match: String,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -7972,6 +8115,10 @@ type Mutation {
 		Id or slug of the tenant.
 		"""
 		id: String!,
+		"""
+		The `version` of `GET /api/v1/kernel/tenants/{id}/plan`. When given, the tenant is taken off its plan only if its assignment is still the one you read; otherwise `412`.
+		"""
+		if_match: String,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -8418,8 +8565,8 @@ type Mutation {
 	
 	Requires `mail.bounces.manage`. New mail to the address is not sent (each skipped mail is
 	counted on the record), until the address is released (`POST /bounces/{id}/release`). Use it
-	when the owner of an address asks for no more mail from this tenant. Suppressing an address that
-	is already suppressed changes nothing and keeps its reason.
+	when the owner of an address asks for no more mail from this tenant. An address suppressed for bounces gets the reason
+	`manual` (it is then kept suppressed until released); one suppressed by hand or after a complaint does not change.
 	
 	REST: `POST /api/v1/mail/bounces/suppress`. Permission: `mail.bounces.manage`.
 	"""
@@ -8531,6 +8678,10 @@ type Mutation {
 		`en` or `vi`.
 		"""
 		locale: String!,
+		"""
+		The `ETag` of the draft you read. When given, the draft is thrown away only if nobody saved it since; otherwise `412`.
+		"""
+		if_match: String,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -8896,6 +9047,10 @@ type Mutation {
 		"""
 		locale: String!,
 		"""
+		The `live_etag` of the version in use (`GET …/versions`), or the `ETag` answered when it was published. When given, it stops being used only if it is still the one in use; otherwise `412`.
+		"""
+		if_match: String,
+		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
 		idempotency_key: String,
@@ -8964,10 +9119,10 @@ type Mutation {
 		idempotency_key: String!,		input: AddMembersRequestInput!
 	): AddedResponse
 	"""
-	Approve, suspend, archive or reactivate an organization unit.
+	Approve, reject, suspend, archive or reactivate an organization unit.
 	
-	Requires `organizations.units.manage` covering the unit. Allowed: `pending → active`,
-	`active ↔ suspended`, `active` or `suspended → archived`, `archived → active`. While a unit is
+	Requires `organizations.units.manage` covering the unit. Allowed: `pending → active` (approve),
+	`pending → archived` (reject; give the `reason`), `active ↔ suspended`, `active` or `suspended → archived`, `archived → active`. While a unit is
 	not active, nothing can be written to it or to any unit below it. A unit is archived only once
 	every child unit is archived (or moved away), and reactivated only under a parent that is not archived.
 	
@@ -9003,6 +9158,10 @@ type Mutation {
 		"""
 		key: String!,
 		"""
+		The `ETag` you read. When given, the change is made only if the unit still sets the value you read; otherwise `412`.
+		"""
+		if_match: String,
+		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
 		idempotency_key: String,
@@ -9010,7 +9169,7 @@ type Mutation {
 		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
 		"""
 		approval: ID
-	): UnitSettingResponse
+	): UnitSettingRecord
 	"""
 	Create an organization unit.
 	
@@ -9069,6 +9228,10 @@ type Mutation {
 		"""
 		id: ID!,
 		"""
+		The `ETag` you read. When given, the record is deleted only if nobody changed it since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
 		idempotency_key: String,
@@ -9091,6 +9254,10 @@ type Mutation {
 		Code of the unit type.
 		"""
 		code: String!,
+		"""
+		The `ETag` you read. When given, the record is deleted only if nobody changed it since; otherwise `412`.
+		"""
+		if_match: String,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -9165,10 +9332,14 @@ type Mutation {
 		"""
 		key: String!,
 		"""
+		The `ETag` you read. When given, the change is made only if the unit still sets the value you read; otherwise `412`.
+		"""
+		if_match: String,
+		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
 		idempotency_key: String,		input: SettingValueRequestInput!
-	): UnitSettingResponse
+	): UnitSettingRecord
 	"""
 	Rename an organization unit, change its code or its unit type.
 	
@@ -9226,6 +9397,10 @@ type Mutation {
 		"""
 		code: String!,
 		"""
+		The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
 		idempotency_key: String,		input: UpdateUnitTypeRequestInput!
@@ -9248,6 +9423,10 @@ type Mutation {
 		Id of the request.
 		"""
 		id: ID!,
+		"""
+		The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.
+		"""
+		if_match: String,
 		"""
 		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
 		"""
@@ -9273,6 +9452,10 @@ type Mutation {
 		Id of the request.
 		"""
 		id: ID!,
+		"""
+		The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.
+		"""
+		if_match: String,
 		"""
 		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
 		"""
@@ -9346,6 +9529,10 @@ type Mutation {
 		Id of the draft.
 		"""
 		id: ID!,
+		"""
+		The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.
+		"""
+		if_match: String,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -9441,6 +9628,10 @@ type Mutation {
 		"""
 		id: ID!,
 		"""
+		The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
 		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
 		"""
 		idempotency_key: String!,		input: ExtendRequestInput!
@@ -9459,6 +9650,10 @@ type Mutation {
 		Id of the draft.
 		"""
 		id: ID!,
+		"""
+		The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.
+		"""
+		if_match: String,
 		"""
 		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
 		"""
@@ -9517,6 +9712,10 @@ type Mutation {
 		"""
 		id: ID!,
 		"""
+		The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
 		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
 		"""
 		idempotency_key: String!,
@@ -9541,6 +9740,10 @@ type Mutation {
 		Id of the purpose.
 		"""
 		id: ID!,
+		"""
+		The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.
+		"""
+		if_match: String,
 		"""
 		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
 		"""
@@ -9597,6 +9800,10 @@ type Mutation {
 		Id of the completed version.
 		"""
 		id: ID!,
+		"""
+		The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.
+		"""
+		if_match: String,
 		"""
 		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
 		"""
@@ -9734,6 +9941,10 @@ type Mutation {
 		The `ETag` you read. When given, the change is made only if nobody changed the profile since; otherwise `412`.
 		"""
 		if_match: String,
+		"""
+		`*`: there was no profile when you looked. When given, the profile is set only if there is still none; otherwise `412`.
+		"""
+		if_none_match: String,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -9876,6 +10087,10 @@ type Mutation {
 		"""
 		id: ID!,
 		"""
+		The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
 		idempotency_key: String,		input: UpdateDossierBodyInput!
@@ -9892,6 +10107,10 @@ type Mutation {
 		Id of the request.
 		"""
 		id: ID!,
+		"""
+		The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.
+		"""
+		if_match: String,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -9910,6 +10129,10 @@ type Mutation {
 		Id of the purpose.
 		"""
 		id: ID!,
+		"""
+		The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.
+		"""
+		if_match: String,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -9970,6 +10193,10 @@ type Mutation {
 		Id of the endpoint.
 		"""
 		id: ID!,
+		"""
+		The `ETag` you read. When given, the endpoint is deleted only if nobody changed it since; otherwise `412`.
+		"""
+		if_match: String,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -11172,6 +11399,11 @@ type NotificationTemplateDraft {
 	short: String
 	subject: String
 	updated_at: String
+	"""
+	Version of the draft (it changes with every save): the `ETag` of the REST responses. Send it back as `version`
+	(MCP tool) or `If-Match` (REST) when throwing the draft away.
+	"""
+	version: String
 }
 
 """
@@ -11291,6 +11523,11 @@ type NotificationTemplateVersion {
 	This version is the one in use.
 	"""
 	live: Boolean
+	"""
+	With `live`: the `ETag` to send in `If-Match` when you stop using it (`DELETE …/published`); it changes each time
+	a version is published or used again. `null` on the other versions.
+	"""
+	live_etag: String
 	locale: String
 	published_at: String
 	short: String
@@ -11805,6 +12042,11 @@ type PhoneResponse {
 	administrator); `null` when there is none.
 	"""
 	verified_by: String
+	"""
+	Version of the record: an administrator sends it as it is in `If-Match` (MCP: `version`) when changing or removing
+	the number. `null`: there is no record yet (`If-None-Match: *`).
+	"""
+	version: String
 }
 
 """
@@ -12045,6 +12287,11 @@ input ProviderPatchInput {
 	removes it (`oidc` public clients).
 	"""
 	client_secret: String
+	"""
+	`true`: you checked the stored `issuer` and `client_id` and answer for them from now on (needs `If-Match`). Setting
+	a new `issuer` or `client_id` while sending both (Google: `client_id`) makes you answer for them without it.
+	"""
+	confirm_source: Boolean
 	default_org_id: ID
 	default_role_id: ID
 	enabled: Boolean
@@ -12135,6 +12382,12 @@ type ProviderResponse {
 	"""
 	allowed_email_domains: [String]
 	client_id: String
+	"""
+	Who answers for `issuer` and `client_id`: the person who set them, or confirmed them last (`confirm_source`).
+	`null`: nobody now. Accounts linked by email or created by the provider open only while this person has every
+	permission of the account.
+	"""
+	configured_by: ID
 	created_at: String
 	"""
 	Unit where new accounts get `default_role_id`; `null`: the root unit.
@@ -12350,6 +12603,11 @@ type PurposeResponse {
 	consent_from_version: Int
 	created_at: String
 	description: String
+	"""
+	Changes with every edit of the purpose or its notice (not the notice version): the `ETag` of the REST responses.
+	Send it back as `version` of the MCP tools `update_purpose` and `publish_purpose_notice`.
+	"""
+	etag: String
 	id: ID
 	"""
 	The notice in use was published by a tenant that was merged into this one: publish your own notice version
@@ -13035,7 +13293,7 @@ type Query {
 	"""
 	A user's phone number.
 	
-	Requires `auth.users.read` and `auth.read_personal` (a phone number is personal data).
+	Requires `auth.users.read`. Without `auth.read_personal` the numbers are masked (`+84•••567`).
 	
 	REST: `GET /api/v1/auth/users/{id}/phone`. Permission: `auth.users.read`.
 	"""
@@ -14183,7 +14441,8 @@ type Query {
 	List the files in the trash.
 	
 	Your deleted files (with `files.manage`: everyone's), most recently uploaded first unless
-	`order=asc`. Each item tells when the daily purge deletes it for good, content included
+	`order=asc`. Where your organization marks `files.manage` as sensitive, holding it asks you to confirm your sign-in
+	first (`step_up_required`). Each item tells when the daily purge deletes it for good, content included
 	(`trash.purge_after`). Trashed files still count against the storage quota until then.
 	Requires `files.upload` or `files.manage`.
 	
@@ -16054,6 +16313,24 @@ type Query {
 		id: ID!
 	): GroupResponse
 	"""
+	Get one setting in force at an organization unit.
+	
+	Requires `organizations.units.read` covering the unit. Unlike the list, it is read without a cache and carries the
+	version of the value the unit sets itself, for a conditional change.
+	
+	REST: `GET /api/v1/organizations/units/{id}/settings/{key}`. Permission: `organizations.units.read`.
+	"""
+	organizations_get_unit_setting(
+		"""
+		Id of the unit.
+		"""
+		id: ID!,
+		"""
+		Key of the setting, e.g. `organizations.timezone`.
+		"""
+		key: String!
+	): UnitSettingRecord
+	"""
 	Get the settings in force at an organization unit.
 	
 	Requires `organizations.units.read` covering the unit. Each value says where it comes from:
@@ -16084,6 +16361,19 @@ type Query {
 		"""
 		count: Boolean
 	): UnitSettingResponseConnection
+	"""
+	Get a unit type.
+	
+	Requires `organizations.units.read` (any scope).
+	
+	REST: `GET /api/v1/organizations/unit-types/{code}`. Permission: `organizations.units.read`.
+	"""
+	organizations_get_unit_type(
+		"""
+		Code of the unit type.
+		"""
+		code: String!
+	): UnitTypeResponse
 	"""
 	List the settings units can set.
 	
@@ -17581,6 +17871,10 @@ type RequestOriginResponse {
 A data subject request and its legal deadlines.
 """
 type RequestResponse {
+	"""
+	The staff member handling it. Like every other staff id here, always `null` on your own requests
+	(`/api/v1/privacy/me/requests`).
+	"""
 	assignee_id: ID
 	"""
 	`self` when the subject sent it signed in, `link` when sent through a request link without an account;
@@ -17692,6 +17986,11 @@ type RequestResponse {
 	The data subject.
 	"""
 	user_id: ID
+	"""
+	Version of the request (it changes with every edit): the `ETag` of the REST responses for staff. Send it back as
+	`version` of the MCP tools that change the request.
+	"""
+	version: String
 }
 
 """
@@ -18042,6 +18341,7 @@ type RuleVersion {
 	Who must consent for a child.
 	"""
 	children: ChildrenRule
+	consents: ConsentRule
 	"""
 	What each dossier kind (`processing_activities`, `processing_impact`, `transfer_impact`) must contain.
 	"""
@@ -18906,7 +19206,8 @@ type SubjectExport {
 	"""
 	modules: JSON
 	"""
-	The requests they made about their data, oldest first.
+	The requests they made about their data, oldest first. Each lists in `left_out` what it does not show because it is
+	about somebody else (an address another person left, how a guardian was identified).
 	"""
 	requests: [JSON]
 	"""
@@ -19937,6 +20238,11 @@ type TenantPlanStatus {
 	"""
 	source: String
 	tenant_id: ID
+	"""
+	Version of this tenant's assignment (it changes each time the tenant is put on a plan): send it as it is in
+	`If-Match` (MCP: `version`) when taking the tenant off its plan. `null`: no plan is assigned to the tenant itself.
+	"""
+	version: String
 }
 
 """
@@ -20013,6 +20319,11 @@ type TenantSettingState {
 	The value, for settings that are not secret and are set.
 	"""
 	value: String
+	"""
+	Version of the stored value (it changes each time the setting is set): send it as it is in `If-Match` (MCP:
+	`version`) when removing the setting. `null`: this tenant has not set it.
+	"""
+	version: String
 }
 
 """
@@ -20309,6 +20620,11 @@ type UnitResponse {
 	"""
 	unit_type: String
 	updated_at: String
+	"""
+	Version of the unit (it changes with every edit): the `ETag` of the REST responses. Send it back as `version` of
+	the MCP tool `update_unit`.
+	"""
+	version: String
 }
 
 """
@@ -20333,6 +20649,33 @@ type UnitResponseEdge {
 	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
 	"""
 	cursor: String
+}
+
+"""
+The value of one setting at a unit, with the version of the unit's own value.
+"""
+type UnitSettingRecord {
+	"""
+	`true` when the value comes from a unit above or the default, not from this unit.
+	"""
+	inherited: Boolean
+	"""
+	Key of the setting.
+	"""
+	key: String
+	"""
+	The unit that set this value (this unit or one above it); `null`: the default.
+	"""
+	source_unit_id: ID
+	"""
+	The value in force; `null` when nothing sets it and it has no default.
+	"""
+	value: JSON
+	"""
+	Version of the value this unit sets itself: the `ETag` of the REST responses. Send it back as `version` of the
+	MCP tools that set or clear the setting; `null` while the unit inherits.
+	"""
+	version: String
 }
 
 """
@@ -20401,6 +20744,11 @@ type UnitTypeResponse {
 	description: String
 	name: String
 	updated_at: String
+	"""
+	Version of the unit type (it changes with every edit): the `ETag` of the REST responses. Send it back as `version`
+	of the MCP tools that change or delete the type.
+	"""
+	version: String
 }
 
 """
