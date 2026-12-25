@@ -28,8 +28,9 @@ impl Tool {
         self
     }
 
-    /// The input values that spare the approval ([`requires_approval_for_agent_unless`]
-    /// (Self::requires_approval_for_agent_unless)). Experimental tier: feature `unstable`.
+    /// The input values that spare the approval, set by
+    /// [`requires_approval_for_agent_unless`](Self::requires_approval_for_agent_unless). Experimental tier: feature
+    /// `unstable`.
     #[autoxide_macros::unstable_pub]
     pub fn approval_unless(&self) -> &Map<String, Value> {
         &self.approval_unless
