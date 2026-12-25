@@ -92,8 +92,10 @@ So reporters know what happens and a second maintainer can take over:
 
 ## Verifying a release
 
-Releases are signed keylessly (Sigstore via GitHub Actions) with build provenance; how to check the image and files:
-[`docs/VERIFYING.md`](../docs/VERIFYING.md). A failed check is a security report.
+A release is a git tag `vX.Y.Z` of this repository plus its notes; the project publishes no image, binary or package,
+and tags are not signed. Clone over HTTPS from `https://github.com/thuongtamduy/autoxide.git`, build the tag, and pin the
+commit it names (`git rev-parse vX.Y.Z^{commit}`) if a later build must be the same source. An Autoxide image, binary or
+package offered elsewhere is not from this project.
 
 ## What is not a vulnerability
 

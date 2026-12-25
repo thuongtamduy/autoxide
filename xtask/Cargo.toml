@@ -6,11 +6,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-readme.workspace = true
-keywords.workspace = true
-categories.workspace = true
-# Không bao giờ đăng lên crates.io: công cụ nội bộ.
-publish = false
+publish.workspace = true
 
 [dependencies]
 # Luật của `check` và khuôn sinh module, dùng chung với binary `cargo-autoxide`.

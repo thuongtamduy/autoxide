@@ -7,11 +7,10 @@ Typed, dependency-free client (standard library only: `urllib`, `json`) for the 
 ## Install
 
 ```sh
-pip install "autoxide-sdk==X.Y.Z"   # or: uv add autoxide-sdk; on PyPI once the project publishes packages
+pip install "autoxide-sdk @ git+https://github.com/thuongtamduy/autoxide@vX.Y.Z#subdirectory=sdk/python"
 ```
 
-Version not on PyPI: copy `sdk/python/src/autoxide_sdk` into your project, or install from the tag:
-`pip install "autoxide-sdk @ git+https://github.com/thuongtamduy/autoxide@vX.Y.Z#subdirectory=sdk/python"`.
+Or copy `sdk/python/src/autoxide_sdk` of the tag into your project. It is not in a package registry.
 
 ## Use
 
@@ -106,4 +105,4 @@ PYTHONPATH=src python3 -m unittest discover -s tests   # the client's behaviour,
 ```
 
 Packaging: `pyproject.toml` (backend `uv_build`, no runtime dependency). CI checks `uv build` (wheel + source archive);
-the release workflow publishes both to PyPI when package publishing is on.
+nothing is uploaded.

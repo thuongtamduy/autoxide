@@ -37,7 +37,7 @@ API_LANDING = """<!doctype html>
   code { font-size: .95em; }
 </style>
 <h1>Autoxide Rust API <small>%(version)s</small></h1>
-<p>Reference for the crates a module in its own repository uses. They are not published on crates.io,
+<p>Reference for the crates a module in its own repository uses. They come from a git tag, not from crates.io,
 so this is the equivalent of docs.rs. Generated with the default features, without dependencies.</p>
 <ul>
   <li><a href="autoxide_kernel/"><code>autoxide_kernel</code></a>: what every module builds on (declare a module,

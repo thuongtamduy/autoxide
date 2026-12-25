@@ -19,9 +19,9 @@ FROM rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e28
 # ARG khai trước `FROM` chỉ dùng được trong `FROM`; muốn dùng trong stage phải khai lại.
 ARG RUST_VERSION
 # Build tái lập (docs/COMPATIBILITY.md, "Reproducible builds"): luôn build trong /src và xoá đường dẫn build, đường dẫn
-# registry khỏi binary (`--remap-path-prefix`), nên binary không phụ thuộc máy build. `SOURCE_DATE_EPOCH` (thời điểm
-# commit của bản phát hành, do workflow phát hành truyền vào) là mốc thời gian duy nhất mà build được dùng; khai ở stage
-# `build` dưới đây, sau lớp thư viện, để mỗi bản phát hành không làm mất cache lớp đó.
+# registry khỏi binary (`--remap-path-prefix`), nên binary không phụ thuộc máy build. `SOURCE_DATE_EPOCH` (người dựng truyền
+# vào bằng `--build-arg`, thường là thời điểm commit của tag; mặc định 0) là mốc thời gian duy nhất mà build được dùng; khai
+# ở stage `build` dưới đây, sau lớp thư viện, để đổi nó không làm mất cache lớp đó.
 ENV RUSTUP_TOOLCHAIN=${RUST_VERSION} \
     CARGO_INCREMENTAL=0 \
     RUSTFLAGS="--remap-path-prefix=/src=/build --remap-path-prefix=/usr/local/cargo/registry/src=/cargo-registry"
@@ -62,7 +62,7 @@ RUN cargo auditable build --release --locked -p autoxide \
 
 # --- giấy phép -----------------------------------------------------------------
 # Văn bản giấy phép của mọi crate trong binary: nghĩa vụ giữ thông báo bản quyền khi
-# phân phối binary. Đi cùng image, và workflow phát hành lấy từ đây đưa vào tarball và trang Release.
+# phân phối binary: ai đẩy image này lên registry của mình thì văn bản đi cùng.
 # Stage riêng (không phụ thuộc `build`) để BuildKit chạy song song với lần build release dài nhất; `cargo about`
 # chỉ đọc Cargo.lock và giấy phép của thư viện, không cần binary.
 FROM chef AS licenses
@@ -76,11 +76,9 @@ RUN cargo about generate --manifest-path crates/app/Cargo.toml --locked --config
 # biến thể `cc` của Debian 13 (cùng phiên bản glibc), không phải `static` (dành cho binary tĩnh). Kiểm sức khoẻ bằng chính binary
 # (`autoxide healthcheck`) vì không có shell hay curl. Ghim theo digest như mọi image nền; Dependabot đề xuất digest mới mỗi tuần.
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
-# Nhãn OCI: trang package trên GitHub (ghcr.io) và `docker inspect` đọc mô tả, mã nguồn, tài liệu từ đây.
-# Workflow phát hành (docker/metadata-action) có thể ghi đè title / description / source bằng thông tin
-# của repo; `documentation` thì chỉ có ở đây.
+# Nhãn OCI: registry và `docker inspect` đọc mô tả, mã nguồn, tài liệu từ đây.
 LABEL org.opencontainers.image.title="Autoxide" \
-      org.opencontainers.image.description="Open-source Rust backend core on SQLite or PostgreSQL: REST + OpenAPI, MCP for AI agents, pluggable business modules. Quickstart: compose.quickstart.yml in the repository." \
+      org.opencontainers.image.description="Open-source Rust backend core on SQLite or PostgreSQL: REST + OpenAPI, MCP for AI agents, pluggable business modules. Quickstart: deploy/compose.quickstart.yml in the repository." \
       org.opencontainers.image.source="https://github.com/thuongtamduy/autoxide" \
       org.opencontainers.image.documentation="https://github.com/thuongtamduy/autoxide#readme" \
       org.opencontainers.image.licenses="MIT OR Apache-2.0"

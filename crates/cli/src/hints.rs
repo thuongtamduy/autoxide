@@ -191,10 +191,6 @@ const FIXES: &[(&str, &str)] = &[
         "Write the command as `{program} …` in an error message or its translation (filled with the program's name), or build it with `autoxide_kernel::program::command(\"…\")` in other text.",
     ),
     (
-        "publish-ready",
-        "Fill the missing crates.io field in the crate's Cargo.toml (description, license, repository, readme…), and keep the `version` pins in [workspace.dependencies] equal to the workspace version.",
-    ),
-    (
         "raw-database",
         "Query through `tenant.db()` (the kernel `db` layer filters by tenant); control-plane tables through `context.kernel::<ControlPlane>()`. In the Autoxide repository, old modules stay in xtask/library-baseline.txt until converted.",
     ),
@@ -320,7 +316,7 @@ mod tests {
     #[test]
     fn moi_luat_co_cach_sua() {
         let mut missing = Vec::new();
-        // Luật nằm ở thư viện này và ở `xtask` của repo core (bản trên crates.io không có `xtask`).
+        // Luật nằm ở thư viện này và ở `xtask` của repo core (bản cài từ tag git không có `xtask` cạnh nó).
         let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut stack: Vec<_> = [here.join("src"), here.join("../../xtask/src")]
             .into_iter()

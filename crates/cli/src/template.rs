@@ -181,8 +181,8 @@ mod tests {
         assert!(Template::parse("file: a 3\nab").is_err());
     }
 
-    /// Khuôn nhúng khớp `examples/external-module` của repo (chỉ chạy được trong repo core; bản trên crates.io
-    /// không có thư mục đó). Lệch thì `cargo xtask regen`.
+    /// Khuôn nhúng khớp `examples/external-module` của repo (chỉ chạy được trong repo core; bản cài từ tag git
+    /// chạy ngoài thư mục đó). Lệch thì `cargo xtask regen`.
     #[test]
     fn khuon_nhung_khop_vi_du() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

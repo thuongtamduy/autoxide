@@ -1,12 +1,14 @@
-# Tự phát hành khi PR phát hành đã vào `main` và CI của đúng commit đó xanh.
+# Tự phát hành khi PR phát hành đã vào `main` và CI của đúng commit đó xanh. Một bản phát hành là một tag `vX.Y.Z` trên
+# `main` và trang GitHub Release chỉ có chữ lấy từ CHANGELOG.md — không image, không binary, không gói nào.
 #
 # Chạy sau mỗi lần workflow CI (ci.yml) do push vào `main` kết thúc `success`. Đọc `version` trong Cargo.toml của
-# đúng commit vừa chạy CI; tag `vX.Y.Z` chưa có (và CHANGELOG.md có mục `## [X.Y.Z]`) thì tạo tag trên commit đó rồi
-# gọi workflow Release (release.yml) trên tag. Tag đã có (mọi lần push không đổi phiên bản) thì không làm gì.
+# đúng commit vừa chạy CI; tag `vX.Y.Z` chưa có (và CHANGELOG.md có mục `## [X.Y.Z]`) thì tạo tag trên commit đó, tạo trang
+# ghi chú, rồi gọi workflow dựng trang tài liệu. Tag và trang đã có (mọi lần push không đổi phiên bản) thì không làm gì.
+# Lần chạy hỏng giữa chừng (có tag, chưa có trang) thì "Re-run" làm nốt phần còn thiếu.
 #
-# Vì sao phải gọi Release bằng tay: tag do `GITHUB_TOKEN` tạo không kích hoạt workflow nào theo `push: tags`
-# (GitHub chặn để tránh vòng lặp); riêng `workflow_dispatch` thì được phép. Release chạy trên tag nên đọc đúng
-# `github.ref_name` / `github.sha`, và job `ci-result` của nó thấy CI xanh của commit này nên bỏ qua gate.
+# Tag đẩy tay (bản vá dòng cũ trên `release/X.Y`): cùng job tạo trang ghi chú cho tag đó. Job không xem CI của commit
+# đó: người đẩy tag kiểm trước (docs/RELEASING.md). Tag do `GITHUB_TOKEN` tạo không kích hoạt `push: tags` (GitHub chặn để
+# tránh vòng lặp), nên hai đường không chạy chồng nhau.
 name: Auto release
 
 on:
@@ -17,6 +19,8 @@ on:
     workflows: ["CI"]
     types: [completed]
     branches: [main]
+  push:
+    tags: ["v*.*.*"]
 
 permissions:
   contents: read
@@ -30,47 +34,110 @@ jobs:
   tag:
     if: >-
       ${{ !github.event.repository.private
-      && github.event.workflow_run.conclusion == 'success'
+      && (github.event_name == 'push'
+      || (github.event.workflow_run.conclusion == 'success'
       && github.event.workflow_run.event == 'push'
       && github.event.workflow_run.head_branch == 'main'
-      && github.event.workflow_run.head_repository.full_name == github.repository }}
+      && github.event.workflow_run.head_repository.full_name == github.repository)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      # Tạo tag.
+      # Tạo tag và trang Release.
       contents: write
-      # Gọi workflow Release bằng `workflow_dispatch`.
+      # Gọi workflow Docs site bằng `workflow_dispatch`.
       actions: write
     steps:
       # Không checkout code của lần chạy CI (mẫu `workflow_run` + checkout bị OpenSSF Scorecard coi là nguy hiểm): chỉ
       # cần hai file của đúng commit đó, đọc qua API.
-      - name: Tag the release commit and start Release
+      - name: Tag the release commit and write its release notes
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SHA: ${{ github.event.workflow_run.head_sha }}
+          GH_REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          SHA: ${{ github.event_name == 'push' && github.sha || github.event.workflow_run.head_sha }}
+          PUSHED_TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
         run: |
-          read_file() { gh api -H "Accept: application/vnd.github.raw+json" "repos/$GITHUB_REPOSITORY/contents/$1?ref=$SHA"; }
-          cargo_toml="$(read_file Cargo.toml)"
+          read_file() { gh api -H "Accept: application/vnd.github.raw+json" "repos/$GH_REPO/contents/$1?ref=$2"; }
+          cargo_toml="$(read_file Cargo.toml "$SHA")"
           version="$(sed -n 's/^version = "\(.*\)"/\1/p' <<<"$cargo_toml" | head -n 1)"
           [ -n "$version" ] || { echo "::error::Could not read the version from Cargo.toml at $SHA."; exit 1; }
           tag="v$version"
-          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
-            echo "Tag $tag already exists: nothing to release."
+          if [ "$EVENT" = push ] && [ "$PUSHED_TAG" != "$tag" ]; then
+            echo "::error::Tag $PUSHED_TAG does not match version $version in Cargo.toml."
+            exit 1
+          fi
+          # Chỉ hai dạng (docs/RELEASING.md): `X.Y.Z`, và bản thử `X.Y.Z-rc.N`.
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]; then
+            echo "::error::Version $version must look like X.Y.Z or X.Y.Z-rc.N (docs/RELEASING.md)."
+            exit 1
+          fi
+          tagged=false
+          if gh api "repos/$GH_REPO/git/ref/tags/$tag" >/dev/null 2>&1; then
+            tagged=true
+            if gh release view "$tag" >/dev/null 2>&1; then
+              echo "Tag $tag and its release page already exist: nothing to release."
+              exit 0
+            fi
+          fi
+          # Tag đã có mà chưa có trang: ghi chú lấy từ commit của tag, không phải từ commit mới hơn trên `main`.
+          source="$SHA"
+          if [ "$tagged" = true ]; then source="$tag"; fi
+          # Ra file chứ không qua pipe: `grep -q` / `head` đóng pipe sớm trên một file lớn làm bước đỏ vì SIGPIPE.
+          read_file CHANGELOG.md "$source" > changelog.md
+          if ! grep -qF "## [$version]" changelog.md; then
+            echo "::notice::Version $version has no section in CHANGELOG.md: not a release commit, nothing released."
             exit 0
           fi
-          changelog="$(read_file CHANGELOG.md)"
-          if ! grep -q "^## \[$version\]" <<<"$changelog"; then
-            echo "::notice::Version $version has no section in CHANGELOG.md: not a release commit, no tag created."
-            exit 0
+
+          # Ghi chú dựng xong trước khi tạo tag: lỗi ở đây thì chưa có gì công khai.
+          prerelease=false
+          : > notes.md
+          if [[ "$version" == *-* ]]; then
+            prerelease=true
+            {
+              echo "> **Release candidate** of ${version%%-*}, for testing before the final release: do not use it in"
+              echo "> production. Report problems as issues (security problems: .github/SECURITY.md)."
+              echo
+            } > notes.md
           fi
-          # Tag có chú thích (annotated) như docs/RELEASING.md: đối tượng tag trước, rồi ref trỏ vào nó.
-          object="$(gh api "repos/$GITHUB_REPOSITORY/git/tags" \
-            -f tag="$tag" -f message="Autoxide $tag" -f object="$SHA" -f type=commit --jq .sha)"
-          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$object" >/dev/null
-          echo "Created tag $tag on $SHA."
-          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$tag"
-          echo "Started the Release workflow on $tag."
-          # Cùng lý do với Release: tag tạo bằng GITHUB_TOKEN không kích hoạt workflow nào theo `push: tags`, nên trang tài liệu
-          # (docs-site.yml) cũng phải được gọi tường minh.
-          gh workflow run docs-site.yml --repo "$GITHUB_REPOSITORY" --ref "$tag" -f tag="$tag"
-          echo "Started the Docs site workflow on $tag."
+          awk -v section="## [$version]" '
+            index($0, section) == 1 { found = 1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' changelog.md > section.md
+          # GitHub giới hạn ghi chú một bản phát hành ở 125 000 ký tự. Dài hơn thì thay bằng đoạn ngắn dẫn tới mục của bản
+          # này trong CHANGELOG.md của tag; cảnh báo bản thử ở trên vẫn giữ.
+          if [ "$(wc -c < section.md)" -gt 120000 ]; then
+            released="$(grep -m1 -F "## [$version]" changelog.md | sed 's/.* - //')"
+            {
+              echo "The list of changes is too long for this page; see"
+              echo "[CHANGELOG.md](https://github.com/$GH_REPO/blob/$tag/CHANGELOG.md#${version//./}---${released})."
+            } > section.md
+          fi
+          cat section.md >> notes.md
+
+          # `latest` chỉ cho bản chính thức cao nhất đã có: bản thử và bản vá của dòng cũ không giành nó.
+          latest=false
+          if [ "$prerelease" = false ]; then
+            gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/v" --jq '.[].ref' > refs.txt
+            highest="$({ sed 's#^refs/tags/v##' refs.txt; echo "$version"; } \
+              | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"
+            if [ "$highest" = "$version" ]; then latest=true; fi
+          fi
+
+          if [ "$tagged" = false ]; then
+            # Tag có chú thích (annotated) như docs/RELEASING.md: đối tượng tag trước, rồi ref trỏ vào nó.
+            object="$(gh api "repos/$GH_REPO/git/tags" \
+              -f tag="$tag" -f message="Autoxide $tag" -f object="$SHA" -f type=commit --jq .sha)"
+            gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$object" >/dev/null
+            echo "Created tag $tag on $SHA."
+          fi
+          gh release create "$tag" --verify-tag --title "Autoxide $tag" --notes-file notes.md \
+            "--prerelease=$prerelease" "--latest=$latest"
+          echo "Created the release page of $tag (prerelease: $prerelease, latest: $latest)."
+          # Tag tạo bằng GITHUB_TOKEN không kích hoạt workflow nào theo `push: tags`, nên trang tài liệu (docs-site.yml) phải
+          # được gọi tường minh; tag đẩy tay thì nó tự chạy.
+          if [ "$EVENT" != push ]; then
+            gh workflow run docs-site.yml --ref "$tag" -f tag="$tag"
+            echo "Started the Docs site workflow on $tag."
+          fi

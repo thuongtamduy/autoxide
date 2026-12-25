@@ -1,6 +1,6 @@
 # The Python SDK of Autoxide: generated types (`schema.py`, `operations.py`) and a hand-written client
-# (`client.py`), standard library only. Built with `uv build` or `python -m build`; published to PyPI by
-# .github/workflows/release.yml.
+# (`client.py`), standard library only. Built with `uv build` or `python -m build`; not
+# published: projects install it from a git tag (README.md).
 [build-system]
 requires = ["uv_build>=0.13.12,<0.14"]
 build-backend = "uv_build"
@@ -16,6 +16,8 @@ requires-python = ">=3.11"
 dependencies = []
 keywords = ["autoxide", "api", "client", "sdk", "openapi"]
 classifiers = [
+    # PyPI refuses a package with this classifier: nobody uploads it by mistake.
+    "Private :: Do Not Upload",
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
     "Programming Language :: Python :: 3",

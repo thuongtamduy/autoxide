@@ -9,8 +9,8 @@
 //!   `docs/openapi.json`; `--check` (trong gate) báo khi file đã commit lệch (xem `sdk.rs`, `sdk_python.rs`).
 //! - `deps [--try <crate>]` — nhịp nâng thư viện: bản lớn còn chậm, crate trùng phiên bản, cảnh báo RUSTSEC đang bỏ
 //!   qua; `--try` dựng thử bản lớn mới trong worktree tạm và báo chỗ vỡ (xem `deps.rs`).
-//! - `upgrade-test [--from <tag>] [--image <image>] [--database …]` — test nâng cấp từ bản phát
-//!   hành trước bằng image Docker của nó; chạy trong CI và lúc phát hành (xem `upgrade.rs`).
+//! - `upgrade-test [--from <tag>] [--binary <path>] [--database …]` — test nâng cấp từ bản phát
+//!   hành trước bằng binary dựng từ tag của nó; chạy trong CI và lúc phát hành (xem `upgrade.rs`).
 //! - `check` — kiểm luật ranh giới của workspace (xem `boundaries.rs`), bản dịch i18n
 //!   (`i18n.rs`), tài liệu EN / VI (`docs.rs`), doc comment tiếng Anh của phần công khai
 //!   (`doc_language.rs`), mảnh thay đổi
@@ -23,9 +23,6 @@
 //!   `./gate.sh` gọi lệnh này; vi phạm thì gate đỏ.
 //! - `doctor` — máy của người phát triển đã đủ công cụ chưa, kèm lệnh cài từng thứ thiếu (xem `doctor.rs`).
 //! - Module ở repo riêng: `cargo autoxide new` / `cargo autoxide check` (crate `crates/cli`, chung luật với `check`).
-//! - `publish-check [--no-verify]` — đóng gói mọi crate như `cargo publish` rồi build thử
-//!   từng gói; chạy lúc phát hành, không đăng gì (xem `publish.rs`). Luật `publish-ready` của `check`
-//!   giữ metadata và phiên bản phụ thuộc nội bộ.
 //! - `migration-releases record <X.Y.Z>` — ghi các migration lần đầu có ở bản X.Y.Z vào
 //!   `crates/app/migration-releases.json` cho `autoxide rollback`; chạy lúc phát hành (xem `migration_releases.rs`).
 //! - `changelog` — gộp các mảnh trong `changelog.d/` vào `## [Unreleased]` của `CHANGELOG.md` rồi
@@ -81,7 +78,6 @@ mod migration_releases;
 mod migration_safety;
 mod migration_schema;
 mod osv_ignores;
-mod publish;
 mod regen;
 mod release_clippy;
 mod rust_free;
@@ -114,10 +110,9 @@ const USAGE: &str = "usage: cargo xtask check
        cargo xtask stable-signatures --needed-since <ref>   `true` / `false`: whether the quick gate must run it
        cargo xtask release-clippy --needed-since <ref>   `true` / `false`: whether the quick gate must run
                                                  `cargo clippy -p autoxide` (kernel `testing` off)
-       cargo xtask publish-check [--no-verify]   package every crate as for crates.io (publishes nothing)
        cargo xtask sdk [--check | --extract-examples <dir>]
        cargo xtask deps [--try <crate>]          major versions behind, duplicate crates, ignored advisories; --try: build with the next major
-       cargo xtask upgrade-test [--from <tag>|previous|oldest] [--image <image>] [--database sqlite|postgres|both]
+       cargo xtask upgrade-test [--from <tag>|previous|oldest | --binary <path>] [--database sqlite|postgres|both] [--print-tag | --build-only]
        cargo xtask new-module <module> <entity>   e.g. new-module bookmarks bookmark
        cargo xtask new-module --minimal <module>  the smallest module that runs (one endpoint, no table)
                                                    (a repository of your own: `cargo autoxide new`, crates/cli)
@@ -172,7 +167,6 @@ fn main() -> ExitCode {
         ["api-diff"] => api_diff(None),
         ["api-diff", "--base", base] => api_diff(Some(base)),
         ["semver", rest @ ..] => semver(rest, shard),
-        ["publish-check", rest @ ..] => publish_check(rest),
         ["stable-signatures"] => stable_signatures::command::run(),
         ["stable-signatures", "--needed-since", base] => {
             stable_signatures::command::needed_since(base)
@@ -261,29 +255,6 @@ fn semver(args: &[&str], shard: affected::Shard) -> ExitCode {
         Ok(false) => ExitCode::FAILURE,
         Err(error) => {
             eprintln!("xtask semver: {error}");
-            ExitCode::FAILURE
-        }
-    }
-}
-
-fn publish_check(args: &[&str]) -> ExitCode {
-    let verify = match args {
-        [] => true,
-        ["--no-verify"] => false,
-        _ => {
-            eprintln!("{USAGE}");
-            return ExitCode::FAILURE;
-        }
-    };
-    match workspace::load().and_then(|workspace| publish::run(&workspace.root, verify)) {
-        Ok(()) => {
-            println!(
-                "xtask publish-check: every crate packages for crates.io (nothing was published)"
-            );
-            ExitCode::SUCCESS
-        }
-        Err(error) => {
-            eprintln!("xtask publish-check: {error}");
             ExitCode::FAILURE
         }
     }
@@ -402,7 +373,6 @@ fn check() -> ExitCode {
         violations.extend(conflict_markers::check(&workspace.root)?);
         // Doc comment của phần công khai viết tiếng Anh.
         violations.extend(doc_language::check(&workspace.root)?);
-        violations.extend(publish::check(&workspace)?);
         violations.extend(tenancy::check_entities(&workspace)?);
         // Tên permission của module bắt đầu bằng `<module>.`.
         violations.extend(permission_prefix::check(&workspace)?);

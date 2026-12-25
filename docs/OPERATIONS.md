@@ -301,7 +301,8 @@ databases (`migrate up --all` takes it after the main one; background runs and t
 
 ### Rolling back to an earlier release
 
-`autoxide rollback --to X.Y.Z`, with the binary of the release you leave (only it can revert its migrations):
+`autoxide rollback --to X.Y.Z`, with the binary of the release you leave (only it can revert its migrations;
+keep that binary or image until you no longer need the way back, or build it again from its tag):
 
 1. `--dry-run`: per database, migrations to revert, tables / columns dropped with row counts, rows deleted. SQLite works
    on a copy next to the database (needs that much free space); PostgreSQL runs the reverts in a rolled-back
@@ -309,7 +310,8 @@ databases (`migrate up --all` takes it after the main one; background runs and t
 2. Stop every server and worker; back up if data would be dropped.
 3. `--yes` (plus `--accept-data-loss` when data is dropped). Tenant databases first, main last; a failure leaves main
    unchanged — fix and rerun.
-4. Start the servers of `X.Y.Z`.
+4. Start the servers of `X.Y.Z` (the binary or image you kept, or a new build of tag `vX.Y.Z`:
+   [DEPLOY](DEPLOY.md#building-from-source)).
 
 Migrations of modules your own binary adds are left alone (`--revert-untracked` reverts them). A contract migration
 refuses; the changelog lists them in the upgrade notes, and the way back is the pre-upgrade backup. Before rolling back

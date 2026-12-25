@@ -1,36 +1,44 @@
-# Autoxide quickstart: one server, SQLite in a Docker volume, ready in one command.
+# Autoxide quickstart: one server built from this checkout, SQLite in a Docker volume.
 #
-# 1. In an empty directory, next to this file, create `.env` (never commit it):
+# Run every command in the root of a checkout of a release tag (README, "Quickstart").
+#
+# 1. Create `deploy/.env` (never commit it):
 #
 #      printf 'AUTOXIDE_AUTH_TOKEN_SECRET=%s\nAUTOXIDE_SECRET_KEY=%s\n' \
-#        "$(openssl rand -base64 48 | tr -d '\n')" "$(openssl rand -base64 48 | tr -d '\n')" > .env
+#        "$(openssl rand -base64 48 | tr -d '\n')" "$(openssl rand -base64 48 | tr -d '\n')" > deploy/.env
 #
 #    Optional lines: AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL (default admin@example.com) and
 #    AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD (without it a password is generated and written to
 #    data/initial-admin-password in the data volume, never to the log).
 #
-# 2. docker compose -f compose.quickstart.yml up -d --wait
-#    docker compose -f compose.quickstart.yml exec autoxide autoxide initial-password
+# 2. docker compose -f deploy/compose.quickstart.yml up -d --build --wait
+#    docker compose -f deploy/compose.quickstart.yml exec autoxide autoxide initial-password
 #
+#    The first build takes 20 minutes to over an hour (docs/DEPLOY.md, "Building from source").
 #    The file (`/var/lib/autoxide/data/initial-admin-password` in the `data` volume, readable only by
 #    the server's user) holds the administrator's email and generated password. Delete it once you
-#    have changed the password (the image has no shell, `cat` or `rm`; these are `autoxide` commands): docker compose -f compose.quickstart.yml exec autoxide autoxide initial-password --remove
+#    have changed the password (the image has no shell, `cat` or `rm`; these are `autoxide` commands):
+#    docker compose -f deploy/compose.quickstart.yml exec autoxide autoxide initial-password --remove
 #
 # 3. Open http://127.0.0.1:8080/ (links). The API reference at /api/docs is off unless you add
-#    AUTOXIDE_HTTP_API_DOCS=true to `.env`.
+#    AUTOXIDE_HTTP_API_DOCS=true to `deploy/.env`.
 #
 # Before the server starts, the `upgrade` service brings the database to the release of the image
 # (`autoxide upgrade`: on a new release it backs the database up into the `backups` volume first,
 # then migrates; otherwise it does nothing). Then the server creates the first administrator while
 # there is none, and loads the reference data shipped with it (administrative units);
-# each start after the first changes nothing. To update, change the image (or AUTOXIDE_IMAGE) and run
-# `docker compose -f compose.quickstart.yml up -d --wait` again. For PostgreSQL, several servers, HTTPS and updates, see
-# compose.yml and docs/DEPLOY.md.
+# each start after the first changes nothing. To update, check out the new tag and run the `up`
+# command of step 2 again. For PostgreSQL, several servers, HTTPS and updates, see compose.yml and
+# docs/DEPLOY.md.
+
+# Fixed, so that the volumes (`autoxide_data`, `autoxide_backups`) do not depend on the directory's name.
+name: autoxide
 
 x-image: &image
-  # The release this file was written for (each release updates it). Another release:
-  # AUTOXIDE_IMAGE=ghcr.io/thuongtamduy/autoxide:<version> in `.env`.
-  image: ${AUTOXIDE_IMAGE:-ghcr.io/thuongtamduy/autoxide:0.7.0}
+  build: ..
+  # The name of the image built here. An image you built elsewhere (your own registry): set
+  # AUTOXIDE_IMAGE in `deploy/.env` and use `--no-build` instead of `--build`.
+  image: ${AUTOXIDE_IMAGE:-autoxide:local}
 
 services:
   # Brings the database to the image's release, then exits; the server waits for it.
@@ -38,7 +46,7 @@ services:
     <<: *image
     command: ["upgrade"]
     environment:
-      AUTOXIDE_AUTH_TOKEN_SECRET: ${AUTOXIDE_AUTH_TOKEN_SECRET:?create .env next to compose.quickstart.yml with AUTOXIDE_AUTH_TOKEN_SECRET (openssl rand -base64 48), see the top of compose.quickstart.yml}
+      AUTOXIDE_AUTH_TOKEN_SECRET: ${AUTOXIDE_AUTH_TOKEN_SECRET:?create deploy/.env with AUTOXIDE_AUTH_TOKEN_SECRET (openssl rand -base64 48), see the top of compose.quickstart.yml}
       AUTOXIDE_SECRET_KEY: ${AUTOXIDE_SECRET_KEY:-}
       # The same modules as the server below.
       AUTOXIDE_MODULES: ${AUTOXIDE_MODULES:-official}
@@ -56,7 +64,7 @@ services:
     <<: *image
     command: ["serve"]
     environment:
-      AUTOXIDE_AUTH_TOKEN_SECRET: ${AUTOXIDE_AUTH_TOKEN_SECRET:?create .env next to compose.quickstart.yml with AUTOXIDE_AUTH_TOKEN_SECRET (openssl rand -base64 48), see the top of compose.quickstart.yml}
+      AUTOXIDE_AUTH_TOKEN_SECRET: ${AUTOXIDE_AUTH_TOKEN_SECRET:?create deploy/.env with AUTOXIDE_AUTH_TOKEN_SECRET (openssl rand -base64 48), see the top of compose.quickstart.yml}
       # Optional (empty = unset): without it the root key is kept in the database and the server warns.
       AUTOXIDE_SECRET_KEY: ${AUTOXIDE_SECRET_KEY:-}
       # Which modules run. This sample turns on every official module; an experimental module (such as
@@ -67,7 +75,7 @@ services:
       AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD: ${AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD:-}
       AUTOXIDE_STARTUP_TASKS: address.import
       # The interactive API reference at /api/docs loads its script from a CDN: off unless you set
-      # AUTOXIDE_HTTP_API_DOCS=true in .env.
+      # AUTOXIDE_HTTP_API_DOCS=true in deploy/.env.
       AUTOXIDE_HTTP_API_DOCS: ${AUTOXIDE_HTTP_API_DOCS:-false}
       # Readable logs in a terminal; the image defaults to JSON for log collectors.
       AUTOXIDE_LOG_FORMAT: text

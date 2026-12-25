@@ -13,51 +13,56 @@ Full list: [`docs/MODULES.md`](docs/MODULES.md).
 ## Try it in one command
 
 A throw-away demo (SQLite, random secrets, an administrator whose password is printed, reference data). Not for
-production; data is gone when the container stops.
+production; data is gone when the container stops. A release is a git tag: there is no image or binary to download, so
+the first build takes 20 minutes to over an hour ([requirements](docs/DEPLOY.md#building-from-source)).
 
 ```bash
-docker run --rm -it -p 127.0.0.1:8080:8080 ghcr.io/thuongtamduy/autoxide:latest demo
-# or a downloaded binary (Linux, macOS, Windows; release page): ./autoxide demo
+TAG=v0.7.0   # the newest release: https://github.com/thuongtamduy/autoxide/releases/latest
+docker build -t autoxide:local "https://github.com/thuongtamduy/autoxide.git#$TAG"
+docker run --rm -it -p 127.0.0.1:8080:8080 autoxide:local demo
 ```
 
-API reference at <http://127.0.0.1:8080/api/docs>. Binaries, keeping the data, first requests, CORS:
+API reference at <http://127.0.0.1:8080/api/docs>. Without Docker, keeping the data, first requests, CORS:
 [`docs/GETTING-STARTED.md`](docs/GETTING-STARTED.md).
 
 ## Quickstart
 
-A single-server install with Docker Compose (SQLite in a volume). Needs Docker with Compose and `openssl`.
+A single-server install with Docker Compose (SQLite in a volume). Needs Docker with Compose, `git` and `openssl`.
 
 ```bash
-mkdir autoxide && cd autoxide
-curl -fsSLO https://raw.githubusercontent.com/thuongtamduy/autoxide/main/deploy/compose.quickstart.yml
-# Two secrets in .env (never commit it)
-printf 'AUTOXIDE_AUTH_TOKEN_SECRET=%s\nAUTOXIDE_SECRET_KEY=%s\n' \
-  "$(openssl rand -base64 48 | tr -d '\n')" "$(openssl rand -base64 48 | tr -d '\n')" > .env
+TAG=v0.7.0   # the newest release: https://github.com/thuongtamduy/autoxide/releases/latest
+git clone --depth 1 --branch "$TAG" https://github.com/thuongtamduy/autoxide.git autoxide && cd autoxide
+docker build -t autoxide:local .
+# Two secrets in deploy/.env (never commit it)
+printf 'AUTOXIDE_AUTH_TOKEN_SECRET=%s\nAUTOXIDE_SECRET_KEY=%s\nAUTOXIDE_IMAGE=autoxide:local\nCOMPOSE_PROJECT_NAME=autoxide\n' \
+  "$(openssl rand -base64 48 | tr -d '\n')" "$(openssl rand -base64 48 | tr -d '\n')" > deploy/.env
 
-docker compose -f compose.quickstart.yml up -d --wait
+docker compose -f deploy/compose.quickstart.yml up -d --wait
 # Prints the first administrator's email and generated password
-docker compose -f compose.quickstart.yml exec autoxide autoxide initial-password
+docker compose -f deploy/compose.quickstart.yml exec autoxide autoxide initial-password
 
 curl -sS http://127.0.0.1:8080/api/v1/auth/login -H 'Content-Type: application/json' \
   -d '{"email":"admin@example.com","password":"<the password>"}'
 ```
 
 - First start creates `admin@example.com` with a generated password, written once to
-  `/var/lib/autoxide/data/initial-admin-password` (volume `<directory>_data`, readable only by the server's user), never
+  `/var/lib/autoxide/data/initial-admin-password` (volume `autoxide_data`, readable only by the server's user), never
   to the log. "Does not exist" means an administrator existed already or you set `AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD`.
   After changing the password: `… exec autoxide autoxide initial-password --remove`.
-- To choose them yourself, set `AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL` and `AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD` in `.env`
+- To choose them yourself, set `AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL` and `AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD` in `deploy/.env`
   before the first start.
 - `GET /` answers with name, version and links (JSON; the core is API-only). The reference page `/api/docs` (script
-  from a CDN) is off here: add `AUTOXIDE_HTTP_API_DOCS=true` to `.env` and run `up -d` again.
+  from a CDN) is off here: add `AUTOXIDE_HTTP_API_DOCS=true` to `deploy/.env` and run `up -d` again.
 - Every foundation module runs (all of `modules/` except the sample `notes`); outside services (SMTP, S3, SMS, push)
   send nothing until configured.
+- To update: `git fetch --depth 1 origin tag <new tag> && git checkout <new tag>`, then the `docker build` and `up`
+  commands again (`upgrade` backs up, then migrates).
 - Next: [guides](docs/guides/README.md), an AI agent over [MCP](docs/guides/mcp.md#client-configuration),
   PostgreSQL / several servers / HTTPS in [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
-## Try it with Docker (no build)
+## Try it with plain Docker
 
-The same with plain `docker run` (about 410 MB image; ready about a second after start). Keep the volume on every
+The same with `docker run` and the image built above (about 410 MB image; ready about a second after start). Keep the volume on every
 command: database, files and mail live there.
 
 ```bash
@@ -65,7 +70,7 @@ printf 'AUTOXIDE_AUTH_TOKEN_SECRET=%s\nAUTOXIDE_SECRET_KEY=%s\n' \
   "$(openssl rand -base64 48 | tr -d '\n')" "$(openssl rand -base64 48 | tr -d '\n')" > autoxide.env
 chmod 600 autoxide.env
 
-IMAGE=ghcr.io/thuongtamduy/autoxide:latest   # or pin a release (X.Y.Z)
+IMAGE=autoxide:local   # the image built above
 RUN="docker run --rm --env-file autoxide.env -v autoxide-data:/var/lib/autoxide/data"
 
 $RUN $IMAGE migrate up                                            # required before serve, and after every update
@@ -122,7 +127,7 @@ cargo autoxide new bookmarks && cd bookmarks && ./check.sh
 | Stability promises | [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md) |
 | Security | [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md); report vulnerabilities privately: [`.github/SECURITY.md`](.github/SECURITY.md) |
 | Help | [Discussions](https://github.com/thuongtamduy/autoxide/discussions) (community project: no paid support, no guaranteed response time); bugs and features: [issues](https://github.com/thuongtamduy/autoxide/issues/new/choose); include `autoxide doctor` output, version, database, how you run it; never paste secrets |
-| Changes | [`CHANGELOG.md`](CHANGELOG.md); images at `ghcr.io/thuongtamduy/autoxide` |
+| Changes | [`CHANGELOG.md`](CHANGELOG.md); a release is a tag with its notes: [releases](https://github.com/thuongtamduy/autoxide/releases) |
 | Contributing | [`AGENTS.md`](AGENTS.md), [`.github/CONTRIBUTING.md`](.github/CONTRIBUTING.md) (gate, [DCO](docs/DCO) `git commit -s`), [`GOVERNANCE`](.github/GOVERNANCE.md), [`TRADEMARK`](docs/TRADEMARK.md) |
 | Internal (Vietnamese) | [`CLAUDE.md`](CLAUDE.md), [`docs/STACK.md`](docs/STACK.md), [`docs/DECISIONS.md`](docs/DECISIONS.md) |
 

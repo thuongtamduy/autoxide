@@ -1,12 +1,11 @@
 # Phần dùng chung của gate trên CI: lint, build test MỘT lần thành archive nextest, rồi test chia shard
-# trên nhiều máy. Hai nơi gọi: `ci.yml` (push develop, pull request, push main, mỗi đêm, chạy tay) và `release.yml`
-# (đẩy tag), để cả hai chạy đúng một cách chia và không lặp cấu hình.
+# trên nhiều máy. `ci.yml` gọi (push develop, pull request, push main, mỗi đêm, chạy tay).
 #
 # Input `databases` = `sqlite` (push develop, chạy tay mặc định của ci.yml): chỉ shard SQLite, ví dụ module ngoài không chạy phần Postgres;
 # mặc định `all` giữ đúng hành vi cũ cho mọi nơi gọi khác.
 #
 # Gọi bằng `uses: ./.github/workflows/gate.yml`; ngữ cảnh `github` là của workflow gọi (`event_name`,
-# `ref`, `event.pull_request.title`…), nên pull request vẫn chạy `--pr`, còn push, tag và chạy tay chạy
+# `ref`, `event.pull_request.title`…), nên pull request vẫn chạy `--pr`, còn push và chạy tay chạy
 # gate đầy đủ. Điều kiện "repo công khai" và "PR ghép lô" do workflow gọi kiểm (ở job gọi), không ở đây.
 #
 # Cache (Swatinem/rust-cache): chỉ main ghi (`save-if`), pull request và tag chỉ đọc (tag đọc được cache
@@ -18,7 +17,7 @@
 # mức BƯỚC — job vẫn chạy và báo xong cùng tên, không chặn check bắt buộc (`paths:` ở trigger thì job biến
 # mất). Job `tests` (các shard) bỏ qua ở mức JOB — không xin máy — khi `build tests` không build hay không test nào được
 # chọn. `lint` vẫn chạy phần rẻ (fmt,
-# `cargo xtask check`, api-diff, `sdk --check`, cargo-deny, gitleaks), chỉ bỏ clippy và cache của nó. Push, tag và
+# `cargo xtask check`, api-diff, `sdk --check`, cargo-deny, gitleaks), chỉ bỏ clippy và cache của nó. Push và
 # chạy tay luôn chạy đủ. `GATE_BASE` = nhánh gốc của PR (không phải luôn `main`), để gate.sh cùng một mốc.
 name: Gate (reusable)
 
@@ -115,7 +114,7 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
         run: |
-          # Ví dụ dựng lại cả core (~11–13 phút, một máy): chỉ ở lần chạy đầy đủ (push `main`, mỗi đêm, tag, chạy tay).
+          # Ví dụ dựng lại cả core (~11–13 phút, một máy): chỉ ở lần chạy đầy đủ (push `main`, mỗi đêm, chạy tay).
           run="$(scripts/ci-full-run.sh "$EVENT_NAME" "$GITHUB_REF")"
           echo "run=$run" >> "$GITHUB_OUTPUT"
           [ "$run" = true ] || echo "Fast run (pull request or push to develop): the external module example is built on the push to main and nightly."
@@ -368,7 +367,7 @@ jobs:
           retention-days: 1
 
   # Độ phủ API: mọi endpoint trong `docs/openapi.json` và tool trong `docs/mcp-tools.json` phải được một test gọi
-  # thành công. Chỉ ở lần chạy đủ mọi test (push `main`, tag, chạy tay): pull request chỉ chạy test của crate bị sửa nên
+  # thành công. Chỉ ở lần chạy đủ mọi test (push `main`, mỗi đêm, chạy tay): pull request chỉ chạy test của crate bị sửa nên
   # độ phủ đo được không đầy đủ. Không biên dịch (chỉ cần `cargo xtask` nhỏ).
   api-coverage:
     name: api coverage

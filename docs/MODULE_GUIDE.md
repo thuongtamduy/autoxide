@@ -1257,7 +1257,7 @@ for AI agents; [`examples/external-module`](../examples/external-module) is its 
 [Getting started](GETTING-STARTED.md#3-your-own-module-cargo-autoxide-new)).
 
 - **Dependencies**: `autoxide`, `autoxide-kernel` and `autoxide-testkit` from git, **all at the same tag** (two tags
-  give two kernels whose types do not match). The core crates are not published on crates.io.
+  give two kernels whose types do not match). The core crates are in no package registry.
 - **`Cargo.lock`**: a git dependency does not bring the core's lock, so `cargo autoxide new` downloads the `Cargo.lock` of
   the same tag from GitHub (with `curl`; `--core-path` copies the checkout's) and runs `cargo update --workspace`
   (needs the network). That keeps the library versions the release was tested with and adds your crates. Commit it.
@@ -1325,7 +1325,7 @@ Rules that do **not** apply to a module in its own repository:
 | `exhaustive`, `deprecated-note`, `stable-*`, `api-*`, `mcp-*`, `arazzo`, `event-payload`, `setting-tier`, `cross-tenant` | The compatibility promises, generated catalogs and audit lists of the core's own API; your module's contract and versioning are yours |
 | `migration-safety` | Compares migrations with the list of released migrations of the core (`crates/app/migration-releases.json`) |
 | `doc-language`, `docs-*`, `doc-links`, `conflict-markers`, `changelog-fragment` | Language and documentation policy of the core repository |
-| `publish-ready`, `toolchain`, `osv-ignores`, `single-copy`, `generated-file`, `rust-free-paths`, `rust-readers`, `site-links`, `deploy-metrics` | Release, supply-chain and generated files of the core repository |
+| `toolchain`, `osv-ignores`, `single-copy`, `generated-file`, `rust-free-paths`, `rust-readers`, `site-links`, `deploy-metrics` | Release, supply-chain and generated files of the core repository |
 
 ## Deploying a server with your module
 

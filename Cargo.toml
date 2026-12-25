@@ -17,13 +17,8 @@ edition = "2024"
 rust-version = "1.99"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/thuongtamduy/autoxide"
-readme = "README.md"
-keywords = ["backend", "rest", "openapi", "mcp", "multi-tenant"]
-categories = ["web-programming::http-server"]
-# Đăng lên crates.io từ `release.yml` (job `crates-io`, chủ dự án chốt 03/12). Crate không đăng tự khai
-# `publish = false` (`xtask`, module mẫu `notes`; luật `publish-ready` của `cargo xtask check` kiểm). Quy trình:
-# docs/RELEASING.md mục "Đăng gói". `cargo xtask publish-check` đóng gói và build thử từng crate.
-publish = true
+# Không crate nào được đăng lên kho gói (chủ dự án, 25/12/2026): module ở repo riêng lấy core theo tag git.
+publish = false
 
 # Luật code trong CLAUDE.md, do trình biên dịch và clippy thực thi.
 # Mỗi crate phải có `[lints] workspace = true` (xtask kiểm).
@@ -42,25 +37,23 @@ dbg_macro = "deny"
 
 [workspace.dependencies]
 # --- Crate nội bộ ---
-# `version` ghim đúng phiên bản của workspace: cả bộ phát hành cùng nhau, và crates.io đòi phụ thuộc có
-# phiên bản. Đổi `version` của workspace thì đổi cả các dòng này —
-# `cargo xtask check` (luật `publish-ready`) chặn chỗ lệch. Module mẫu `notes` không đăng nên không có.
-autoxide-kernel = { path = "crates/kernel", version = "=0.7.0" }
-autoxide-macros = { path = "crates/macros", version = "=0.7.0" }
-autoxide-host = { path = "crates/host", version = "=0.7.0" }
-autoxide-testkit = { path = "crates/testkit", version = "=0.7.0" }
-autoxide-cli = { path = "crates/cli", version = "=0.7.0" }
-autoxide-audit = { path = "modules/audit", version = "=0.7.0" }
-autoxide-auth = { path = "modules/auth", version = "=0.7.0" }
-autoxide-idempotency = { path = "modules/idempotency", version = "=0.7.0" }
-autoxide-mail = { path = "modules/mail", version = "=0.7.0" }
-autoxide-files = { path = "modules/files", version = "=0.7.0" }
+# Chỉ `path`: cargo lấy mọi crate từ cùng một tag git nên không cần ghim `version` ở đây.
+autoxide-kernel = { path = "crates/kernel" }
+autoxide-macros = { path = "crates/macros" }
+autoxide-host = { path = "crates/host" }
+autoxide-testkit = { path = "crates/testkit" }
+autoxide-cli = { path = "crates/cli" }
+autoxide-audit = { path = "modules/audit" }
+autoxide-auth = { path = "modules/auth" }
+autoxide-idempotency = { path = "modules/idempotency" }
+autoxide-mail = { path = "modules/mail" }
+autoxide-files = { path = "modules/files" }
 autoxide-notes = { path = "modules/notes" }
-autoxide-webhooks = { path = "modules/webhooks", version = "=0.7.0" }
-autoxide-address = { path = "modules/address", version = "=0.7.0" }
-autoxide-organizations = { path = "modules/organizations", version = "=0.7.0" }
-autoxide-notifications = { path = "modules/notifications", version = "=0.7.0" }
-autoxide-privacy = { path = "modules/privacy", version = "=0.7.0" }
+autoxide-webhooks = { path = "modules/webhooks" }
+autoxide-address = { path = "modules/address" }
+autoxide-organizations = { path = "modules/organizations" }
+autoxide-notifications = { path = "modules/notifications" }
+autoxide-privacy = { path = "modules/privacy" }
 
 # --- Thư viện nền (docs/STACK.md, bảng "Nền") ---
 tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time"] }
