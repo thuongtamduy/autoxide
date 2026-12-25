@@ -421,7 +421,7 @@ for files. Each placement needs its own setup.
   repo1-retention-full=2
 
   [autoxide]
-  pg1-path=/var/lib/postgresql/16/main
+  pg1-path=/var/lib/postgresql/19/main
   ```
 
   ```ini

@@ -108,10 +108,10 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
      không ví dụ module ngoài; push mới huỷ lần cũ. Tên job `gate (SQLite only, NO PostgreSQL)` và
      `ci-ok (SQLite only, NO PostgreSQL)` nói rõ. Phiên điều phối xem kết quả bằng
      `gh api 'repos/<owner>/<repo>/actions/runs?branch=develop&per_page=3'`; không cần chạy tay.
-  2. PR lô vào `main`: thêm PostgreSQL 16 đủ shard, và test nâng cấp (`previous` / `oldest`, cả hai database) khi PR chạm
-     dạng dữ liệu đã lưu (migration, entity / Record, kernel data…); không 18/19, không image, không ví dụ module ngoài. `ci-ok` xanh
+  2. PR lô vào `main`: thêm PostgreSQL 19 đủ shard, và test nâng cấp (`previous` / `oldest`, cả hai database) khi PR chạm
+     dạng dữ liệu đã lưu (migration, entity / Record, kernel data…); không image, không ví dụ module ngoài. `ci-ok` xanh
      thì gộp được. Không còn nhãn `full-ci`.
-  3. Push `main` và mỗi đêm: đầy đủ (PostgreSQL 16, 18, 19, ví dụ module ngoài, test nâng cấp…); dựng thử image
+  3. Push `main` và mỗi đêm: đầy đủ (cả hai database, ví dụ module ngoài, test nâng cấp…); dựng thử image
      chỉ ở lượt đêm.
      Đêm đỏ thì tự mở issue; lỗi ở mức này sửa trên `develop` như thường.
   Chi tiết bước bỏ ở từng mức và lý do: `docs/DECISIONS.md`, mục "CI (GitHub Actions)". Muốn kiểm đủ trên một nhánh ngay: `gh api -X POST repos/<owner>/<repo>/actions/workflows/ci.yml/dispatches -f ref=<nhánh>

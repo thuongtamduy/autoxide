@@ -7,7 +7,7 @@ or binary to download: every way below builds one from the tag. Pick one way to 
 
 | Way | Good for | You need | Database |
 | --- | --- | --- | --- |
-| [A. Docker Compose](#a-docker-compose-with-postgresql) | Production, several writers, several servers | Docker with Compose | PostgreSQL 19 (16 and 18 supported), in a container |
+| [A. Docker Compose](#a-docker-compose-with-postgresql) | Production, several writers, several servers | Docker with Compose | PostgreSQL 19, in a container |
 | [B. One binary](#b-one-binary-with-sqlite) | Small install on one machine, trying it | Rust to build | SQLite file `data/autoxide.sqlite` |
 | [B+. One binary, PostgreSQL](#b-one-binary-with-postgresql-from-scratch) | As B, with a PostgreSQL you run | As B | Your PostgreSQL |
 | [C. One container](#c-one-container-with-sqlite) | Trying it | Docker | SQLite in a volume |
@@ -171,12 +171,12 @@ docker compose up -d
 
 Restore only backups you made. Details: [Backups](OPERATIONS.md#backups-and-recovery).
 
-### 7. Move from PostgreSQL 18 to 19
+### 7. Move from an older PostgreSQL to 19
 
-`compose.yml` uses PostgreSQL 19, which does not read 18's data (`/var/lib/postgresql/18/` in the `postgres` volume)
-and starts empty beside it. To stay on 18, keep your `image:` line. To move:
+Autoxide supports PostgreSQL 19 only. It does not read the data of an older major (for 18, `/var/lib/postgresql/18/` in
+the `postgres` volume) and starts empty beside it. To move with Compose:
 
-1. With 18 still running (before checking out the new tag), back up as in step 6.
+1. With the old version still running (before checking out the new tag), back up as in step 6.
 2. Check out the new tag, then:
 
    ```bash
@@ -187,6 +187,8 @@ and starts empty beside it. To stay on 18, keep your `image:` line. To move:
    ```
 
 3. Check the data, then `docker compose exec postgres rm -rf /var/lib/postgresql/18`.
+
+A PostgreSQL you run yourself: [`pg_upgrade`](https://www.postgresql.org/docs/19/pgupgrade.html), or dump and restore.
 
 ## B. One binary with SQLite
 

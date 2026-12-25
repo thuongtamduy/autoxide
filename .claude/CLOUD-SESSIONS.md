@@ -12,7 +12,7 @@ Mỗi phiên trên cloud là một máy mới, repo được clone lại. Mục 
 | `cargo-nextest`| `--only build`, `--archive` (CI); bước test của gate nhanh (tự dùng khi có, từ 0.9.85; nhanh hơn ~7 phút khi sửa kernel) | không | 0.9.152 |
 | `cargo-semver-checks` | `cargo xtask semver` (hợp đồng Rust của kernel) | không | 0.51.0 |
 | Docker         | Postgres/S3 của gate đầy đủ              | có CLI, nhưng daemon không chạy sẵn (`docker info` lỗi) | —  |
-| PostgreSQL 16  | test trên Postgres lúc làm việc  | có sẵn (`pg_ctlcluster`), nhưng tắt; script bật | 16 (của máy) |
+| PostgreSQL 19  | test trên Postgres lúc làm việc  | không (máy chỉ có bản 16, không dùng); script cài từ apt.postgresql.org (~15 giây) rồi bật | 19 |
 
 `scripts/cloud-setup.sh` cài bốn công cụ thiếu bằng binary dựng sẵn, kiểm SHA-256 ghim trong script, và cài đúng toolchain.
 Máy cloud còn clone nông (shallow) nên `cargo xtask api-diff` không thấy tag phát hành; script chạy `git fetch --unshallow --tags` khi cần.
@@ -28,7 +28,7 @@ scripts/cloud-setup.sh --prebuild-budget=240  # dựng chính hai thứ đó nga
 
 ## Chạy test trên Postgres ở máy cloud
 
-Máy cloud có sẵn PostgreSQL 16 (không cần Docker). `scripts/cloud-setup.sh` bật cụm `main`, đặt mật khẩu cho role `postgres`
+`scripts/cloud-setup.sh` cài PostgreSQL 19 (không cần Docker; máy chỉ có sẵn bản 16), tắt cụm 16, bật cụm `19/main`, đặt mật khẩu cho role `postgres`
 (chỉ nghe loopback, container dùng xong bỏ) và in giá trị cần đặt. Test chạm database lấy `TEST_DATABASE_URL` (mỗi test một
 database trống, tự tạo và xoá):
 
@@ -37,7 +37,7 @@ export TEST_DATABASE_URL=postgres://postgres:autoxide@127.0.0.1:5432/postgres
 cargo test -p autoxide-<crate> --locked                          # chạy riêng bài vừa viết trên Postgres
 ```
 
-Chưa bật (vd script chưa chạy): `pg_ctlcluster 16 main start`, rồi
+Chưa bật (vd script chưa chạy): `pg_ctlcluster 19 main start`, rồi
 `su postgres -c "psql -c \"alter user postgres password 'autoxide'\""`. Không cần `initdb` thư mục riêng. Gate đầy đủ
 (`./gate.sh`) tự dựng Postgres bằng Docker; không có daemon thì đặt `GATE_POSTGRES_URL` bằng URL trên.
 

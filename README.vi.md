@@ -6,7 +6,7 @@
 
 Lõi backend mã nguồn mở viết bằng Rust: kernel đa khách cùng các module nền (tài khoản và phân quyền, tổ chức, file,
 mail, thông báo, webhook, audit, tuân thủ dữ liệu cá nhân, đơn vị hành chính Việt Nam). Một bộ code chạy trên **cả SQLite
-và PostgreSQL**; REST kèm OpenAPI, MCP và GraphQL, dùng được cho AI agent cũng như con người. Không gắn với công ty hay
+và PostgreSQL 19**; REST kèm OpenAPI, MCP và GraphQL, dùng được cho AI agent cũng như con người. Không gắn với công ty hay
 ngành nào: core không có khái niệm nghiệp vụ và không có module nghiệp vụ — bạn tự viết. Danh sách đầy đủ:
 [`docs/MODULES.md`](docs/MODULES.md).
 

@@ -4,9 +4,9 @@
 # Ba mức (chủ dự án, 10/12/2026):
 # 1. Push `develop`: bản nhanh — lint (fmt, clippy, `cargo xtask check`…) và MỌI test trên SQLite; không PostgreSQL, không
 #    dựng image, không ví dụ module ngoài, không job chỉ cần trước phát hành. Push mới huỷ lần chạy cũ của nhánh.
-# 2. Pull request (PR lô vào `main`): như mức 1 cộng PostgreSQL 16 (đủ shard), DCO, semver khi đổi API công khai, test
-#    nâng cấp khi PR chạm dạng dữ liệu đã lưu (migration, entity / Record, kernel data…); không PostgreSQL 18/19, không dựng image, không ví dụ module ngoài. Không còn nhãn `full-ci`.
-# 3. Push `main`, mỗi đêm (`schedule`) và chạy tay với `databases` = `all`: đầy đủ — PostgreSQL 16, 18, 19, ví dụ module
+# 2. Pull request (PR lô vào `main`): như mức 1 cộng PostgreSQL (đủ shard), DCO, semver khi đổi API công khai, test
+#    nâng cấp khi PR chạm dạng dữ liệu đã lưu (migration, entity / Record, kernel data…); không dựng image, không ví dụ module ngoài. Không còn nhãn `full-ci`.
+# 3. Push `main`, mỗi đêm (`schedule`) và chạy tay với `databases` = `all`: đầy đủ — cả hai database, ví dụ module
 #    ngoài, test nâng cấp, MCP OAuth, MSRV… Dựng thử image chỉ ở lượt đêm và chạy tay (phát hành không có image). Phát
 #    hành (auto-release.yml) chỉ gắn tag lên commit mà lần chạy này xanh trên `main`. Lần chạy đêm đỏ thì tự mở issue
 #    (job `nightly-report`).
@@ -29,7 +29,7 @@ on:
   workflow_dispatch:
     inputs:
       databases:
-        description: "Databases the tests run on: sqlite (fast; PostgreSQL is checked on the batch pull request and on the push to main) or all (SQLite and PostgreSQL 16, 18, 19)"
+        description: "Databases the tests run on: sqlite (fast; PostgreSQL is checked on the batch pull request and on the push to main) or all (SQLite and PostgreSQL)"
         type: choice
         options: [sqlite, all]
         default: sqlite
@@ -269,8 +269,6 @@ jobs:
     if: ${{ !github.event.repository.private }}
     uses: ./.github/workflows/gate.yml
     with:
-      # Pull request chỉ chạy PostgreSQL thấp nhất (mức 2); push main, đêm và chạy tay `all` chạy 16, 18, 19.
-      postgres-newer: ${{ github.event_name != 'pull_request' }}
       # Push `develop` (mức 1) và chạy tay mặc định chỉ SQLite; mọi sự kiện khác chạy cả hai database.
       databases: ${{ (inputs.databases == 'sqlite' || (github.event_name == 'push' && github.ref == 'refs/heads/develop')) && 'sqlite' || 'all' }}
 
@@ -279,7 +277,7 @@ jobs:
   # được tính là đạt).
   gate:
     # Chạy tay chỉ SQLite: tên nói rõ không có PostgreSQL (check bắt buộc của `main` không bao giờ là lần chạy tay).
-    name: gate (${{ (inputs.databases == 'sqlite' || (github.event_name == 'push' && github.ref == 'refs/heads/develop')) && 'SQLite only, NO PostgreSQL' || format('PostgreSQL {0}', github.event_name == 'pull_request' && '16' || '16, 18, 19') }})
+    name: gate (${{ (inputs.databases == 'sqlite' || (github.event_name == 'push' && github.ref == 'refs/heads/develop')) && 'SQLite only, NO PostgreSQL' || 'SQLite and PostgreSQL' }})
     if: ${{ always() && !github.event.repository.private }}
     needs: parts
     runs-on: ubuntu-24.04
@@ -405,7 +403,7 @@ jobs:
     timeout-minutes: 45
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_PASSWORD: postgres
         ports: ["5432:5432"]
@@ -669,7 +667,7 @@ jobs:
         database: ${{ fromJSON(inputs.databases == 'sqlite' && '["sqlite"]' || '["sqlite", "postgres"]') }}
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_PASSWORD: postgres
         ports: ["5432:5432"]

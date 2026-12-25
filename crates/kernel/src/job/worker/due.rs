@@ -3,8 +3,9 @@
 // Vì sao không còn `SELECT DISTINCT tenant_id … WHERE <tới hạn>`: câu đó phải đọc HẾT các job tới hạn mỗi lượt claim.
 // Đo (100k job tới hạn của một khách + 100k job đã xong, Postgres 16): ~19 ms mỗi lượt, tăng theo backlog. Câu dưới đây
 // "nhảy" theo index `<bảng>_tenant_pending_idx` (`tenant_id` đứng đầu): mỗi bước một lần dò index tìm khách kế tiếp
-// có job tới hạn, nên chi phí theo số khách chứ không theo số job (cùng dữ liệu: 0,27 ms). Postgres 16 chưa tự làm
-// "skip scan", nên tự viết bằng CTE đệ quy. Số đo và lý do: `docs/DECISIONS.md`, mục Job queue.
+// có job tới hạn, nên chi phí theo số khách chứ không theo số job (cùng dữ liệu: 0,27 ms). Postgres không
+// tự "nhảy" như vậy cho `DISTINCT` (skip scan từ bản 18 chỉ lo điều kiện ở cột sau), SQLite cũng không, nên tự viết
+// bằng CTE đệ quy. Số đo và lý do: `docs/DECISIONS.md`, mục Job queue.
 
 use crate::time::Timestamp;
 use sea_orm::{ConnectionTrait as _, DbBackend, Value};

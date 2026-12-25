@@ -32,7 +32,7 @@ git config core.hooksPath .githooks   # formatting + secret scan before each com
 cargo test --workspace
 ```
 
-**Dev container** (`.devcontainer/`): a Rust workspace (with Node for the TypeScript SDK) plus `postgres:16-alpine`
+**Dev container** (`.devcontainer/`): a Rust workspace (with Node for the TypeScript SDK) plus `postgres:19-alpine`
 (the lowest supported PostgreSQL). First start runs `scripts/cloud-setup.sh --warm` (installs the pinned toolchain and
 gate tools, including `cargo-semver-checks`; versions are pinned only there) and `cargo xtask doctor`, taking a few
 minutes. Use at least 4 CPUs and 8 GB of memory. Port 8080 is forwarded (`cargo run -p autoxide -- demo`).

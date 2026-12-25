@@ -20,7 +20,7 @@ sự thật**. Thêm / đổi thư viện: kiểm bản mới nhất và độ t
 
 ## Database
 
-- **Khuyến nghị PostgreSQL 19 hoặc SQLite** (chủ dự án). Hỗ trợ PostgreSQL 16, 18, 19 (CI kiểm cả ba; tối thiểu 16).
+- **Khuyến nghị PostgreSQL 19 hoặc SQLite** (chủ dự án). Chỉ hỗ trợ và chỉ test PostgreSQL 19 (chủ dự án, 25/12/2026).
   SQLite đóng gói kèm binary.
 - SQLite cho dev, test, bản cài nhỏ một máy; Postgres cho production nhiều người ghi đồng thời.
 - SQLite chỉ một lệnh ghi một lúc: core tách kết nối ghi (đúng 1 trên SQLite) và đọc (nhiều), bật WAL, transaction ghi

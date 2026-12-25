@@ -357,9 +357,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ## Database, dữ liệu, job, event
 
 ### Database và kết nối
-- **Database hỗ trợ.** SQLite (dev, test, bản cài nhỏ một máy) và PostgreSQL 16, 18, 19 (production), đổi bằng
-  `DATABASE_URL`; khuyến nghị PostgreSQL 19 hoặc SQLite (chủ dự án). MySQL không cam kết, MongoDB ngoài phạm vi (chủ dự
-  án).
+- **Database hỗ trợ.** SQLite (dev, test, bản cài nhỏ một máy) và PostgreSQL 19 (production), đổi bằng `DATABASE_URL`
+  (chủ dự án, 25/12/2026: chỉ hỗ trợ và chỉ test bản 19). MySQL không cam kết, MongoDB ngoài phạm vi (chủ dự án).
+  Giới hạn: người chạy bản cũ hơn phải nâng PostgreSQL trước; `doctor` chỉ cảnh báo, máy chủ vẫn chạy. Luật không dùng
+  tính năng chỉ PostgreSQL có giữ nguyên.
 - **UUIDv7.** Thứ tự ID = thứ tự tạo, dùng được cho pagination; đổi lại ID lộ thời điểm tạo (chủ dự án).
 - **Tách đọc / ghi.** Phía ghi SQLite đúng một kết nối (WAL, `synchronous=NORMAL`, foreign key bật); kết nối đọc bị
   database cấm ghi (SQLite read-only, Postgres `default_transaction_read_only=on`). SQLite `begin_write()` là
@@ -4454,7 +4455,7 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
 - **Rust** edition 2024, toolchain ghim 1.100.1 (máy dev, CI, Docker cùng bản); MSRV `1.99`, nâng khi code cần.
 - **Máy cloud:** `scripts/cloud-setup.sh` là nguồn duy nhất cài toolchain và công cụ gate (binary dựng sẵn, ghim phiên
   bản + SHA-256, khớp CI); gọi từ setup script môi trường và hook SessionStart.
-- **`.devcontainer`:** docker compose với `postgres:16-alpine`, gọi `cloud-setup.sh --warm`.
+- **`.devcontainer`:** docker compose với `postgres:19-alpine`, gọi `cloud-setup.sh --warm`.
 - **Docker:** multi-stage với cargo-chef, chạy `debian:trixie-slim` không root (uid 10001), dữ liệu ở volume
   `/var/lib/autoxide/data`; `compose.yml` có service `upgrade` chạy trước `app` (`serve` không tự migrate), chỉ mở cổng
   trên `127.0.0.1`.

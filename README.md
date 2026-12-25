@@ -6,7 +6,7 @@
 
 Open-source backend core in Rust: a multi-tenant kernel plus foundation modules (accounts and permissions,
 organizations, files, mail, notifications, webhooks, audit, personal data compliance, Vietnamese administrative units).
-One code base on **SQLite and PostgreSQL**; REST with OpenAPI, MCP and GraphQL, usable by AI agents as well as people.
+One code base on **SQLite and PostgreSQL 19**; REST with OpenAPI, MCP and GraphQL, usable by AI agents as well as people.
 Not tied to any company or industry: the core has no business concepts and no business modules — you write those.
 Full list: [`docs/MODULES.md`](docs/MODULES.md).
 

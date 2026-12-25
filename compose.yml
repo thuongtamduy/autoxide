@@ -35,8 +35,7 @@ x-autoxide: &autoxide
 
 services:
   postgres:
-    # Recommended: the newest supported version, so a new install is patched the longest (PostgreSQL 19: until 11/2031).
-    # 16 and 18 are still supported and CI tests all three. Running on 18 already: move the data before switching (docs/DEPLOY.md).
+    # The supported major (docs/COMPATIBILITY.md). Running on an older one: move the data before switching (docs/DEPLOY.md).
     image: postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
     environment:
       POSTGRES_USER: autoxide

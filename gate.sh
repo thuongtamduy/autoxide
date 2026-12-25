@@ -97,8 +97,8 @@
 #   GATE_POSTGRES_URL    dùng Postgres có sẵn thay vì dựng container, dạng
 #                        postgres://user:password@host:port/postgres — người dùng
 #                        phải có quyền CREATE DATABASE. CI dùng biến này.
-#   GATE_POSTGRES_IMAGE  image cho container (mặc định là phiên bản Postgres tối
-#                        thiểu được hỗ trợ, xem docs/STACK.md).
+#   GATE_POSTGRES_IMAGE  image cho container (mặc định là bản Postgres được hỗ
+#                        trợ, xem docs/STACK.md).
 #   GATE_S3_ENDPOINT     dùng dịch vụ tương thích S3 có sẵn thay vì dựng container,
 #                        dạng http://host:port — phải có sẵn bucket `autoxide-test` (hoặc
 #                        TEST_S3_BUCKET) và nhận TEST_S3_ACCESS_KEY_ID /
@@ -203,7 +203,7 @@ fi
 # được chạy trước, gate dùng phần CPU còn thừa. Không có `renice` thì chạy bình thường.
 renice -n 10 -p $$ >/dev/null 2>&1 || true
 
-POSTGRES_IMAGE="${GATE_POSTGRES_IMAGE:-postgres:16-alpine}"
+POSTGRES_IMAGE="${GATE_POSTGRES_IMAGE:-postgres:19-alpine}"
 S3_IMAGE="${GATE_S3_IMAGE:-motoserver/moto:5.2.5}"
 # Image gitleaks ghim theo digest ở một chỗ, CI đọc cùng dòng này: máy và CI không lệch phiên bản.
 GITLEAKS_IMAGE="${GATE_GITLEAKS_IMAGE:-$(sed -n 's/^FROM //p' .github/gitleaks/Dockerfile)}"

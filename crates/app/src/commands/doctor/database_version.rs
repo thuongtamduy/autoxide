@@ -8,14 +8,13 @@ use autoxide_kernel::database::Database;
 use autoxide_kernel::time::Date;
 use autoxide_kernel::unstable::doctor::{Finding, Status};
 
-/// Các bản lớn PostgreSQL được hỗ trợ và ngày hãng ngừng vá (EOL, theo
-/// <https://www.postgresql.org/support/versioning/>). Sửa bảng này cùng `docs/COMPATIBILITY.md` (EN + VI) và ma trận
-/// PostgreSQL của CI (`.github/workflows/gate.yml`): thêm bản lớn mới khi CI đã xanh trên nó; bỏ bản cũ theo chính sách
-/// ở tài liệu đó (báo trước một bản minor).
-const POSTGRES_MAJORS: &[(u32, (i16, i8, i8))] =
-    &[(16, (2028, 11, 9)), (17, (2029, 11, 8)), (18, (2030, 11, 14)), (19, (2031, 11, 13))];
+/// Bản lớn PostgreSQL được hỗ trợ và ngày hãng ngừng vá (EOL, theo
+/// <https://www.postgresql.org/support/versioning/>). Sửa cùng `docs/COMPATIBILITY.md` và bản PostgreSQL của CI
+/// (`.github/workflows/gate.yml`).
+const POSTGRES_MAJOR: u32 = 19;
+const POSTGRES_END_OF_LIFE: (i16, i8, i8) = (2031, 11, 13);
 
-/// Bản SQLite thấp nhất được hỗ trợ. Binary và image chính thức nhúng sẵn SQLite (feature `bundled` của sqlx) nên chỉ
+/// Bản SQLite thấp nhất được hỗ trợ. Binary nhúng sẵn SQLite (feature `bundled` của sqlx) nên chỉ
 /// bản dựng lại với SQLite của hệ điều hành mới có thể thấp hơn.
 const SQLITE_MINIMUM: (u32, u32, u32) = (3, 45, 0);
 
@@ -58,7 +57,7 @@ fn qpsg_missing(version: &str) -> Finding {
     ))
     .with_hint(
         "Build with LIBSQLITE3_FLAGS=\"-DSQLITE_ENABLE_QPSG\" (the repository's .cargo/config.toml sets it; copy that \
-         file into a workspace of your own). See \"Option 2: build it yourself\" in docs/DEPLOY.md.",
+         file into a workspace of your own). See \"Build the binary\" in docs/DEPLOY.md.",
     )
 }
 
@@ -66,27 +65,23 @@ fn compatibility_hint() -> &'static str {
     "See \"Supported platforms\" in docs/COMPATIBILITY.md for the versions the CI tests."
 }
 
-/// `server_version_num` là `<major>` × 10000 + `<minor>` từ PostgreSQL 10 (vd `160004` = 16.4).
+/// `server_version_num` là `<major>` × 10000 + `<minor>` từ PostgreSQL 10 (vd `190004` = 19.4).
 fn judge_postgres(server_version_num: u32, today: Date) -> Finding {
     let major = server_version_num / 10_000;
     let minor = server_version_num % 10_000;
     let shown = format!("PostgreSQL {major}.{minor}");
-    let supported: Vec<String> =
-        POSTGRES_MAJORS.iter().map(|(major, _)| major.to_string()).collect();
-    let supported = supported.join(", ");
-    let Some(&(_, (year, month, day))) = POSTGRES_MAJORS.iter().find(|(known, _)| *known == major)
-    else {
-        let lowest = POSTGRES_MAJORS.first().map_or(0, |(major, _)| *major);
-        let reason = if major < lowest { "older than" } else { "newer than" };
+    if major != POSTGRES_MAJOR {
+        let reason = if major < POSTGRES_MAJOR { "older than" } else { "newer than" };
         return Finding::warning(format!(
-            "{shown} is {reason} the supported PostgreSQL majors ({supported}); it is not tested by the CI."
+            "{shown} is {reason} the supported PostgreSQL major ({POSTGRES_MAJOR}); it is not tested by the CI."
         ))
         .with_hint(compatibility_hint());
-    };
+    }
+    let (year, month, day) = POSTGRES_END_OF_LIFE;
     match Date::new(year, month, day) {
         Some(end_of_life) if today >= end_of_life => Finding::warning(format!(
             "{shown}: the PostgreSQL project stopped fixing this major version on \
-             {year:04}-{month:02}-{day:02}; plan an upgrade to a newer major ({supported})."
+             {year:04}-{month:02}-{day:02}."
         ))
         .with_hint(compatibility_hint()),
         _ => Finding::ok(format!("{shown} is a supported version.")),
@@ -104,7 +99,7 @@ fn judge_sqlite(version: &str) -> Finding {
             "SQLite {version} is older than the lowest supported version {major}.{minor}.{patch}."
         ))
         .with_hint(
-            "The official binary and image bundle a recent SQLite; a build linked to the system SQLite needs a \
+            "The default build bundles a recent SQLite; a build linked to the system SQLite needs a \
              newer one. See \"Supported platforms\" in docs/COMPATIBILITY.md.",
         )
     }
@@ -119,25 +114,25 @@ mod tests {
     }
 
     #[test]
-    fn postgres_trong_danh_sach_va_con_duoc_va() {
-        let finding = judge_postgres(160_004, day(2026, 11, 28));
+    fn postgres_duoc_ho_tro_va_con_duoc_va() {
+        let finding = judge_postgres(190_004, day(2026, 11, 28));
         assert_eq!(finding.status, Status::Ok, "{finding:?}");
-        assert!(finding.message.contains("PostgreSQL 16.4"), "{}", finding.message);
-        assert_eq!(judge_postgres(180_001, day(2026, 11, 28)).status, Status::Ok);
-        assert_eq!(judge_postgres(190_000, day(2026, 11, 28)).status, Status::Ok);
+        assert!(finding.message.contains("PostgreSQL 19.4"), "{}", finding.message);
     }
 
     #[test]
     fn postgres_cu_moi_hay_het_han_thi_canh_bao() {
-        let old = judge_postgres(150_008, day(2026, 11, 28));
-        assert_eq!(old.status, Status::Warning);
-        assert!(old.message.contains("older than"), "{}", old.message);
+        for old in [160_004, 180_001] {
+            let old = judge_postgres(old, day(2026, 11, 28));
+            assert_eq!(old.status, Status::Warning);
+            assert!(old.message.contains("older than"), "{}", old.message);
+        }
         let new = judge_postgres(200_000, day(2026, 11, 28));
         assert_eq!(new.status, Status::Warning);
         assert!(new.message.contains("newer than"), "{}", new.message);
-        let ended = judge_postgres(160_010, day(2028, 11, 9));
+        let ended = judge_postgres(190_010, day(2031, 11, 13));
         assert_eq!(ended.status, Status::Warning);
-        assert!(ended.message.contains("2028-11-09"), "{}", ended.message);
+        assert!(ended.message.contains("2031-11-13"), "{}", ended.message);
         assert!(ended.hint.is_some());
     }
 

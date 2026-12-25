@@ -106,8 +106,8 @@ with a warning when that is cheap. Promoting a setting to stable is a recorded d
 - Every migration has a `down` step. To go back: back up first (going down may drop data only the new release
   stores), run `autoxide migrate down <module> --steps <n>` with the **new** binary for each migration it added
   (changelog and `autoxide migrate status` show which), then start the old binary.
-- SQLite and PostgreSQL are supported in every release. Support for a PostgreSQL major its upstream no longer
-  maintains may end in a minor release, announced in the changelog one minor release ahead.
+- SQLite and PostgreSQL are supported in every release. The supported PostgreSQL major may change in a
+  minor release, announced in the changelog one minor release ahead.
 - Tables are **not** a contract: they belong to their module and may change in any release. Use the API, not SQL.
 
 ### MCP tools
@@ -420,13 +420,15 @@ starts.
 
 | Database   | Supported                                            | Tested by the CI                                   |
 | ---------- | ---------------------------------------------------- | -------------------------------------------------- |
-| PostgreSQL | 16, 17, 18, 19 — maintained upstream majors from 16; **19 recommended** | 16 on every pull request; 16, 18 and 19 on every push to `main` (so before every release) and nightly |
+| PostgreSQL | 19                                                   | 19, on every pull request, every push to `main` and nightly |
 | SQLite     | 3.45 or newer                                        | the SQLite bundled in the binary (3.54)           |
 
-- **PostgreSQL.** A new major is added in a minor release once the full gate passes on it. A major is dropped only after
-  the [PostgreSQL project](https://www.postgresql.org/support/versioning/) stops maintaining it (16: November 2028),
-  announced in the changelog one minor release ahead; `doctor` warns from that date. Upgrading PostgreSQL itself
-  (`pg_upgrade`, dump and restore) needs nothing from Autoxide.
+- **PostgreSQL.** One major at a time. On an older one, upgrade PostgreSQL first, with
+  [`pg_upgrade`](https://www.postgresql.org/docs/19/pgupgrade.html) or dump and restore; it needs nothing from Autoxide.
+  `doctor` warns on any other major, and once the
+  [PostgreSQL project](https://www.postgresql.org/support/versioning/) stops maintaining this one (November 2031). A
+  change of major is announced in the changelog one minor release ahead (while the version is `0.x`, in the release that
+  makes it).
 - **SQLite.** The build bundles it; only a build linked to the system SQLite can be older, and such a build is not
   tested.
 - Managed PostgreSQL and compatible proxies (e.g. PgBouncer in session mode) work when they speak the protocol of a

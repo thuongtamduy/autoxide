@@ -23,7 +23,7 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 /// Image Postgres khi phải tự dựng (cùng mặc định với `gate.sh`).
-const POSTGRES_IMAGE: &str = "postgres:16-alpine";
+const POSTGRES_IMAGE: &str = "postgres:19-alpine";
 
 /// Database cần chạy test.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

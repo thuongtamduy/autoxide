@@ -120,7 +120,7 @@ servers, HTTPS: [`DEPLOY.md`](DEPLOY.md).
 
 Your product's features live in modules in your own repository; no copy of Autoxide needed. Needs Rust 1.99+
 ([rustup.rs](https://rustup.rs), `rustup update stable`). `vX.Y.Z` is the release you build on (release page);
-PostgreSQL tests also need a PostgreSQL 16+ user that may `CREATE DATABASE`.
+PostgreSQL tests also need a PostgreSQL 19 user that may `CREATE DATABASE`.
 
 ```bash
 cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli
