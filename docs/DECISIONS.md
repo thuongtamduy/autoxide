@@ -3229,6 +3229,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Quyết định giao đọc bản mới nhất**: bộ nhận event (tạo / bỏ qua lần gửi, tạm dừng endpoint) và bộ gửi đều xét cây tổ
   chức, chia sẻ, quyền chủ qua `read_latest`, không qua bản sao đọc.
   Vì: quyết định dẫn tới một lần ghi; bản sao trễ chưa thấy nút con vừa tạo thì event bị bỏ qua mà không ai thử lại.
+- **Thân lần gửi che theo quyền dữ liệu cá nhân của event** (25/12/2026, chủ dự án; cách chặn do AI chọn): người quản lý webhook thiếu
+  `personal_permission` ở nút của event thì chi tiết lần gửi trả `payload` và `response_body` (bên nhận có thể chép lại thân) là
+  `null`, kèm `withheld` nêu lý do; trạng thái, giờ, mã phản hồi, loại event vẫn thấy. Cùng một quy tắc với `audit`:
+  `EventCatalog::payload_readers`; event không module nào khai thì không ai thấy thân. Hộp thư giả của sandbox chỉ giữ ID lần gửi.
+  Bản xuất toàn khách (`kernel.data.export`) vẫn đủ mọi bảng, như với bảng của `audit`: quyền riêng, đủ mọi dữ liệu.
+  Đường vòng "trỏ webhook về máy mình" chặn ở chỗ trao luồng event, không chặn lúc gửi: tạo, đổi `url` / `events`, bật lại đòi
+  quyền đó cho mọi event endpoint nhận; lần gửi cũ xét lại chủ hiện tại, và không gửi khi event không còn module nào khai.
+  Vì: không thêm cờ hay bước duyệt riêng cho webhook, và endpoint đang chạy của người đủ quyền không đổi gì.
 - **Đăng ký `<module>.*`** (mọi event của module, kể cả event thêm sau) bên cạnh tên đúng và `*`; lúc lưu đòi quyền của
   mọi event mẫu phủ, lúc giao xét từng event như với `*`: endpoint nhánh xét `stream_permission` và quyền dữ liệu cá nhân
   của chủ; endpoint cả khách (cấu hình của nút gốc, sống qua việc người tạo nghỉ) chỉ xét lại quyền dữ liệu cá nhân. Mẫu

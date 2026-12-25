@@ -5489,20 +5489,31 @@
               {
                 "properties": {
                   "payload": {
-                    "description": "The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` once removed,\n`AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for good or was\nskipped.",
+                    "description": "The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` when `withheld`, and\nonce removed, `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for\ngood or was skipped.",
                     "type": [
                       "object",
                       "null"
                     ]
                   },
                   "response_body": {
-                    "description": "The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it\nanswered nothing, could not be reached, or once removed with `payload`.",
+                    "description": "The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it\nanswered nothing, could not be reached, when `withheld` (it may repeat the payload), or once removed with\n`payload`.",
                     "example": "{\"error\":\"unknown customer\"}",
                     "type": [
                       "string",
                       "null"
                     ],
                     "x-autoxide-untrusted": true
+                  },
+                  "withheld": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/WithheldResponse",
+                        "description": "Why you do not see `payload` and `response_body`; `null` when nothing is kept from you. The delivery itself was\nsent whole."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "type": "object"
@@ -13358,20 +13369,31 @@
           {
             "properties": {
               "payload": {
-                "description": "The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` once removed,\n`AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for good or was\nskipped.",
+                "description": "The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` when `withheld`, and\nonce removed, `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for\ngood or was skipped.",
                 "type": [
                   "object",
                   "null"
                 ]
               },
               "response_body": {
-                "description": "The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it\nanswered nothing, could not be reached, or once removed with `payload`.",
+                "description": "The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it\nanswered nothing, could not be reached, when `withheld` (it may repeat the payload), or once removed with\n`payload`.",
                 "example": "{\"error\":\"unknown customer\"}",
                 "type": [
                   "string",
                   "null"
                 ],
                 "x-autoxide-untrusted": true
+              },
+              "withheld": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/WithheldResponse",
+                    "description": "Why you do not see `payload` and `response_body`; `null` when nothing is kept from you. The delivery itself was\nsent whole."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "type": "object"
@@ -36230,6 +36252,30 @@
         },
         "required": [
           "token"
+        ],
+        "type": "object"
+      },
+      "WithheldResponse": {
+        "description": "Why the payload of a delivery is kept from the caller.",
+        "properties": {
+          "permission": {
+            "description": "The permission that shows it, held at the event's unit (`personal_permission` in\n`GET /api/v1/kernel/modules`); `null` for `event_not_declared`.",
+            "example": "auth.read_personal",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "reason": {
+            "description": "`personal_data`: the payload carries personal data and you lack `permission`; `event_not_declared`: no running\nmodule declares the event (its module is turned off), so nobody sees the payload.",
+            "example": "personal_data",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "reason"
         ],
         "type": "object"
       },
@@ -93773,7 +93819,7 @@
     },
     "/api/v1/webhooks/deliveries/{id}": {
       "get": {
-        "description": "Requires `webhooks.manage`; only deliveries to endpoints you manage. Kept for 30 days.",
+        "description": "Requires `webhooks.manage`; only deliveries to endpoints you manage. Kept for 30 days. When the event carries\npersonal data, `payload` and `response_body` also need its `personal_permission` (`GET /api/v1/kernel/modules`) at\nthe event's unit: without it both are `null` and `withheld` says why; the rest stays.",
         "operationId": "webhooks_get_webhook_delivery",
         "parameters": [
           {
@@ -93818,7 +93864,7 @@
                 }
               }
             },
-            "description": "Not signed in."
+            "description": "Not signed in; or the payload carries personal data you may see only after a recent sign-in: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {

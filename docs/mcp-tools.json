@@ -54984,7 +54984,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Create a webhook endpoint: every event it subscribes to is then sent to `url` as a signed POST (Standard Webhooks). Needs a recent sign-in (error `step_up_required`: confirm with `POST /api/v1/auth/me/reauth`, then retry) and the `stream_permission` of every subscribed event. The result carries the signing `secret`, shown only once: store it now; the result is never replayed for a repeated call (calling again creates another endpoint).",
+      "description": "Create a webhook endpoint: every event it subscribes to is then sent to `url` as a signed POST (Standard Webhooks). Needs a recent sign-in (error `step_up_required`: confirm with `POST /api/v1/auth/me/reauth`, then retry) and the `stream_permission` and `personal_permission` of every subscribed event. The result carries the signing `secret`, shown only once: store it now; the result is never replayed for a repeated call (calling again creates another endpoint).",
       "input_schema": {
         "additionalProperties": false,
         "description": "A new endpoint.",
@@ -55295,7 +55295,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Get one webhook delivery with the exact body sent (`payload`) and the start of the endpoint's last answer (`response_body`), to see why it failed; both are `null` once removed (kept 7 days by default after the delivery ended).",
+      "description": "Get one webhook delivery with the exact body sent (`payload`) and the start of the endpoint's last answer (`response_body`), to see why it failed; both are `null` once removed (kept 7 days by default after the delivery ended). For an event that carries personal data they need its `personal_permission`: without it both are `null` and `withheld` says why.",
       "input_schema": {
         "additionalProperties": false,
         "description": "One delivery.",
@@ -55385,6 +55385,28 @@
               "created_at"
             ],
             "type": "object"
+          },
+          "WithheldResponse": {
+            "description": "Why the payload of a delivery is kept from the caller.",
+            "properties": {
+              "permission": {
+                "description": "The permission that shows it, held at the event's unit (`personal_permission` in\n`GET /api/v1/kernel/modules`); `null` for `event_not_declared`.",
+                "example": "auth.read_personal",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reason": {
+                "description": "`personal_data`: the payload carries personal data and you lack `permission`; `event_not_declared`: no running\nmodule declares the event (its module is turned off), so nobody sees the payload.",
+                "example": "personal_data",
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason"
+            ],
+            "type": "object"
           }
         },
         "properties": {
@@ -55396,18 +55418,29 @@
               {
                 "properties": {
                   "payload": {
-                    "description": "The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` once removed,\n`AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for good or was\nskipped.",
+                    "description": "The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` when `withheld`, and\nonce removed, `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for\ngood or was skipped.",
                     "type": [
                       "object",
                       "null"
                     ]
                   },
                   "response_body": {
-                    "description": "The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it\nanswered nothing, could not be reached, or once removed with `payload`.",
+                    "description": "The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it\nanswered nothing, could not be reached, when `withheld` (it may repeat the payload), or once removed with\n`payload`.",
                     "example": "{\"error\":\"unknown customer\"}",
                     "type": [
                       "string",
                       "null"
+                    ]
+                  },
+                  "withheld": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/WithheldResponse",
+                        "description": "Why you do not see `payload` and `response_body`; `null` when nothing is kept from you. The delivery itself was\nsent whole."
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   }
                 },
@@ -56962,7 +56995,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Change a webhook endpoint (`url`, `description`, `events`, `headers`), or turn it off (`disabled: true`, pending retries are dropped) and on (`disabled: false`). Omitted fields stay as they are. Send the `version` you read so that you do not overwrite a change someone else made since (`precondition_failed`). Changing `url` or `events`, or turning it on, needs a recent sign-in (error `step_up_required`) and the `stream_permission` of every event it receives. Never shows the secret.",
+      "description": "Change a webhook endpoint (`url`, `description`, `events`, `headers`), or turn it off (`disabled: true`, pending retries are dropped) and on (`disabled: false`). Omitted fields stay as they are. Send the `version` you read so that you do not overwrite a change someone else made since (`precondition_failed`). Changing `url` or `events`, or turning it on, needs a recent sign-in (error `step_up_required`) and the `stream_permission` and `personal_permission` of every event it receives. Never shows the secret.",
       "input_schema": {
         "additionalProperties": false,
         "description": "An endpoint to change: omitted fields stay as they are.",

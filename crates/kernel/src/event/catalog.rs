@@ -6,6 +6,19 @@ use std::sync::Arc;
 use super::{EventInfo, EventScope};
 use crate::module::is_identifier;
 
+/// Who may read the payload of a recorded event ([`EventCatalog::payload_readers`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PayloadReaders {
+    /// Whoever may read the record that keeps it: the event declares no personal data.
+    All,
+    /// Holders of this permission at the event's unit ([`EventInfo::personal`]; ask
+    /// [`Principal::sees_personal_at`](crate::access::Principal::sees_personal_at)).
+    Holding(crate::access::Permission),
+    /// Nobody: no running module declares the event, so whether its payload carries personal data is unknown.
+    Nobody,
+}
+
 /// Every kind of event in the program, in name order.
 #[derive(Debug, Clone, Default)]
 pub struct EventCatalog {
@@ -74,6 +87,17 @@ impl EventCatalog {
 
     pub fn contains(&self, name: &str) -> bool {
         self.events.iter().any(|(_, event)| event.name == name)
+    }
+
+    /// Who may read a kept payload of the event `name` (an audit entry, a webhook delivery): one rule for every module
+    /// that shows payloads of other modules' events.
+    pub fn payload_readers(&self, name: &str) -> PayloadReaders {
+        match self.iter().find(|event| event.name == name) {
+            None => PayloadReaders::Nobody,
+            Some(event) => {
+                event.personal_permission().map_or(PayloadReaders::All, PayloadReaders::Holding)
+            }
+        }
     }
 
     /// Every kind of event, in name order.

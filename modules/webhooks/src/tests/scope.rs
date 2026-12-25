@@ -29,6 +29,8 @@ use crate::service::{EndpointChanges, NewEndpoint};
 mod rechecked;
 // Bản chụp chủ của người vào từ khách khác: kiểm lại bằng cơ chế chung của kernel.
 mod foreign_owner;
+// Thân lần gửi che theo quyền dữ liệu cá nhân ở nút của event; đường vòng đưa event cá nhân về máy mình.
+mod personal_payload;
 
 /// Bộ xác thực giả: quyền hiện tại của từng người (đổi được giữa chừng) và credential đã thu hồi.
 #[derive(Default)]

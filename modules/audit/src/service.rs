@@ -6,6 +6,7 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::pagination::{Page, PageRequest, Pagination};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::event::PayloadReaders;
 use uuid::Uuid;
 
 use crate::entity::AuditEntry;
@@ -457,10 +458,11 @@ impl AuditService {
         }
         // Event không có trong danh mục (module của nó đang tắt, hay bản sau đã bỏ event): không còn biết payload có dữ
         // liệu cá nhân không, nên che như không được xem.
-        let Some(event) = self.events.iter().find(|event| event.name() == row.action) else {
-            return Ok(without_payload(row));
+        let permission = match self.events.payload_readers(&row.action) {
+            PayloadReaders::All => return Ok(row),
+            PayloadReaders::Holding(permission) => permission,
+            _ => return Ok(without_payload(row)),
         };
-        let Some(permission) = event.personal_permission() else { return Ok(row) };
         let org = row.org_id;
         let sees = match answers.get(&(permission.name(), org)) {
             Some(answer) => *answer,

@@ -8437,7 +8437,9 @@ class Operations:
     ) -> DeliveryDetailResponse:
         """`GET /api/v1/webhooks/deliveries/{id}`: Get one delivery, with the body sent and the start of the endpoint's answer.
 
-        Requires `webhooks.manage`; only deliveries to endpoints you manage. Kept for 30 days.
+        Requires `webhooks.manage`; only deliveries to endpoints you manage. Kept for 30 days. When the event carries
+        personal data, `payload` and `response_body` also need its `personal_permission` (`GET /api/v1/kernel/modules`) at
+        the event's unit: without it both are `null` and `withheld` says why; the rest stays.
         """
         return cast(
             'DeliveryDetailResponse',

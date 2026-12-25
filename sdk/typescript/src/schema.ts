@@ -2111,16 +2111,18 @@ export type Data_DeliveryDetailResponse = {
   /** One delivery with what was sent and the start of the last answer. */
   data: DeliveryResponse & {
     /**
-     * The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` once removed,
-     * `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for good or was
-     * skipped.
+     * The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` when `withheld`, and
+     * once removed, `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for
+     * good or was skipped.
      */
     payload?: Record<string, unknown> | null;
     /**
      * The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it
-     * answered nothing, could not be reached, or once removed with `payload`.
+     * answered nothing, could not be reached, when `withheld` (it may repeat the payload), or once removed with
+     * `payload`.
      */
     response_body?: string | null;
+    withheld?: WithheldResponse | null;
   };
 };
 
@@ -4985,16 +4987,18 @@ export type DeleteAccountRequest = {
 /** One delivery with what was sent and the start of the last answer. */
 export type DeliveryDetailResponse = DeliveryResponse & {
   /**
-   * The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` once removed,
-   * `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for good or was
-   * skipped.
+   * The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` when `withheld`, and
+   * once removed, `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for
+   * good or was skipped.
    */
   payload?: Record<string, unknown> | null;
   /**
    * The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it
-   * answered nothing, could not be reached, or once removed with `payload`.
+   * answered nothing, could not be reached, when `withheld` (it may repeat the payload), or once removed with
+   * `payload`.
    */
   response_body?: string | null;
+  withheld?: WithheldResponse | null;
 };
 
 /** One attempt to deliver one event to one endpoint, with its retries. */
@@ -13265,6 +13269,20 @@ export type WithdrawalTokenResponse = {
    * only withdraw.
    */
   token: string;
+};
+
+/** Why the payload of a delivery is kept from the caller. */
+export type WithheldResponse = {
+  /**
+   * The permission that shows it, held at the event's unit (`personal_permission` in
+   * `GET /api/v1/kernel/modules`); `null` for `event_not_declared`.
+   */
+  permission?: string | null;
+  /**
+   * `personal_data`: the payload carries personal data and you lack `permission`; `event_not_declared`: no running
+   * module declares the event (its module is turned off), so nobody sees the payload.
+   */
+  reason: string;
 };
 
 /** Counts for the menu. */

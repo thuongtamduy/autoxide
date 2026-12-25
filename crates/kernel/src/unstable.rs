@@ -168,7 +168,7 @@ pub mod migration {
 /// The experimental part of events: the catalog of every kind of event in the program, the dispatcher that delivers
 /// them, and the live stream hub (SSE) — the binary runs the last two.
 pub mod event {
-    pub use crate::event::catalog::EventCatalog;
+    pub use crate::event::catalog::{EventCatalog, PayloadReaders};
     pub use crate::event::dispatcher::{Dispatcher, MAX_ATTEMPTS};
     pub use crate::event::stream::StreamHub;
 }
