@@ -8,6 +8,192 @@ release may contain breaking changes, which are always listed under **Changed** 
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-25
+
+### Upgrade notes
+
+- **Before upgrading, tenants with `auth.sso_only` on**: have an emergency account ready, and check that it can sign in
+  without a sign-in provider. An administrator marks it with `PUT /api/v1/auth/users/{id}/emergency`; it must hold `admin`
+  at the root unit ([ACCESS](https://github.com/thuongtamduy/autoxide/blob/main/docs/ACCESS.md)). Until the providers are
+  checked (next item), staff with permissions may get `409 auth.oidc_link_required` at sign-in, and with `auth.sso_only` on
+  they have no other way in.
+- **Sign-in providers (OIDC)**: right after upgrading, an administrator of each tenant checks every provider. Account links
+  made before this release count as automatic: they open an account with permissions only while the person who answers for
+  the provider (`configured_by`) is active, holds `auth.oidc.manage` and could give that account every one of its roles.
+  Until now `configured_by` was whoever last edited the provider.
+  1. Read `GET /api/v1/auth/oidc-providers`. Check that `issuer` and `client_id` are those of your own identity provider;
+     the audit log (`auth.oidc_provider_created`, `auth.oidc_provider_updated`) tells who set them.
+  2. If `configured_by` is empty, or is not the person who set both, someone who holds the permissions of the staff
+     signing in with it (an administrator covers everybody) sends `PATCH /api/v1/auth/oidc-providers/{id}` with
+     `{"confirm_source": true}` and the `ETag` of `GET /api/v1/auth/oidc-providers/{id}` in `If-Match`.
+  3. Staff who hold more than that person sign in another way once and link the provider again from their account
+     ([guide](https://github.com/thuongtamduy/autoxide/blob/main/docs/guides/oidc.md)).
+- **AI agents (MCP tools and REST)**: many more commands that wait for a person's approval now need the version of the
+  record the agent read: `version` in the MCP tool, `If-Match` over REST. Without it the answer is
+  `428 kernel.approval_version_required`. **Changed** lists these commands. Update prompts and scripts that call them, and
+  have clients read the tool list (`tools/list`) again. A request for approval of one of these commands still open at the
+  upgrade can no longer be used: the agent asks again with the version. Calls that need no approval work without a version
+  as before.
+- **Module `privacy`**: the proof of a consent is now kept 3 years after a person is erased, then removed. Say so in what you
+  answer to people who ask to be erased
+  ([PRIVACY](https://github.com/thuongtamduy/autoxide/blob/main/docs/PRIVACY.md#consent-history-after-an-erasure)).
+  Programs that read a person's own requests and consents (`/api/v1/privacy/me/…`) get `null` in `assignee_id` and
+  `lifted_by`, and in `recorded_by` unless the person recorded the answer themselves.
+- **Notifications**: sixteen new built-in notifications are on after the upgrade, most of them also by email. Look
+  through them in [NOTIFICATIONS](https://github.com/thuongtamduy/autoxide/blob/main/docs/NOTIFICATIONS.md) and turn off
+  the `transactional` ones you do not want.
+- **Rollback**: the migrations delete what was left of accounts and people already erased (emergency marks, role
+  activations and revoked OAuth grants of deleted accounts; the proof kept with consents that erased people had withdrawn).
+  `rollback --to 0.6.0` does not bring these back; only the backup taken by `upgrade` holds them.
+
+### Added
+
+- Module `auth`: exporter `auth.members` (CSV of people, their roles and units). It needs `auth.read_personal` and
+  `auth.users.read`.
+- Module `auth`: events `auth.api_key_expiring` (keys of service accounts) and `auth.scim_token_expiring`, recorded once
+  before the credential expires.
+- Module `auth`: `GET /api/v1/auth/me/identities` returns `by_owner`: whether the person made the link themselves.
+- Module `organizations`: a unit waiting for approval can be rejected (`POST /units/{id}/status` with `archived`); units are
+  found by name or code in the shared search (`GET /api/v1/kernel/find`, kind `organizations.unit`) and exported as CSV
+  (exporter `organizations.units`), each limited to the caller's units; `GET /unit-types/{code}` and
+  `GET /units/{id}/settings/{key}` return one record with its `ETag`.
+- Modules `organizations` and `privacy`: `If-Match` (MCP: `version`) on the changes and deletions that lacked it: groups,
+  unit types and unit settings; dossiers, requests, purposes and their notices. The MCP tools `update_unit`, `update_group` and
+  `set_controller_profile` take `version`.
+- Module `privacy`: `PUT /privacy/controller` takes `If-None-Match: *` ("I saw no profile yet").
+- Module `privacy`: CSV exports of the request register (`privacy.requests`) and of the breach register
+  (`privacy.breaches`); event `privacy.request_assigned` when a request is given to a staff member.
+- Module `audit`: the hash chain of every tenant is checked once a week on its own (job `audit.scheduled_check`), and the event
+  `audit.chain_broken` tells when a check finds it broken.
+- Module `files`: files are found by name in global search (kind `files.file`), and the overview figure
+  `files.blocked_by_scan` counts files quarantined or whose virus scan failed.
+- Module `files`: event `files.scan_failed` (only `file_id`) when a virus scan fails for good.
+- Module `files`: files carry `version`; the MCP tool `files.rename_file` takes it to refuse overwriting a newer change, and
+  `files.read_file` takes `variant` to read a thumbnail.
+- A command that creates a record the first time and replaces it afterwards can take `If-None-Match: *` ("I saw no record
+  yet"; `autoxide_kernel::unstable::version::Precondition`): an AI agent asking for approval is bound to it as to
+  `If-Match`, and a record created meanwhile answers 412 `kernel.approval_outdated`.
+- `DELETE` of `kernel/plans/{plan}`, `kernel/settings/{name}`, `kernel/tenants/{id}/settings/{name}` and
+  `kernel/tenants/{id}/plan` take `If-Match`. A tenant setting and a tenant's plan carry `version` to send there.
+- MCP tools `kernel.update_plan`, `kernel.delete_plan`, `kernel.remove_tenant_plan`, `kernel.delete_setting` and
+  `kernel.delete_setting_of_tenant` take `version`; every tool's `version` also accepts the record's `updated_at`.
+- `kernel.list_tenants` (MCP) takes every filter of `GET /api/v1/kernel/tenants`, and `expand`.
+- Events `kernel.import_finished` and `kernel.export_finished` carry `requested_by`, the person who started the run.
+- Events say whether the call came through MCP (`Actor::via_mcp`), whatever the credential, and the audit log shows it as
+  `details.access.via: "mcp"`: a change an agent made with a person's own session no longer looks like their own hand.
+- `autoxide_kernel::unstable::version::{text, expected, require}`: the `version` field of an answer, the `version` parameter
+  of a tool, and the check of a locked row against it.
+- A person's data export lists the bulk imports they started (`imports`).
+- Module `notes`: notes are found by global search (`GET /api/v1/kernel/find`, kind `notes.note`), the sample for records
+  with units, shares and personal titles.
+- Sixteen built-in notifications, each to the people who can act on it (at the unit concerned) or to the person who
+  started the work: import and export finished or failed, a role, an API key or an organization unit waiting for approval, a data subject
+  request put in your charge, a personal data breach recorded, webhook deliveries failing, a file the virus scanner
+  could not check, the tenant's own mail server failing, a domain that stopped working, an audit log that no longer
+  verifies, an API key of a service account or a SCIM token that expires soon. See `docs/NOTIFICATIONS.md`.
+- Event `webhooks.endpoint_failing`: deliveries to an endpoint started to fail, long before the server turns it off.
+- Event `mail.smtp_failing`: the tenant's own SMTP server keeps failing.
+- `If-Match` on `DELETE /webhooks/{id}` and on `DELETE /notifications/templates/{kind}/{channel}/{locale}/draft` and
+  `/published` (`version` in the MCP tools `update_endpoint`, `delete_endpoint` and
+  `delete_notification_template_draft`); the matching reads and writes carry an `ETag`.
+
+### Changed
+
+- Module `auth`: `If-Match` / `ETag` on `DELETE` of `users/{id}`, `end-users/{id}`, `roles/{id}`,
+  `service-accounts/{id}` and `oidc-providers/{id}`, on `PATCH` of `end-users/{id}` and `oidc-providers/{id}`, and on
+  `PUT` of `users/{id}/roles` and `users/{id}/memberships` (the version of the user), and on `PUT` / `DELETE`
+  of `guardrails/{tenant_id}`, `roles/{id}/activation` and `users/{id}/phone`, whose `PUT` also takes
+  `If-None-Match: *`. Without the header they work as before, except for an AI agent's command that waits for
+  approval.
+- Module `auth`: the MCP tools of these commands, `auth.replace_role`, `auth.update_service_account`, `auth.update_user`
+  and `auth.update_end_user` take `version`.
+- Module `auth`: `GET /api/v1/auth/users/{id}/phone` (MCP `auth.get_user_phone`) no longer requires `auth.read_personal`:
+  without it the numbers are masked. The answer carries the `version` that changing or removing the number needs.
+- Module `auth`: `created_at` of a membership no longer changes when the person's roles are replaced and the role stays.
+- Module `auth`: merging a tenant brings its sign-in providers turned off with nobody answering for them; turning one on
+  needs `confirm_source`.
+- Module `privacy`: once a person is erased, the name of the parent or guardian and the evidence kept with each consent
+  given stay 3 years as proof, then are removed (retention `privacy.consent_proof`); those of a withdrawal are removed at once.
+  Before, they stayed until the tenant was deleted. People erased before the upgrade get 3 years from the upgrade.
+- Module `privacy`: a person's data export now holds the contact address they left, the parent or guardian's name, the
+  reasons a request was extended, refused or lifted, and the evidence of their consents; what describes someone else is
+  named in `left_out`. `GET /me/consents/history` no longer shows the evidence of an answer a guardian gave,
+  and nothing a person reads about themselves names a member of staff any more (`assignee_id`, `lifted_by`, `recorded_by` are
+  `null`).
+- Module `audit`: an entry whose event no running module declares (a module turned off) no longer shows its before, after and
+  details.
+- An AI agent must say which version it read (`If-Match`; MCP: `version`) with every command that waits for a person's
+  approval and whose endpoint takes `If-Match`, else 428 `kernel.approval_version_required`: the person approves the
+  version the agent saw. New for: deleting a plan, a tenant setting or a tenant's plan; completing, filing or discarding a
+  `privacy` dossier, closing or lifting a request, confirming its contact address, publishing a notice; deleting a webhook
+  endpoint, a template draft or a published template; deleting a group, a unit type or a unit setting of
+  `organizations`; the `auth` commands listed under module `auth`, except the two `PATCH`.
+- `cargo xtask check` (`mcp-parity`): a tool whose REST operation takes `If-Match` must take `version`.
+- The notice that the server turned a webhook endpoint off goes to the holders of `webhooks.manage` at the endpoint's
+  unit instead of every admin (every admin when nobody holds it).
+- `POST /notifications/messages/{id}/retry` answers `409 notifications.message_expired` once the values of the message were
+  removed by the retention period.
+
+### Fixed
+
+- Module `address`: importing a list or mapping table that a later import replaced imports it again instead of reporting
+  that nothing changed; only the one in use counts as already imported.
+- Module `address`: when the first automatic import stops before the old-to-new mapping table, the next hourly run
+  imports it.
+- Module `address`: the `ETag` of `GET /api/v1/address/unit-mappings` is read before the data, so an import in between can
+  no longer leave a client with old data and the new `ETag`.
+- Module `auth`: deleting an account also deletes its emergency-account mark, role activations and revoked OAuth
+  grants. A migration removes the rows left by accounts deleted earlier.
+- Module `auth`: the export of a person's data includes their language, time zone and last sign-in, and says for each
+  sign-in provider link whether they made it themselves.
+- Module `auth`: the job that sends an invitation reads the newest data and is retried after a temporary database error;
+  such an error no longer looks like an invalid invitation.
+- Module `auth`: accepting one invitation twice at the same time keeps the plan's member count right.
+- Module `auth`: guardrails cached in memory are dropped as soon as they change on the same server.
+- Module `auth`: a sign-in provider's default role and SCIM group mappings no longer give roles at a deactivated unit
+  (`403 org_frozen` when saving), as when a role is given by hand.
+- Module `organizations`: moving a unit is checked by the kernel's own access rules, the same way for a session, an API key and
+  an app (`403 organizations.move_needs_session` when the person behind the credential cannot be looked up).
+- Module `organizations`: a group name that grows past the limit when accents and case are folded answers `422` instead of `500`
+  on PostgreSQL; adding a member to a group deleted at the same time leaves no stray row; groups and settings return what was
+  just written, also with a read replica; creating a unit checks the permission before it takes a place in the plan's limit.
+- Module `privacy`: the `412` of `PUT /privacy/controller` carries the current profile only for people who may read it
+  (`privacy.dossiers.read`).
+- Module `files`: where a tenant marks `files.manage` as sensitive, listing everyone's trash, other people's uploads and
+  deleting a quarantined file ask to confirm the sign-in like the rest of the module.
+- Module `files`: deleting an account frees the storage quota of its files at once.
+- Deleting an account deletes the bulk imports that person started, with their row errors and any file still kept, also
+  while a batch or the upload is running.
+- Work inbox: a request a module raised is no longer shown to, or counted for, people who came in from another tenant and
+  cannot decide it. The count of split / merge requests is exact above 1000.
+- The `ETag` of a plan changes when another plan becomes the default in its place.
+- Module `notes`: the trash (list, restore, delete for good) follows the caller's scope only; a share no longer reaches a
+  deleted note until it is restored.
+- Module `notes`: deleting an account clears its id from `deleted_by` of other people's trashed notes.
+- The values and link of in-app and push messages are removed from the send log after
+  `AUTOXIDE_NOTIFICATIONS_RETENTION_DAYS`, as for email and SMS.
+- A platform notice reaches a tenant whose database failed for the moment, or that was under maintenance or being moved,
+  once it serves again: that tenant is retried on its own for a few days.
+- A message that waited in the send log past the retention period fails with `message_expired` instead of going out
+  without its values.
+- A provider reference longer than 200 characters no longer makes a delivery fail on PostgreSQL and be sent again.
+- Turning a kind of notification off also stops the messages of that kind that still wait to be sent, digests included
+  (security notices are always sent).
+- An address suppressed for bounces that is then reported as spam or suppressed by an administrator keeps the
+  stronger reason, and stays suppressed when the retention period ends or the account is deleted.
+- Mail that waits for an account deleted in the meantime is not sent.
+- Two changes to the same webhook endpoint at the same time can no longer combine the new address with the custom
+  headers of the old one.
+
+### Security
+
+- Module `auth`: `configured_by` of a sign-in provider, now part of the API answers, means the person who set both its `issuer` and `client_id`, or
+  who confirmed them (`confirm_source`). Editing another field no longer changes it, and a change that lets more people in,
+  made by someone else, needs that confirmation.
+- Module `auth`: a link to a sign-in provider that was made automatically (by email or at sign-up) signs in to an
+  account with permissions only while the person who vouches for the provider can give every one of them; otherwise
+  `409 auth.oidc_link_required`. Links people make themselves, and accounts without permissions, are not affected.
+
 ## [0.6.0] - 2026-12-24
 
 ### Upgrade notes
@@ -2590,7 +2776,8 @@ Not published: the release workflow failed at signing during an outage of the pu
 - Module `files`: `HEAD` on a file's content and on a download address answers with the headers only, without
   reading the content from storage.
 
-[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/thuongtamduy/autoxide/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/thuongtamduy/autoxide/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/thuongtamduy/autoxide/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/thuongtamduy/autoxide/compare/v0.3.0...v0.4.0
