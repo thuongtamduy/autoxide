@@ -38,12 +38,10 @@ pub(crate) fn text_index_name(table: &str, column: &str) -> String {
 }
 
 // Tài liệu của hai hàm này ở `unstable::search`, nơi chúng công khai.
-#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) fn is_text_index_table(name: &str, table: &str, column: &str) -> bool {
     text_index::owns_table(&text_index_name(table, column), name)
 }
 
-#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) fn is_text_index(table: &str, index: &str, columns: &[String]) -> bool {
     matches!(columns, [column] if index == text_index_name(table, column))
 }
