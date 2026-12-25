@@ -165,10 +165,10 @@ if [ "${CLAUDE_CODE_REMOTE:-}" = true ] && command -v pg_lsclusters >/dev/null 2
     if su postgres -c "psql -qtAc \"alter user postgres password 'autoxide'\"" >/dev/null 2>&1 &&
       PGPASSWORD=autoxide psql -h 127.0.0.1 -U postgres -qtAc 'select 1' >/dev/null 2>&1; then
       # Bộ test đủ chạy song song mở nhiều pool: mặc định 100 kết nối của cụm hết chỗ ("too many clients"), như
-      # gate.sh thì nâng lên 600 (chỉ khi đang thấp hơn; cần khởi động lại cụm).
+      # gate.sh thì nâng lên 800 (chỉ khi đang thấp hơn; cần khởi động lại cụm).
       pg_max="$(su postgres -c "psql -qtAc 'show max_connections'" 2>/dev/null || echo 0)"
-      if [ "${pg_max:-0}" -lt 600 ] 2>/dev/null &&
-        su postgres -c "psql -qtAc 'alter system set max_connections = 600'" >/dev/null 2>&1; then
+      if [ "${pg_max:-0}" -lt 800 ] 2>/dev/null &&
+        su postgres -c "psql -qtAc 'alter system set max_connections = 800'" >/dev/null 2>&1; then
         pg_ctlcluster "$pg_version" main restart >/dev/null 2>&1 || log "postgres: không khởi động lại được để nâng max_connections"
       fi
       log "postgres $pg_version: đang chạy. Chạy test trên Postgres: export TEST_DATABASE_URL=$POSTGRES_TEST_URL"
