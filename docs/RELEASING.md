@@ -24,7 +24,7 @@ SemVer, một số cho cả workspace (`[workspace.package] version`).
 
 `version` của workspace quyết, không sửa workflow: còn `0.x` thì chỉ in phá vỡ (log, tóm tắt job, `::warning`), gate
 xanh; từ `1.x` gate chặn, phá vỡ cố ý cần dòng trong `xtask/api-breaking-allow.json` kèm quyết định. Bản tăng major chỉ
-báo. Chưa có tag nào: `api-diff`, `semver` in "nothing to compare", `upgrade-test` in "skipped", đều xanh.
+báo. Chưa có tag nào: `api-diff`, `semver` in "nothing to compare", đều xanh; `upgrade-test` đỏ (không có gì để nâng từ đó).
 
 ## Kiểm hợp đồng Rust (`cargo-semver-checks`)
 
@@ -108,7 +108,8 @@ ghi chú từ `CHANGELOG.md` và gọi `Docs site`, trong vài giây.
    cargo install --git https://github.com/<owner>/autoxide --tag vX.Y.Z autoxide-cli
    ```
 
-   Đỏ sau khi đã gắn tag: "Re-run" làm nốt trang còn thiếu; không xoá tag. Trang có rồi mà `Docs site` chưa chạy: chạy tay
+   Đỏ sau khi đã gắn tag: "Re-run" lần chạy của đúng commit đó làm nốt trang còn thiếu; không xoá tag. Đỏ vì tag nằm ở
+   commit khác mà chưa có trang: làm theo câu lỗi (tag đẩy nhầm thì đó là lúc duy nhất xoá tag). Trang có rồi mà `Docs site` chưa chạy: chạy tay
    (mục "Website tài liệu"). Lỗi ở code thì ra bản vá.
 9. `cargo clean` (mỗi lần đổi phiên bản `target/` phình hàng chục GB).
 

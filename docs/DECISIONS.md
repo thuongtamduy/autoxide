@@ -4368,8 +4368,9 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
 
 ### Phát hành
 - **Tự phát hành:** `auto-release.yml` thấy CI push `main` xanh, `version` mới và mục `## [X.Y.Z]` trong CHANGELOG thì tạo
-  tag, trang ghi chú rồi gọi `docs-site.yml` (chủ dự án). Tag đã có mà thiếu trang thì tạo nốt trang; tag đẩy tay (vá dòng
-  cũ) cũng được tạo trang. Chỉ bản chính thức cao nhất nhận nhãn `latest` (`doctor` đọc `/releases/latest`).
+  tag, trang ghi chú rồi gọi `docs-site.yml` (chủ dự án). Tag đã có trên chính commit đó mà thiếu trang thì tạo nốt trang; tag
+  đẩy tay (vá dòng cũ) cũng được tạo trang. Đỏ chứ không xanh im lặng khi: tag thiếu trang nằm ở commit khác, tag đẩy tay
+  thiếu mục trong CHANGELOG, commit không còn trên `main`. Chỉ bản chính thức cao nhất nhận nhãn `latest` (`doctor` đọc `/releases/latest`).
 - **Phiên bản:** SemVer, một số cho cả workspace, `0.x` tới khi chủ dự án tuyên bố ổn định; bản thử chỉ `X.Y.Z-rc.N`
   (pre-release, không bao giờ `latest`); mở rc và lên bản ổn định do chủ dự án quyết.
 - **Đánh số lại từ `0.0.1`:** không hỗ trợ nâng cấp từ các bản `v0.1.0`–`v0.21.0` đã xoá (chủ dự án, 09/12/2026).
@@ -4380,8 +4381,8 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   database, như mức 3; push `develop` không chạy) và trước phát hành, ngoài gate. Job `gate`/`ci-ok` coi `upgrade` bị bỏ
   qua là đạt, đỏ thì ci-ok đỏ (`upgrade` nằm trong `needs` của `ci-ok`).
 - **Binary của bản cũ dựng từ tag**, một cách cho mọi bản kể cả bản từng có image (chủ dự án, 25/12/2026): job
-  `upgrade-binary` dựng bằng toolchain của chính tag đó và giữ trong cache Actions theo tên tag, nên mỗi tag chỉ dựng một
-  lần; mất cache thì tự dựng lại. Giới hạn: lần đầu sau mỗi bản phát hành chậm thêm một lần dựng (~25 phút).
+  `upgrade-binary` dựng bằng toolchain của chính tag đó và giữ trong cache Actions theo tên tag và commit của nó, nên
+  mỗi bản chỉ dựng một lần; mất cache thì tự dựng lại. `--version` của binary phải khớp tag; không tìm thấy bản cũ thì đỏ. Giới hạn: lần đầu sau mỗi bản phát hành chậm thêm một lần dựng (~25 phút).
 - **Test nâng cấp của một module** (không cần binary cũ, chạy cùng test thường trên hai database):
   `TestDatabase::run_upgrade(module, released, seed, check)`. `released` là tên migration của bản đã phát hành do test
   ghi tay (module repo ngoài không có bảng `migration-releases.json`); lùi bằng đúng hàm của `autoxide rollback --to`,

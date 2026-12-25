@@ -4,7 +4,8 @@
 # Chạy sau mỗi lần workflow CI (ci.yml) do push vào `main` kết thúc `success`. Đọc `version` trong Cargo.toml của
 # đúng commit vừa chạy CI; tag `vX.Y.Z` chưa có (và CHANGELOG.md có mục `## [X.Y.Z]`) thì tạo tag trên commit đó, tạo trang
 # ghi chú, rồi gọi workflow dựng trang tài liệu. Tag và trang đã có (mọi lần push không đổi phiên bản) thì không làm gì.
-# Lần chạy hỏng giữa chừng (có tag, chưa có trang) thì "Re-run" làm nốt phần còn thiếu.
+# Lần chạy hỏng giữa chừng (có tag, chưa có trang) thì "Re-run" làm nốt phần còn thiếu. Đỏ, không gắn tag: commit không còn
+# trên `main` (chạy lại CI của lịch sử cũ), hay tag của phiên bản đó đã nằm ở commit khác mà chưa có trang.
 #
 # Tag đẩy tay (bản vá dòng cũ trên `release/X.Y`): cùng job tạo trang ghi chú cho tag đó. Job không xem CI của commit
 # đó: người đẩy tag kiểm trước (docs/RELEASING.md). Tag do `GITHUB_TOKEN` tạo không kích hoạt `push: tags` (GitHub chặn để
@@ -78,15 +79,32 @@ jobs:
               echo "Tag $tag and its release page already exist: nothing to release."
               exit 0
             fi
+            # Tag chưa có trang mà ở commit khác: hoặc một lần phát hành dở của commit kia, hoặc tag đẩy nhầm chiếm tên. Không
+            # đoán, không xanh im lặng: bản này sẽ không bao giờ ra nếu không ai biết.
+            tagged_commit="$(gh api "repos/$GH_REPO/commits/refs/tags/$tag" --jq .sha)"
+            if [ "$EVENT" != push ] && [ "$tagged_commit" != "$SHA" ]; then
+              echo "::error::Tag $tag has no release page and is on commit $tagged_commit, not on $SHA. If $tagged_commit is the release commit, re-run the failed Auto release run of that commit. If the tag was pushed by mistake, delete it (git push origin :refs/tags/$tag) and re-run this run."
+              exit 1
+            fi
           fi
-          # Tag đã có mà chưa có trang: ghi chú lấy từ commit của tag, không phải từ commit mới hơn trên `main`.
-          source="$SHA"
-          if [ "$tagged" = true ]; then source="$tag"; fi
           # Ra file chứ không qua pipe: `grep -q` / `head` đóng pipe sớm trên một file lớn làm bước đỏ vì SIGPIPE.
-          read_file CHANGELOG.md "$source" > changelog.md
+          read_file CHANGELOG.md "$SHA" > changelog.md
           if ! grep -qF "## [$version]" changelog.md; then
+            if [ "$EVENT" = push ]; then
+              echo "::error::Tag $tag was pushed on $SHA, whose CHANGELOG.md has no section ## [$version]: no release page created. Delete the tag, add the section, and tag the commit that has it (docs/RELEASING.md)."
+              exit 1
+            fi
             echo "::notice::Version $version has no section in CHANGELOG.md: not a release commit, nothing released."
             exit 0
+          fi
+
+          # Chạy lại CI của một commit đã rời `main` (lịch sử viết lại) vẫn là một lần `push` xanh: không được phát hành nó.
+          if [ "$EVENT" != push ]; then
+            position="$(gh api "repos/$GH_REPO/compare/$SHA...main?per_page=1" --jq .status)"
+            if [ "$position" != ahead ] && [ "$position" != identical ]; then
+              echo "::error::Commit $SHA is not on main any more (main is $position): not released. Release from a commit on main."
+              exit 1
+            fi
           fi
 
           # Ghi chú dựng xong trước khi tạo tag: lỗi ở đây thì chưa có gì công khai.

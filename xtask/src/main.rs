@@ -112,7 +112,7 @@ const USAGE: &str = "usage: cargo xtask check
                                                  `cargo clippy -p autoxide` (kernel `testing` off)
        cargo xtask sdk [--check | --extract-examples <dir>]
        cargo xtask deps [--try <crate>]          major versions behind, duplicate crates, ignored advisories; --try: build with the next major
-       cargo xtask upgrade-test [--from <tag>|previous|oldest | --binary <path>] [--database sqlite|postgres|both] [--print-tag | --build-only]
+       cargo xtask upgrade-test [--from <tag>|previous|oldest | --binary <path>] [--database sqlite|postgres|both] [--print-key | --build-only]
        cargo xtask new-module <module> <entity>   e.g. new-module bookmarks bookmark
        cargo xtask new-module --minimal <module>  the smallest module that runs (one endpoint, no table)
                                                    (a repository of your own: `cargo autoxide new`, crates/cli)

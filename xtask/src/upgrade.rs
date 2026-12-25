@@ -1,4 +1,4 @@
-//! `cargo xtask upgrade-test [--from <tag>] [--binary <path>] [--database sqlite|postgres|both] [--print-tag |
+//! `cargo xtask upgrade-test [--from <tag>] [--binary <path>] [--database sqlite|postgres|both] [--print-key |
 //! --build-only]`: chạy test nâng cấp (`crates/app/tests/integration/upgrade.rs`) — bản phát hành trước ghi dữ liệu,
 //! bản hiện tại đọc lại trên cùng database.
 //!
@@ -6,14 +6,16 @@
 //!    là một tag thì lấy tag trước nó); `oldest` là bản cũ nhất `autoxide upgrade` còn nâng được
 //!    (`OLDEST_UPGRADE_FROM` trong `crates/app/src/compatibility.rs`) — ma trận nâng cấp của CI chạy cả hai.
 //!    Từ bản trước thì test còn chạy thêm các kịch bản chỉ hứa cho một bước nâng (`TEST_UPGRADE_PREVIOUS`):
-//!    bản cũ và bản mới chạy song song sau migration mở rộng, nhiều khách có database riêng.
-//! 2. Binary cũ: `--binary`; không có thì `target/release-binaries/<tag>/autoxide`, chưa có file đó thì dựng từ tag
-//!    (`git worktree add` → `cargo build --release`) rồi để lại ở đó. Phát hành chỉ là tag, không có gì để tải; tag
-//!    không đổi nên mỗi tag chỉ dựng một lần, và CI giữ thư mục đó trong cache theo tên tag.
+//!    bản cũ và bản mới chạy song song sau migration mở rộng, nhiều khách có database riêng. Không tìm thấy bản cũ là
+//!    lỗi: lệnh được gọi để kiểm nâng cấp, xanh mà không kiểm gì thì không ai biết.
+//! 2. Binary cũ: `--binary`; không có thì `target/release-binaries/<tag>-<commit>/autoxide`, chưa có file đó thì dựng
+//!    từ tag (`git worktree add` → `cargo build --release`) rồi để lại ở đó. Phát hành chỉ là tag, không có gì để tải. Mỗi
+//!    bản chỉ dựng một lần, và CI giữ thư mục đó trong cache; tên có commit nên tag bị dời thì không dùng nhầm bản dựng cũ.
+//!    `--version` của binary phải đúng phiên bản của tag.
 //! 3. `cargo test -p autoxide --test integration upgrade::` với `TEST_UPGRADE_BINARY`: trên SQLite, rồi trên
 //!    Postgres (`GATE_POSTGRES_URL`, không có thì dựng container như `gate.sh`).
 //!
-//! `--print-tag` chỉ in tag của bước 1 (không có gì để nâng từ đó thì in dòng trống), `--build-only` dừng sau bước 2:
+//! `--print-key` chỉ in `<tag>-<commit>` của bản cũ, `--build-only` dừng sau bước 2:
 //! hai bước CI cần để đặt khoá cache và dựng trước binary cho mọi máy của ma trận.
 //!
 //! Dựng bản release của tag cũ lâu: chạy trong job `upgrade` của CI và lúc phát hành, không trong `./gate.sh`.
@@ -49,8 +51,8 @@ impl Databases {
 pub enum Mode {
     /// Chuẩn bị binary cũ rồi chạy test.
     Test,
-    /// Chỉ in tag của bản cũ.
-    PrintTag,
+    /// Chỉ in `<tag>-<commit>` của bản cũ.
+    PrintKey,
     /// Chỉ chuẩn bị binary cũ.
     BuildOnly,
 }
@@ -75,7 +77,7 @@ pub fn parse(args: &[&str]) -> Result<Options, String> {
         match *arg {
             "--from" => options.from = Some(value()?),
             "--binary" => options.binary = Some(value()?),
-            "--print-tag" => options.mode = Mode::PrintTag,
+            "--print-key" => options.mode = Mode::PrintKey,
             "--build-only" => options.mode = Mode::BuildOnly,
             "--database" => {
                 let text = value()?;
@@ -88,15 +90,46 @@ pub fn parse(args: &[&str]) -> Result<Options, String> {
     }
     if options.binary.is_some() && (options.from.is_some() || options.mode != Mode::Test) {
         return Err("--binary names the old release itself: do not combine it with --from, \
-                    --print-tag or --build-only"
+                    --print-key or --build-only"
             .to_owned());
     }
     Ok(options)
 }
 
-/// Chỗ để binary của `tag`, tính từ gốc repo. Workflow `ci.yml` giữ đúng thư mục này trong cache.
-pub fn binary_path(tag: &str) -> PathBuf {
-    Path::new("target/release-binaries").join(tag).join("autoxide")
+/// Một bản phát hành cũ: tag và commit nó đang trỏ.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Release {
+    pub tag: String,
+    pub commit: String,
+}
+
+impl Release {
+    /// Bản của `tag`; lỗi khi repo không có tag đó (vd clone nông).
+    fn of(root: &Path, tag: String) -> Result<Self, String> {
+        let commit = git(root, &["rev-list", "-n", "1", &format!("refs/tags/{tag}"), "--"])
+            .filter(|commit| !commit.is_empty())
+            .ok_or(format!("no release tag {tag} in this repository (fetch the tags)"))?;
+        Ok(Release { tag, commit })
+    }
+
+    /// Tên của bản dựng: tag và commit, để tag bị dời thì không dùng nhầm bản dựng từ commit cũ.
+    pub fn key(&self) -> String {
+        format!("{}-{}", self.tag, self.commit)
+    }
+
+    /// Chỗ để binary, tính từ gốc repo. Workflow `ci.yml` giữ đúng thư mục này trong cache.
+    pub fn binary_path(&self) -> PathBuf {
+        Path::new("target/release-binaries").join(self.key()).join("autoxide")
+    }
+}
+
+/// `printed` (`autoxide X.Y.Z`, câu trả lời của `--version`) phải nêu đúng phiên bản của `tag`.
+fn check_version(printed: &str, tag: &str) -> Result<(), String> {
+    let version = printed.split_whitespace().last().unwrap_or_default();
+    if Some(version) == tag.strip_prefix('v') {
+        return Ok(());
+    }
+    Err(format!("the binary of {tag} says it is `{printed}`: it was not built from that release"))
 }
 
 fn run_command(command: &mut Command, what: &str) -> Result<(), String> {
@@ -136,29 +169,31 @@ fn previous_tag(root: &Path) -> Result<Option<String>, String> {
     ))
 }
 
-/// `tag` có trong repo và không phải chính HEAD (nâng từ chính nó thì không có gì để kiểm).
-fn earlier_release(root: &Path, tag: &str) -> bool {
-    let Some(commit) = git(root, &["rev-list", "-n", "1", tag]) else {
-        return false;
-    };
-    Some(commit) != git(root, &["rev-parse", "HEAD"])
-}
-
 /// Biến môi trường có giá trị (công cụ của người phát triển, không phải cấu hình chương trình).
 fn variable(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|value| !value.is_empty())
 }
 
-/// Binary của bản cũ: đã dựng trước đó, hay dựng từ tag.
-fn old_binary(root: &Path, tag: &str) -> Result<PathBuf, String> {
-    let binary = root.join(binary_path(tag));
+/// Binary của bản cũ (đã dựng trước đó, hay dựng từ tag), sau khi hỏi chính nó là bản nào.
+fn old_binary(root: &Path, release: &Release) -> Result<PathBuf, String> {
+    let binary = root.join(release.binary_path());
     if binary.is_file() {
         println!("upgrade-test: using {} built earlier", binary.display());
-        return Ok(binary);
+    } else {
+        build_old_binary(root, release, &binary)?;
     }
+    let printed = output(Command::new(&binary).arg("--version"))
+        .ok_or(format!("cannot run {} --version", binary.display()))?;
+    check_version(&printed, &release.tag)
+        .map_err(|error| format!("{error}; delete {} and run again", binary.display()))?;
+    Ok(binary)
+}
+
+fn build_old_binary(root: &Path, release: &Release, binary: &Path) -> Result<(), String> {
+    let tag = &release.tag;
     let directory =
         std::env::temp_dir().join(format!("autoxide-upgrade-{tag}-{}", std::process::id()));
-    let worktree = Worktree::add(root, &directory, tag)?;
+    let worktree = Worktree::add(root, &directory, &release.commit)?;
     println!("upgrade-test: building {tag} from its tag (a release build; this takes a while)");
     // Dựng bằng toolchain mà tag đó ghim (`rust-toolchain.toml` của nó): `cargo xtask` chạy qua rustup nên đã đặt
     // `RUSTUP_TOOLCHAIN` của bản hiện tại, phải bỏ đi, và gọi `cargo` của rustup chứ không phải `$CARGO`. `target/`
@@ -178,21 +213,22 @@ fn old_binary(root: &Path, tag: &str) -> Result<PathBuf, String> {
     )?;
     // Chép sang tên tạm rồi đổi tên: lần chạy bị ngắt giữa chừng không để lại một binary cụt mà lần sau tưởng là đủ.
     let partial = binary.with_extension("partial");
-    std::fs::create_dir_all(root.join("target/release-binaries").join(tag))
+    std::fs::create_dir_all(binary.with_file_name(""))
         .and_then(|()| std::fs::copy(worktree.0.join("target/release/autoxide"), &partial))
-        .and_then(|_| std::fs::rename(&partial, &binary))
-        .map_err(|error| format!("cannot keep {}: {error}", binary.display()))?;
-    Ok(binary)
+        .and_then(|_| std::fs::rename(&partial, binary))
+        .map_err(|error| format!("cannot keep {}: {error}", binary.display()))
 }
 
-/// Worktree tạm của tag cũ; gỡ khi xong.
+/// Worktree tạm của bản cũ; gỡ khi xong.
 struct Worktree(PathBuf, PathBuf);
 
 impl Worktree {
-    fn add(root: &Path, directory: &Path, tag: &str) -> Result<Self, String> {
+    fn add(root: &Path, directory: &Path, commit: &str) -> Result<Self, String> {
         let path = directory.display().to_string();
         run_command(
-            Command::new("git").current_dir(root).args(["worktree", "add", "--detach", &path, tag]),
+            Command::new("git")
+                .current_dir(root)
+                .args(["worktree", "add", "--detach", &path, commit]),
             "git worktree add",
         )?;
         Ok(Worktree(directory.to_owned(), root.to_owned()))
@@ -321,43 +357,32 @@ fn cargo_test(
     run_command(&mut command, "cargo test --test integration upgrade::")
 }
 
-/// Tag của bản cũ và nó có phải bản ngay trước HEAD không; `None` khi không có gì để nâng từ đó.
-fn old_release(root: &Path, from: Option<&str>) -> Result<Option<(String, bool)>, String> {
+/// Bản cũ và nó có phải bản ngay trước HEAD không. Lỗi khi không có bản đó, hay bản đó chính là HEAD: không có gì để kiểm.
+fn old_release(root: &Path, from: Option<&str>) -> Result<(Release, bool), String> {
     // Tag của bản trước chỉ đọc khi cần: `--from vX.Y.Z` nêu thẳng chạy được cả khi không xác định được bản ngay trước
     // (khi đó coi như không phải bản ngay trước, kịch bản chỉ-từ-bản-trước bỏ qua).
-    let is_previous = |tag: &str| matches!(previous_tag(root), Ok(Some(last)) if last == tag);
-    match from {
+    let (tag, previous) = match from {
         None | Some("previous") => {
-            let tag = previous_tag(root)?;
-            if tag.is_none() {
-                eprintln!(
-                    "upgrade-test: no release tag before HEAD (no earlier release yet): nothing to \
-                     upgrade from, skipped"
-                );
-            }
-            Ok(tag.map(|tag| (tag, true)))
-        }
-        Some("oldest") => {
-            let tag = oldest_tag(root)?;
-            if !earlier_release(root, &tag) {
-                eprintln!(
-                    "upgrade-test: the oldest supported release {tag} has no tag before HEAD: nothing \
-                     to upgrade from, skipped"
-                );
-                return Ok(None);
-            }
-            let previous = is_previous(&tag);
-            Ok(Some((tag, previous)))
+            let tag = previous_tag(root)?.ok_or(
+                "no release tag before HEAD: nothing to upgrade from (a shallow clone has no tags: \
+                 git fetch --unshallow --tags)",
+            )?;
+            (tag, true)
         }
         Some(given) => {
-            let tag = release_tag(given);
-            let previous = is_previous(&tag);
-            Ok(Some((tag, previous)))
+            let tag = if given == "oldest" { oldest_tag(root)? } else { release_tag(given) };
+            let previous = matches!(previous_tag(root), Ok(Some(last)) if last == tag);
+            (tag, previous)
         }
+    };
+    let release = Release::of(root, tag)?;
+    if Some(&release.commit) == git(root, &["rev-parse", "HEAD"]).as_ref() {
+        return Err(format!("{} is HEAD itself: nothing to upgrade from", release.tag));
     }
+    Ok((release, previous))
 }
 
-/// Chạy lệnh. `Ok(())` khi test xanh trên mọi database đã chọn, hay khi không có gì để nâng từ đó (có thông báo).
+/// Chạy lệnh. `Ok(())` chỉ khi test đã chạy và xanh trên mọi database đã chọn (hay chế độ chỉ in, chỉ dựng đã xong).
 pub fn run(root: &Path, options: &Options) -> Result<(), String> {
     // `--binary` nêu thẳng bản cũ: coi như bản trước (người gọi tự chọn).
     let (binary, previous) = if let Some(binary) = &options.binary {
@@ -366,19 +391,17 @@ pub fn run(root: &Path, options: &Options) -> Result<(), String> {
             .map_err(|error| format!("cannot find the binary {binary}: {error}"))?;
         (binary, true)
     } else {
-        let release = old_release(root, options.from.as_deref())?;
-        if options.mode == Mode::PrintTag {
-            println!("{}", release.map(|(tag, _)| tag).unwrap_or_default());
+        let (release, previous) = old_release(root, options.from.as_deref())?;
+        if options.mode == Mode::PrintKey {
+            println!("{}", release.key());
             return Ok(());
         }
-        let Some((tag, previous)) = release else {
-            return Ok(());
-        };
         println!(
-            "upgrade-test: upgrading from {tag}{}",
+            "upgrade-test: upgrading from {}{}",
+            release.tag,
             if previous { " (the previous release)" } else { "" }
         );
-        (old_binary(root, &tag)?, previous)
+        (old_binary(root, &release)?, previous)
     };
     if options.mode == Mode::BuildOnly {
         println!("upgrade-test: {} is ready", binary.display());
@@ -425,7 +448,7 @@ mod tests {
             }
         );
         assert_eq!(parse(&["--binary", "x"]).unwrap().binary.as_deref(), Some("x"));
-        assert_eq!(parse(&["--from", "oldest", "--print-tag"]).unwrap().mode, Mode::PrintTag);
+        assert_eq!(parse(&["--from", "oldest", "--print-key"]).unwrap().mode, Mode::PrintKey);
         assert_eq!(parse(&["--build-only"]).unwrap().mode, Mode::BuildOnly);
         assert!(parse(&["--binary", "x", "--from", "oldest"]).unwrap_err().contains("--from"));
         assert!(parse(&["--database", "mysql"]).unwrap_err().contains("sqlite"));
@@ -450,15 +473,55 @@ mod tests {
         assert!(oldest_tag(&root).unwrap().starts_with("v0."));
     }
 
+    #[test]
+    fn binary_phai_dung_phien_ban_cua_tag() {
+        assert_eq!(check_version("autoxide 0.7.0", "v0.7.0"), Ok(()));
+        assert_eq!(check_version("autoxide 0.7.0-rc.1", "v0.7.0-rc.1"), Ok(()));
+        for wrong in ["autoxide 0.7.1", "autoxide 0.7.0-rc.1", "autoxide 10.7.0", ""] {
+            assert!(check_version(wrong, "v0.7.0").unwrap_err().contains("v0.7.0"), "{wrong}");
+        }
+    }
+
+    /// Không có bản cũ để nâng từ đó thì đỏ, không xanh im lặng; tag dời sang commit khác thì là một bản dựng khác.
+    #[test]
+    fn khong_co_ban_cu_thi_loi_va_tag_doi_commit_thi_doi_khoa() {
+        let root =
+            std::env::temp_dir().join(format!("autoxide-upgrade-git-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let run = |args: &[&str]| {
+            let identity =
+                ["-c", "user.name=t", "-c", "user.email=t", "-c", "commit.gpgsign=false"];
+            assert!(git(&root, &[&identity[..], args].concat()).is_some(), "{args:?}");
+        };
+        run(&["init", "-q"]);
+        run(&["commit", "-q", "--allow-empty", "-m", "one"]);
+        assert!(old_release(&root, None).unwrap_err().contains("nothing to upgrade from"));
+        assert!(old_release(&root, Some("0.1.0")).unwrap_err().contains("no release tag v0.1.0"));
+        run(&["tag", "v0.1.0"]);
+        for from in [None, Some("previous"), Some("v0.1.0")] {
+            let error = old_release(&root, from).unwrap_err();
+            assert!(error.contains("nothing to upgrade from"), "{from:?}: {error}");
+        }
+        run(&["commit", "-q", "--allow-empty", "-m", "two"]);
+        run(&["commit", "-q", "--allow-empty", "-m", "three"]);
+        let (first, previous) = old_release(&root, None).unwrap();
+        assert!(previous && first.tag == "v0.1.0");
+        run(&["tag", "-f", "v0.1.0", "HEAD~1"]);
+        let (moved, _) = old_release(&root, Some("0.1.0")).unwrap();
+        assert_ne!(first.key(), moved.key());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     /// Cache của `ci.yml` chỉ có ích khi nó giữ đúng chỗ lệnh này để binary, và ba lần dùng cùng một khoá.
     #[test]
     fn ci_giu_dung_thu_muc_binary_trong_cache() {
-        assert_eq!(binary_path("v0.7.0"), Path::new("target/release-binaries/v0.7.0/autoxide"));
+        let release = Release { tag: "v0.7.0".to_owned(), commit: "abc".to_owned() };
+        assert_eq!(release.binary_path(), Path::new("target/release-binaries/v0.7.0-abc/autoxide"));
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let ci = std::fs::read_to_string(root.join(".github/workflows/ci.yml")).unwrap();
         for line in [
-            "path: target/release-binaries/${{ steps.tag.outputs.tag }}\n",
-            "key: release-binary-ubuntu-24.04-${{ runner.arch }}-${{ steps.tag.outputs.tag }}\n",
+            "path: target/release-binaries/${{ steps.release.outputs.key }}\n",
+            "key: release-binary-ubuntu-24.04-${{ runner.arch }}-${{ steps.release.outputs.key }}\n",
         ] {
             assert_eq!(ci.matches(line).count(), 3, "{line}");
         }

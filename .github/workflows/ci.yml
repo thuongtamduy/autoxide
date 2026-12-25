@@ -602,7 +602,7 @@ jobs:
           [ "$SHARDS" = success ]
 
   # Binary của bản phát hành cũ, dựng từ tag git (phát hành chỉ là tag, không có gì để tải) và giữ trong cache của Actions
-  # theo tên tag: tag không đổi nên mỗi tag chỉ dựng một lần (~25 phút), các lần sau lấy lại trong vài giây. Job riêng để hai
+  # theo tên tag và commit của nó: mỗi bản chỉ dựng một lần (~25 phút), các lần sau lấy lại trong vài giây; tag dời thì dựng lại. Job riêng để hai
   # database của ma trận `upgrade` không cùng dựng một thứ. Cache ghi ở một pull request thì chỉ pull request đó đọc được;
   # lần push `main` và lượt đêm ghi bản mọi nhánh đọc được, và lượt đêm đọc lại nó mỗi ngày nên nó không bị xoá vì để không.
   # Khoá có tên hệ điều hành của runner vì binary link glibc của máy dựng nó.
@@ -626,27 +626,26 @@ jobs:
           # Cả lịch sử và tag: chọn tag phát hành trước HEAD.
           fetch-depth: 0
       - run: rustup toolchain install
-      # Trống khi chưa có bản nào để nâng từ đó: các bước sau bỏ qua.
-      - name: The tag of the old release
-        id: tag
+      # `<tag>-<commit>`. Không có bản cũ thì lệnh đỏ.
+      - name: The old release
+        id: release
         run: |
-          tag="$(cargo xtask upgrade-test --from "$FROM" --print-tag)"
-          echo "Old release: ${tag:-none}"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          key="$(cargo xtask upgrade-test --from "$FROM" --print-key)"
+          echo "Old release: $key"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
         id: cache
-        if: steps.tag.outputs.tag != ''
         with:
-          path: target/release-binaries/${{ steps.tag.outputs.tag }}
-          key: release-binary-ubuntu-24.04-${{ runner.arch }}-${{ steps.tag.outputs.tag }}
+          path: target/release-binaries/${{ steps.release.outputs.key }}
+          key: release-binary-ubuntu-24.04-${{ runner.arch }}-${{ steps.release.outputs.key }}
       - name: Build it from the tag
-        if: steps.tag.outputs.tag != '' && steps.cache.outputs.cache-hit != 'true'
+        if: steps.cache.outputs.cache-hit != 'true'
         run: cargo xtask upgrade-test --from "$FROM" --build-only
       - uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
-        if: steps.tag.outputs.tag != '' && steps.cache.outputs.cache-hit != 'true'
+        if: steps.cache.outputs.cache-hit != 'true'
         with:
-          path: target/release-binaries/${{ steps.tag.outputs.tag }}
-          key: release-binary-ubuntu-24.04-${{ runner.arch }}-${{ steps.tag.outputs.tag }}
+          path: target/release-binaries/${{ steps.release.outputs.key }}
+          key: release-binary-ubuntu-24.04-${{ runner.arch }}-${{ steps.release.outputs.key }}
 
   upgrade:
     # Bản phát hành cũ ghi dữ liệu, bản này nâng bằng `autoxide upgrade`, đọc lại, lùi bằng `rollback --to`. Ma
@@ -689,17 +688,16 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: The tag of the old release
-        id: tag
+      - name: The old release
+        id: release
         run: |
-          tag="$(cargo xtask upgrade-test --from "$FROM" --print-tag)"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          key="$(cargo xtask upgrade-test --from "$FROM" --print-key)"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
       # Không có trong cache thì lệnh dưới tự dựng: chậm hơn, không đỏ.
       - uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
-        if: steps.tag.outputs.tag != ''
         with:
-          path: target/release-binaries/${{ steps.tag.outputs.tag }}
-          key: release-binary-ubuntu-24.04-${{ runner.arch }}-${{ steps.tag.outputs.tag }}
+          path: target/release-binaries/${{ steps.release.outputs.key }}
+          key: release-binary-ubuntu-24.04-${{ runner.arch }}-${{ steps.release.outputs.key }}
       - run: cargo xtask upgrade-test --database "$DATABASE" --from "$FROM"
         env:
           DATABASE: ${{ matrix.database }}
