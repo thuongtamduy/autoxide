@@ -20,10 +20,16 @@ pub(crate) struct UserResolver;
 #[autoxide_kernel::async_trait]
 impl ResourceResolver for UserResolver {
     async fn resolve(&self, tenant: &TenantContext, id: &str) -> Result<Option<Resource>, Error> {
-        Ok(self.resolve_many(tenant, &[id.to_owned()], None).await?.remove(id))
+        // Bản vừa commit: bên hỏi MỘT đối tượng để quyết ghi hay không (`privacy` ghi lần rút của tài khoản vừa tạo), bản sao
+        // đọc trễ sẽ trả lời "không có người này".
+        let Ok(user) = id.parse::<Uuid>() else { return Ok(None) };
+        let read = tenant.db().read_latest();
+        let found = read.find::<UserRow>().filter(UserRow::ID.eq(user));
+        let mut names: Vec<(String,)> = found.select((UserRow::NAME,)).all().await?;
+        Ok(names.pop().map(|(name,)| account(user, name)))
     }
 
-    /// Một câu truy vấn cho mọi id; id không phải UUID hay không có tài khoản thì vắng.
+    /// Một câu truy vấn cho mọi id, để hiện tên (`read()`); id không phải UUID hay không có tài khoản thì vắng.
     async fn resolve_many(
         &self,
         tenant: &TenantContext,
@@ -42,9 +48,10 @@ impl ResourceResolver for UserResolver {
             .select((UserRow::ID, UserRow::NAME))
             .all()
             .await?;
-        Ok(rows
-            .into_iter()
-            .map(|(id, name)| (id.to_string(), Resource::new(name).owner_user_ids(vec![id])))
-            .collect())
+        Ok(rows.into_iter().map(|(id, name)| (id.to_string(), account(id, name))).collect())
     }
+}
+
+fn account(id: Uuid, name: String) -> Resource {
+    Resource::new(name).owner_user_ids(vec![id])
 }

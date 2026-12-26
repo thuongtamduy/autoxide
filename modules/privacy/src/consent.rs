@@ -267,7 +267,7 @@ impl PrivacyService {
 
     /// `subject_id` là chủ thể đã đăng ký, hay một tài khoản còn đó. Tài khoản đã xoá thì 404: ghi thêm cho ID ấy là lưu tên
     /// và giấy tờ không có hạn (`consent_proof.rs` đã chạy xong lúc xoá). App không có module tài khoản thì không hỏi được.
-    /// Chỉ hỏi cho nhân sự: module khác hay ghi đồng ý ngay sau khi tạo tài khoản, bản sao đọc trễ sẽ báo nhầm.
+    /// Đọc bản vừa commit ở cả hai chỗ (`ResourceResolver::resolve`). Không hỏi khi module khác ghi: nó tự biết nó ghi cho ai.
     pub(crate) async fn require_someone(
         &self,
         tenant: &TenantContext,

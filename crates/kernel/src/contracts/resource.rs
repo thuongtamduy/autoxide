@@ -182,12 +182,14 @@ impl ResourceRef {
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
 #[async_trait::async_trait]
 pub trait ResourceResolver: Send + Sync {
-    /// Object `id` of tenant `tenant`; `None` when it does not exist.
+    /// Object `id` of tenant `tenant`; `None` when it does not exist. Read the last commit (`tenant.db().read_latest()`):
+    /// the asker often decides whether to write by the answer, and a read replica may not have an object created a moment
+    /// ago.
     async fn resolve(&self, tenant: &TenantContext, id: &str) -> Result<Option<Resource>, Error>;
 
     /// Many objects at once, with titles and paths in language `locale` when the kind has translations (when
-    /// a translation is missing the resolver picks its own default language). Objects that do not exist are
-    /// absent from the result. The default calls [`resolve`](Self::resolve) one by one and ignores `locale`;
+    /// a translation is missing the resolver picks its own default language). For display: `tenant.db().read()` is
+    /// enough. Objects that do not exist are absent from the result. The default calls [`resolve`](Self::resolve) one by one and ignores `locale`;
     /// kinds that are often resolved in batches (e.g. menu items) should implement it with a single query.
     async fn resolve_many(
         &self,

@@ -34,6 +34,7 @@ pub(crate) mod plans;
 pub(crate) mod privacy;
 mod privacy_contacts;
 mod privacy_links;
+mod privacy_new_account;
 pub(crate) mod records;
 pub(crate) mod relocation;
 pub(crate) mod restore_drill;
