@@ -2,6 +2,7 @@
 //! binary dựng; gọi qua REST và qua client MCP thật.
 
 mod account_races;
+mod after_deletion;
 mod agent_consent;
 mod agent_refusals;
 mod answer_order;

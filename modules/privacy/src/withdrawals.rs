@@ -275,7 +275,8 @@ impl crate::api::Subjects for PrivacyService {
             return Ok(*id);
         }
         let identifier = Identifier::of(subject)?;
-        Ok(self.resolve(tenant, Actor::system(), &identifier).await?.subject_id)
+        let settle = crate::subjects::Settle::Never;
+        Ok(self.resolve(tenant, Actor::system(), &identifier, settle).await?.subject_id)
     }
 
     async fn request_token(

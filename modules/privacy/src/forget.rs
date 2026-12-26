@@ -36,13 +36,28 @@ pub(crate) async fn forget_user(
         actor: Actor::system(),
         resolution: ACCOUNT_DELETED,
         // Bằng chứng: event xoá tài khoản (audit log giữ nó) đã đóng yêu cầu xoá.
-        evidence: json!({"account_deleted": {"event_id": event_id}}),
+        evidence: account_deleted(event_id),
     };
     let closed = close_gone(&transaction, outbox, tenant, user_id, &gone).await?;
+    if event_id.is_some() {
+        // `settle.rs` thấy tài khoản mất trước khi event này tới: bằng chứng nó ghi chưa có ID event.
+        transaction
+            .update::<Request>()
+            .set(Request::EVIDENCE, Some(gone.evidence.to_string()))
+            .set(Request::UPDATED_AT, Timestamp::now())
+            .filter(Request::USER_ID.eq(user_id))
+            .filter(Request::EVIDENCE.eq(Some(account_deleted(None).to_string())))
+            .exec()
+            .await?;
+    }
     forget_answers(&transaction, user_id).await?;
     transaction.commit().await?;
     tracing::info!(user_id = %user_id, closed, "privacy data of a deleted user handled");
     Ok(())
+}
+
+fn account_deleted(event_id: Option<Uuid>) -> Value {
+    json!({"account_deleted": {"event_id": event_id}})
 }
 
 /// Bỏ trạng thái đồng ý của `user_id`, đặt hạn cho phần kèm trong sổ. Gọi lại không đổi gì thêm.

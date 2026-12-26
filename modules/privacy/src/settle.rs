@@ -1,9 +1,11 @@
-//! Hỏi lại tài khoản sau khi nhân sự, hay link rút, ghi gì đó về một người dùng.
+//! Hỏi lại tài khoản sau khi chính người dùng, nhân sự hay link rút ghi gì đó về một người dùng.
 //!
-//! Bên ghi hỏi "tài khoản còn không" TRƯỚC transaction ghi. Tài khoản bị xoá, và phần của module này đã dọn xong
+//! Tài khoản được hỏi "còn không" (hay được xác thực) TRƯỚC transaction ghi. Nó bị xoá, và phần của module này đã dọn xong
 //! (`forget.rs`), đúng giữa lúc hỏi và lúc ghi thì không event nào tới dọn thứ vừa ghi nữa. Vì thế transaction ghi xếp kèm job
 //! [`SETTLE`]: job hỏi lại, không còn tài khoản thì dọn như khi event tới. Tài khoản bị xoá sau lần hỏi của job thì event của nó
 //! tới sau và dọn như thường.
+//!
+//! Module khác ghi thay thì không: nó có thể ghi trước khi transaction tạo tài khoản commit, job chạy lúc đó sẽ dọn nhầm.
 //!
 //! Là job, không phải một bước sau commit: tiến trình chết hay module tài khoản lỗi thì job chạy lại, còn người gọi đã nhận câu trả
 //! lời đúng (đã ghi). Không hỏi trong transaction ghi: module tài khoản đọc bằng kết nối khác, giữ một kết nối ghi mà chờ kết

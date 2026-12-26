@@ -13,7 +13,7 @@ pub(crate) struct Submitter {
     pub user_id: Option<Uuid>,
     /// Số yêu cầu còn mở tối đa của chủ thể trên cùng kênh (đếm trong transaction); `None`: không giới hạn.
     pub open_cap: Option<i64>,
-    /// Nhân sự ghi thay: hỏi lại tài khoản sau khi ghi (`settle.rs`).
+    /// Chủ thể là người dùng, do chính họ hay nhân sự ghi: hỏi lại tài khoản sau khi ghi (`settle.rs`).
     pub settle: bool,
 }
 

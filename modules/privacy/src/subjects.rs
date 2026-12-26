@@ -147,6 +147,15 @@ pub(crate) async fn renew_hash(
     Ok(changed)
 }
 
+/// Có hỏi lại tài khoản sau khi ghi không (`settle.rs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Settle {
+    /// Chính người đó hay nhân sự ghi.
+    Later,
+    /// Module khác ghi: nó tự biết nó ghi cho ai, có khi trước lúc tài khoản được tạo xong.
+    Never,
+}
+
 impl PrivacyService {
     /// Mã băm của `identifier` theo mọi khoá còn giữ của khách: khoá hiện tại trước (để ghi), rồi các khoá cũ (để tra).
     pub(crate) async fn hashes(
@@ -231,12 +240,14 @@ impl PrivacyService {
     }
 
     /// Chủ thể của `identifier`, đăng ký lần đầu (cùng một ID mọi lần sau). Hai lệnh cùng lúc cho cùng một giá trị:
-    /// index duy nhất `(tenant_id, lookup_hash)` cho một bên thắng, bên kia đọc lại dòng của bên thắng.
+    /// index duy nhất `(tenant_id, lookup_hash)` cho một bên thắng, bên kia đọc lại dòng của bên thắng. `settle`: hỏi lại tài khoản sau
+    /// khi đăng ký một người dùng.
     pub(crate) async fn resolve(
         &self,
         tenant: &TenantContext,
         actor: Actor,
         identifier: &Identifier,
+        settle: Settle,
     ) -> Result<Subject, Error> {
         let hashes = self.hashes(tenant, identifier).await?;
         let hash =
@@ -273,6 +284,7 @@ impl PrivacyService {
                     events::SubjectRegistered(Change::created(SubjectSnapshot::from(&subject)));
                 let name = events::subject_subject(subject.subject_id);
                 self.outbox.record(&transaction, tenant, actor, name, &event).await?;
+                self.settle_subject(&transaction, tenant, &subject, settle).await?;
                 transaction.commit().await?;
                 Ok(subject)
             }
@@ -303,7 +315,25 @@ impl PrivacyService {
     ) -> Result<Subject, Error> {
         staff(principal, &CONSENTS_RECORD)?;
         let identifier = Identifier::parse(kind, value)?;
-        self.resolve(tenant, Actor::from(principal), &identifier).await
+        if let Some(user_id) = identifier.user_id() {
+            // Tài khoản đã xoá: thứ ghi thêm cho ID ấy không event nào dọn nữa.
+            self.require_someone(tenant, user_id).await?;
+        }
+        self.resolve(tenant, Actor::from(principal), &identifier, Settle::Later).await
+    }
+
+    /// Hỏi lại tài khoản sau khi ghi vào dòng chủ thể của một người dùng (`settle.rs`).
+    async fn settle_subject(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        subject: &Subject,
+        settle: Settle,
+    ) -> Result<(), Error> {
+        if settle == Settle::Later && subject.kind == USER {
+            self.settle_later(transaction, tenant, subject.subject_id).await?;
+        }
+        Ok(())
     }
 
     /// Chủ thể `id` (chưa xoá), đọc bản vừa commit.
@@ -359,7 +389,9 @@ impl PrivacyService {
     ) -> Result<Subject, Error> {
         staff(principal, &CONSENTS_RECORD)?;
         let birth_date = birth_date.map(|text| parse_birth_date(&text)).transpose()?;
-        self.write_birth_date(tenant, Actor::from(principal), id, birth_date, false).await
+        self.require_someone(tenant, id).await?;
+        let actor = Actor::from(principal);
+        self.write_birth_date(tenant, actor, id, birth_date, false, Settle::Later).await
     }
 
     /// Người dùng tự khai ngày sinh của mình (màn đăng ký hỏi tuổi), đăng ký chủ thể loại `user` lần đầu. Chỉ khai được
@@ -375,8 +407,9 @@ impl PrivacyService {
         let birth_date = parse_birth_date(birth_date)?;
         let actor = Actor::from(principal);
         let identifier = Identifier::of(&Person::User(principal.user_id()))?;
-        let subject = self.resolve(tenant, actor, &identifier).await?;
-        self.write_birth_date(tenant, actor, subject.subject_id, Some(birth_date), true).await
+        let subject = self.resolve(tenant, actor, &identifier, Settle::Later).await?;
+        let id = subject.subject_id;
+        self.write_birth_date(tenant, actor, id, Some(birth_date), true, Settle::Later).await
     }
 
     /// Module khác ghi ngày sinh của `subject` (đăng ký lần đầu), sau khi tự kiểm tuổi (Nghị định 330/2026/NĐ-CP Điều
@@ -396,8 +429,9 @@ impl PrivacyService {
             )]));
         }
         let identifier = Identifier::of(subject)?;
-        let found = self.resolve(tenant, Actor::system(), &identifier).await?;
-        self.write_birth_date(tenant, Actor::system(), found.subject_id, Some(birth_date), false)
+        let (actor, settle) = (Actor::system(), Settle::Never);
+        let found = self.resolve(tenant, actor, &identifier, settle).await?;
+        self.write_birth_date(tenant, actor, found.subject_id, Some(birth_date), false, settle)
             .await
             .map(|_| ())
     }
@@ -411,6 +445,7 @@ impl PrivacyService {
         id: Uuid,
         birth_date: Option<Date>,
         keep_recorded: bool,
+        settle: Settle,
     ) -> Result<Subject, Error> {
         let transaction = tenant.db().begin_write().await?;
         let before = live_for_update(&transaction, id).await?;
@@ -437,6 +472,7 @@ impl PrivacyService {
         let event = events::SubjectUpdated(change);
         let name = events::subject_subject(id);
         self.outbox.record(&transaction, tenant, actor, name, &event).await?;
+        self.settle_subject(&transaction, tenant, &after, settle).await?;
         transaction.commit().await?;
         Ok(after)
     }
@@ -457,6 +493,7 @@ impl PrivacyService {
         let mut problems = Vec::new();
         let basis = basis.map(|value| crate::service::text(&mut problems, "basis", &value, 1, 500));
         invalid(problems)?;
+        self.require_someone(tenant, id).await?;
         let transaction = tenant.db().begin_write().await?;
         // Trước khoá dòng chủ thể, như mọi bên ghi nhiều câu trả lời của một người.
         transaction.lock_key(&crate::consent::answer_key(id)).await?;
@@ -483,6 +520,7 @@ impl PrivacyService {
         let event = events::SubjectUpdated(change);
         let name = events::subject_subject(id);
         self.outbox.record(&transaction, tenant, Actor::from(principal), name, &event).await?;
+        self.settle_subject(&transaction, tenant, &after, Settle::Later).await?;
         transaction.commit().await?;
         Ok(after)
     }

@@ -46,17 +46,19 @@ use uuid::Uuid;
 
 /// Name of the event recorded each time a person, or their parent or guardian, gives or withdraws consent to a
 /// purpose. `payload.after` has `subject_id`, `subject_kind`, `user_id` (`null` for a person without an account),
-/// `purpose_key`, `granted`, `party`, `notice_version` and `channel`.
+/// `purpose_key`, `granted`, `party`, `notice_version`, `channel` and `consent_remains` (a withdrawal of one party's answer
+/// that leaves a consent which still counts).
 pub const CONSENT_RECORDED: &str = "privacy.consent_recorded";
 
 /// `(user id, purpose key)` of a [`CONSENT_RECORDED`] event that withdraws the consent of a user; `None` for a grant,
-/// a person without an account (see [`subject_withdrawal`]), another event or a wrong shape.
+/// a withdrawal after which the consent still counts (`consent_remains`), a person without an account (see
+/// [`subject_withdrawal`]), another event or a wrong shape.
 pub fn withdrawal(event: &Delivered) -> Option<(Uuid, String)> {
     if event.name != CONSENT_RECORDED {
         return None;
     }
     let after = event.payload.get("after")?;
-    if after.get("granted")?.as_bool()? {
+    if !withdraws(after)? {
         return None;
     }
     let user = after.get("user_id")?.as_str()?.parse().ok()?;
@@ -64,15 +66,21 @@ pub fn withdrawal(event: &Delivered) -> Option<(Uuid, String)> {
     Some((user, purpose))
 }
 
+/// Lần rút mà sau nó đồng ý thôi tính. Event ghi trước khi có `consent_remains`: mọi lần rút đều vậy.
+fn withdraws(after: &serde_json::Value) -> Option<bool> {
+    let remains = after.get("consent_remains").and_then(serde_json::Value::as_bool);
+    Some(!after.get("granted")?.as_bool()? && !remains.unwrap_or(false))
+}
+
 /// `(subject id, purpose key)` of a [`CONSENT_RECORDED`] event that withdraws consent, for every kind of subject (the
-/// subject id of a user is the user id; [`Subjects::subject_id`] gives the others). `None` for a grant, another
-/// event or a wrong shape.
+/// subject id of a user is the user id; [`Subjects::subject_id`] gives the others). `None` for a grant, a
+/// withdrawal after which the consent still counts, another event or a wrong shape.
 pub fn subject_withdrawal(event: &Delivered) -> Option<(Uuid, String)> {
     if event.name != CONSENT_RECORDED {
         return None;
     }
     let after = event.payload.get("after")?;
-    if after.get("granted")?.as_bool()? {
+    if !withdraws(after)? {
         return None;
     }
     let subject = after.get("subject_id")?.as_str()?.parse().ok()?;

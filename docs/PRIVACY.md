@@ -57,7 +57,8 @@ texts. A request or breach keeps the version in force on the day it was received
    on consent asks `is_restricted(&tenant, user_id, key)` instead.
 
    Ongoing processing subscribes to `privacy.consent_recorded` and stops when
-   `autoxide_privacy::api::withdrawal(&event)` returns the person and purpose; it also subscribes to
+   `autoxide_privacy::api::withdrawal(&event)` returns the person and purpose (not when only one party's answer was withdrawn
+   and the consent still counts, `after.consent_remains`); it also subscribes to
    `privacy.processing_restricted` / `privacy.processing_resumed` (`autoxide_privacy::api::restriction(&event)`).
    Mark the subscriptions that stop processing with
    [`allowed_while_read_only()`](MODULE_GUIDE.md#work-that-must-run-while-a-tenant-is-read-only), or they are skipped

@@ -29,6 +29,9 @@ pub(crate) struct Why<'a> {
     pub evidence: &'a str,
 }
 
+/// Ghi kèm bằng chứng của dòng sổ rút lời của một bên.
+const ONLY_THIS_PARTY: &str = "only this party's consent";
+
 impl PrivacyService {
     /// Rút câu trả lời của bên `side` trong `state` (đọc trong `transaction`, sau khi giữ `consent::answer_key`): dòng sổ, trạng thái,
     /// event, như mọi lần rút.
@@ -43,6 +46,7 @@ impl PrivacyService {
     ) -> Result<(), Error> {
         let at = Timestamp::now();
         let update = transaction.update::<ConsentState>().set(ConsentState::REFUSED_AT, Some(at));
+        let mut left = state.clone();
         let update = match side {
             Side::Subject => update
                 .set(ConsentState::GRANTED, false)
@@ -52,6 +56,10 @@ impl PrivacyService {
                 .set(ConsentState::GUARDIAN_GRANTED, false)
                 .set(ConsentState::GUARDIAN_UPDATED_AT, Some(at)),
         };
+        match side {
+            Side::Subject => left.granted = false,
+            Side::Guardian => left.guardian_granted = false,
+        }
         update.filter(ConsentState::ID.eq(state.id)).exec().await?;
         let agent = by.agent();
         let version = match side {
@@ -67,7 +75,8 @@ impl PrivacyService {
             granted: false,
             channel: why.channel.to_owned(),
             recorded_by: by.user_id(),
-            evidence: Some(why.evidence.to_owned()),
+            // Lần rút thường kết thúc cả hai lời: dòng này nói rõ chỉ lời của `party` bị rút, để sổ dựng lại được trạng thái.
+            evidence: Some(format!("{} ({ONLY_THIS_PARTY})", why.evidence)),
             recorded_at: at,
             party: match side {
                 Side::Subject => "subject".to_owned(),
@@ -83,11 +92,17 @@ impl PrivacyService {
         };
         transaction.insert(record.clone()).exec().await?;
         let purpose = transaction.find::<Purpose>().filter(Purpose::ID.eq(state.purpose_id));
-        let key = purpose.one().await?.map(|purpose| purpose.key).unwrap_or_default();
+        let purpose = purpose
+            .one()
+            .await?
+            .ok_or_else(|| Error::internal("privacy: a consent without its purpose"))?;
         let subject = crate::subjects::subject_for_share(transaction, state.user_id).await?;
         let kind = subject.as_ref().map_or(crate::subjects::USER, |subject| subject.kind.as_str());
-        let event =
-            events::ConsentRecorded(Change::created(ConsentSnapshot::of(&record, kind, &key)));
+        let mut snapshot = ConsentSnapshot::of(&record, kind, &purpose.key);
+        // Lời của bên kia đủ để đồng ý còn tính: module nghe event không được dừng.
+        snapshot.consent_remains = crate::consent::needs_consent(&purpose)
+            && crate::consent::counts_for(&purpose, &left, self.requires(subject.as_ref()));
+        let event = events::ConsentRecorded(Change::created(snapshot));
         let name = events::purpose_subject(state.purpose_id);
         self.outbox.record(transaction, tenant, by.actor(), name, &event).await
     }

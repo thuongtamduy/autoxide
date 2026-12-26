@@ -1157,7 +1157,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Module ở repo riêng: `cargo autoxide check` dựng máy chủ của repo đó, chạy `openapi` và `mcp-manifest` không cài đặt nào, so
   phần của từng module; ngoại lệ và cặp tên ở `mcp-parity-allow.txt` / `mcp-parity-pairs.txt` cạnh `Cargo.toml` của module.
   Vì: permission, đường dẫn và schema chỉ đủ khi chương trình đã dựng; bản dựng dùng lại cho `cargo build` của `check.sh`.
-  Giới hạn: module có cài đặt bắt buộc (không mặc định) thì máy chủ không in được tài liệu, luật đỏ và nói lý do.
+  Cài đặt bắt buộc của module không cần mặc định: lệnh in tài liệu đọc biến KHÔNG đặt bằng ví dụ đã khai (`Setting::with_example`), hay chữ
+  ngẫu nhiên với secret không có ví dụ (`ConfigReader::for_documents`); biến đặt sai vẫn là lỗi. Cần một giá trị đúng kiểu vì route và tool
+  chỉ có sau `start`. `runtime::start` từ chối chạy thật với cấu hình đọc kiểu đó. Biến bắt buộc không phải secret mà không khai ví dụ thì
+  luật đỏ và nói cách sửa.
 - **Tool cần nhiều permission cùng lúc khai `Tool::also_requires`:** người gọi cần một permission "bất kỳ một"
   (`requires` / `or_requires`) VÀ mọi permission `also_requires`; áp cả `tools/list` (`Tool::allows`) lẫn lúc gọi
   (`Tool::authorize`, từng cái qua `Principal::require` như service REST, kể cả xác nhận lại). Tách khỏi tập "bất kỳ
@@ -3923,7 +3926,8 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **Đóng `completed` yêu cầu rút đồng ý** thì rút lời đồng ý đã có TRƯỚC yêu cầu, cùng transaction: của mục đích nêu trong đó, hay của mọi
   mục đích khi không nêu — đóng "đã làm" mà không rút gì là sai với điều họ xin. Đồng ý đưa ra sau yêu cầu là câu trả lời mới hơn, giữ, dù
   có nêu mục đích hay không (do AI chọn, 26/12/2026). Lời của chính người đó và lời của cha mẹ / người giám hộ xét riêng: một bên trả lời
-  lại sau yêu cầu không giữ hộ lời cũ của bên kia. Trước / sau là thứ tự database ghi (ID của yêu cầu), không phải `received_at` nhân sự khai.
+  lại sau yêu cầu không giữ hộ lời cũ của bên kia. Rút một bên mà đồng ý vẫn còn tính thì event mang `consent_remains: true`, `api::withdrawal` không
+  báo dừng, và dòng sổ ghi rõ chỉ lời của bên đó. Trước / sau là thứ tự database ghi (ID của yêu cầu), không phải `received_at` nhân sự khai.
   Nêu mục đích mà người đó chưa trả lời thì vẫn ghi một lần từ chối, làm bằng chứng.
 - **Giao yêu cầu cho ai** ghi thêm event `privacy.request_assigned` (ID yêu cầu, loại, người mới, người cũ, các hạn; không nội
   dung) khi `assignee_id` đổi sang một người: `notifications` nghe đúng event này, không so trước / sau của
@@ -3951,11 +3955,11 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   người dùng credential của mình qua MCP không ghi đồng ý bằng tool được, phải qua REST; module khác ghi qua
   `SubjectConsents` thì tự khai `approval` ở endpoint của nó (kernel không biết ai gọi).
 - **Khoá hay xoá tài khoản xếp hàng với câu trả lời đồng ý** (do AI chọn, 26/12/2026): vô hiệu khi tài khoản bị khoá, dọn khi tài khoản bị
-  xoá, xoá chủ thể, đổi người đại diện, đóng yêu cầu rút, và mọi lần ghi câu trả lời đều giữ `consent::answer_key` trước mọi khoá dòng. Nhân sự ghi câu trả lời hay yêu cầu, và link rút, xếp job
+  xoá, xoá chủ thể, đổi người đại diện, đóng yêu cầu rút, và mọi lần ghi câu trả lời đều giữ `consent::answer_key` trước mọi khoá dòng. Chính người dùng, nhân sự (câu trả lời, yêu cầu, ngày sinh, người đại diện) và link rút ghi thì xếp job
   `privacy.settle_account` trong chính transaction ghi: job hỏi lại tài khoản, không còn thì dọn thứ vừa ghi. Là job, không phải một bước sau
   commit: tiến trình chết hay module tài khoản lỗi thì job chạy lại, còn người gọi không nhận lỗi cho việc đã ghi. Không hỏi trong
   transaction ghi: giữ một kết nối mà chờ kết nối nữa thì lúc tải nặng cùng kẹt. Tài khoản đã xoá từ trước thì nhân sự nhận
-  `404 privacy.subject_not_found`, cả khi tạo yêu cầu.
+  `404 privacy.subject_not_found` ở mọi đường ghi. Module khác ghi thay thì không hỏi: nó có thể ghi trước khi tài khoản được tạo xong.
 - **Hỏi đồng ý theo lô** (`Consents::has_consent_many`): cùng quy tắc, bốn câu mỗi 1000 người; hàm mặc định của trait
   hỏi từng người (bản giả của module khác trong test không phải sửa).
 - **Người thành niên có người đại diện theo pháp luật**: nhân sự (`privacy.consents.record`) ghi căn cứ

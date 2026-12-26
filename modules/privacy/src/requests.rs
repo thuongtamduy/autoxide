@@ -101,7 +101,7 @@ impl PrivacyService {
         let at = Timestamp::now();
         let actor = Actor::from(principal);
         let by =
-            Submitter { actor, user_id: Some(principal.user_id()), open_cap: None, settle: false };
+            Submitter { actor, user_id: Some(principal.user_id()), open_cap: None, settle: true };
         self.insert_request(tenant, by, principal.user_id(), input, SELF_CHANNEL, at, Vec::new())
             .await
     }
