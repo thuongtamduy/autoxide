@@ -87,6 +87,20 @@ pub(super) async fn account(app: &TestApp, slug: &str, name: &str) -> Uuid {
     app.api::<dyn Accounts>().unwrap().create(&tenant, account).await.unwrap().id
 }
 
+/// Tài khoản mang đúng ID của một principal cấp sẵn (`principal_in`): `privacy` dọn dữ liệu của người không có tài khoản.
+pub(super) async fn account_of(database: &Database, tenant: Uuid, id: Uuid, name: &str) {
+    let now = Timestamp::now();
+    let row = vec![
+        ("tenant_id", tenant.into()),
+        ("id", id.into()),
+        ("email", format!("{name}@example.com").into()),
+        ("name", name.into()),
+        ("created_at", now.into()),
+        ("updated_at", now.into()),
+    ];
+    insert(database, "auth_user", row).await;
+}
+
 /// `a` có role `Clerk` (đọc ghi chú trong nhánh) và `Auditor` (đọc ghi chú cả khách), quản trị `chief`; `people` giữ
 /// `Clerk` ở North nên có tài khoản ở cả hai khách sau khi tách.
 async fn pair(test: &TestDatabase, people: &[&str]) -> (Pair, Vec<Uuid>, Uuid) {

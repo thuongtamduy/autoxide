@@ -575,6 +575,7 @@ async fn split_and_merge_with_every_module() {
         {
             note(&app, org, title).await;
         }
+        access::account_of(&main, root, Uuid::from_u128(2), "owner").await;
         privacy_records(&app).await;
         settle(&app).await;
         // Uỷ quyền sang khách con mang đơn vị của KHÁCH CON (không có trong cây của `a`): bảng mà đơn vị quyết định
