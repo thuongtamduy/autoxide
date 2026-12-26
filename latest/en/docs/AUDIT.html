@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Audit log - Autoxide documentation v0.7.0</title>
+        <title>Audit log - Autoxide documentation v0.8.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-7376749f.js";
+            window.path_to_searchindex_js = "../searchindex-8b5669b7.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-22e60d72.js"></script>
+        <script src="../toc-9d883031.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.7.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.8.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -205,9 +205,10 @@ emits about its own changes, so a new module is audited without changing <code>a
 <code>include=actor</code> (tool <code>include_actor</code>) adds who made each change.</li>
 <li><code>details.access</code> tells how the actor came in, when not plainly: <code>kind</code> and <code>id</code> of a delegation, support grant, automation
 run or OAuth grant, and <code>via: "mcp"</code> when the call went through the MCP endpoint. <code>actor_kind</code> tells the credential, so an
-agent using a person’s own session is <code>user</code> with <code>via: "mcp"</code>.</li>
+agent using a person’s own session is <code>user</code> with <code>via: "mcp"</code>: to find everything agents did, take <code>actor_kind=agent</code> and
+the entries with that mark (no filter for it: read <code>details.access.via</code> of the list or the export).</li>
 <li>Export: oldest first, same filters, reach and masking as the list; CSV cells that a spreadsheet would read as a
-formula (<code>=</code>, <code>+</code>, <code>-</code>, <code>@</code>) get a <code>'</code> prefix. At most 20000 entries and 32 MB of before / after / details, else
+formula get a <code>'</code> prefix, as in <a href="guides/bulk-export.html">bulk export</a>. At most 20000 entries and 32 MB of before / after / details, else
 <code>422 audit.export_too_large</code>: split the period.</li>
 </ul>
 <h3 id="who-sees-what"><a class="header" href="#who-sees-what">Who sees what</a></h3>

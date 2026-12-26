@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Webhooks: sending events to other systems - Autoxide documentation v0.7.0</title>
+        <title>Webhooks: sending events to other systems - Autoxide documentation v0.8.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-7376749f.js";
+            window.path_to_searchindex_js = "../../searchindex-8b5669b7.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-22e60d72.js"></script>
+        <script src="../../toc-9d883031.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.7.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.8.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -211,6 +211,13 @@ error). Deliveries kept 30 days; attempts <code>AUTOXIDE_WEBHOOKS_KEEP_ATTEMPTS_
 The body (<code>payload</code>, may hold personal data) and <code>response_body</code> are removed <code>AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS</code>
 (default 7, 1–30) days after the delivery ended (succeeded, failed, sandboxed or skipped); status, HTTP status and
 times stay. A delivery without its body cannot be sent again (<code>409 webhooks.delivery_body_removed</code>).</li>
+<li><strong>Personal data:</strong> an event that lists a <code>personal_permission</code> in <code>GET /api/v1/kernel/modules</code> carries personal data.
+Without that permission at the event’s unit, <code>…/deliveries/{id}</code> (REST, MCP <code>webhooks.get_delivery</code>, GraphQL) answers
+<code>payload</code> and <code>response_body</code> as <code>null</code>, and <code>withheld</code> says why: <code>personal_data</code> with the <code>permission</code>, or
+<code>event_not_declared</code> when the event’s module is turned off (nobody sees that payload). Status, times, HTTP status and
+event name stay. Subscribing to such an event (by name, <code>&lt;module&gt;.*</code> or <code>*</code>), changing the <code>url</code> or <code>events</code> of an
+endpoint that receives it, or turning that endpoint on needs the permission too (<code>403 permission_denied</code>), so nobody
+points it at a server of their own to read it; endpoints already running keep working while their owner holds it.</li>
 <li><strong>Retries:</strong> up to 50 attempts over about a day and a half (waits double from 2 s up to 1 h, with jitter), then <code>failed</code>. If nothing succeeded for 5 days (tenant setting
 <code>webhooks.pause_after_days</code>, 1–90) after a final failure, the next final failure pauses the endpoint
 (<code>paused_reason: delivery_failing</code>, event <code>webhooks.endpoint_paused</code>). A URL that points to a private or loopback
@@ -235,7 +242,8 @@ says so). Deliveries are not ordered: use the event <code>timestamp</code>.</li>
 <li><strong>Changed endpoint:</strong> a delivery is sent only if the endpoint, as it is when sending, still takes it. After the
 endpoint changed (new owner, events, URL, turned on), every delivery recorded before the change (pending retries,
 resent, recovered or replayed ones) is checked again against its current <code>events</code> and its current owner’s access to
-the event (a unit’s endpoint: the event’s unit). One that no longer qualifies ends <code>failed</code> without a request
+the event (a unit’s endpoint: the event’s unit). One that no longer qualifies, or whose event no running module
+declares, ends <code>failed</code> without a request
 (<code>last_error</code> says so).</li>
 <li><strong>Turned off / paused:</strong> events an endpoint would have received while turned off (by a person or by the server) are
 kept as <code>skipped</code> deliveries, not sent, during the first <code>AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS</code> days it is off;

@@ -92,7 +92,7 @@
 <a href=#92 id=92 data-nosnippet>92</a>                <span class="kw">let </span>service = remover.clone();
 <a href=#93 id=93 data-nosnippet>93</a>                <span class="kw">async move </span>{
 <a href=#94 id=94 data-nosnippet>94</a>                    principal.require_at_root(<span class="kw-2">&amp;</span>SETTINGS_MANAGE)<span class="question-mark">?</span>;
-<a href=#95 id=95 data-nosnippet>95</a>                    <span class="kw">let </span>expected = <span class="kw">crate</span>::data::tool_version::expected(input.version.as_deref())<span class="question-mark">?</span>;
+<a href=#95 id=95 data-nosnippet>95</a>                    <span class="kw">let </span>expected = <span class="kw">crate</span>::version::expected(input.version.as_deref())<span class="question-mark">?</span>;
 <a href=#96 id=96 data-nosnippet>96</a>                    service.delete(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, <span class="kw-2">&amp;</span>input.name, expected).<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#97 id=97 data-nosnippet>97</a>                    <span class="prelude-val">Ok</span>(SettingDeleted { name: input.name, deleted: <span class="bool-val">true </span>})
 <a href=#98 id=98 data-nosnippet>98</a>                }
@@ -224,7 +224,7 @@
 <a href=#224 id=224 data-nosnippet>224</a>                <span class="kw">let </span>platform = remove.clone();
 <a href=#225 id=225 data-nosnippet>225</a>                <span class="kw">async move </span>{
 <a href=#226 id=226 data-nosnippet>226</a>                    require_platform(<span class="kw-2">&amp;</span>principal)<span class="question-mark">?</span>;
-<a href=#227 id=227 data-nosnippet>227</a>                    <span class="kw">let </span>expected = <span class="kw">crate</span>::data::tool_version::expected(input.version.as_deref())<span class="question-mark">?</span>;
+<a href=#227 id=227 data-nosnippet>227</a>                    <span class="kw">let </span>expected = <span class="kw">crate</span>::version::expected(input.version.as_deref())<span class="question-mark">?</span>;
 <a href=#228 id=228 data-nosnippet>228</a>                    <span class="kw">let </span>tenant = platform.tenant(<span class="kw-2">&amp;</span>input.tenant, <span class="bool-val">true</span>).<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#229 id=229 data-nosnippet>229</a>                    platform.service.delete(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, <span class="kw-2">&amp;</span>input.name, expected).<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#230 id=230 data-nosnippet>230</a>                    <span class="prelude-val">Ok</span>(SettingDeleted { name: input.name, deleted: <span class="bool-val">true </span>})

@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Moving your module to a newer Autoxide - Autoxide documentation v0.7.0</title>
+        <title>Moving your module to a newer Autoxide - Autoxide documentation v0.8.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-7376749f.js";
+            window.path_to_searchindex_js = "../../searchindex-8b5669b7.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-22e60d72.js"></script>
+        <script src="../../toc-9d883031.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.7.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.8.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -198,7 +198,7 @@ item:</p>
 <p><strong>Change the tag</strong> of <code>autoxide</code>, <code>autoxide-kernel</code> and <code>autoxide-testkit</code> together in the workspace <code>Cargo.toml</code>.</p>
 </li>
 <li>
-<p><strong>Build</strong> (<code>cargo check --all-targets</code>) and fix what the compiler reports (table below), deprecation warnings too.</p>
+<p><strong>Build</strong> (<code>cargo clippy --workspace --all-targets -- -D warnings</code>, the same command <code>check.sh</code> runs) and fix what the compiler reports (table below), deprecation warnings too.</p>
 </li>
 <li>
 <p><strong>Check the rules</strong> with the new release’s command:

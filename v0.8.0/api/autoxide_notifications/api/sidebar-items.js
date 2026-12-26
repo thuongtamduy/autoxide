@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MAX_UNITS"],"enum":["Category","Channel","Reason","Recipient","SkipReason"],"struct":["HolderGroup","HolderUnits","Notification","NotificationKind","NotificationTemplate","Outcome","Skipped","UnitShare","Variable"],"trait":["Notifier"]};

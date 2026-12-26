@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Access control - Autoxide documentation v0.7.0</title>
+        <title>Access control - Autoxide documentation v0.8.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-7376749f.js";
+            window.path_to_searchindex_js = "../searchindex-8b5669b7.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-22e60d72.js"></script>
+        <script src="../toc-9d883031.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.7.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.8.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -314,7 +314,8 @@ never masked; filtering or sorting on such a field needs the permission. Among f
 <code>step_up_required</code>, never a silently masked answer. A masked body has its own <code>ETag</code> (<code>"…-masked"</code>), valid in
 <code>If-Match</code>. Reading <code>sensitive</code> fields writes <code>kernel.sensitive_data_read</code> (module, kind, ids, fields). Events with
 personal data list a <code>personal_permission</code> in <code>GET /api/v1/kernel/modules</code>: a webhook endpoint subscribes only if its
-creator holds it; they are never streamed.</p>
+creator holds it; the audit log and the webhook delivery history hide their payload from readers without it (<code>withheld</code>
+in a delivery says why); they are never streamed.</p>
 <h3 id="sharing-a-record-with-an-expiry"><a class="header" href="#sharing-a-record-with-an-expiry">Sharing a record (with an expiry)</a></h3>
 <p>A shareable kind lets people share one record with a user, role, unit (or a key at creation). A share widens <em>which
 records</em> a permission reaches, never adds a permission; deny and guardrail still win; you share only what you hold on

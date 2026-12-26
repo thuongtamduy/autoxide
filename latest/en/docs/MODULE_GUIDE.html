@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Writing a module - Autoxide documentation v0.7.0</title>
+        <title>Writing a module - Autoxide documentation v0.8.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-7376749f.js";
+            window.path_to_searchindex_js = "../searchindex-8b5669b7.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-22e60d72.js"></script>
+        <script src="../toc-9d883031.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.7.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.8.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -191,9 +191,9 @@ Working examples, built and tested by CI on both databases:</p>
 <tr><th>Example</th><th>Shows</th></tr>
 </thead>
 <tbody>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.7.0/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.7.0/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.7.0/modules/notes"><code>modules/notes</code></a></td><td>a tenant-scoped, shareable record end to end (tenants, units, sync, trash, plans, import, a setting); the <a href="#what-notes-leaves-out">parts it leaves out</a> point to other examples</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.8.0/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.8.0/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.8.0/modules/notes"><code>modules/notes</code></a></td><td>a tenant-scoped, shareable record end to end (tenants, units, sync, trash, plans, import, a setting); the <a href="#what-notes-leaves-out">parts it leaves out</a> point to other examples</td></tr>
 </tbody>
 </table>
 </div>
@@ -271,7 +271,7 @@ made, and a Vietnamese text in <code>locales/vi.json</code>.</li>
 <code>ControlPlane</code>, <code>DatabaseRegistry</code>, <code>unstable::privacy::PersonalDataExport</code>… (types that implement <code>KernelHandle</code>).</li>
 <li><strong>Kernel extension points</strong>: <code>context.contribute::&lt;dyn Trait&gt;(Arc::new(…))?</code> for <code>TenantSeed</code>, <code>SandboxCopy</code>,
 <code>SwitchHook</code>, <code>RelocationCheck</code>, <code>PersonalData</code>, <code>SubjectData</code>, <code>DataProcessors</code>, <code>SettingGuard</code>, <code>WorkSource</code>,
-<code>FinderSource</code>, <code>FigureSource</code>, <code>ConnectionProbe</code>, <code>MailRecheck</code>. Always name the trait: without <code>::&lt;dyn Trait&gt;</code> the concrete type is contributed, nobody reads it, and start fails.</li>
+<code>FinderSource</code>, <code>FigureSource</code>, <code>ConnectionProbe</code>, <code>MailRecheck</code>, <code>ContentSource</code> (<a href="guides/content-scanning.html">content scanning</a>). Always name the trait: without <code>::&lt;dyn Trait&gt;</code> the concrete type is contributed, nobody reads it, and start fails.</li>
 <li>The contract grows only by new <code>Manifest</code> and <code>StartContext</code> functions; a module written for an older release keeps
 compiling.</li>
 </ul>
@@ -695,6 +695,9 @@ and registered with <code>context.routes(…)</code>. A module declares only the
 The handler checks first, before reading input: <code>principal.require(&amp;NOTES_READ)?</code>. A public endpoint where
 signed-in callers see more takes <code>Option&lt;Principal&gt;</code>. <code>approval = "agent"</code> makes an AI agent’s call wait for a
 person, who sees every field of the command (<a href="guides/mcp.html#commands-that-wait-for-a-person"><code>guides/mcp.md</code></a>):
+when only some bodies are risky, add <code>approval_unless(granted = false)</code>: a body holding exactly those values runs at
+once (its tool: <code>.requires_approval_for_agent_unless("granted", false)</code>, feature <code>unstable</code>), and
+<code>principal.approval()</code> (feature <code>unstable</code>) tells who approved the command, to keep with the record;
 mark a secret request field <code>#[schema(write_only)]</code> (or <code>format = Password</code>) so it is masked. For a command on a
 record people edit, take <code>if_match: IfMatch</code> and document the <code>If-Match</code> header: the kernel then makes the agent name
 the version it read (428), shows it to the person and, when the record changed before the approved command ran, turns
@@ -733,8 +736,8 @@ sort with its index in <code>migration/m0001_create_note.rs</code>). No <code>OF
 <p><strong>Versions</strong>: a changeable record has <code>updated_at</code>; return <code>Tagged { version: row.updated_at, data }</code> (adds
 <code>ETag</code>); the update takes <code>if_match: IfMatch</code>, passes <code>if_match.expected()?</code> (or <code>.required()?</code>: 428 when missing)
 to the service, which answers <code>version::changed()</code> (412) when no row matched. <code>If-None-Match</code> → 304 needs no code.
-The tool of the same update takes <code>version</code> (<code>unstable::version::expected</code>), and the response carries it (<code>version::text</code>)
-(<code>modules/notes</code>: <code>NoteResponse::version</code>, <code>update_note</code>). <code>cargo xtask check</code> (<code>mcp-parity</code>) requires it wherever the
+The tool of the same update takes <code>version</code> (<code>version::expected</code>), and the response carries it (<code>version::text</code>)
+(<code>modules/notes</code>: <code>NoteResponse::version</code>, <code>update_note</code>). <code>cargo xtask check</code> and <code>cargo autoxide check</code> (<code>mcp-parity</code>) require it wherever the
 REST operation documents <code>If-Match</code>. An answer that is not exactly the record (a list, a status with live counters)
 carries <code>version</code> in its body instead of an <code>ETag</code>.</p>
 </li>
@@ -871,7 +874,10 @@ fetch the token through <code>TestApp</code>.</p>
 in work that runs later from its snapshot (the rows of a bulk import started with <code>kernel.create_import</code>); a client
 cannot set or drop it. <code>principal.actor_kind()</code> tells the credential (<code>Agent</code>: an agent’s API key or OAuth client),
 over REST and GraphQL too. “A person did this directly” = <code>actor_kind() == ActorKind::Human &amp;&amp; !via_mcp()</code>. Events
-recorded with <code>Actor::from(&amp;principal)</code> carry both (<code>event.actor.kind()</code>, <code>event.actor.via_mcp</code>).</li>
+recorded with <code>Actor::from(&amp;principal)</code> carry both (<code>event.actor.kind()</code>, <code>event.actor.via_mcp</code>). A subscriber that
+calls code taking a <code>&amp;Principal</code> rebuilds it with <code>Principal::from_actor(&amp;event.actor, event.tenant.id())</code>: same person,
+credential and MCP mark, no permission at all; use it only to say who acts, decide nothing from it. Work that needs the person’s permissions keeps <code>principal.snapshot()</code>
+in its job and calls <code>recheck</code>.</li>
 <li><strong>Resources</strong> (<code>context.mcp_resource</code>): <code>McpResource::text(…, include_str!("guide.md"))</code> or
 <code>McpResource::schema::&lt;T&gt;</code>, named <code>autoxide://&lt;module&gt;/&lt;path&gt;</code>. <strong>Prompts</strong> (<code>context.prompt</code>): <code>Prompt::new(…)</code>
 with <code>.uses("tool")</code> for each tool it leads to, user input inside <code>arguments.fenced(…)</code>. A wrong declaration stops
@@ -879,7 +885,7 @@ the server at start.</li>
 <li>Breaking change: a new tool, the old one as <code>Deprecation::tool(…).successor(…)</code> in <code>Manifest::deprecations</code>.</li>
 </ul>
 <p>Everything a module declares is listed at <code>GET /api/v1/kernel/modules</code>; GraphQL fields come from the REST handlers
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.7.0/docs/openapi.json">graphql</a>). After changing the API or settings run <code>cargo xtask regen</code> (this repository) —
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.8.0/docs/openapi.json">graphql</a>). After changing the API or settings run <code>cargo xtask regen</code> (this repository) —
 <code>docs/openapi.json</code>, <code>docs/mcp-tools.json</code>, <code>docs/events.json</code>, <code>.env.example</code>.</p>
 <h2 id="input-size-and-cost"><a class="header" href="#input-size-and-cost">Input size and cost</a></h2>
 <p>A request must not cost far more than its size. The kernel caps what it can; per-item work is the module’s budget.</p>
@@ -1005,7 +1011,7 @@ erasure, tell them what you keep and why.</li>
 <li>Mark the route or job that takes content down <code>allowed_while_read_only()</code> (<a href="#work-that-must-run-while-a-tenant-is-read-only">below</a>),
 not the one that shows it again.</li>
 <li>This server refuses the file at once; a CDN and signed download addresses take a little longer. Limits and the rest of
-the rules: the documentation of <code>RecordFiles</code> (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.7.0/modules/files/src/api.rs">modules/files/src/api.rs</a>).</li>
+the rules: the documentation of <code>RecordFiles</code> (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.8.0/modules/files/src/api.rs">modules/files/src/api.rs</a>).</li>
 </ul>
 <p><strong>Telling people</strong> (<code>autoxide_notifications::api</code>, stable). Declare each kind in <code>start</code> with <code>Notifier::declare</code>, then call
 <code>notify</code> from a job or an event receiver, never inside your write transaction. <code>Recipient::Holders</code> reaches everyone who
@@ -1208,6 +1214,7 @@ anyway because a person is entitled to it at any time. One mark, <code>allowed_w
 <tbody>
 <tr><td><code>Routes::allowed_while_read_only</code></td><td>writes answer <code>403 tenant_read_only</code> (an operator’s read-only blocks them in every module)</td></tr>
 <tr><td><code>JobRegistration::allowed_while_read_only</code></td><td>the tenant’s jobs wait until the plan is active again</td></tr>
+<tr><td><code>JobRegistration::allowed_outside_plan</code> (experimental)</td><td>the same, and also when the plan does not include the module: only for finishing the deletion of a person’s data</td></tr>
 <tr><td><code>Subscription::allowed_while_read_only</code></td><td>the event is skipped for good, not delivered later (<a href="#events-missed-while-the-module-was-off">catching up</a>)</td></tr>
 <tr><td><code>Tool::allowed_while_read_only</code></td><td>an MCP tool that writes answers <code>tenant_read_only</code>, like the route</td></tr>
 </tbody>
@@ -1238,7 +1245,10 @@ Device batches go through <code>POST /api/v1/kernel/sync/batch</code> with no ex
 <h2 id="settings-jobs-operations"><a class="header" href="#settings-jobs-operations">Settings, jobs, operations</a></h2>
 <ul>
 <li><strong>Settings</strong>: <code>Setting</code> read in <code>configure</code>; prefix <code>AUTOXIDE_&lt;NAME&gt;_</code> in this repository, your own prefix
-(<code>ACME_…</code>) elsewhere.</li>
+(<code>ACME_…</code>) elsewhere. A setting without a sensible default (a signing key, the address of a site) gets none: the server
+then refuses to start until it is set. Commands that only print what the program declares (<code>openapi</code>, <code>mcp-manifest</code>,
+<code>events-manifest</code>, <code>graphql-schema</code>, and <code>cargo autoxide check</code> through them) read its <code>with_example(…)</code> instead, or a
+random text for a secret without one, so the example must be a value the setting accepts.</li>
 <li><strong>Jobs</strong>: handlers with <code>context.job</code>, recurring ones in <code>Manifest::schedules</code> (<a href="#schedules">schedules</a>), enqueue with
 <code>JobQueue</code>. Handlers are retried, so they must be safe to run twice.</li>
 <li><strong>Client configuration</strong> (<code>context.client_config</code>, <code>ClientSection</code>): shown without sign-in at
@@ -1248,7 +1258,7 @@ Device batches go through <code>POST /api/v1/kernel/sync/batch</code> with no ex
 (<code>modules/address/src/import.rs</code>).</li>
 <li><strong>Bulk import</strong>: <code>Manifest::importers</code> + <code>context.import_handler</code> (<a href="guides/bulk-import.html">guide</a>).</li>
 <li><strong>Bulk export</strong> to a CSV file built in the background: <code>Manifest::exporters</code> + <code>context.export_handler</code>
-(<a href="guides/bulk-export.html">guide</a>). The core runs the job, checks the person again, keeps, serves and deletes the file.</li>
+(<a href="guides/bulk-export.html">guide</a>), with the filters it takes. The core checks them, runs the job, checks the person again, keeps, serves and deletes the file.</li>
 <li><strong>Work that runs later as a person</strong> (a post scheduled for 8:00 tomorrow): store <code>principal.snapshot()</code>
 (<code>PrincipalSnapshot</code>, JSON) with the job; call <code>context.recheck()</code> in <code>start</code> and keep the <code>Recheck</code> in the job
 handler. When the job runs, <code>snapshot.recheck(&amp;tenant, &amp;recheck, Rights::Acting, &amp;[&amp;POSTS_PUBLISH])</code> returns the
@@ -1474,8 +1484,7 @@ runs <code>check</code> once more. Example: <code>modules/organizations/src/test
 <code>PrincipalSnapshot::recheck</code> must refuse the work (<code>crates/testkit/tests/integration/sessions.rs</code>).</li>
 <li>Fakes: <code>FakeTenantSettings</code>, <code>FakeMailer</code>, <code>FakeAccountVerification</code>; of experimental contracts, behind the test kit’s <code>unstable</code> feature:
 <code>FakeProviderServer</code>, <code>MemoryStorage</code>, <code>MemoryIdempotencyStore</code>; <code>autoxide_notifications::api::testing::FakeNotifier</code>
-and <code>autoxide_address::api::testing::FakeAdministrativeUnits</code> behind each crate’s <code>testing</code> feature
-(dev-dependency only).</li>
+behind that crate’s <code>testing</code> feature (dev-dependency only), and <code>autoxide_address::api::testing::FakeAdministrativeUnits</code>.</li>
 <li>Every module has: REST and MCP give the same result, permissions refused, a concurrency test for anything written
 concurrently (unique values, single-use tokens, counters), a tenant leak test, the table-rule tests. Examples:
 <code>modules/notes/src/tests.rs</code>, <code>examples/external-module/bookmarks/src/tests.rs</code>.</li>
@@ -1490,17 +1499,17 @@ concurrently (unique values, single-use tokens, counters), a tenant leak test, t
 </ol>
 <p>Dependencies are <code>&lt;library&gt;.workspace = true</code>, with <code>license.workspace = true</code> and <code>[lints] workspace = true</code>. Done
 means <code>./gate.sh --quick</code> green before each commit and the full <code>./gate.sh</code> (both databases) before a release
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.7.0/AGENTS.md"><code>AGENTS.md</code></a>).</p>
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.8.0/AGENTS.md"><code>AGENTS.md</code></a>).</p>
 <h2 id="a-module-in-its-own-repository"><a class="header" href="#a-module-in-its-own-repository">A module in its own repository</a></h2>
 <p><code>cargo autoxide new &lt;module&gt;</code> writes a workspace with the module, a server, <code>check.sh</code>, CI, a README and <code>AGENTS.md</code>
-for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.7.0/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
+for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.8.0/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
 (when the singular is not the name without its final <code>s</code>), <code>--dir</code>, <code>--db postgres</code> (for <code>.env.example</code>),
 <code>--core-path &lt;checkout&gt;</code> (a local Autoxide instead of the tag; the way to build on a version that has no release yet:
 <a href="GETTING-STARTED.html#3-your-own-module-cargo-autoxide-new">Getting started</a>).</p>
 <ul>
 <li>
 <p><strong>Dependencies</strong>: <code>autoxide</code>, <code>autoxide-kernel</code> and <code>autoxide-testkit</code> from git, <strong>all at the same tag</strong> (two tags
-give two kernels whose types do not match). The core crates are not published on crates.io.</p>
+give two kernels whose types do not match). The core crates are in no package registry.</p>
 </li>
 <li>
 <p><strong><code>Cargo.lock</code></strong>: a git dependency does not bring the core’s lock, so <code>cargo autoxide new</code> downloads the <code>Cargo.lock</code> of
@@ -1540,8 +1549,9 @@ PostgreSQL. <code>acme config</code>, <code>acme doctor</code>, <code>acme opena
 <code>target/</code> about 4 GB; later builds take seconds. Keep <code>target/</code> (CI caches it with <code>Swatinem/rust-cache</code>).</p>
 </li>
 <li>
-<p><strong>Checks</strong>: <code>cargo autoxide check [&lt;dir&gt;]</code> runs the source rules (<a href="#rules-cargo-autoxide-check-runs">which ones</a>)
-and builds each module alone (rule <code>compile-alone</code>); <code>./check.sh</code> runs it with format, lints and tests on SQLite,
+<p><strong>Checks</strong>: <code>cargo autoxide check [&lt;dir&gt;]</code> runs the source rules (<a href="#rules-cargo-autoxide-check-runs">which ones</a>),
+builds each module alone (rule <code>compile-alone</code>), and builds the server to compare its REST operations with its MCP tools
+(rule <code>mcp-parity</code>; the build is the one <code>cargo build</code> makes); <code>--no-build</code> runs the source rules only. <code>./check.sh</code> runs it with format, lints and tests on SQLite,
 and on PostgreSQL when <code>POSTGRES_URL</code> is set. Install the command from the tag you build on. The generated CI
 installs it and sets <code>REQUIRE_AUTOXIDE_CHECK=1</code>, so a CI run without the rules fails instead of skipping them.</p>
 </li>
@@ -1554,8 +1564,8 @@ installs it and sets <code>REQUIRE_AUTOXIDE_CHECK=1</code>, so a CI run without 
 </ul>
 <h3 id="rules-cargo-autoxide-check-runs"><a class="header" href="#rules-cargo-autoxide-check-runs">Rules <code>cargo autoxide check</code> runs</a></h3>
 <p><code>cargo autoxide check</code> and <code>cargo xtask check</code> share one implementation (the <code>autoxide-cli</code> library), so a rule that
-applies to a module has one copy. The rules read the source of the module crate (not the whole core repository), so
-they run in your repository with no checkout of the core.</p>
+applies to a module has one copy. The rules read the source of the module crate (not the whole core repository), and
+<code>mcp-parity</code> the documents of your server, so they run in your repository with no checkout of the core.</p>
 <div class="table-wrapper">
 <table>
 <thead>
@@ -1570,11 +1580,24 @@ they run in your repository with no checkout of the core.</p>
 <tr><td><code>dependency</code>, <code>host-tier</code>, <code>private-paths</code>, <code>unstable-feature</code></td><td>A dependency a module must not have; kernel features meant for the test kit or the server; <code>autoxide_kernel::__private</code>; <code>autoxide_kernel::unstable</code> used without the <code>unstable</code> feature</td></tr>
 <tr><td><code>i18n</code>, <code>i18n-field</code>, <code>error-code-prefix</code></td><td>An error <code>code</code> without the module prefix or without its <code>locales/vi.json</code> text</td></tr>
 <tr><td><code>permission-prefix</code>, <code>mcp-principal</code>, <code>permission-first</code>, <code>scoped-check</code></td><td>A permission not named <code>&lt;module&gt;.&lt;action&gt;</code>; a scoped tool that does not pass the principal to the service; a list handler that reads the page parameters before checking the permission; a unit-level permission checked only as “held somewhere”</td></tr>
+<tr><td><code>mcp-parity</code></td><td>A REST operation without an MCP tool for the same job; a tool and its operation that accept different permissions; a tool without <code>version</code> where the operation takes <code>If-Match</code> (<a href="#rest-and-mcp-side-by-side">below</a>)</td></tr>
 <tr><td><code>env-access</code>, <code>lint-allow</code>, <code>metric-labels</code>, <code>address-key</code>, <code>file-length</code></td><td><code>std::env::var</code>; <code>#[allow(…)]</code> of a workspace lint; a metric labelled by tenant or person; a throttle key built from a raw IP address; a <code>.rs</code> file over 1200 lines</td></tr>
 <tr><td><code>compile-alone</code>, <code>cargo-lock</code></td><td>A module that does not build on its own (feature leaks from the test kit or server); a <code>Cargo.lock</code> that does not fit your workspace</td></tr>
 </tbody>
 </table>
 </div>
+<h4 id="rest-and-mcp-side-by-side"><a class="header" href="#rest-and-mcp-side-by-side">REST and MCP side by side</a></h4>
+<p><code>mcp-parity</code> builds the server of the workspace (the package with a binary that depends on <code>autoxide</code>), runs its <code>openapi</code> and
+<code>mcp-manifest</code> commands in an empty directory with no settings, and compares the operations and tools of each module. It
+prints for which modules it compared them, and says so when it could not (no server, or a module <code>main.rs</code> does not register).
+Two optional files next to the module’s <code>Cargo.toml</code>, one entry per line:</p>
+<pre><code class="language-text"># mcp-parity-pairs.txt: a tool whose name differs from the operation (`&lt;module&gt;_&lt;name&gt;` and `&lt;module&gt;.&lt;name&gt;` match by themselves)
+bookmarks.rename PATCH /api/v1/bookmarks/{id}
+</code></pre>
+<pre><code class="language-text"># mcp-parity-allow.txt: deliberate gaps, each with its reason
+rest-only DELETE /api/v1/bookmarks/{id} # only a person deletes
+permission bookmarks.rename # why the tool accepts other permissions than REST
+</code></pre>
 <p>Rules that do <strong>not</strong> apply to a module in its own repository:</p>
 <div class="table-wrapper">
 <table>
@@ -1587,10 +1610,10 @@ they run in your repository with no checkout of the core.</p>
 <tr><td>Table ownership, foreign keys, indexes, tenant leaks</td><td>Read from the database, so the test kit checks them (<code>schema_ownership_violations</code>, <code>schema_tenancy_violations</code>, <code>relocation_violations</code>, <code>leak_check</code>): keep those tests</td></tr>
 <tr><td>Route prefix</td><td>Structural: <code>StartContext::routes</code> mounts every route of the module under <code>/api/v1/&lt;module&gt;</code>, so there is no way to register one outside it</td></tr>
 <tr><td><code>testing-feature</code></td><td>Covered by <code>host-tier</code> for a module outside the repository</td></tr>
-<tr><td><code>exhaustive</code>, <code>deprecated-note</code>, <code>stable-*</code>, <code>api-*</code>, <code>mcp-*</code>, <code>arazzo</code>, <code>event-payload</code>, <code>setting-tier</code>, <code>cross-tenant</code></td><td>The compatibility promises, generated catalogs and audit lists of the core’s own API; your module’s contract and versioning are yours</td></tr>
+<tr><td><code>exhaustive</code>, <code>deprecated-note</code>, <code>stable-*</code>, <code>api-*</code>, <code>mcp-tool-contract</code>, <code>mcp-approval</code>, <code>mcp-page-count</code>, <code>arazzo</code>, <code>event-payload</code>, <code>setting-tier</code>, <code>cross-tenant</code></td><td>The compatibility promises, generated catalogs and audit lists of the core’s own API; your module’s contract and versioning are yours</td></tr>
 <tr><td><code>migration-safety</code></td><td>Compares migrations with the list of released migrations of the core (<code>crates/app/migration-releases.json</code>)</td></tr>
 <tr><td><code>doc-language</code>, <code>docs-*</code>, <code>doc-links</code>, <code>conflict-markers</code>, <code>changelog-fragment</code></td><td>Language and documentation policy of the core repository</td></tr>
-<tr><td><code>publish-ready</code>, <code>toolchain</code>, <code>osv-ignores</code>, <code>single-copy</code>, <code>generated-file</code>, <code>rust-free-paths</code>, <code>rust-readers</code>, <code>site-links</code>, <code>deploy-metrics</code></td><td>Release, supply-chain and generated files of the core repository</td></tr>
+<tr><td><code>toolchain</code>, <code>feature-set</code>, <code>osv-ignores</code>, <code>single-copy</code>, <code>generated-file</code>, <code>rust-free-paths</code>, <code>rust-readers</code>, <code>site-links</code>, <code>deploy-metrics</code></td><td>Release, supply-chain and generated files of the core repository</td></tr>
 </tbody>
 </table>
 </div>
@@ -1643,8 +1666,9 @@ where those pages say <code>autoxide</code>, and <code>/var/lib/acme</code> for 
 <h2 id="stability-of-the-module-contract"><a class="header" href="#stability-of-the-module-contract">Stability of the module contract</a></h2>
 <p>A module builds on the <strong>module contract</strong>: the part of <code>autoxide-kernel</code> and <code>autoxide-testkit</code> listed in
 <a href="COMPATIBILITY.html#rust-api-for-modules">COMPATIBILITY.md</a>, <code>autoxide::Autoxide</code>, <code>autoxide_files::api</code> for a
-module that reads uploaded files, attaches files to its records or shows public files, and <code>autoxide_notifications::api</code>
-for one that notifies people (depend on <code>autoxide-files</code>, <code>autoxide-notifications</code> from git at the same tag; their own code
+module that reads uploaded files, attaches files to its records or shows public files, <code>autoxide_notifications::api</code>
+for one that notifies people, and <code>autoxide_address::api</code> for one that takes addresses (depend on <code>autoxide-files</code>,
+<code>autoxide-notifications</code>, <code>autoxide-address</code> from git at the same tag; their own code
 turns on the kernel feature <code>unstable</code> for the whole build, yours still does not need it and must not use it). Other public kernel items and the Rust <code>api</code> of other modules are not part of it. The policy (breaks while <code>0.x</code>, SemVer from <code>1.x</code>, <code>#[non_exhaustive]</code>
 types, deprecation) is in <a href="COMPATIBILITY.html">COMPATIBILITY.md</a>.</p>
 <div class="table-wrapper">
@@ -1674,6 +1698,7 @@ release. A module without them needs no <code>unstable</code> feature in <code>[
 <tr><td>Sharing a record with people and groups</td><td><code>unstable::access</code> (<code>Shares</code>, <code>ShareTarget</code>, <code>ShareKind</code>, <code>ShareRelation</code>)</td><td><code>permissions.rs</code>, <code>service.rs</code></td></tr>
 <tr><td><a href="#plans-features-and-limits">Plans: limits</a></td><td><code>unstable::entitlement</code> (<code>Limit</code>, <code>EntitlementsHandle</code>, <code>UsageCounter</code>)</td><td><code>service.rs</code></td></tr>
 <tr><td>Feature flags</td><td><code>unstable::flags</code> (<code>Flag</code>, <code>FeatureFlags</code>)</td><td><code>service.rs</code></td></tr>
+<tr><td><a href="guides/content-scanning.html">Content a scanner may read</a></td><td><code>unstable::content</code> (<code>ContentKind</code>, <code>ContentField</code>, <code>ContentSource</code>), <code>Manifest::unstable(…).content</code></td><td><code>content.rs</code>, <code>lib.rs</code></td></tr>
 </tbody>
 </table>
 </div>
@@ -1690,7 +1715,7 @@ module in <code>examples/external-module/bookmarks</code> tests with the stable 
 </thead>
 <tbody>
 <tr><td>MCP</td><td>What REST can do has a tool with the same permission and service</td><td><a href="#mcp-tools">MCP tools</a></td></tr>
-<tr><td>AI</td><td>Each field a user fills in is marked: scanned by AI, by keywords only, or not scanned and why (personal data, secrets)</td><td>none yet: keep the list in the module docs</td></tr>
+<tr><td>AI</td><td>Each field a user fills in is declared: may go to an outside AI service, read on this server only, or never read and why</td><td><a href="guides/content-scanning.html">content scanning</a> (experimental)</td></tr>
 <tr><td>Notifications</td><td>Important automatic changes, and work waiting for someone, reach the people allowed to act</td><td>the <code>notifications</code> module</td></tr>
 <tr><td>Files</td><td>Main records can be imported from a file and exported again, within the caller’s permissions</td><td><a href="guides/bulk-import.html">bulk import</a>, <a href="guides/bulk-export.html">bulk export</a></td></tr>
 <tr><td>Global search</td><td>Records people look for are found, within the caller’s permissions</td><td><a href="#global-search"><code>FinderSource</code></a></td></tr>

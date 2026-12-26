@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["IfMatch"],"fn":["changed","changed_with","etag","none_match"],"struct":["Masked","MaybeTagged","Tagged"]};
+window.SIDEBAR_ITEMS = {"enum":["IfMatch"],"fn":["changed","changed_with","etag","expected","none_match","require","text"],"struct":["Masked","MaybeTagged","Tagged"]};

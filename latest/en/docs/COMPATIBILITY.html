@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Compatibility policy - Autoxide documentation v0.7.0</title>
+        <title>Compatibility policy - Autoxide documentation v0.8.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-7376749f.js";
+            window.path_to_searchindex_js = "../searchindex-8b5669b7.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-22e60d72.js"></script>
+        <script src="../toc-9d883031.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.7.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.8.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -180,7 +180,7 @@
                         <h1 id="compatibility-policy"><a class="header" href="#compatibility-policy">Compatibility policy</a></h1>
 <h2 id="versions-0x"><a class="header" href="#versions-0x">Versions 0.x</a></h2>
 <p>While the version is <code>0.x</code>, any release may change the HTTP API, the Rust contract, unreleased migrations and
-settings without notice. Every user-visible change is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.7.0/CHANGELOG.md"><code>CHANGELOG.md</code></a>; breaks go under
+settings without notice. Every user-visible change is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.8.0/CHANGELOG.md"><code>CHANGELOG.md</code></a>; breaks go under
 <strong>Changed</strong> or <strong>Removed</strong> with what to do instead.</p>
 <p>The rest of this page is the promise from the first stable major version (<code>1.x</code>) on. Its checks
 (<code>cargo xtask api-diff</code>, <code>cargo xtask semver</code>, the <code>migration-safety</code> check) already run on every change: with major version
@@ -288,8 +288,8 @@ PostgreSQL.</li>
 <li>Every migration has a <code>down</code> step. To go back: back up first (going down may drop data only the new release
 stores), run <code>autoxide migrate down &lt;module&gt; --steps &lt;n&gt;</code> with the <strong>new</strong> binary for each migration it added
 (changelog and <code>autoxide migrate status</code> show which), then start the old binary.</li>
-<li>SQLite and PostgreSQL are supported in every release. Support for a PostgreSQL major its upstream no longer
-maintains may end in a minor release, announced in the changelog one minor release ahead.</li>
+<li>SQLite and PostgreSQL are supported in every release. The supported PostgreSQL major may change in a
+minor release, announced in the changelog one minor release ahead.</li>
 <li>Tables are <strong>not</strong> a contract: they belong to their module and may change in any release. Use the API, not SQL.</li>
 </ul>
 <h3 id="mcp-tools"><a class="header" href="#mcp-tools">MCP tools</a></h3>
@@ -330,6 +330,7 @@ have <code>payload: null</code>; changes to an experimental event’s payload ar
 <tr><td><code>x-public: true</code></td><td>Callable without signing in</td><td>Removing it</td></tr>
 <tr><td><code>x-end-users: true</code></td><td>Callable by a signed-in end user</td><td>Removing it</td></tr>
 <tr><td><code>x-approval</code></td><td>An AI agent’s call waits for a person’s approval</td><td>Adding it</td></tr>
+<tr><td><code>x-approval-unless</code></td><td>With <code>x-approval</code>: a body holding exactly these values runs at once</td><td>Changing or removing it</td></tr>
 <tr><td><code>x-idempotency: "required"</code></td><td><code>Idempotency-Key</code> header required</td><td>Adding it</td></tr>
 <tr><td><code>x-stability: "experimental"</code></td><td>Not covered by this policy</td><td>Adding it to a stable operation</td></tr>
 <tr><td><code>x-permissions</code></td><td>Permissions that allow the call</td><td>Any change is reported for review</td></tr>
@@ -397,7 +398,7 @@ public Rust API — what a module needs to declare itself, serve endpoints, stor
 <tr><td><code>autoxide_kernel::event</code></td><td><code>Outbox</code>, <code>Event</code>, <code>EventInfo</code>, <code>Subscription</code>, <code>EventHandler</code>, <code>Delivered</code></td></tr>
 <tr><td><code>autoxide_kernel::job</code></td><td><code>JobQueue</code>, <code>EnqueueOptions</code>, <code>Job</code>, <code>JobRegistration</code>, <code>JobHandler</code>, <code>JobContext</code>, <code>Schedule</code></td></tr>
 <tr><td><code>autoxide_kernel::imports</code></td><td>bulk import of CSV / Excel files: <code>Importer</code>, <code>ImportColumn</code>, <code>ColumnKind</code>, <code>ImportHandler</code>, <code>ImportContext</code>, <code>ImportBatch</code>, <code>ImportRow</code></td></tr>
-<tr><td><code>autoxide_kernel::exports</code></td><td>bulk export to CSV files: <code>Exporter</code>, <code>ExportColumn</code>, <code>ExportHandler</code>, <code>ExportContext</code>, <code>ExportRow</code>, <code>ExportValue</code></td></tr>
+<tr><td><code>autoxide_kernel::exports</code></td><td>bulk export to CSV files: <code>Exporter</code>, <code>ExportColumn</code>, <code>ExportHandler</code>, <code>ExportContext</code>, <code>ExportRow</code>, <code>ExportValue</code>, filters (<code>ExportFilter</code>, <code>FilterKind</code>, <code>ExportFilters</code>)</td></tr>
 <tr><td><code>autoxide_kernel::mcp</code></td><td>declaring tools, prompts and resources (<code>Tool</code>, <code>Prompt…</code>, <code>McpResource</code>, <code>NoInput</code>, <code>PageInput</code>, <code>Deleted</code>)</td></tr>
 <tr><td><code>autoxide_kernel::config</code></td><td><code>Setting</code>, <code>ConfigReader</code>, <code>Invalid</code>, <code>parse_in_range</code>, <code>parse_bool</code>, <code>DatabaseBackend</code></td></tr>
 <tr><td><code>autoxide_kernel::i18n</code></td><td>declaring translations</td></tr>
@@ -407,7 +408,7 @@ public Rust API — what a module needs to declare itself, serve endpoints, stor
 <tr><td><code>autoxide_kernel::figures</code></td><td>Overview figures: <code>FigureSource</code>, <code>Figure</code>, <code>FigureValue</code></td></tr>
 <tr><td><code>autoxide_kernel::mail</code></td><td><code>Mailer</code> (<code>send</code>, <code>send_in</code>, <code>rate</code>), <code>Mail</code>, <code>MailPriority</code>, <code>MailRate</code>, <code>MailRecheck</code>, <code>MailTemplate</code>, <code>Rendered</code>, <code>DELIVERY_FAILED</code></td></tr>
 <tr><td><code>autoxide_kernel::public_url</code></td><td><code>PublicUrl</code> (<code>base</code>, <code>link</code>)</td></tr>
-<tr><td><code>autoxide_kernel::{privacy, version, time, currency, secret}</code></td><td><code>PersonalData</code>, people without an account (<code>Subject</code>, <code>SubjectData</code>, <code>SubjectConsents</code> and the types it takes), <code>DataProcessors</code> (<code>Processor</code>), retention (<code>RetentionPolicy</code>, <code>DataCategory</code>, <code>Keep</code>), masking personal fields (<code>MASK</code>, <code>mask_email</code>, <code>mask_phone</code>, <code>mask_text</code>, <code>mask_url</code>, <code>SensitiveReads</code>); ETags (<code>IfMatch</code>, <code>Masked</code>); <code>Timestamp</code>, <code>Date</code>, <code>Duration</code>, <code>TimeZone</code>, <code>DateTime</code>, <code>TimeOfDay</code>, <code>Weekday</code>, <code>TimeUnit</code>, <code>Precision</code>, <code>ParseError</code>; <code>Currency</code>, <code>CURRENCIES</code>; <code>SecretKey</code>, <code>Sealer</code>, <code>is_sealed</code></td></tr>
+<tr><td><code>autoxide_kernel::{privacy, version, time, currency, secret}</code></td><td><code>PersonalData</code>, people without an account (<code>Subject</code>, <code>SubjectData</code>, <code>SubjectConsents</code> and the types it takes), <code>DataProcessors</code> (<code>Processor</code>), retention (<code>RetentionPolicy</code>, <code>DataCategory</code>, <code>Keep</code>), masking personal fields (<code>MASK</code>, <code>mask_email</code>, <code>mask_phone</code>, <code>mask_text</code>, <code>mask_url</code>, <code>SensitiveReads</code>); ETags (<code>IfMatch</code>, <code>Masked</code>) and the version of a record in a body or a tool (<code>text</code>, <code>expected</code>, <code>require</code>); <code>Timestamp</code>, <code>Date</code>, <code>Duration</code>, <code>TimeZone</code>, <code>DateTime</code>, <code>TimeOfDay</code>, <code>Weekday</code>, <code>TimeUnit</code>, <code>Precision</code>, <code>ParseError</code>; <code>Currency</code>, <code>CURRENCIES</code>; <code>SecretKey</code>, <code>Sealer</code>, <code>is_sealed</code></td></tr>
 <tr><td><code>autoxide_kernel::antispam</code></td><td><code>SpamGuard</code> (<code>check</code>), <code>Submission</code>, <code>Limits</code>, <code>Checked</code> (<code>claim</code>, <code>retry_after</code>), <code>Verdict</code>, <code>Claim</code>: spam protection of a public form</td></tr>
 <tr><td><code>autoxide_kernel::throttle</code></td><td><code>Throttle</code> (<code>new</code>, <code>with_lock</code>, <code>hit</code>, <code>refund</code>, <code>clear</code>), <code>Outcome</code>, <code>address_key</code>: limits counted per key</td></tr>
 <tr><td><code>autoxide_kernel::{database, graphql}</code></td><td><code>Database</code> (the handle a test gets from <code>TestDatabase::connect</code>; opening one is internal); <code>Relation</code> (<code>Manifest::graphql</code>)</td></tr>
@@ -415,16 +416,17 @@ public Rust API — what a module needs to declare itself, serve endpoints, stor
 <tr><td><code>autoxide</code></td><td><code>Autoxide</code></td></tr>
 <tr><td><code>autoxide_files</code></td><td><code>module</code>; in <code>api</code>: <code>Files</code> (<code>find</code>, <code>open</code>, <code>public_files</code>), <code>FileInfo</code>, <code>OpenedFile</code>, <code>PublicFile</code>, <code>PublicThumbnail</code>, <code>Attachments</code> (<code>attach</code>, <code>detach</code>, <code>list</code>, <code>open</code>), <code>RecordKey</code>, <code>RecordFiles</code> (<code>new</code>, <code>dormant</code>, <code>withdraw</code>, <code>hide</code>, <code>show</code>, <code>keep</code>, <code>unkeep</code>, <code>hold_evidence</code>, <code>evidence</code>, <code>open_evidence</code>, <code>release_evidence</code>) with <code>Which</code>, <code>Stopped</code>, <code>Shown</code>, <code>Kept</code>, <code>Held</code>, <code>Evidence</code>, <code>Scanner</code>, <code>ScanVerdict</code>, <code>ScanError</code></td></tr>
 <tr><td><code>autoxide_notifications</code></td><td><code>module</code>; in <code>api</code>: <code>Notifier</code> (<code>declare</code>, <code>notify</code>), <code>NotificationKind</code>, <code>NotificationTemplate</code>, <code>Variable</code>, <code>Category</code>, <code>Channel</code>, <code>Notification</code>, <code>Reason</code>, <code>Recipient</code>, <code>HolderGroup</code>, <code>HolderUnits</code> with <code>UnitShare</code> and <code>MAX_UNITS</code>, <code>Outcome</code>, <code>Skipped</code>, <code>SkipReason</code>; with the feature <code>testing</code> (dev-dependency only): <code>testing::FakeNotifier</code></td></tr>
+<tr><td><code>autoxide_address</code></td><td><code>module</code>; in <code>api</code>: <code>AdministrativeUnits</code> (<code>provinces</code>, <code>communes</code>, <code>replacements</code>, <code>validate</code>), <code>AdministrativeUnit</code>, <code>UnitMapping</code>, <code>Address</code>, <code>AddressInput</code>, <code>testing::FakeAdministrativeUnits</code></td></tr>
 </tbody>
 </table>
 </div>
 <p>The table is the promise, whatever path an item has today. Everything else public in <code>autoxide-kernel</code> and
 <code>autoxide-testkit</code> is <strong>unstable</strong> (see <a href="#contract-tiers-of-the-rust-api">Contract tiers</a>). The Rust <code>api</code> of a module
 crate (core and official included) is not a contract — use a module through its REST API, MCP tools and events — with
-two exceptions (above), which business modules in other repositories call: <code>autoxide_files::api</code>, to read uploaded files,
+three exceptions (above), which business modules in other repositories call: <code>autoxide_files::api</code>, to read uploaded files,
 attach files to their records, get the public addresses of files and stop the files on their records from being public;
-and <code>autoxide_notifications::api</code>, to notify people.
-The list is <a href="https://github.com/thuongtamduy/autoxide/blob/v0.7.0/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a>, enforced by <code>cargo xtask stable-signatures</code>: a
+<code>autoxide_notifications::api</code>, to notify people; and <code>autoxide_address::api</code>, to check addresses against the administrative units.
+The list is <a href="https://github.com/thuongtamduy/autoxide/blob/v0.8.0/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a>, enforced by <code>cargo xtask stable-signatures</code>: a
 new <code>pub</code> item outside it fails the gate; signatures are checked for listed items.</p>
 <p>Rules (<a href="https://doc.rust-lang.org/cargo/reference/semver.html">Cargo’s SemVer guide</a>):</p>
 <ul>
@@ -433,8 +435,8 @@ default, …) only in a <strong>major</strong> release.</li>
 <li>Before removal an item is <code>#[deprecated]</code>, naming the replacement, for at least one minor release.</li>
 <li>New module features arrive as new <code>Manifest</code> builder functions or <code>StartContext</code> registration functions
 (<a href="MODULE_GUIDE.html#declaring-a-module">Declaring a module</a>), so existing modules compile unchanged.</li>
-<li><code>cargo-semver-checks</code> compares <code>autoxide-kernel</code>, <code>autoxide-testkit</code>, <code>autoxide</code>, <code>autoxide-files</code> and
-<code>autoxide-notifications</code> with the previous release on every
+<li><code>cargo-semver-checks</code> compares <code>autoxide-kernel</code>, <code>autoxide-testkit</code>, <code>autoxide</code>, <code>autoxide-files</code>,
+<code>autoxide-notifications</code> and <code>autoxide-address</code> with the previous release on every
 pull request touching them and every release pull request; a break in the listed paths fails it (an item outside the
 list is outside the promise). It runs with default features, so the unstable tier is outside its report.</li>
 <li>A new major version of a third-party library does <strong>not</strong> force a major Autoxide release or module changes. Modules
@@ -492,7 +494,7 @@ catalog, the <code>Authenticator</code> a sign-in module publishes, OAuth access
 <code>Sql</code>, <code>FromRow</code>, <code>QUERY_TIMEOUT</code>), running migrations (<code>unstable::migration::Migrator</code> and its errors), event
 catalog, dispatcher and stream hub (<code>unstable::event</code>), job worker, <code>JobRecord</code>, <code>runs</code>, <code>backlog</code> (<code>unstable::job</code>).</li>
 </ul>
-<p>Every public item of the default build is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.7.0/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a>; anything else
+<p>Every public item of the default build is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.8.0/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a>; anything else
 is behind the feature <code>unstable</code> or <code>host</code> and carries no promise. Promoting an item to stable is a recorded decision. A
 <a href="MODULE_GUIDE.html#declaring-a-module"><code>Manifest</code></a> declares experimental concepts through <code>Manifest::unstable</code>.</p>
 <p>Using it: turn the feature on for the kernel (and for the testkit, for fakes of experimental contracts such as
@@ -569,8 +571,8 @@ Deprecated endpoints stay until their sunset date. Python names of types generat
 releases; every change in the changelog, manual data steps in the upgrade notes.</li>
 <li>Anything else marked experimental: operations with <code>"x-stability": "experimental"</code>, MCP tools with
 <code>"stability": "experimental"</code>, features documented as experimental.</li>
-<li>The unstable and internal Rust tiers, and the Rust <code>api</code> of every module crate but <code>autoxide_files::api</code> and
-<code>autoxide_notifications::api</code>.</li>
+<li>The unstable and internal Rust tiers, and the Rust <code>api</code> of every module crate but <code>autoxide_files::api</code>,
+<code>autoxide_notifications::api</code> and <code>autoxide_address::api</code>.</li>
 <li><strong>Advanced settings</strong> (not in the <a href="#configuration">stable list</a>).</li>
 <li><strong>GraphQL</strong> (<code>/api/v1/graphql</code>): projects REST, but field names and limits may change in a minor release; use REST
 for the promise.</li>
@@ -591,40 +593,40 @@ starts.</p>
 <tr><th>Database</th><th>Supported</th><th>Tested by the CI</th></tr>
 </thead>
 <tbody>
-<tr><td>PostgreSQL</td><td>16, 17, 18, 19 — maintained upstream majors from 16; <strong>19 recommended</strong></td><td>16 on every pull request; 16, 18 and 19 on every push to <code>main</code> (so before every release) and nightly</td></tr>
+<tr><td>PostgreSQL</td><td>19</td><td>19, on every pull request, every push to <code>main</code> and nightly</td></tr>
 <tr><td>SQLite</td><td>3.45 or newer</td><td>the SQLite bundled in the binary (3.54)</td></tr>
 </tbody>
 </table>
 </div>
 <ul>
-<li><strong>PostgreSQL.</strong> A new major is added in a minor release once the full gate passes on it. A major is dropped only after
-the <a href="https://www.postgresql.org/support/versioning/">PostgreSQL project</a> stops maintaining it (16: November 2028),
-announced in the changelog one minor release ahead; <code>doctor</code> warns from that date. Upgrading PostgreSQL itself
-(<code>pg_upgrade</code>, dump and restore) needs nothing from Autoxide.</li>
-<li><strong>SQLite.</strong> Official binaries and the image bundle it; only a build linked to the system SQLite can be older, and
-such a build is not tested.</li>
+<li><strong>PostgreSQL.</strong> One major at a time. On an older one, upgrade PostgreSQL first, with
+<a href="https://www.postgresql.org/docs/19/pgupgrade.html"><code>pg_upgrade</code></a> or dump and restore; it needs nothing from Autoxide.
+<code>doctor</code> warns on any other major, and once the
+<a href="https://www.postgresql.org/support/versioning/">PostgreSQL project</a> stops maintaining this one (November 2031). A
+change of major is announced in the changelog one minor release ahead (while the version is <code>0.x</code>, in the release that
+makes it).</li>
+<li><strong>SQLite.</strong> The build bundles it; only a build linked to the system SQLite can be older, and such a build is not
+tested.</li>
 <li>Managed PostgreSQL and compatible proxies (e.g. PgBouncer in session mode) work when they speak the protocol of a
 supported major; products that only resemble PostgreSQL are not supported.</li>
 </ul>
 <h3 id="operating-systems-and-cpu-architectures"><a class="header" href="#operating-systems-and-cpu-architectures">Operating systems and CPU architectures</a></h3>
+<p>A release is a git tag; you build it (<a href="DEPLOY.html#building-from-source">DEPLOY</a>).</p>
 <div class="table-wrapper">
 <table>
 <thead>
-<tr><th>Artifact</th><th>Platforms</th></tr>
+<tr><th>Build</th><th>Platforms</th></tr>
 </thead>
 <tbody>
-<tr><td>Docker image</td><td><code>linux/amd64</code>, <code>linux/arm64</code> (Debian 13 base, distroless)</td></tr>
-<tr><td>Linux binary</td><td><code>x86_64</code> and <code>aarch64</code> (<code>*-unknown-linux-gnu</code>), glibc 2.41 or newer (Debian 13, Ubuntu 25.04 and later)</td></tr>
-<tr><td>macOS binary</td><td>Apple silicon (<code>aarch64-apple-darwin</code>) and Intel (<code>x86_64-apple-darwin</code>), macOS 11 or newer</td></tr>
-<tr><td>Windows binary</td><td><code>x86_64-pc-windows-msvc</code>, Windows 10 / Server 2016 or newer; not signed</td></tr>
-<tr><td>Build from source</td><td>any target the <a href="#minimum-supported-rust-version-msrv">MSRV</a> supports at Rust tier 1 or 2 with <code>std</code></td></tr>
+<tr><td><code>docker build</code></td><td><code>linux/amd64</code>, <code>linux/arm64</code> (Debian 13 base, distroless)</td></tr>
+<tr><td><code>cargo build</code></td><td>any target the <a href="#minimum-supported-rust-version-msrv">MSRV</a> supports at Rust tier 1 or 2 with <code>std</code></td></tr>
 </tbody>
 </table>
 </div>
 <ul>
-<li>Production: the image or the Linux binary. macOS and Windows binaries are for development and trying it out; release
-CI builds them, tests run on Linux only.</li>
-<li>Older Linux (glibc below 2.41): use the image, or build from source there.</li>
+<li>Production: Linux. CI builds and tests <code>x86_64-unknown-linux-gnu</code> only (the image nightly, on <code>linux/amd64</code>); macOS and
+Windows are for development and trying it out.</li>
+<li>A binary needs a glibc at least as new as that of the machine that built it.</li>
 <li>A platform is removed only in a minor release, announced in the changelog one minor release ahead.</li>
 </ul>
 <h2 id="building-from-source"><a class="header" href="#building-from-source">Building from source</a></h2>
@@ -640,7 +642,7 @@ dependency or feature needs it, only in a minor release (never a patch), and lis
 <code>cargo xtask check</code>).</li>
 </ul>
 <h3 id="cargo-features"><a class="header" href="#cargo-features">Cargo features</a></h3>
-<p>The default build has everything a production server needs. Optional features, none in releases and none part of the
+<p>The default build has everything a production server needs. Optional features, none on by default and none part of the
 promise (never enable them in an application):</p>
 <div class="table-wrapper">
 <table>
@@ -659,26 +661,19 @@ promise (never enable them in an application):</p>
 <h3 id="reproducible-builds"><a class="header" href="#reproducible-builds">Reproducible builds</a></h3>
 <p>Not verified (nothing builds twice and compares), so do not rely on byte-for-byte identity. In place:</p>
 <ul>
-<li><code>Cargo.lock</code> committed, release builds <code>--locked</code>; toolchain pinned (<code>rust-toolchain.toml</code>, Docker <code>RUST_VERSION</code>);
+<li><code>Cargo.lock</code> committed, image built <code>--locked</code>; toolchain pinned (<code>rust-toolchain.toml</code>, Docker <code>RUST_VERSION</code>);
 base images pinned by digest.</li>
-<li>Fixed build directory, <code>--remap-path-prefix</code> (no build path in the binary), <code>SOURCE_DATE_EPOCH</code> (release commit time)
-for every timestamp, including release archives (sorted, fixed owner and mtime).</li>
-<li>To compare: rebuild from the tag with the same Dockerfile, copy <code>/usr/local/bin/autoxide</code> out of your image, unpack
-<code>autoxide-X.Y.Z-&lt;target&gt;.tar.gz</code>, compare <code>sha256sum</code> of both binaries (<code>SHA256SUMS</code> lists archives, not the binary).
-A difference is not proof of tampering (base image digest or architecture also change it); the supported check is
-<a href="VERIFYING.html"><code>docs/VERIFYING.md</code></a>.</li>
+<li>In the image build: fixed build directory, <code>--remap-path-prefix</code> (no build path in the binary), <code>SOURCE_DATE_EPOCH</code>
+(<code>--build-arg</code>, default 0) for timestamps.</li>
 </ul>
 <h3 id="software-bill-of-materials-sbom"><a class="header" href="#software-bill-of-materials-sbom">Software bill of materials (SBOM)</a></h3>
-<ul>
-<li><strong>Embedded:</strong> built with <code>cargo auditable</code>, so <code>cargo audit bin autoxide</code>, Syft, Trivy or Grype see the exact Rust
-crates even in a stripped binary.</li>
-<li><strong>Files:</strong> <code>autoxide.cdx.json</code> (CycloneDX 1.5 from <code>Cargo.lock</code> via <code>cargo cyclonedx</code>), attached to the GitHub
-Release and attested; the image carries an SPDX SBOM (<code>sbom.spdx.json</code>).</li>
-</ul>
+<p>The image’s binary is built with <code>cargo auditable</code>, so <code>cargo audit bin autoxide</code>, Syft, Trivy or Grype see the exact
+Rust crates even though it is stripped. The licence texts of those crates are in the image at
+<code>/usr/share/doc/autoxide/THIRD-PARTY-LICENSES.html</code>.</p>
 <h2 id="support"><a class="header" href="#support">Support</a></h2>
 <ul>
 <li>Supported lines and fix periods (from <code>1.x</code>: latest minor every fix; previous minor security fixes for 3 months; last
-minor of the previous major for 6 months): <a href="https://github.com/thuongtamduy/autoxide/blob/v0.7.0/.github/SECURITY.md#supported-versions"><code>SECURITY.md</code></a>.</li>
+minor of the previous major for 6 months): <a href="https://github.com/thuongtamduy/autoxide/blob/v0.8.0/.github/SECURITY.md#supported-versions"><code>SECURITY.md</code></a>.</li>
 <li><strong>Backporting.</strong> Fixed on <code>main</code> first. For a supported older line, a maintainer cherry-picks onto <code>release/X.Y</code> cut
 from the latest <code>vX.Y.Z</code> tag, runs the full gate on both databases, and ships <code>X.Y.Z+1</code> with only that fix. A patch
 release never has new features, new required settings or contract changes, so it is safe on its own.</li>

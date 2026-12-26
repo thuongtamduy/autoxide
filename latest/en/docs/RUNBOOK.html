@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Runbook - Autoxide documentation v0.7.0</title>
+        <title>Runbook - Autoxide documentation v0.8.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-7376749f.js";
+            window.path_to_searchindex_js = "../searchindex-8b5669b7.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-22e60d72.js"></script>
+        <script src="../toc-9d883031.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.7.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.8.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -192,7 +192,7 @@ backups copied off their storage and a restore practised (<a href="OPERATIONS.ht
 can sign in as platform staff and one can run <code>autoxide</code> on the server; <code>AUTOXIDE_SECRET_KEY</code> and
 <code>AUTOXIDE_AUTH_TOKEN_SECRET</code> stored outside the repository and the backups.</p>
 <h2 id="alerts"><a class="header" href="#alerts">Alerts</a></h2>
-<p>Each rule in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.7.0/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a> has an <code>action</code>
+<p>Each rule in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.8.0/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a> has an <code>action</code>
 annotation. Thresholds are starting points: tune them after a few weeks.</p>
 <div class="table-wrapper">
 <table>
@@ -227,6 +227,10 @@ persists: that placement’s jobs and events are not running, and its tenants se
 notifications. Fix: read the <code>error</code> in the log (wrong or rotated URL, database down, network, missing tables), repair
 the placement database or its URL, then run <code>autoxide migrate up --all</code> if tables are missing. No restart is needed.
 Errors of the control (<code>main</code>) database are not counted here; they stop the worker round as usual.</p>
+<p><code>privacy_deletions_held_total</code> (<code>reason</code>): deleting the data of someone whose account is gone has waited for over a day; it counts
+once per retry (hourly). <code>modules</code>: a module keeps failing on the <code>auth.user_deleted</code> event — read <code>last_error</code> of its delivery in
+the log or in <code>kernel_event_deliveries</code>, and fix that module. <code>tenants_moving</code>: a tenant move, split or merge has not finished —
+finish or abort it. Alert when <code>increase(privacy_deletions_held_total[3h]) &gt; 0</code>: the law sets a deadline for a request to delete.</p>
 <h2 id="server-down-or-no-worker"><a class="header" href="#server-down-or-no-worker">Server down or no worker</a></h2>
 <p>Two alerts watch for silence, which the other rules cannot see: a server that is down exports nothing.</p>
 <ul>
@@ -453,7 +457,7 @@ process. Find what was reached with the audit log
 <h2 id="after-the-incident"><a class="header" href="#after-the-incident">After the incident</a></h2>
 <p>Within a week: what happened and when, how it was found, what was done, the cost, what changes (an alert, a check, a
 step here). Fix this page where reality differed. A vulnerability in Autoxide goes through
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.7.0/.github/SECURITY.md"><code>SECURITY.md</code></a>, not a public issue.</p>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.8.0/.github/SECURITY.md"><code>SECURITY.md</code></a>, not a public issue.</p>
 
                     </main>
 

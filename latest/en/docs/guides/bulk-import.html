@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Bulk import: CSV and Excel files - Autoxide documentation v0.7.0</title>
+        <title>Bulk import: CSV and Excel files - Autoxide documentation v0.8.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-7376749f.js";
+            window.path_to_searchindex_js = "../../searchindex-8b5669b7.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-22e60d72.js"></script>
+        <script src="../../toc-9d883031.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.7.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.8.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -180,10 +180,10 @@
                         <h1 id="bulk-import-csv-and-excel-files"><a class="header" href="#bulk-import-csv-and-excel-files">Bulk import: CSV and Excel files</a></h1>
 <p>Read when: loading many records from a CSV or <code>.xlsx</code> file, or offering an importer in a module.</p>
 <p>A module declares an <strong>importer</strong> (key <code>&lt;module&gt;.&lt;kind&gt;</code>, columns, permission); the core keeps the file, reads it in
-the background, checks every row, writes in batches and reports progress and row errors. No official module of the
-release binary declares one, so <code>GET /api/v1/kernel/imports/importers</code> answers <code>"data": []</code> on a standard server. The
-examples use <code>notes.notes</code> of the sample module <code>notes</code>, which is a teaching example: not in the release binary or the
-image, and the examples need a source build. To try them, build from source
+the background, checks every row, writes in batches and reports progress and row errors. No official module
+declares one, so <code>GET /api/v1/kernel/imports/importers</code> answers <code>"data": []</code> on a standard server. The
+examples use <code>notes.notes</code> of the sample module <code>notes</code>, which is a teaching example that is not in the
+<code>autoxide</code> binary. To try them, build from source
 (<a href="../DEPLOY.html#building-from-source"><code>DEPLOY.md</code></a>) after adding <code>autoxide_notes::module()</code> to <code>all()</code> of
 <code>crates/app/src/modules.rs</code> and moving <code>autoxide-notes</code> to <code>[dependencies]</code> in <code>crates/app/Cargo.toml</code>
 (<a href="../MODULES.html"><code>MODULES.md</code></a>); no <code>AUTOXIDE_MODULES</code> change is needed (the default <code>official</code> includes it there).</p>
@@ -203,7 +203,8 @@ one row is retried row by row, so only that row fails.</li>
 <li><strong>Files:</strong> CSV in UTF-8 (BOM optional), <code>,</code> or <code>;</code>, names in the first row; <code>.xlsx</code> first sheet, names in the first
 non-empty row. Empty rows skipped. Headers match columns case-insensitively; otherwise pass <code>mapping</code>
 (URL-encoded JSON <code>{"Your header":"column"}</code>; an unknown column answers <code>422</code>).</li>
-<li><strong>Formulas:</strong> one leading <code>'</code> before a formula character (<code>'=…</code>, <code>'+84…</code>, <code>'-5</code>) is taken off, in any file: it is the mark
+<li><strong>Formulas:</strong> one leading <code>'</code> before a formula character (<code>'=…</code>, <code>'+84…</code>, <code>'-5</code>) is taken off, at the start of a cell and after a <code>;</code>, a tab or a
+line break in it, in any file: it is the mark
 <a href="bulk-export.html">bulk export</a> puts there, so an exported file imports with its old values, also saved again as <code>.xlsx</code>.</li>
 <li><strong>Column types:</strong> <code>text</code>, <code>integer</code> (money in the smallest unit), <code>boolean</code> (<code>true</code>/<code>false</code>, <code>1</code>/<code>0</code>, <code>yes</code>/<code>no</code>),
 <code>date</code> (<code>YYYY-MM-DD</code>, or an Excel date cell), <code>timestamp</code> (RFC 3339), <code>uuid</code>.</li>
@@ -285,7 +286,7 @@ each batch).</li>
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
-                            <a rel="next prefetch" href="../../docs/guides/errors.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                            <a rel="next prefetch" href="../../docs/guides/content-scanning.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                             </a>
 
@@ -299,7 +300,7 @@ each batch).</li>
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
-                    <a rel="next prefetch" href="../../docs/guides/errors.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                    <a rel="next prefetch" href="../../docs/guides/content-scanning.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                     </a>
             </nav>

@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["ExportValue"],"struct":["ExportColumn","ExportContext","ExportRow","Exporter"],"trait":["ExportHandler"]};
+window.SIDEBAR_ITEMS = {"enum":["ExportValue","FilterKind"],"struct":["ExportColumn","ExportContext","ExportFilter","ExportFilters","ExportRow","Exporter"],"trait":["ExportHandler"]};

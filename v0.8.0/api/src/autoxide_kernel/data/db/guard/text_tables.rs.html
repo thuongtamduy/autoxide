@@ -1,0 +1,219 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `crates/kernel/src/data/db/guard/text_tables.rs`."><title>text_tables.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../../../../" data-static-root-path="../../../../../static.files/" data-current-crate="autoxide_kernel" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../../../static.files/src-script-813739b1.js"></script><script defer src="../../../../../src-files.js"></script><script defer src="../../../../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../../../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">autoxide_kernel/data/db/guard/</div>text_tables.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! The "contains" index of a tenant table for the runtime tenant guard (SQLite FTS5 table `&lt;table&gt;_&lt;column&gt;_text` and
+<a href=#2 id=2 data-nosnippet>2</a>//! its shadow tables, see `search::text_index_name`). The index holds every tenant's rows and has no `tenant_id`: read
+<a href=#3 id=3 data-nosnippet>3</a>//! alone, it tells which rows of other tenants contain a text. Split from `guard.rs` by responsibility.
+<a href=#4 id=4 data-nosnippet>4</a>//!
+<a href=#5 id=5 data-nosnippet>5</a>//! Which table an index belongs to is read from the live schema (the trigger `&lt;index&gt;_insert` the kernel creates on
+<a href=#6 id=6 data-nosnippet>6</a>//! that table), never guessed from the name (`notes_note_title_text` could be `notes` + `note_title`).
+<a href=#7 id=7 data-nosnippet>7</a>//!
+<a href=#8 id=8 data-nosnippet>8</a>//! Accepted only in the exact form the kernel's search builds: a plain `SELECT` whose `FROM` is `(SELECT rowid [AS
+<a href=#9 id=9 data-nosnippet>9</a>//! rowid] FROM x_text WHERE x_text MATCH ?) [AS] m CROSS JOIN &lt;table&gt; [[AS] b]`, those two items only, with
+<a href=#10 id=10 data-nosnippet>10</a>//! `b.rowid = m.rowid` standing alone in its `WHERE`, and `m` named nowhere else (nor a bare `rowid`, which reads
+<a href=#11 id=11 data-nosnippet>11</a>//! `m`'s column): only rows of that (filtered) table come out, and no condition reads `m` over other tenants'
+<a href=#12 id=12 data-nosnippet>12</a>//! matches. (A condition on the tenant table may still be evaluated on other tenants' rows before the tenant filter,
+<a href=#13 id=13 data-nosnippet>13</a>//! as in any statement: the guard stops mistakes, not SQL written to probe.) `MATCH` takes a parameter or a string,
+<a href=#14 id=14 data-nosnippet>14</a>//! which is scanned for table names like any string. Shadow tables are always refused, and so is an FTS5 table
+<a href=#15 id=15 data-nosnippet>15</a>//! whose table cannot be read from the schema (no `&lt;index&gt;_insert` trigger).
+<a href=#16 id=16 data-nosnippet>16</a>
+<a href=#17 id=17 data-nosnippet>17</a></span><span class="kw">use </span>std::collections::{BTreeMap, BTreeSet};
+<a href=#18 id=18 data-nosnippet>18</a><span class="kw">use </span>std::sync::{OnceLock, PoisonError, RwLock};
+<a href=#19 id=19 data-nosnippet>19</a>
+<a href=#20 id=20 data-nosnippet>20</a><span class="kw">use </span><span class="kw">super</span>::scopes::{Scopes, ends_filter};
+<a href=#21 id=21 data-nosnippet>21</a><span class="kw">use super</span>::{Reference, Token, UNREADABLE, alias_at, identifier};
+<a href=#22 id=22 data-nosnippet>22</a>
+<a href=#23 id=23 data-nosnippet>23</a><span class="comment">// Hậu tố của bảng phụ FTS5 (danh sách cố định của SQLite, như `search::text_index`).
+<a href=#24 id=24 data-nosnippet>24</a></span><span class="kw">const </span>SHADOW: [<span class="kw-2">&amp;</span>str; <span class="number">5</span>] = [<span class="string">"data"</span>, <span class="string">"idx"</span>, <span class="string">"content"</span>, <span class="string">"docsize"</span>, <span class="string">"config"</span>];
+<a href=#25 id=25 data-nosnippet>25</a>
+<a href=#26 id=26 data-nosnippet>26</a><span class="comment">// Sổ chỉ mục "contains" của tiến trình: tên chỉ mục → bảng gốc (chữ thường), đọc từ schema thật sau migration; chỉ thêm.
+<a href=#27 id=27 data-nosnippet>27</a>// Bảng gốc rỗng: bảng FTS5 không đọc được bảng gốc (thiếu trigger) — từ chối trên handle khách.
+<a href=#28 id=28 data-nosnippet>28</a></span><span class="kw">static </span>INDEXES: OnceLock&lt;RwLock&lt;BTreeMap&lt;String, String&gt;&gt;&gt; = OnceLock::new();
+<a href=#29 id=29 data-nosnippet>29</a>
+<a href=#30 id=30 data-nosnippet>30</a><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>indexes() -&gt; <span class="kw-2">&amp;</span><span class="lifetime">'static </span>RwLock&lt;BTreeMap&lt;String, String&gt;&gt; {
+<a href=#31 id=31 data-nosnippet>31</a>    INDEXES.get_or_init(|| RwLock::new(BTreeMap::new()))
+<a href=#32 id=32 data-nosnippet>32</a>}
+<a href=#33 id=33 data-nosnippet>33</a>
+<a href=#34 id=34 data-nosnippet>34</a><span class="doccomment">/// Records "contains" indexes (`index → table`) read from the live SQLite schema.
+<a href=#35 id=35 data-nosnippet>35</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>register(found: <span class="kw">impl </span>IntoIterator&lt;Item = (String, String)&gt;) {
+<a href=#36 id=36 data-nosnippet>36</a>    <span class="kw">let </span><span class="kw-2">mut </span>map = indexes().write().unwrap_or_else(PoisonError::into_inner);
+<a href=#37 id=37 data-nosnippet>37</a>    map.extend(found);
+<a href=#38 id=38 data-nosnippet>38</a>}
+<a href=#39 id=39 data-nosnippet>39</a>
+<a href=#40 id=40 data-nosnippet>40</a><span class="doccomment">/// The live schema's query for the indexes: an FTS5 table with the kernel's trigger `&lt;index&gt;_insert` on its table.
+<a href=#41 id=41 data-nosnippet>41</a>/// Every FTS5 table counts, with an empty table when the trigger is missing.
+<a href=#42 id=42 data-nosnippet>42</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">const </span>SQLITE_INDEXES: <span class="kw-2">&amp;</span>str = <span class="string">"SELECT v.name AS name, coalesce(t.tbl_name, '') AS base \
+<a href=#43 id=43 data-nosnippet>43</a>     FROM sqlite_master v LEFT JOIN sqlite_master t ON t.type = 'trigger' AND t.name = v.name || '_insert' \
+<a href=#44 id=44 data-nosnippet>44</a>     WHERE v.type = 'table' AND lower(v.sql) LIKE 'create virtual table%using fts5%'"</span>;
+<a href=#45 id=45 data-nosnippet>45</a>
+<a href=#46 id=46 data-nosnippet>46</a><span class="doccomment">/// The tenant table whose "contains" index `name` is, and whether `name` is one of the index's shadow tables.
+<a href=#47 id=47 data-nosnippet>47</a>/// `None`: not the index of a tenant table.
+<a href=#48 id=48 data-nosnippet>48</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>index_of&lt;<span class="lifetime">'i</span>&gt;(
+<a href=#49 id=49 data-nosnippet>49</a>    name: <span class="kw-2">&amp;</span>str,
+<a href=#50 id=50 data-nosnippet>50</a>    registered: <span class="kw-2">&amp;</span>BTreeSet&lt;String&gt;,
+<a href=#51 id=51 data-nosnippet>51</a>    indexes: <span class="kw-2">&amp;</span><span class="lifetime">'i </span>BTreeMap&lt;String, String&gt;,
+<a href=#52 id=52 data-nosnippet>52</a>) -&gt; <span class="prelude-ty">Option</span>&lt;(<span class="kw-2">&amp;</span><span class="lifetime">'i </span>str, bool)&gt; {
+<a href=#53 id=53 data-nosnippet>53</a>    <span class="kw">if </span>registered.contains(name) {
+<a href=#54 id=54 data-nosnippet>54</a>        <span class="kw">return </span><span class="prelude-val">None</span>;
+<a href=#55 id=55 data-nosnippet>55</a>    }
+<a href=#56 id=56 data-nosnippet>56</a>    <span class="kw">let </span>(index, shadow) = <span class="kw">match </span>indexes.get_key_value(name) {
+<a href=#57 id=57 data-nosnippet>57</a>        <span class="prelude-val">Some</span>((index, <span class="kw">_</span>)) =&gt; (index.as_str(), <span class="bool-val">false</span>),
+<a href=#58 id=58 data-nosnippet>58</a>        <span class="prelude-val">None </span>=&gt; {
+<a href=#59 id=59 data-nosnippet>59</a>            <span class="kw">let </span>(head, suffix) = name.rsplit_once(<span class="string">'_'</span>)<span class="question-mark">?</span>;
+<a href=#60 id=60 data-nosnippet>60</a>            (SHADOW.contains(<span class="kw-2">&amp;</span>suffix) &amp;&amp; indexes.contains_key(head)).then_some((head, <span class="bool-val">true</span>))<span class="question-mark">?
+<a href=#61 id=61 data-nosnippet>61</a>        </span>}
+<a href=#62 id=62 data-nosnippet>62</a>    };
+<a href=#63 id=63 data-nosnippet>63</a>    <span class="kw">let </span>table = indexes.get(index)<span class="question-mark">?</span>;
+<a href=#64 id=64 data-nosnippet>64</a>    <span class="comment">// Không biết bảng gốc: coi như bảng phụ — luôn từ chối.
+<a href=#65 id=65 data-nosnippet>65</a>    </span><span class="kw">if </span>table.is_empty() {
+<a href=#66 id=66 data-nosnippet>66</a>        <span class="kw">return </span><span class="prelude-val">Some</span>((table.as_str(), <span class="bool-val">true</span>));
+<a href=#67 id=67 data-nosnippet>67</a>    }
+<a href=#68 id=68 data-nosnippet>68</a>    registered.contains(table).then_some((table.as_str(), shadow))
+<a href=#69 id=69 data-nosnippet>69</a>}
+<a href=#70 id=70 data-nosnippet>70</a>
+<a href=#71 id=71 data-nosnippet>71</a><span class="doccomment">/// The first "contains" index of a tenant table that `tokens` reads outside the accepted form; `None` when every
+<a href=#72 id=72 data-nosnippet>72</a>/// such read fits.
+<a href=#73 id=73 data-nosnippet>73</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>problem(
+<a href=#74 id=74 data-nosnippet>74</a>    tokens: <span class="kw-2">&amp;</span>[Token],
+<a href=#75 id=75 data-nosnippet>75</a>    scope: <span class="kw-2">&amp;</span>Scopes,
+<a href=#76 id=76 data-nosnippet>76</a>    references: <span class="kw-2">&amp;</span>[Reference],
+<a href=#77 id=77 data-nosnippet>77</a>    registered: <span class="kw-2">&amp;</span>BTreeSet&lt;String&gt;,
+<a href=#78 id=78 data-nosnippet>78</a>    indexes: <span class="kw-2">&amp;</span>BTreeMap&lt;String, String&gt;,
+<a href=#79 id=79 data-nosnippet>79</a>) -&gt; <span class="prelude-ty">Option</span>&lt;String&gt; {
+<a href=#80 id=80 data-nosnippet>80</a>    <span class="kw">for </span>(at, token) <span class="kw">in </span>tokens.iter().enumerate() {
+<a href=#81 id=81 data-nosnippet>81</a>        <span class="comment">// Cả tên sau dấu chấm (`main.x_text`: `Quoted`).
+<a href=#82 id=82 data-nosnippet>82</a>        </span><span class="kw">let </span><span class="prelude-val">Some</span>(name) = identifier(token) <span class="kw">else </span>{ <span class="kw">continue </span>};
+<a href=#83 id=83 data-nosnippet>83</a>        <span class="comment">// Tên trước dấu chấm là tiền tố của cột, không phải lần đọc bảng.
+<a href=#84 id=84 data-nosnippet>84</a>        </span><span class="kw">if </span>tokens.get(at + <span class="number">1</span>) == <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>Token::Dot) {
+<a href=#85 id=85 data-nosnippet>85</a>            <span class="kw">continue</span>;
+<a href=#86 id=86 data-nosnippet>86</a>        }
+<a href=#87 id=87 data-nosnippet>87</a>        <span class="kw">let </span><span class="prelude-val">Some</span>((table, shadow)) = index_of(name, registered, indexes) <span class="kw">else </span>{ <span class="kw">continue </span>};
+<a href=#88 id=88 data-nosnippet>88</a>        <span class="kw">if </span>shadow
+<a href=#89 id=89 data-nosnippet>89</a>            || at.checked_sub(<span class="number">1</span>).is_some_and(|before| tokens[before] == Token::Dot)
+<a href=#90 id=90 data-nosnippet>90</a>            || !joined_by_rowid(tokens, scope, references, at, table)
+<a href=#91 id=91 data-nosnippet>91</a>        {
+<a href=#92 id=92 data-nosnippet>92</a>            <span class="kw">return </span><span class="prelude-val">Some</span>(UNREADABLE.to_owned());
+<a href=#93 id=93 data-nosnippet>93</a>        }
+<a href=#94 id=94 data-nosnippet>94</a>    }
+<a href=#95 id=95 data-nosnippet>95</a>    <span class="prelude-val">None
+<a href=#96 id=96 data-nosnippet>96</a></span>}
+<a href=#97 id=97 data-nosnippet>97</a>
+<a href=#98 id=98 data-nosnippet>98</a><span class="comment">// Chỉ mục ở `at` đúng dạng kernel dựng, không hơn: `SELECT … FROM (SELECT rowid [AS rowid] FROM x WHERE x MATCH ?)
+<a href=#99 id=99 data-nosnippet>99</a>// [AS] m CROSS JOIN &lt;bảng khách&gt; [[AS] b] WHERE …`, trong đó khối ngoài là `SELECT` thuần chỉ có hai mục `FROM` đó
+<a href=#100 id=100 data-nosnippet>100</a>// (không phép nối ngoài, không tên gắn trùng), `m` khác tên gắn của bảng khách và chỉ xuất hiện ở vế lọc đứng một mình
+<a href=#101 id=101 data-nosnippet>101</a>// `b.rowid = m.rowid` (hay đảo hai vế). Bảng dẫn xuất chỉ trả `rowid` khớp, nên khối ngoài chỉ ra dòng của bảng khách
+<a href=#102 id=102 data-nosnippet>102</a>// đã lọc, và không điều kiện nào chạy trên dòng khớp của khách khác.
+<a href=#103 id=103 data-nosnippet>103</a></span><span class="kw">fn </span>joined_by_rowid(
+<a href=#104 id=104 data-nosnippet>104</a>    tokens: <span class="kw-2">&amp;</span>[Token],
+<a href=#105 id=105 data-nosnippet>105</a>    scope: <span class="kw-2">&amp;</span>Scopes,
+<a href=#106 id=106 data-nosnippet>106</a>    references: <span class="kw-2">&amp;</span>[Reference],
+<a href=#107 id=107 data-nosnippet>107</a>    at: usize,
+<a href=#108 id=108 data-nosnippet>108</a>    table: <span class="kw-2">&amp;</span>str,
+<a href=#109 id=109 data-nosnippet>109</a>) -&gt; bool {
+<a href=#110 id=110 data-nosnippet>110</a>    <span class="kw">let </span>name = |at: usize| <span class="kw">match </span>tokens.get(at) {
+<a href=#111 id=111 data-nosnippet>111</a>        <span class="prelude-val">Some</span>(Token::Name(name)) =&gt; <span class="prelude-val">Some</span>(name.as_str()),
+<a href=#112 id=112 data-nosnippet>112</a>        <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
+<a href=#113 id=113 data-nosnippet>113</a>    };
+<a href=#114 id=114 data-nosnippet>114</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(open) = scope.parent[at] <span class="kw">else </span>{ <span class="kw">return </span><span class="bool-val">false </span>};
+<a href=#115 id=115 data-nosnippet>115</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>close) = scope.close_of.get(<span class="kw-2">&amp;</span>open) <span class="kw">else </span>{ <span class="kw">return </span><span class="bool-val">false </span>};
+<a href=#116 id=116 data-nosnippet>116</a>    <span class="kw">if </span>!<span class="kw">super</span>::opens_block(tokens, open) || open.checked_sub(<span class="number">1</span>).and_then(name) != <span class="prelude-val">Some</span>(<span class="string">"from"</span>) {
+<a href=#117 id=117 data-nosnippet>117</a>        <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#118 id=118 data-nosnippet>118</a>    }
+<a href=#119 id=119 data-nosnippet>119</a>    <span class="comment">// Thân bảng dẫn xuất: `SELECT rowid [AS rowid] FROM x WHERE x MATCH &lt;tham số | chuỗi&gt;`.
+<a href=#120 id=120 data-nosnippet>120</a>    </span><span class="kw">let </span>index = tokens.get(at).and_then(identifier);
+<a href=#121 id=121 data-nosnippet>121</a>    <span class="kw">let </span>is_index = |at: usize| tokens.get(at).and_then(identifier) == index;
+<a href=#122 id=122 data-nosnippet>122</a>    <span class="kw">let </span><span class="kw-2">mut </span>body = open + <span class="number">1</span>;
+<a href=#123 id=123 data-nosnippet>123</a>    <span class="kw">let </span><span class="kw-2">mut </span>take = |word: <span class="kw-2">&amp;</span>str| {
+<a href=#124 id=124 data-nosnippet>124</a>        <span class="kw">let </span>fits = name(body) == <span class="prelude-val">Some</span>(word);
+<a href=#125 id=125 data-nosnippet>125</a>        body += <span class="number">1</span>;
+<a href=#126 id=126 data-nosnippet>126</a>        fits
+<a href=#127 id=127 data-nosnippet>127</a>    };
+<a href=#128 id=128 data-nosnippet>128</a>    <span class="kw">if </span>!(take(<span class="string">"select"</span>) &amp;&amp; take(<span class="string">"rowid"</span>)) {
+<a href=#129 id=129 data-nosnippet>129</a>        <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#130 id=130 data-nosnippet>130</a>    }
+<a href=#131 id=131 data-nosnippet>131</a>    <span class="kw">if </span>name(body) == <span class="prelude-val">Some</span>(<span class="string">"as"</span>) {
+<a href=#132 id=132 data-nosnippet>132</a>        <span class="kw">if </span>tokens.get(body + <span class="number">1</span>).and_then(identifier) != <span class="prelude-val">Some</span>(<span class="string">"rowid"</span>) {
+<a href=#133 id=133 data-nosnippet>133</a>            <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#134 id=134 data-nosnippet>134</a>        }
+<a href=#135 id=135 data-nosnippet>135</a>        body += <span class="number">2</span>;
+<a href=#136 id=136 data-nosnippet>136</a>    }
+<a href=#137 id=137 data-nosnippet>137</a>    <span class="kw">if </span>!(name(body) == <span class="prelude-val">Some</span>(<span class="string">"from"</span>)
+<a href=#138 id=138 data-nosnippet>138</a>        &amp;&amp; is_index(body + <span class="number">1</span>)
+<a href=#139 id=139 data-nosnippet>139</a>        &amp;&amp; name(body + <span class="number">2</span>) == <span class="prelude-val">Some</span>(<span class="string">"where"</span>)
+<a href=#140 id=140 data-nosnippet>140</a>        &amp;&amp; is_index(body + <span class="number">3</span>)
+<a href=#141 id=141 data-nosnippet>141</a>        &amp;&amp; name(body + <span class="number">4</span>) == <span class="prelude-val">Some</span>(<span class="string">"match"</span>)
+<a href=#142 id=142 data-nosnippet>142</a>        &amp;&amp; <span class="macro">matches!</span>(tokens.get(body + <span class="number">5</span>), <span class="prelude-val">Some</span>(Token::Placeholder(<span class="kw">_</span>) | Token::Text(<span class="kw">_</span>)))
+<a href=#143 id=143 data-nosnippet>143</a>        &amp;&amp; body + <span class="number">6 </span>== close)
+<a href=#144 id=144 data-nosnippet>144</a>    {
+<a href=#145 id=145 data-nosnippet>145</a>        <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#146 id=146 data-nosnippet>146</a>    }
+<a href=#147 id=147 data-nosnippet>147</a>    <span class="comment">// Sau ngoặc: `[AS] m CROSS JOIN &lt;bảng khách&gt; [[AS] b] WHERE`.
+<a href=#148 id=148 data-nosnippet>148</a>    </span><span class="kw">let </span><span class="kw-2">mut </span>after = close + <span class="number">1</span>;
+<a href=#149 id=149 data-nosnippet>149</a>    <span class="kw">if </span>name(after) == <span class="prelude-val">Some</span>(<span class="string">"as"</span>) {
+<a href=#150 id=150 data-nosnippet>150</a>        after += <span class="number">1</span>;
+<a href=#151 id=151 data-nosnippet>151</a>    }
+<a href=#152 id=152 data-nosnippet>152</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(alias) = alias_at(tokens, after) <span class="kw">else </span>{ <span class="kw">return </span><span class="bool-val">false </span>};
+<a href=#153 id=153 data-nosnippet>153</a>    <span class="kw">if </span>!(name(after + <span class="number">1</span>) == <span class="prelude-val">Some</span>(<span class="string">"cross"</span>) &amp;&amp; name(after + <span class="number">2</span>) == <span class="prelude-val">Some</span>(<span class="string">"join"</span>)) {
+<a href=#154 id=154 data-nosnippet>154</a>        <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#155 id=155 data-nosnippet>155</a>    }
+<a href=#156 id=156 data-nosnippet>156</a>    <span class="kw">let </span>joined = after + <span class="number">3</span>;
+<a href=#157 id=157 data-nosnippet>157</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(reference) = references
+<a href=#158 id=158 data-nosnippet>158</a>        .iter()
+<a href=#159 id=159 data-nosnippet>159</a>        .find(|reference| reference.at == joined &amp;&amp; reference.table == table &amp;&amp; !reference.into)
+<a href=#160 id=160 data-nosnippet>160</a>    <span class="kw">else </span>{
+<a href=#161 id=161 data-nosnippet>161</a>        <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#162 id=162 data-nosnippet>162</a>    };
+<a href=#163 id=163 data-nosnippet>163</a>    <span class="kw">let </span><span class="kw-2">mut </span>next = joined + <span class="number">1</span>;
+<a href=#164 id=164 data-nosnippet>164</a>    <span class="kw">if </span>name(next) == <span class="prelude-val">Some</span>(<span class="string">"as"</span>) {
+<a href=#165 id=165 data-nosnippet>165</a>        next += <span class="number">1</span>;
+<a href=#166 id=166 data-nosnippet>166</a>    }
+<a href=#167 id=167 data-nosnippet>167</a>    <span class="kw">if </span>reference.binding != reference.table
+<a href=#168 id=168 data-nosnippet>168</a>        || tokens.get(next).and_then(identifier) == <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>reference.binding)
+<a href=#169 id=169 data-nosnippet>169</a>    {
+<a href=#170 id=170 data-nosnippet>170</a>        next += <span class="number">1</span>;
+<a href=#171 id=171 data-nosnippet>171</a>    }
+<a href=#172 id=172 data-nosnippet>172</a>    <span class="kw">if </span>name(next) != <span class="prelude-val">Some</span>(<span class="string">"where"</span>) || reference.binding == alias {
+<a href=#173 id=173 data-nosnippet>173</a>        <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#174 id=174 data-nosnippet>174</a>    }
+<a href=#175 id=175 data-nosnippet>175</a>    <span class="kw">let </span>outer = scope.block[open];
+<a href=#176 id=176 data-nosnippet>176</a>    <span class="comment">// Khối ngoài là một `SELECT` thuần (không `UPDATE … FROM` thêm bảng đích trùng tên gắn, không `INSERT … SELECT`,
+<a href=#177 id=177 data-nosnippet>177</a>    // không vế UNION): khối 0 bắt đầu ở token 0, khối của subquery bắt đầu ngay sau ngoặc mở.
+<a href=#178 id=178 data-nosnippet>178</a>    </span><span class="kw">if </span>outer &gt;= tokens.len() || name(outer) != <span class="prelude-val">Some</span>(<span class="string">"select"</span>) {
+<a href=#179 id=179 data-nosnippet>179</a>        <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#180 id=180 data-nosnippet>180</a>    }
+<a href=#181 id=181 data-nosnippet>181</a>    <span class="comment">// `m` chỉ xuất hiện ở vế nối; không `rowid` trần ngoài thân bảng dẫn xuất (trong khối ngoài nó là cột của `m`): điều
+<a href=#182 id=182 data-nosnippet>182</a>    // kiện khác trên `m` chạy trên dòng khớp của mọi khách trước khi phép nối lọc.
+<a href=#183 id=183 data-nosnippet>183</a>    </span><span class="kw">let </span>mentions = tokens
+<a href=#184 id=184 data-nosnippet>184</a>        .iter()
+<a href=#185 id=185 data-nosnippet>185</a>        .enumerate()
+<a href=#186 id=186 data-nosnippet>186</a>        .filter(|(at, token)| {
+<a href=#187 id=187 data-nosnippet>187</a>            identifier(token) == <span class="prelude-val">Some</span>(alias) &amp;&amp; tokens.get(at + <span class="number">1</span>) == <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>Token::Dot)
+<a href=#188 id=188 data-nosnippet>188</a>        })
+<a href=#189 id=189 data-nosnippet>189</a>        .count();
+<a href=#190 id=190 data-nosnippet>190</a>    <span class="kw">let </span>bare_rowid = tokens.iter().enumerate().any(|(at, token)| {
+<a href=#191 id=191 data-nosnippet>191</a>        !(open..=close).contains(<span class="kw-2">&amp;</span>at)
+<a href=#192 id=192 data-nosnippet>192</a>            &amp;&amp; identifier(token).is_some_and(|word| <span class="macro">matches!</span>(word, <span class="string">"rowid" </span>| <span class="string">"oid" </span>| <span class="string">"_rowid_"</span>))
+<a href=#193 id=193 data-nosnippet>193</a>            &amp;&amp; at.checked_sub(<span class="number">1</span>).is_none_or(|before| tokens[before] != Token::Dot)
+<a href=#194 id=194 data-nosnippet>194</a>    });
+<a href=#195 id=195 data-nosnippet>195</a>    <span class="kw">if </span>mentions != <span class="number">1 </span>|| bare_rowid {
+<a href=#196 id=196 data-nosnippet>196</a>        <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#197 id=197 data-nosnippet>197</a>    }
+<a href=#198 id=198 data-nosnippet>198</a>    <span class="kw">let </span>binding = reference.binding.as_str();
+<a href=#199 id=199 data-nosnippet>199</a>    <span class="comment">// `x . rowid` bắt đầu ở `start`: tên gắn `x`.
+<a href=#200 id=200 data-nosnippet>200</a>    </span><span class="kw">let </span>rowid_of = |start: usize| -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>str&gt; {
+<a href=#201 id=201 data-nosnippet>201</a>        <span class="kw">let </span>qualifier = tokens.get(start).and_then(identifier)<span class="question-mark">?</span>;
+<a href=#202 id=202 data-nosnippet>202</a>        (tokens.get(start + <span class="number">1</span>) == <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>Token::Dot)
+<a href=#203 id=203 data-nosnippet>203</a>            &amp;&amp; tokens.get(start + <span class="number">2</span>).and_then(identifier) == <span class="prelude-val">Some</span>(<span class="string">"rowid"</span>))
+<a href=#204 id=204 data-nosnippet>204</a>        .then_some(qualifier)
+<a href=#205 id=205 data-nosnippet>205</a>    };
+<a href=#206 id=206 data-nosnippet>206</a>    tokens.iter().enumerate().any(|(equals, token)| {
+<a href=#207 id=207 data-nosnippet>207</a>        <span class="kw">if </span><span class="kw-2">*</span>token != Token::Equals || equals &lt; <span class="number">3 </span>|| scope.block[equals] != outer {
+<a href=#208 id=208 data-nosnippet>208</a>            <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#209 id=209 data-nosnippet>209</a>        }
+<a href=#210 id=210 data-nosnippet>210</a>        <span class="kw">let </span>(<span class="prelude-val">Some</span>(left), <span class="prelude-val">Some</span>(right)) = (rowid_of(equals - <span class="number">3</span>), rowid_of(equals + <span class="number">1</span>)) <span class="kw">else </span>{
+<a href=#211 id=211 data-nosnippet>211</a>            <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#212 id=212 data-nosnippet>212</a>        };
+<a href=#213 id=213 data-nosnippet>213</a>        <span class="kw">let </span>pair = (left == alias &amp;&amp; right == binding) || (right == alias &amp;&amp; left == binding);
+<a href=#214 id=214 data-nosnippet>214</a>        pair &amp;&amp; scope.filters[equals]
+<a href=#215 id=215 data-nosnippet>215</a>            &amp;&amp; scope.starts_filter(tokens, (equals - <span class="number">3</span>).checked_sub(<span class="number">1</span>))
+<a href=#216 id=216 data-nosnippet>216</a>            &amp;&amp; ends_filter(tokens, equals + <span class="number">4</span>)
+<a href=#217 id=217 data-nosnippet>217</a>    })
+<a href=#218 id=218 data-nosnippet>218</a>}
+</code></pre></div></section></main></body></html>

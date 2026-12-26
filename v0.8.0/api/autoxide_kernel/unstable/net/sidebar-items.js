@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["check_target_url","is_public_host","resolve_target"],"struct":["PrivateAddress","PublicOnly","PublicPeer","PublicPeerService","Url"]};

@@ -292,7 +292,7 @@
 <a href=#292 id=292 data-nosnippet>292</a>                <span class="kw">let </span>service = rename.clone();
 <a href=#293 id=293 data-nosnippet>293</a>                <span class="kw">async move </span>{
 <a href=#294 id=294 data-nosnippet>294</a>                    <span class="comment">// Cùng kiểm phiên bản như `If-Match` của REST (`version` thiếu = không kiểm), cùng lỗi 412.
-<a href=#295 id=295 data-nosnippet>295</a>                    </span><span class="kw">let </span>expected = autoxide_kernel::unstable::version::expected(input.version.as_deref())<span class="question-mark">?</span>;
+<a href=#295 id=295 data-nosnippet>295</a>                    </span><span class="kw">let </span>expected = autoxide_kernel::version::expected(input.version.as_deref())<span class="question-mark">?</span>;
 <a href=#296 id=296 data-nosnippet>296</a>                    <span class="kw">let </span>file = service
 <a href=#297 id=297 data-nosnippet>297</a>                        .rename(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, input.id, <span class="kw-2">&amp;</span>input.name, expected)
 <a href=#298 id=298 data-nosnippet>298</a>                        .<span class="kw">await</span><span class="question-mark">?</span>;

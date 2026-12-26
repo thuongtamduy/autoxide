@@ -218,49 +218,87 @@
 <a href=#218 id=218 data-nosnippet>218</a>    Error::validation(<span class="macro">vec!</span>[problem.with_param(<span class="string">"row"</span>, row)])
 <a href=#219 id=219 data-nosnippet>219</a>}
 <a href=#220 id=220 data-nosnippet>220</a>
-<a href=#221 id=221 data-nosnippet>221</a><span class="doccomment">/// Whether a spreadsheet would run `text` as a formula once the `'` in front of it are gone: it starts with `=`, `+`,
-<a href=#222 id=222 data-nosnippet>222</a>/// `-`, `@`, a tab or a carriage return, also after leading spaces (spreadsheets drop them before looking for one).
-<a href=#223 id=223 data-nosnippet>223</a></span><span class="comment">//
-<a href=#224 id=224 data-nosnippet>224</a>// Bỏ qua các dấu `'` ở đầu để thêm và gỡ dấu chặn là hai phép ngược nhau với MỌI chuỗi: chữ vốn đã là `'=x` được thêm
-<a href=#225 id=225 data-nosnippet>225</a>// một dấu nữa khi ghi, nên lúc đọc gỡ đúng một dấu thì ra lại chính nó.
-<a href=#226 id=226 data-nosnippet>226</a></span><span class="kw">fn </span>runs_as_formula(text: <span class="kw-2">&amp;</span>str) -&gt; bool {
-<a href=#227 id=227 data-nosnippet>227</a>    <span class="comment">// Bốn ký tự cuối: dạng toàn khổ của `=`, `+`, `-`, `@` (bảng tính bản tiếng Nhật, Trung đọc như dạng thường).
-<a href=#228 id=228 data-nosnippet>228</a>    </span><span class="kw">const </span>TRIGGERS: [char; <span class="number">10</span>] = [<span class="string">'='</span>, <span class="string">'+'</span>, <span class="string">'-'</span>, <span class="string">'@'</span>, <span class="string">'\t'</span>, <span class="string">'\r'</span>, <span class="string">'＝'</span>, <span class="string">'＋'</span>, <span class="string">'－'</span>, <span class="string">'＠'</span>];
-<a href=#229 id=229 data-nosnippet>229</a>    <span class="kw">let </span>bare = text.trim_start_matches(<span class="string">'\''</span>);
-<a href=#230 id=230 data-nosnippet>230</a>    <span class="comment">// Bỏ khoảng trắng đầu, kể cả ký tự vô hình không tính là khoảng trắng (U+200B, U+FEFF).
-<a href=#231 id=231 data-nosnippet>231</a>    </span><span class="kw">let </span>lead = bare
-<a href=#232 id=232 data-nosnippet>232</a>        .trim_start_matches(|c: char| c.is_whitespace() || <span class="macro">matches!</span>(c, <span class="string">'\u{200b}' </span>| <span class="string">'\u{feff}'</span>));
-<a href=#233 id=233 data-nosnippet>233</a>    bare.starts_with(TRIGGERS) || lead.starts_with(TRIGGERS)
-<a href=#234 id=234 data-nosnippet>234</a>}
-<a href=#235 id=235 data-nosnippet>235</a>
-<a href=#236 id=236 data-nosnippet>236</a><span class="doccomment">/// One CSV cell of text. Values come from users: a cell a spreadsheet would run as a formula (CSV injection) gets a `'`
-<a href=#237 id=237 data-nosnippet>237</a>/// in front; a cell with a comma, a quote or a line break is quoted.
-<a href=#238 id=238 data-nosnippet>238</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>cell(text: <span class="kw-2">&amp;</span>str) -&gt; String {
-<a href=#239 id=239 data-nosnippet>239</a>    <span class="kw">let </span>guarded = <span class="kw">if </span>runs_as_formula(text) { <span class="macro">format!</span>(<span class="string">"'{text}"</span>) } <span class="kw">else </span>{ text.to_owned() };
-<a href=#240 id=240 data-nosnippet>240</a>    <span class="kw">if </span>guarded.contains([<span class="string">','</span>, <span class="string">';'</span>, <span class="string">'"'</span>, <span class="string">'\n'</span>, <span class="string">'\r'</span>]) {
-<a href=#241 id=241 data-nosnippet>241</a>        <span class="macro">format!</span>(<span class="string">"\"{}\""</span>, guarded.replace(<span class="string">'"'</span>, <span class="string">"\"\""</span>))
-<a href=#242 id=242 data-nosnippet>242</a>    } <span class="kw">else </span>{
-<a href=#243 id=243 data-nosnippet>243</a>        guarded
-<a href=#244 id=244 data-nosnippet>244</a>    }
-<a href=#245 id=245 data-nosnippet>245</a>}
-<a href=#246 id=246 data-nosnippet>246</a>
-<a href=#247 id=247 data-nosnippet>247</a><span class="doccomment">/// The text of a cell [`cell`] wrote: without the `'` it put in front of a formula. Any other text is left as it is.
-<a href=#248 id=248 data-nosnippet>248</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>unguarded(text: <span class="kw-2">&amp;</span>str) -&gt; <span class="kw-2">&amp;</span>str {
-<a href=#249 id=249 data-nosnippet>249</a>    <span class="kw">match </span>text.strip_prefix(<span class="string">'\''</span>) {
-<a href=#250 id=250 data-nosnippet>250</a>        <span class="prelude-val">Some</span>(rest) <span class="kw">if </span>runs_as_formula(rest) =&gt; rest,
-<a href=#251 id=251 data-nosnippet>251</a>        <span class="kw">_ </span>=&gt; text,
-<a href=#252 id=252 data-nosnippet>252</a>    }
-<a href=#253 id=253 data-nosnippet>253</a>}
-<a href=#254 id=254 data-nosnippet>254</a>
-<a href=#255 id=255 data-nosnippet>255</a><span class="doccomment">/// One CSV line of `cells` (each through [`cell`]), ending with CRLF.
-<a href=#256 id=256 data-nosnippet>256</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>line&lt;<span class="lifetime">'a</span>&gt;(cells: <span class="kw">impl </span>IntoIterator&lt;Item = <span class="kw-2">&amp;</span><span class="lifetime">'a </span>str&gt;) -&gt; String {
-<a href=#257 id=257 data-nosnippet>257</a>    joined(<span class="kw-2">&amp;</span>cells.into_iter().map(cell).collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;())
-<a href=#258 id=258 data-nosnippet>258</a>}
-<a href=#259 id=259 data-nosnippet>259</a>
-<a href=#260 id=260 data-nosnippet>260</a><span class="doccomment">/// One CSV line of cells already written with [`cell`], or that need no quoting, ending with CRLF.
-<a href=#261 id=261 data-nosnippet>261</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>joined(cells: <span class="kw-2">&amp;</span>[String]) -&gt; String {
-<a href=#262 id=262 data-nosnippet>262</a>    <span class="kw">let </span><span class="kw-2">mut </span>out = cells.join(<span class="string">","</span>);
-<a href=#263 id=263 data-nosnippet>263</a>    out.push_str(<span class="string">"\r\n"</span>);
-<a href=#264 id=264 data-nosnippet>264</a>    out
-<a href=#265 id=265 data-nosnippet>265</a>}
+<a href=#221 id=221 data-nosnippet>221</a><span class="doccomment">/// Where a program that splits the file at another character than `,` can start a new cell inside a quoted one: it takes
+<a href=#222 id=222 data-nosnippet>222</a>/// the quotes for text, so a `;`, a tab or a line break of the text ends its cell.
+<a href=#223 id=223 data-nosnippet>223</a></span><span class="kw">const </span>SPLITS: [char; <span class="number">4</span>] = [<span class="string">';'</span>, <span class="string">'\t'</span>, <span class="string">'\n'</span>, <span class="string">'\r'</span>];
+<a href=#224 id=224 data-nosnippet>224</a>
+<a href=#225 id=225 data-nosnippet>225</a><span class="doccomment">/// Whether a spreadsheet would run a cell starting with `text` as a formula: it starts with `=`, `+`, `-`, `@`, a tab or a
+<a href=#226 id=226 data-nosnippet>226</a>/// carriage return, also after spaces, quotes or invisible characters (dropped before looking for a formula).
+<a href=#227 id=227 data-nosnippet>227</a></span><span class="comment">//
+<a href=#228 id=228 data-nosnippet>228</a>// Bỏ qua cả các dấu `'` ở đầu để thêm và gỡ dấu chặn là hai phép ngược nhau với MỌI chuỗi: chữ vốn đã là `'=x` được thêm một dấu nữa khi
+<a href=#229 id=229 data-nosnippet>229</a>// ghi, nên lúc đọc gỡ đúng một dấu thì ra lại chính nó.
+<a href=#230 id=230 data-nosnippet>230</a></span><span class="kw">fn </span>runs_as_formula(text: <span class="kw-2">&amp;</span>str) -&gt; bool {
+<a href=#231 id=231 data-nosnippet>231</a>    <span class="comment">// Bốn ký tự cuối: dạng toàn khổ của `=`, `+`, `-`, `@` (bảng tính bản tiếng Nhật, Trung đọc như dạng thường).
+<a href=#232 id=232 data-nosnippet>232</a>    </span><span class="kw">const </span>TRIGGERS: [char; <span class="number">8</span>] = [<span class="string">'='</span>, <span class="string">'+'</span>, <span class="string">'-'</span>, <span class="string">'@'</span>, <span class="string">'＝'</span>, <span class="string">'＋'</span>, <span class="string">'－'</span>, <span class="string">'＠'</span>];
+<a href=#233 id=233 data-nosnippet>233</a>    <span class="comment">// Kể cả ký tự vô hình không tính là khoảng trắng (U+200B, U+FEFF).
+<a href=#234 id=234 data-nosnippet>234</a>    </span><span class="kw">let </span>skipped = |c: char| c.is_whitespace() || <span class="macro">matches!</span>(c, <span class="string">'\'' </span>| <span class="string">'"' </span>| <span class="string">'\u{200b}' </span>| <span class="string">'\u{feff}'</span>);
+<a href=#235 id=235 data-nosnippet>235</a>    <span class="kw">let </span>rest = text.trim_start_matches(skipped);
+<a href=#236 id=236 data-nosnippet>236</a>    rest.starts_with(TRIGGERS) || text[..text.len() - rest.len()].contains([<span class="string">'\t'</span>, <span class="string">'\r'</span>])
+<a href=#237 id=237 data-nosnippet>237</a>}
+<a href=#238 id=238 data-nosnippet>238</a>
+<a href=#239 id=239 data-nosnippet>239</a><span class="doccomment">/// The parts of `text` that can start a cell: all of it, then what follows each of [`SPLITS`].
+<a href=#240 id=240 data-nosnippet>240</a></span><span class="kw">fn </span>starts(text: <span class="kw-2">&amp;</span>str) -&gt; <span class="kw">impl </span>Iterator&lt;Item = <span class="kw-2">&amp;</span>str&gt; {
+<a href=#241 id=241 data-nosnippet>241</a>    <span class="comment">// Phần đầu xét trên cả chữ: khoảng trắng đầu ô có thể gồm cả tab và xuống dòng.
+<a href=#242 id=242 data-nosnippet>242</a>    </span>std::iter::once(text).chain(text.split(SPLITS).skip(<span class="number">1</span>))
+<a href=#243 id=243 data-nosnippet>243</a>}
+<a href=#244 id=244 data-nosnippet>244</a>
+<a href=#245 id=245 data-nosnippet>245</a><span class="doccomment">/// One CSV cell of text. Values come from users: a cell a spreadsheet would run as a formula (CSV injection) gets a `'`
+<a href=#246 id=246 data-nosnippet>246</a>/// in front, and so does a part of it after a `;`, a tab or a line break; a cell with one of those, a comma or a quote is
+<a href=#247 id=247 data-nosnippet>247</a>/// quoted.
+<a href=#248 id=248 data-nosnippet>248</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>cell(text: <span class="kw-2">&amp;</span>str) -&gt; String {
+<a href=#249 id=249 data-nosnippet>249</a>    <span class="kw">let </span>guarded = marked(text, |start| <span class="kw">if </span>runs_as_formula(start) { Mark::Add } <span class="kw">else </span>{ Mark::Keep });
+<a href=#250 id=250 data-nosnippet>250</a>    <span class="kw">if </span>guarded.contains([<span class="string">','</span>, <span class="string">';'</span>, <span class="string">'"'</span>, <span class="string">'\n'</span>, <span class="string">'\r'</span>, <span class="string">'\t'</span>]) {
+<a href=#251 id=251 data-nosnippet>251</a>        <span class="macro">format!</span>(<span class="string">"\"{}\""</span>, guarded.replace(<span class="string">'"'</span>, <span class="string">"\"\""</span>))
+<a href=#252 id=252 data-nosnippet>252</a>    } <span class="kw">else </span>{
+<a href=#253 id=253 data-nosnippet>253</a>        guarded
+<a href=#254 id=254 data-nosnippet>254</a>    }
+<a href=#255 id=255 data-nosnippet>255</a>}
+<a href=#256 id=256 data-nosnippet>256</a>
+<a href=#257 id=257 data-nosnippet>257</a><span class="doccomment">/// The text of a cell [`cell`] wrote: without the `'` it put in front of formulas. Any other text is left as it is.
+<a href=#258 id=258 data-nosnippet>258</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>unguarded(text: <span class="kw-2">&amp;</span>str) -&gt; String {
+<a href=#259 id=259 data-nosnippet>259</a>    marked(text, |start| <span class="kw">match </span>start.strip_prefix(<span class="string">'\''</span>) {
+<a href=#260 id=260 data-nosnippet>260</a>        <span class="prelude-val">Some</span>(rest) <span class="kw">if </span>runs_as_formula(rest) =&gt; Mark::Remove,
+<a href=#261 id=261 data-nosnippet>261</a>        <span class="kw">_ </span>=&gt; Mark::Keep,
+<a href=#262 id=262 data-nosnippet>262</a>    })
+<a href=#263 id=263 data-nosnippet>263</a>}
+<a href=#264 id=264 data-nosnippet>264</a>
+<a href=#265 id=265 data-nosnippet>265</a><span class="doccomment">/// What to do with the `'` at a place a cell can start.
+<a href=#266 id=266 data-nosnippet>266</a></span><span class="kw">enum </span>Mark {
+<a href=#267 id=267 data-nosnippet>267</a>    Add,
+<a href=#268 id=268 data-nosnippet>268</a>    Remove,
+<a href=#269 id=269 data-nosnippet>269</a>    Keep,
+<a href=#270 id=270 data-nosnippet>270</a>}
+<a href=#271 id=271 data-nosnippet>271</a>
+<a href=#272 id=272 data-nosnippet>272</a><span class="doccomment">/// `text` with the marks `decide` gives each of its [`starts`].
+<a href=#273 id=273 data-nosnippet>273</a></span><span class="kw">fn </span>marked(text: <span class="kw-2">&amp;</span>str, decide: <span class="kw">impl </span>Fn(<span class="kw-2">&amp;</span>str) -&gt; Mark) -&gt; String {
+<a href=#274 id=274 data-nosnippet>274</a>    <span class="kw">let </span><span class="kw-2">mut </span>out = String::with_capacity(text.len() + <span class="number">1</span>);
+<a href=#275 id=275 data-nosnippet>275</a>    <span class="kw">let </span><span class="kw-2">mut </span>pieces = text.split_inclusive(SPLITS);
+<a href=#276 id=276 data-nosnippet>276</a>    <span class="kw">for </span>start <span class="kw">in </span>starts(text) {
+<a href=#277 id=277 data-nosnippet>277</a>        <span class="comment">// Chữ rỗng, hay kết thúc bằng dấu tách: phần sau cùng rỗng, `split_inclusive` không trả nó.
+<a href=#278 id=278 data-nosnippet>278</a>        </span><span class="kw">let </span>piece = pieces.next().unwrap_or_default();
+<a href=#279 id=279 data-nosnippet>279</a>        <span class="kw">match </span>decide(start) {
+<a href=#280 id=280 data-nosnippet>280</a>            Mark::Add =&gt; {
+<a href=#281 id=281 data-nosnippet>281</a>                out.push(<span class="string">'\''</span>);
+<a href=#282 id=282 data-nosnippet>282</a>                out.push_str(piece);
+<a href=#283 id=283 data-nosnippet>283</a>            }
+<a href=#284 id=284 data-nosnippet>284</a>            Mark::Remove =&gt; out.push_str(piece.strip_prefix(<span class="string">'\''</span>).unwrap_or(piece)),
+<a href=#285 id=285 data-nosnippet>285</a>            Mark::Keep =&gt; out.push_str(piece),
+<a href=#286 id=286 data-nosnippet>286</a>        }
+<a href=#287 id=287 data-nosnippet>287</a>    }
+<a href=#288 id=288 data-nosnippet>288</a>    out
+<a href=#289 id=289 data-nosnippet>289</a>}
+<a href=#290 id=290 data-nosnippet>290</a>
+<a href=#291 id=291 data-nosnippet>291</a><span class="doccomment">/// One CSV line (RFC 4180, `,`, CRLF at the end) of cells of text. A cell a spreadsheet would run as a formula (CSV
+<a href=#292 id=292 data-nosnippet>292</a>/// injection) gets a `'` in front, and so does a part of a cell after a `;`, a tab or a line break, which a spreadsheet
+<a href=#293 id=293 data-nosnippet>293</a>/// set to split at another character reads as a cell of its own.
+<a href=#294 id=294 data-nosnippet>294</a></span><span class="kw">pub fn </span>line&lt;<span class="lifetime">'a</span>&gt;(cells: <span class="kw">impl </span>IntoIterator&lt;Item = <span class="kw-2">&amp;</span><span class="lifetime">'a </span>str&gt;) -&gt; String {
+<a href=#295 id=295 data-nosnippet>295</a>    joined(<span class="kw-2">&amp;</span>cells.into_iter().map(cell).collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;())
+<a href=#296 id=296 data-nosnippet>296</a>}
+<a href=#297 id=297 data-nosnippet>297</a>
+<a href=#298 id=298 data-nosnippet>298</a><span class="doccomment">/// One CSV line of cells already written with [`cell`], or that need no quoting, ending with CRLF.
+<a href=#299 id=299 data-nosnippet>299</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>joined(cells: <span class="kw-2">&amp;</span>[String]) -&gt; String {
+<a href=#300 id=300 data-nosnippet>300</a>    <span class="kw">let </span><span class="kw-2">mut </span>out = cells.join(<span class="string">","</span>);
+<a href=#301 id=301 data-nosnippet>301</a>    out.push_str(<span class="string">"\r\n"</span>);
+<a href=#302 id=302 data-nosnippet>302</a>    out
+<a href=#303 id=303 data-nosnippet>303</a>}
 </code></pre></div></section></main></body></html>

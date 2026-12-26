@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>MCP tools - Autoxide documentation v0.7.0</title>
+        <title>MCP tools - Autoxide documentation v0.8.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-7376749f.js";
+            window.path_to_searchindex_js = "../searchindex-8b5669b7.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-22e60d72.js"></script>
+        <script src="../toc-9d883031.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.7.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.8.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -305,7 +305,7 @@
 <li><strong><code>kernel.cancel_import</code></strong> (changes data): Cancel a bulk import that has not ended: it stops before its next batch (rows already written stay).</li>
 <li><strong><code>kernel.cancel_tenant_export</code></strong> (changes data): Cancel a data export of a tenant that is still <code>pending</code> or <code>running</code>: it stops within a few seconds and its partial file is deleted. Only the person who asked for it, or platform staff. Cancelling again returns it unchanged.</li>
 <li><strong><code>kernel.count_work</code></strong> (read-only): Count the work waiting for you at <code>org_id</code>, by source; <code>work</code> is the total.</li>
-<li><strong><code>kernel.create_export</code></strong> (changes data): Start a bulk export of the rows you may see into a CSV file with an exporter; needs the exporter’s permission. It runs in the background: follow it with <code>get_export</code>, then read the file with <code>download_export</code>.</li>
+<li><strong><code>kernel.create_export</code></strong> (changes data): Start a bulk export of the rows you may see into a CSV file with an exporter; needs the exporter’s permission. <code>filters</code> narrow the rows (see <code>list_exporters</code> for those of each exporter). It runs in the background: follow it with <code>get_export</code>, then read the file with <code>download_export</code>.</li>
 <li><strong><code>kernel.create_import</code></strong> (changes data): Start a bulk import of a CSV file (text in <code>content</code>), an .xlsx / CSV file (base64 in <code>content_base64</code>) or a file you already uploaded (<code>file_id</code>) with an importer; needs the importer’s permission. It runs in the background: follow it with <code>get_import</code>, then <code>list_import_errors</code>. With <code>dry_run</code> nothing is written.</li>
 <li><strong><code>kernel.create_plan</code></strong> (changes data): Create a plan: a code, a name, the modules and features it includes (<code>["*"]</code>, the default: everything) and a level per limit key (<code>null</code>: unlimited; an unlisted limit does not limit). <code>is_default</code> makes it the plan of every tenant without one (platform staff only).</li>
 <li><strong><code>kernel.create_sandbox</code></strong> (changes data): Create a sandbox of your tenant: a test copy with its configuration and no personal data, where partners are simulated and mail and webhooks do not leave. Enter it with the header <code>Autoxide-Tenant: &lt;id&gt;</code> once it is active.</li>
@@ -343,7 +343,7 @@
 <li><strong><code>kernel.list_dead_event_deliveries</code></strong> (read-only): List the events that one subscribing module never got because its handler kept failing (the dead-letter queue of events), newest first, with the last error. Fix the cause, then queue each again with <code>retry_dead_event_delivery</code>.</li>
 <li><strong><code>kernel.list_dead_jobs</code></strong> (read-only): List the jobs of one module’s queue that failed for good (the dead-letter queue), newest first, with the error of their last run. Fix the cause, then queue them again with <code>retry_dead_job</code>.</li>
 <li><strong><code>kernel.list_domains</code></strong> (read-only): List the current tenant’s own domains, newest first, with their status (<code>pending</code>, <code>verified</code>, <code>failed</code>) and the DNS TXT record that verifies each.</li>
-<li><strong><code>kernel.list_exporters</code></strong> (read-only): List the exporters you may run (bulk export to a CSV file), by key, with the columns each writes and their types.</li>
+<li><strong><code>kernel.list_exporters</code></strong> (read-only): List the exporters you may run (bulk export to a CSV file), by key, with the columns each writes and the filters it takes, with their types.</li>
 <li><strong><code>kernel.list_exports</code></strong> (read-only): List bulk exports, newest first: your own, or every one of your tenant with <code>kernel.exports.manage</code>.</li>
 <li><strong><code>kernel.list_feature_flags</code></strong> (read-only): List the feature flags of the installed modules, by key, with each one’s platform-wide default and rollout percentage and your tenant’s override.</li>
 <li><strong><code>kernel.list_figures</code></strong> (read-only): List the key figures of the modules you have permission for (work waiting, totals), counted over the units you may see or <code>org_id</code>. A figure with <code>available: false</code> could not be read now.</li>
@@ -499,12 +499,12 @@
 <li><strong><code>privacy.record_breach_notification</code></strong> (changes data): Record that the authority or the subjects were notified of a breach; a public notice to the subjects is followed by an individual one before closing.</li>
 <li><strong><code>privacy.record_dossier_submission</code></strong> (changes data): Record that a completed dossier was filed with the personal data protection authority (the server never files it itself).</li>
 <li><strong><code>privacy.record_privacy_request</code></strong> (changes data): Record a request a data subject with or without an account made on another channel (in person, letter, paper form, phone), or a parent or guardian for a child; deadlines count from <code>received_at</code>.</li>
-<li><strong><code>privacy.record_subject_consent</code></strong> (changes data): Record a consent or withdrawal of a data subject given on paper, by phone, sms or email; with <code>guardian</code>, a parent or guardian answers for a child. A withdrawal ends both answers.</li>
-<li><strong><code>privacy.record_user_consent</code></strong> (changes data): Record a consent or withdrawal a person gave on another channel (paper, call, sms, email); <code>channel</code> is required, <code>evidence</code> recommended.</li>
+<li><strong><code>privacy.record_subject_consent</code></strong> (changes data): Record a withdrawal or refusal (<code>granted: false</code>) of a data subject given on paper, by phone, sms or email; it ends both the person’s and the guardian’s consent. A consent (<code>granted: true</code>) is not recorded through MCP: send it to <code>PUT /api/v1/privacy/subjects/{id}/consents/{purpose_id}</code>, where an AI agent’s call waits for a person’s approval.</li>
+<li><strong><code>privacy.record_user_consent</code></strong> (changes data): Record a withdrawal or refusal (<code>granted: false</code>) a person gave on another channel (paper, call, sms, email); <code>channel</code> is required, <code>evidence</code> recommended. A consent (<code>granted: true</code>) is not recorded through MCP: send it to <code>PUT /api/v1/privacy/users/{user_id}/consents/{purpose_id}</code>, where an AI agent’s call waits for a person’s approval.</li>
 <li><strong><code>privacy.resolve_subject</code></strong> (changes data): Find a data subject without an account by email, phone number or contact id (or a user by id), registering it the first time; the email or phone number is never returned.</li>
 <li><strong><code>privacy.revise_dossier</code></strong> (changes data): Draft the next version of a completed dossier, copying its content, to update it.</li>
 <li><strong><code>privacy.set_controller_profile</code></strong> (changes data): Set or replace the tenant’s legal-entity profile for personal data protection; an omitted text is cleared. Dossiers already started or completed keep the details they were made with. Send the <code>version</code> you read so that you do not overwrite a change someone else made since (<code>precondition_failed</code>).</li>
-<li><strong><code>privacy.set_my_consent</code></strong> (changes data): Give or withdraw your consent to a purpose. Consent must name the notice version in use.</li>
+<li><strong><code>privacy.set_my_consent</code></strong> (changes data): Withdraw your consent to a purpose, or refuse it (<code>granted: false</code>). Consent (<code>granted: true</code>) is not recorded through MCP: send it to <code>PUT /api/v1/privacy/me/consents/{purpose_id}</code>, where an AI agent’s call waits for its owner’s approval.</li>
 <li><strong><code>privacy.set_own_birth_date</code></strong> (changes data): Give your own birth date, once: while you are a child, your consent then counts only with a parent’s or guardian’s. The same date again changes nothing; another is refused (staff correct it).</li>
 <li><strong><code>privacy.set_subject_birth_date</code></strong> (changes data): Record or clear the birth date of a data subject: a child then needs a parent’s or guardian’s consent.</li>
 <li><strong><code>privacy.set_subject_representative</code></strong> (changes data): Record or clear that an adult data subject has a legal representative (lacks, or has limited, legal capacity): only the representative’s consent then counts, and they make requests for the person.</li>
@@ -513,9 +513,9 @@
 <li><strong><code>privacy.update_dossier</code></strong> (changes data): Edit the title or items of a draft dossier; <code>null</code> removes an item.</li>
 <li><strong><code>privacy.update_privacy_request</code></strong> (changes data): Assign a request, mark that third parties must act, or record the first answer; deadlines are computed again.</li>
 <li><strong><code>privacy.update_purpose</code></strong> (changes data): Rename, re-key, describe, or turn a purpose on or off. A new notice text is a new version: use <code>publish_purpose_notice</code>.</li>
-<li><strong><code>webhooks.create_endpoint</code></strong> (changes data): Create a webhook endpoint: every event it subscribes to is then sent to <code>url</code> as a signed POST (Standard Webhooks). Needs a recent sign-in (error <code>step_up_required</code>: confirm with <code>POST /api/v1/auth/me/reauth</code>, then retry) and the <code>stream_permission</code> of every subscribed event. The result carries the signing <code>secret</code>, shown only once: store it now; the result is never replayed for a repeated call (calling again creates another endpoint).</li>
+<li><strong><code>webhooks.create_endpoint</code></strong> (changes data): Create a webhook endpoint: every event it subscribes to is then sent to <code>url</code> as a signed POST (Standard Webhooks). Needs a recent sign-in (error <code>step_up_required</code>: confirm with <code>POST /api/v1/auth/me/reauth</code>, then retry) and the <code>stream_permission</code> and <code>personal_permission</code> of every subscribed event. The result carries the signing <code>secret</code>, shown only once: store it now; the result is never replayed for a repeated call (calling again creates another endpoint).</li>
 <li><strong><code>webhooks.delete_endpoint</code></strong> (destructive): Delete a webhook endpoint and its delivery history; pending retries are dropped. Cannot be undone. An AI agent needs a person’s approval first (error <code>approval_required</code>: ask for it with <code>DELETE /api/v1/webhooks/{id}</code>).</li>
-<li><strong><code>webhooks.get_delivery</code></strong> (read-only): Get one webhook delivery with the exact body sent (<code>payload</code>) and the start of the endpoint’s last answer (<code>response_body</code>), to see why it failed; both are <code>null</code> once removed (kept 7 days by default after the delivery ended).</li>
+<li><strong><code>webhooks.get_delivery</code></strong> (read-only): Get one webhook delivery with the exact body sent (<code>payload</code>) and the start of the endpoint’s last answer (<code>response_body</code>), to see why it failed; both are <code>null</code> once removed (kept 7 days by default after the delivery ended). For an event that carries personal data they need its <code>personal_permission</code>: without it both are <code>null</code> and <code>withheld</code> says why.</li>
 <li><strong><code>webhooks.get_endpoint</code></strong> (read-only): Get one webhook endpoint with its newest delivery (<code>last_delivery</code>). Never shows the secret.</li>
 <li><strong><code>webhooks.get_event_example</code></strong> (read-only): Get an example webhook body for one kind of event (as an endpoint receives it, every payload field filled from the event’s schema), to test a receiver.</li>
 <li><strong><code>webhooks.list_attempts</code></strong> (read-only): List every attempt to send one webhook delivery, newest first (<code>order</code>: <code>asc</code> for oldest first): when, the HTTP status, how long it took (<code>duration_ms</code>) and why it failed.</li>
@@ -527,7 +527,7 @@
 <li><strong><code>webhooks.replay_skipped</code></strong> (changes data): Queue again the deliveries one webhook endpoint skipped while it was turned off (status <code>skipped</code>, body still kept), oldest first, at most 100 per call (<code>more</code>: call again); never sends one twice. The endpoint must be on. Needs a recent sign-in (error <code>step_up_required</code>). An AI agent needs a person’s approval first (error <code>approval_required</code>: ask for it with <code>POST /api/v1/webhooks/{id}/replay-skipped</code>).</li>
 <li><strong><code>webhooks.rotate_secret</code></strong> (changes data): Replace the signing secret of a webhook endpoint. By default the old secret stops working at once (update the receiver right after); with <code>keep_previous_hours</code> (0 to 72) requests carry both signatures until then. Needs a recent sign-in (error <code>step_up_required</code>). The result carries the new <code>secret</code>, shown only once: store it now; the result is never replayed for a repeated call.</li>
 <li><strong><code>webhooks.send_test</code></strong> (changes data): Send a <code>webhooks.test</code> event (no data) to one webhook endpoint, signed and retried like any other; follow the returned delivery with <code>get_delivery</code>.</li>
-<li><strong><code>webhooks.update_endpoint</code></strong> (changes data): Change a webhook endpoint (<code>url</code>, <code>description</code>, <code>events</code>, <code>headers</code>), or turn it off (<code>disabled: true</code>, pending retries are dropped) and on (<code>disabled: false</code>). Omitted fields stay as they are. Send the <code>version</code> you read so that you do not overwrite a change someone else made since (<code>precondition_failed</code>). Changing <code>url</code> or <code>events</code>, or turning it on, needs a recent sign-in (error <code>step_up_required</code>) and the <code>stream_permission</code> of every event it receives. Never shows the secret.</li>
+<li><strong><code>webhooks.update_endpoint</code></strong> (changes data): Change a webhook endpoint (<code>url</code>, <code>description</code>, <code>events</code>, <code>headers</code>), or turn it off (<code>disabled: true</code>, pending retries are dropped) and on (<code>disabled: false</code>). Omitted fields stay as they are. Send the <code>version</code> you read so that you do not overwrite a change someone else made since (<code>precondition_failed</code>). Changing <code>url</code> or <code>events</code>, or turning it on, needs a recent sign-in (error <code>step_up_required</code>) and the <code>stream_permission</code> and <code>personal_permission</code> of every event it receives. Never shows the secret.</li>
 </ul>
 
                     </main>

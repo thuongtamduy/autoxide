@@ -71,18 +71,20 @@
 <a href=#71 id=71 data-nosnippet>71</a>                <span class="macro">json!</span>({
 <a href=#72 id=72 data-nosnippet>72</a>                    <span class="string">"id"</span>: row.id,
 <a href=#73 id=73 data-nosnippet>73</a>                    <span class="string">"exporter"</span>: row.exporter,
-<a href=#74 id=74 data-nosnippet>74</a>                    <span class="string">"status"</span>: row.status,
-<a href=#75 id=75 data-nosnippet>75</a>                    <span class="string">"rows_written"</span>: row.rows_written,
-<a href=#76 id=76 data-nosnippet>76</a>                    <span class="string">"created_at"</span>: row.created_at,
-<a href=#77 id=77 data-nosnippet>77</a>                    <span class="string">"expires_at"</span>: row.expires_at,
-<a href=#78 id=78 data-nosnippet>78</a>                })
-<a href=#79 id=79 data-nosnippet>79</a>            })
-<a href=#80 id=80 data-nosnippet>80</a>            .collect();
-<a href=#81 id=81 data-nosnippet>81</a>        <span class="kw">let </span>Value::Object(object) = <span class="kw-2">&amp;mut </span>part <span class="kw">else </span>{
-<a href=#82 id=82 data-nosnippet>82</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(Error::internal(<span class="string">"the kernel's personal data part is not a JSON object"</span>));
-<a href=#83 id=83 data-nosnippet>83</a>        };
-<a href=#84 id=84 data-nosnippet>84</a>        object.insert(<span class="string">"exports"</span>.to_owned(), Value::Array(runs));
-<a href=#85 id=85 data-nosnippet>85</a>        <span class="prelude-val">Ok</span>(part)
-<a href=#86 id=86 data-nosnippet>86</a>    }
-<a href=#87 id=87 data-nosnippet>87</a>}
+<a href=#74 id=74 data-nosnippet>74</a>                    <span class="comment">// Chỉ tên bộ lọc: giá trị có thể nói về người khác (tên gõ vào ô tìm).
+<a href=#75 id=75 data-nosnippet>75</a>                    </span><span class="string">"filters"</span>: row.given_filters().map(|given| given.into_keys().collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;()),
+<a href=#76 id=76 data-nosnippet>76</a>                    <span class="string">"status"</span>: row.status,
+<a href=#77 id=77 data-nosnippet>77</a>                    <span class="string">"rows_written"</span>: row.rows_written,
+<a href=#78 id=78 data-nosnippet>78</a>                    <span class="string">"created_at"</span>: row.created_at,
+<a href=#79 id=79 data-nosnippet>79</a>                    <span class="string">"expires_at"</span>: row.expires_at,
+<a href=#80 id=80 data-nosnippet>80</a>                })
+<a href=#81 id=81 data-nosnippet>81</a>            })
+<a href=#82 id=82 data-nosnippet>82</a>            .collect();
+<a href=#83 id=83 data-nosnippet>83</a>        <span class="kw">let </span>Value::Object(object) = <span class="kw-2">&amp;mut </span>part <span class="kw">else </span>{
+<a href=#84 id=84 data-nosnippet>84</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(Error::internal(<span class="string">"the kernel's personal data part is not a JSON object"</span>));
+<a href=#85 id=85 data-nosnippet>85</a>        };
+<a href=#86 id=86 data-nosnippet>86</a>        object.insert(<span class="string">"exports"</span>.to_owned(), Value::Array(runs));
+<a href=#87 id=87 data-nosnippet>87</a>        <span class="prelude-val">Ok</span>(part)
+<a href=#88 id=88 data-nosnippet>88</a>    }
+<a href=#89 id=89 data-nosnippet>89</a>}
 </code></pre></div></section></main></body></html>

@@ -1,0 +1,330 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `modules/files/src/public.rs`."><title>public.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="autoxide_files" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../static.files/storage-41dd4d93.js"></script><script defer src="../../static.files/src-script-813739b1.js"></script><script defer src="../../src-files.js"></script><script defer src="../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">autoxide_files/</div>public.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! File công khai: ai cũng tải được, không cần đăng nhập, ở một địa chỉ ổn định suy ra từ ID file — cho ảnh hiển thị
+<a href=#2 id=2 data-nosnippet>2</a>//! trên website (ảnh đại diện bài, icon menu, ảnh sản phẩm).
+<a href=#3 id=3 data-nosnippet>3</a>//!
+<a href=#4 id=4 data-nosnippet>4</a>//! - Đánh dấu (`PUT /api/v1/files/{id}/public`, tool `publish_file`): cần `files.share` + `files.share_permanent` (cùng
+<a href=#5 id=5 data-nosnippet>5</a>//!   quyền với link chia sẻ không hạn — công khai một file là chia sẻ nó không hạn cho mọi người; không thêm permission
+<a href=#6 id=6 data-nosnippet>6</a>//!   mới để vai trò đã được tạo link không hạn dùng được ngay) và được xem file (của mình với `files.upload`, của mọi
+<a href=#7 id=7 data-nosnippet>7</a>//!   người với `files.manage`); file phải tải được (quét sạch / không quét). Thôi công khai (`DELETE …/public`, tool
+<a href=#8 id=8 data-nosnippet>8</a>//!   `unpublish_file`): ai xem được file — như thu hồi link chia sẻ. Gọi lại an toàn; event chỉ ghi khi trạng thái đổi.
+<a href=#9 id=9 data-nosnippet>9</a>//! - Địa chỉ: `/api/v1/files/public/&lt;token&gt;`, token = `link_token(khách, ID file)` của kernel: khách mặc định chỉ có ID
+<a href=#10 id=10 data-nosnippet>10</a>//!   file, khách khác `t&lt;ID khách&gt;.&lt;ID file&gt;`. Khách CHỈ lấy từ token, không bao giờ từ request (tên miền, header,
+<a href=#11 id=11 data-nosnippet>11</a>//!   credential): token không tiền tố là khách mặc định; câu trả lời chỉ phụ thuộc URL nên CDN cache an toàn. Chỉ nhận
+<a href=#12 id=12 data-nosnippet>12</a>//!   đúng dạng `public_url_of` cấp (mỗi file một địa chỉ). File tra theo khoá chính TRONG database và
+<a href=#13 id=13 data-nosnippet>13</a>//!   phạm vi của khách đó, nên ID file của khách A ghép với tiền tố khách B chỉ tìm ở B, không thấy gì. Địa chỉ không
+<a href=#14 id=14 data-nosnippet>14</a>//!   đổi khi đánh dấu lại (không có token ngẫu nhiên). Không có danh sách file công khai; đoán ID không khả thi (UUIDv7:
+<a href=#15 id=15 data-nosnippet>15</a>//!   74 bit ngẫu nhiên, ít nhất 32 bit kể cả với file tạo cùng mili giây).
+<a href=#16 id=16 data-nosnippet>16</a>//! - Tách / gộp khách: địa chỉ cũ vẫn mở file ở khách đang giữ nó (`TenantDirectory::link_tenants`,
+<a href=#17 id=17 data-nosnippet>17</a>//!   [`addressed`](FileService::addressed)).
+<a href=#18 id=18 data-nosnippet>18</a>//! - Không phục vụ (404 `files.public_file_not_found`, cùng một câu trả lời — không lộ file có tồn tại không): không
+<a href=#19 id=19 data-nosnippet>19</a>//!   công khai, bị giữ lại vì bản ghi đang ẩn (`takedown.rs`), trong thùng rác, đã xoá, khách khác, chưa quét sạch
+<a href=#20 id=20 data-nosnippet>20</a>//!   (đang chờ, nhiễm, quét hỏng). Vào thùng rác hay bị cách ly thì dấu công khai bị xoá luôn (`share::close_public_access`): khôi phục không công khai lại.
+<a href=#21 id=21 data-nosnippet>21</a>//! - Đọc `read_latest()`: thôi công khai có hiệu lực ngay ở máy chủ (cache CDN giữ tối đa
+<a href=#22 id=22 data-nosnippet>22</a>//!   `AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS` cộng 5 phút `stale-while-revalidate`).
+<a href=#23 id=23 data-nosnippet>23</a>//! - Không ghi gì mỗi lượt tải (không đếm, không event): ảnh trên trang công khai được tải liên tục; khách chỉ đọc vẫn
+<a href=#24 id=24 data-nosnippet>24</a>//!   phục vụ. Không nhận `Range` (luôn cả file): 206 / 416 mang `Cache-Control: public` thì cache dùng chung giữ nhầm.
+<a href=#25 id=25 data-nosnippet>25</a>//! - Module chủ của bản ghi giữ file cũng đóng được, hẳn hay tạm (`api::RecordFiles`, `takedown.rs`), không cần quyền trên
+<a href=#26 id=26 data-nosnippet>26</a>//!   file.
+<a href=#27 id=27 data-nosnippet>27</a>//! - Xoá tài khoản người tải lên: file bị xoá thì thôi công khai cùng lúc vào thùng rác; file được giữ vì gắn vào bản
+<a href=#28 id=28 data-nosnippet>28</a>//!   ghi của module khác (ảnh sản phẩm) vẫn công khai — nó thuộc chủ bản ghi, người có `files.manage` hay module
+<a href=#29 id=29 data-nosnippet>29</a>//!   chủ thôi được.
+<a href=#30 id=30 data-nosnippet>30</a>//! - File đang chờ quét lại / quét hỏng giữ dấu công khai (`published_at`) nhưng không được phục vụ; quét sạch thì phục
+<a href=#31 id=31 data-nosnippet>31</a>//!   vụ lại.
+<a href=#32 id=32 data-nosnippet>32</a>
+<a href=#33 id=33 data-nosnippet>33</a></span><span class="kw">use </span>std::collections::{HashMap, HashSet};
+<a href=#34 id=34 data-nosnippet>34</a>
+<a href=#35 id=35 data-nosnippet>35</a><span class="kw">use </span>autoxide_kernel::access::Principal;
+<a href=#36 id=36 data-nosnippet>36</a><span class="kw">use </span>autoxide_kernel::db::Queries <span class="kw">as _</span>;
+<a href=#37 id=37 data-nosnippet>37</a><span class="kw">use </span>autoxide_kernel::error::{Error, FieldError};
+<a href=#38 id=38 data-nosnippet>38</a><span class="kw">use </span>autoxide_kernel::event::Actor;
+<a href=#39 id=39 data-nosnippet>39</a><span class="kw">use </span>autoxide_kernel::tenancy::{CrossTenant, TenantContext, TenantId};
+<a href=#40 id=40 data-nosnippet>40</a><span class="kw">use </span>autoxide_kernel::time::Timestamp;
+<a href=#41 id=41 data-nosnippet>41</a><span class="kw">use </span>autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
+<a href=#42 id=42 data-nosnippet>42</a><span class="kw">use </span>uuid::Uuid;
+<a href=#43 id=43 data-nosnippet>43</a>
+<a href=#44 id=44 data-nosnippet>44</a><span class="kw">use </span><span class="kw">crate</span>::api::{PublicFile, PublicThumbnail};
+<a href=#45 id=45 data-nosnippet>45</a><span class="kw">use </span><span class="kw">crate</span>::downloads::Download;
+<a href=#46 id=46 data-nosnippet>46</a><span class="kw">use </span><span class="kw">crate</span>::entity::{AttachmentRow, FileRow, VariantRow};
+<a href=#47 id=47 data-nosnippet>47</a><span class="kw">use </span><span class="kw">crate</span>::events;
+<a href=#48 id=48 data-nosnippet>48</a><span class="kw">use </span><span class="kw">crate</span>::permissions::{FILES_SHARE, FILES_SHARE_PERMANENT};
+<a href=#49 id=49 data-nosnippet>49</a><span class="kw">use </span><span class="kw">crate</span>::range::RangeRequest;
+<a href=#50 id=50 data-nosnippet>50</a><span class="kw">use </span><span class="kw">crate</span>::service::{FileRecord, FileService, details, visible};
+<a href=#51 id=51 data-nosnippet>51</a>
+<a href=#52 id=52 data-nosnippet>52</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">mod </span>http;
+<a href=#53 id=53 data-nosnippet>53</a>
+<a href=#54 id=54 data-nosnippet>54</a><span class="doccomment">/// Địa chỉ công khai mang khách của nó: website của khách nào nhúng cũng đúng khách.
+<a href=#55 id=55 data-nosnippet>55</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">const </span>PUBLIC_FILE_REASON: CrossTenant = CrossTenant::new(
+<a href=#56 id=56 data-nosnippet>56</a>    <span class="string">"files.public_file"</span>,
+<a href=#57 id=57 data-nosnippet>57</a>    <span class="string">"The public address of a file carries its tenant: anyone downloads a file its tenant made public, without \
+<a href=#58 id=58 data-nosnippet>58</a>     signing in, from wherever they open the address."</span>,
+<a href=#59 id=59 data-nosnippet>59</a>);
+<a href=#60 id=60 data-nosnippet>60</a>
+<a href=#61 id=61 data-nosnippet>61</a><span class="doccomment">/// Đường dẫn (dưới gốc API) của địa chỉ công khai.
+<a href=#62 id=62 data-nosnippet>62</a></span><span class="kw">const </span>PUBLIC_PATH: <span class="kw-2">&amp;</span>str = <span class="string">"/api/v1/files/public/"</span>;
+<a href=#63 id=63 data-nosnippet>63</a>
+<a href=#64 id=64 data-nosnippet>64</a><span class="doccomment">/// Số file (khác nhau) nhiều nhất một lần hỏi; con số nêu trong hợp đồng `api::Files::public_files`.
+<a href=#65 id=65 data-nosnippet>65</a></span><span class="kw">const </span>PUBLIC_FILES_MAX: usize = <span class="number">200</span>;
+<a href=#66 id=66 data-nosnippet>66</a>
+<a href=#67 id=67 data-nosnippet>67</a><span class="doccomment">/// Trạng thái công khai của một file.
+<a href=#68 id=68 data-nosnippet>68</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>Publication {
+<a href=#69 id=69 data-nosnippet>69</a>    <span class="kw">pub </span>file: FileRecord,
+<a href=#70 id=70 data-nosnippet>70</a>    <span class="doccomment">/// Địa chỉ công khai; `None` khi file không công khai.
+<a href=#71 id=71 data-nosnippet>71</a>    </span><span class="kw">pub </span>url: <span class="prelude-ty">Option</span>&lt;String&gt;,
+<a href=#72 id=72 data-nosnippet>72</a>}
+<a href=#73 id=73 data-nosnippet>73</a>
+<a href=#74 id=74 data-nosnippet>74</a><span class="kw">impl </span>FileService {
+<a href=#75 id=75 data-nosnippet>75</a>    <span class="doccomment">/// Đánh dấu file `id` là công khai. Đã công khai thì không đổi gì (không event), trả cùng địa chỉ.
+<a href=#76 id=76 data-nosnippet>76</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>publish(
+<a href=#77 id=77 data-nosnippet>77</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#78 id=78 data-nosnippet>78</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#79 id=79 data-nosnippet>79</a>        principal: <span class="kw-2">&amp;</span>Principal,
+<a href=#80 id=80 data-nosnippet>80</a>        id: Uuid,
+<a href=#81 id=81 data-nosnippet>81</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Publication, Error&gt; {
+<a href=#82 id=82 data-nosnippet>82</a>        principal.require(<span class="kw-2">&amp;</span>FILES_SHARE)<span class="question-mark">?</span>;
+<a href=#83 id=83 data-nosnippet>83</a>        principal.require(<span class="kw-2">&amp;</span>FILES_SHARE_PERMANENT)<span class="question-mark">?</span>;
+<a href=#84 id=84 data-nosnippet>84</a>        <span class="kw">let </span>actor = Actor::from(principal);
+<a href=#85 id=85 data-nosnippet>85</a>        <span class="kw">let </span>transaction = tenant.db().begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#86 id=86 data-nosnippet>86</a>        <span class="comment">// Khoá dòng rồi kiểm trong transaction: lệnh đưa vào thùng rác hay kết quả quét nhiễm chen giữa thì không để
+<a href=#87 id=87 data-nosnippet>87</a>        // lại dấu công khai trên file đã xoá / bị cách ly; hai lệnh đánh dấu cùng lúc chỉ ghi một event.
+<a href=#88 id=88 data-nosnippet>88</a>        </span><span class="kw">let </span>locked =
+<a href=#89 id=89 data-nosnippet>89</a>            transaction.find::&lt;FileRow&gt;().for_update().filter(FileRow::ID.eq(id)).one().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#90 id=90 data-nosnippet>90</a>        <span class="kw">let </span>checked = visible(principal, locked, id).and_then(|file| {
+<a href=#91 id=91 data-nosnippet>91</a>            <span class="kw">crate</span>::scan::ensure_downloadable(<span class="kw-2">&amp;</span>file)<span class="question-mark">?</span>;
+<a href=#92 id=92 data-nosnippet>92</a>            <span class="kw">crate</span>::takedown::ensure_not_withheld(<span class="kw-2">&amp;</span>file)<span class="question-mark">?</span>;
+<a href=#93 id=93 data-nosnippet>93</a>            <span class="prelude-val">Ok</span>(file)
+<a href=#94 id=94 data-nosnippet>94</a>        });
+<a href=#95 id=95 data-nosnippet>95</a>        <span class="kw">let </span>file = <span class="kw">match </span>checked {
+<a href=#96 id=96 data-nosnippet>96</a>            <span class="prelude-val">Ok</span>(file) =&gt; file,
+<a href=#97 id=97 data-nosnippet>97</a>            <span class="prelude-val">Err</span>(error) =&gt; {
+<a href=#98 id=98 data-nosnippet>98</a>                transaction.rollback().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#99 id=99 data-nosnippet>99</a>                <span class="kw">return </span><span class="prelude-val">Err</span>(error);
+<a href=#100 id=100 data-nosnippet>100</a>            }
+<a href=#101 id=101 data-nosnippet>101</a>        };
+<a href=#102 id=102 data-nosnippet>102</a>        <span class="kw">if </span>file.published_at.is_some() {
+<a href=#103 id=103 data-nosnippet>103</a>            transaction.rollback().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#104 id=104 data-nosnippet>104</a>            <span class="kw">let </span>url = <span class="prelude-val">Some</span>(<span class="self">self</span>.public_url_of(tenant, id));
+<a href=#105 id=105 data-nosnippet>105</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(Publication { file, url });
+<a href=#106 id=106 data-nosnippet>106</a>        }
+<a href=#107 id=107 data-nosnippet>107</a>        <span class="kw">let </span>at = Timestamp::now();
+<a href=#108 id=108 data-nosnippet>108</a>        <span class="kw">let </span>updated = transaction
+<a href=#109 id=109 data-nosnippet>109</a>            .update::&lt;FileRow&gt;()
+<a href=#110 id=110 data-nosnippet>110</a>            .set(FileRow::PUBLISHED_AT, <span class="prelude-val">Some</span>(at))
+<a href=#111 id=111 data-nosnippet>111</a>            .set(FileRow::UPDATED_AT, at)
+<a href=#112 id=112 data-nosnippet>112</a>            .filter(FileRow::ID.eq(id))
+<a href=#113 id=113 data-nosnippet>113</a>            .returning()
+<a href=#114 id=114 data-nosnippet>114</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#115 id=115 data-nosnippet>115</a>        <span class="kw">let </span>file = updated
+<a href=#116 id=116 data-nosnippet>116</a>            .into_iter()
+<a href=#117 id=117 data-nosnippet>117</a>            .next()
+<a href=#118 id=118 data-nosnippet>118</a>            .ok_or_else(|| Error::internal(<span class="string">"locked file row vanished"</span>))<span class="question-mark">?</span>;
+<a href=#119 id=119 data-nosnippet>119</a>        <span class="kw">let </span>event = events::FilePublished(snapshot(<span class="kw-2">&amp;</span>file));
+<a href=#120 id=120 data-nosnippet>120</a>        <span class="self">self</span>.outbox.record(<span class="kw-2">&amp;</span>transaction, tenant, actor, events::file_subject(id), <span class="kw-2">&amp;</span>event).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#121 id=121 data-nosnippet>121</a>        transaction.commit().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#122 id=122 data-nosnippet>122</a>        <span class="macro">tracing::info!</span>(file_id = %id, <span class="string">"file made public"</span>);
+<a href=#123 id=123 data-nosnippet>123</a>        <span class="kw">let </span>url = <span class="prelude-val">Some</span>(<span class="self">self</span>.public_url_of(tenant, id));
+<a href=#124 id=124 data-nosnippet>124</a>        <span class="prelude-val">Ok</span>(Publication { file, url })
+<a href=#125 id=125 data-nosnippet>125</a>    }
+<a href=#126 id=126 data-nosnippet>126</a>
+<a href=#127 id=127 data-nosnippet>127</a>    <span class="doccomment">/// Thôi công khai file `id`: địa chỉ công khai trả 404 ngay. Ai xem được file thì làm được. Không công khai thì
+<a href=#128 id=128 data-nosnippet>128</a>    /// không đổi gì (không event).
+<a href=#129 id=129 data-nosnippet>129</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>unpublish(
+<a href=#130 id=130 data-nosnippet>130</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#131 id=131 data-nosnippet>131</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#132 id=132 data-nosnippet>132</a>        principal: <span class="kw-2">&amp;</span>Principal,
+<a href=#133 id=133 data-nosnippet>133</a>        id: Uuid,
+<a href=#134 id=134 data-nosnippet>134</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;FileRecord, Error&gt; {
+<a href=#135 id=135 data-nosnippet>135</a>        <span class="kw">let </span>actor = Actor::from(principal);
+<a href=#136 id=136 data-nosnippet>136</a>        <span class="kw">let </span>transaction = tenant.db().begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#137 id=137 data-nosnippet>137</a>        <span class="kw">let </span>locked =
+<a href=#138 id=138 data-nosnippet>138</a>            transaction.find::&lt;FileRow&gt;().for_update().filter(FileRow::ID.eq(id)).one().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#139 id=139 data-nosnippet>139</a>        <span class="kw">let </span>file = <span class="kw">match </span>visible(principal, locked, id) {
+<a href=#140 id=140 data-nosnippet>140</a>            <span class="prelude-val">Ok</span>(file) =&gt; file,
+<a href=#141 id=141 data-nosnippet>141</a>            <span class="prelude-val">Err</span>(error) =&gt; {
+<a href=#142 id=142 data-nosnippet>142</a>                transaction.rollback().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#143 id=143 data-nosnippet>143</a>                <span class="kw">return </span><span class="prelude-val">Err</span>(error);
+<a href=#144 id=144 data-nosnippet>144</a>            }
+<a href=#145 id=145 data-nosnippet>145</a>        };
+<a href=#146 id=146 data-nosnippet>146</a>        <span class="kw">if </span>file.published_at.is_none() {
+<a href=#147 id=147 data-nosnippet>147</a>            transaction.rollback().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#148 id=148 data-nosnippet>148</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(file);
+<a href=#149 id=149 data-nosnippet>149</a>        }
+<a href=#150 id=150 data-nosnippet>150</a>        <span class="kw">let </span>updated = transaction
+<a href=#151 id=151 data-nosnippet>151</a>            .update::&lt;FileRow&gt;()
+<a href=#152 id=152 data-nosnippet>152</a>            .set(FileRow::PUBLISHED_AT, <span class="prelude-val">None</span>::&lt;Timestamp&gt;)
+<a href=#153 id=153 data-nosnippet>153</a>            .set(FileRow::UPDATED_AT, Timestamp::now())
+<a href=#154 id=154 data-nosnippet>154</a>            .filter(FileRow::ID.eq(id))
+<a href=#155 id=155 data-nosnippet>155</a>            .returning()
+<a href=#156 id=156 data-nosnippet>156</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#157 id=157 data-nosnippet>157</a>        <span class="kw">let </span>file = updated
+<a href=#158 id=158 data-nosnippet>158</a>            .into_iter()
+<a href=#159 id=159 data-nosnippet>159</a>            .next()
+<a href=#160 id=160 data-nosnippet>160</a>            .ok_or_else(|| Error::internal(<span class="string">"locked file row vanished"</span>))<span class="question-mark">?</span>;
+<a href=#161 id=161 data-nosnippet>161</a>        <span class="comment">// Rút lại là rút với mọi bản ghi mượn, kể cả bản ghi được đọc tiếp sau một lượt gộp khách.
+<a href=#162 id=162 data-nosnippet>162</a>        </span>transaction
+<a href=#163 id=163 data-nosnippet>163</a>            .update::&lt;AttachmentRow&gt;()
+<a href=#164 id=164 data-nosnippet>164</a>            .set(AttachmentRow::LENT_ELSEWHERE, <span class="prelude-val">None</span>)
+<a href=#165 id=165 data-nosnippet>165</a>            .filter(AttachmentRow::FILE_ID.eq(id))
+<a href=#166 id=166 data-nosnippet>166</a>            .filter(AttachmentRow::BORROWED.is_not_null())
+<a href=#167 id=167 data-nosnippet>167</a>            .exec()
+<a href=#168 id=168 data-nosnippet>168</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#169 id=169 data-nosnippet>169</a>        <span class="kw">let </span>event = events::FileUnpublished {
+<a href=#170 id=170 data-nosnippet>170</a>            file_id: file.id,
+<a href=#171 id=171 data-nosnippet>171</a>            file: details(<span class="kw-2">&amp;</span>file),
+<a href=#172 id=172 data-nosnippet>172</a>            reason: events::UnpublishReason::ByHand,
+<a href=#173 id=173 data-nosnippet>173</a>            record: <span class="prelude-val">None</span>,
+<a href=#174 id=174 data-nosnippet>174</a>        };
+<a href=#175 id=175 data-nosnippet>175</a>        <span class="self">self</span>.outbox.record(<span class="kw-2">&amp;</span>transaction, tenant, actor, events::file_subject(id), <span class="kw-2">&amp;</span>event).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#176 id=176 data-nosnippet>176</a>        transaction.commit().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#177 id=177 data-nosnippet>177</a>        <span class="macro">tracing::info!</span>(file_id = %id, <span class="string">"file no longer public"</span>);
+<a href=#178 id=178 data-nosnippet>178</a>        <span class="prelude-val">Ok</span>(file)
+<a href=#179 id=179 data-nosnippet>179</a>    }
+<a href=#180 id=180 data-nosnippet>180</a>
+<a href=#181 id=181 data-nosnippet>181</a>    <span class="doccomment">/// Những file trong `ids` mà khách `tenant` đang phục vụ công khai: địa chỉ, kích thước, các ảnh thu nhỏ đang có; ID
+<a href=#182 id=182 data-nosnippet>182</a>    /// khác vắng mặt, không nêu lý do. Không cần người gọi: ai có địa chỉ cũng tải được. Nhiều nhất hai truy vấn cho cả
+<a href=#183 id=183 data-nosnippet>183</a>    /// lô (file, rồi ảnh thu nhỏ của những file được trả).
+<a href=#184 id=184 data-nosnippet>184</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>public_files(
+<a href=#185 id=185 data-nosnippet>185</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#186 id=186 data-nosnippet>186</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#187 id=187 data-nosnippet>187</a>        ids: <span class="kw-2">&amp;</span>[Uuid],
+<a href=#188 id=188 data-nosnippet>188</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;HashMap&lt;Uuid, PublicFile&gt;, Error&gt; {
+<a href=#189 id=189 data-nosnippet>189</a>        <span class="comment">// Nhiều bài dùng chung một ảnh là thường: bỏ ID trùng trước khi tính giới hạn.
+<a href=#190 id=190 data-nosnippet>190</a>        </span><span class="kw">let </span>ids: HashSet&lt;Uuid&gt; = ids.iter().copied().collect();
+<a href=#191 id=191 data-nosnippet>191</a>        <span class="kw">if </span>ids.is_empty() {
+<a href=#192 id=192 data-nosnippet>192</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(HashMap::new());
+<a href=#193 id=193 data-nosnippet>193</a>        }
+<a href=#194 id=194 data-nosnippet>194</a>        <span class="kw">if </span>ids.len() &gt; PUBLIC_FILES_MAX {
+<a href=#195 id=195 data-nosnippet>195</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(Error::validation(<span class="macro">vec!</span>[
+<a href=#196 id=196 data-nosnippet>196</a>                FieldError::new(<span class="string">"ids"</span>, <span class="string">"too_many"</span>, <span class="string">"must list at most {max} files"</span>)
+<a href=#197 id=197 data-nosnippet>197</a>                    .with_param(<span class="string">"max"</span>, PUBLIC_FILES_MAX),
+<a href=#198 id=198 data-nosnippet>198</a>            ]));
+<a href=#199 id=199 data-nosnippet>199</a>        }
+<a href=#200 id=200 data-nosnippet>200</a>        <span class="comment">// `read()`: chỉ để trả về; địa chỉ tự kiểm bản mới nhất lúc tải (`download_public`).
+<a href=#201 id=201 data-nosnippet>201</a>        </span><span class="kw">let </span>read = tenant.db().read();
+<a href=#202 id=202 data-nosnippet>202</a>        <span class="kw">let </span><span class="kw-2">mut </span>files = read.find::&lt;FileRow&gt;().filter(FileRow::ID.is_in(ids)).all().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#203 id=203 data-nosnippet>203</a>        files.retain(served_publicly);
+<a href=#204 id=204 data-nosnippet>204</a>        <span class="kw">if </span>files.is_empty() {
+<a href=#205 id=205 data-nosnippet>205</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(HashMap::new());
+<a href=#206 id=206 data-nosnippet>206</a>        }
+<a href=#207 id=207 data-nosnippet>207</a>        <span class="kw">let </span><span class="kw-2">mut </span>thumbnails: HashMap&lt;Uuid, Vec&lt;PublicThumbnail&gt;&gt; = HashMap::new();
+<a href=#208 id=208 data-nosnippet>208</a>        <span class="kw">let </span>made: Vec&lt;(Uuid, i64, i64, i64)&gt; = read
+<a href=#209 id=209 data-nosnippet>209</a>            .find::&lt;VariantRow&gt;()
+<a href=#210 id=210 data-nosnippet>210</a>            .filter(VariantRow::FILE_ID.is_in(files.iter().map(|file| file.id)))
+<a href=#211 id=211 data-nosnippet>211</a>            .select((VariantRow::FILE_ID, VariantRow::SIZE, VariantRow::WIDTH, VariantRow::HEIGHT))
+<a href=#212 id=212 data-nosnippet>212</a>            .all()
+<a href=#213 id=213 data-nosnippet>213</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#214 id=214 data-nosnippet>214</a>        <span class="kw">for </span>(file, size, width, height) <span class="kw">in </span>made {
+<a href=#215 id=215 data-nosnippet>215</a>            <span class="comment">// Cùng cửa tải với ảnh gốc (`download_public`): mở và đóng cùng lúc với nó.
+<a href=#216 id=216 data-nosnippet>216</a>            </span><span class="kw">let </span>url = <span class="macro">format!</span>(<span class="string">"{}?variant={size}"</span>, <span class="self">self</span>.public_url_of(tenant, file));
+<a href=#217 id=217 data-nosnippet>217</a>            thumbnails.entry(file).or_default().push(PublicThumbnail::new(
+<a href=#218 id=218 data-nosnippet>218</a>                url,
+<a href=#219 id=219 data-nosnippet>219</a>                pixels(width)<span class="question-mark">?</span>,
+<a href=#220 id=220 data-nosnippet>220</a>                pixels(height)<span class="question-mark">?</span>,
+<a href=#221 id=221 data-nosnippet>221</a>            ));
+<a href=#222 id=222 data-nosnippet>222</a>        }
+<a href=#223 id=223 data-nosnippet>223</a>        <span class="kw">let </span><span class="kw-2">mut </span>answer = HashMap::with_capacity(files.len());
+<a href=#224 id=224 data-nosnippet>224</a>        <span class="kw">for </span>file <span class="kw">in </span>files {
+<a href=#225 id=225 data-nosnippet>225</a>            <span class="kw">let </span><span class="kw-2">mut </span>public = PublicFile::new(<span class="self">self</span>.public_url_of(tenant, file.id));
+<a href=#226 id=226 data-nosnippet>226</a>            <span class="kw">if let </span>(<span class="prelude-val">Some</span>(width), <span class="prelude-val">Some</span>(height)) = (file.width, file.height) {
+<a href=#227 id=227 data-nosnippet>227</a>                public = public.with_dimensions(pixels(width)<span class="question-mark">?</span>, pixels(height)<span class="question-mark">?</span>);
+<a href=#228 id=228 data-nosnippet>228</a>            }
+<a href=#229 id=229 data-nosnippet>229</a>            <span class="kw">let </span>thumbnails = thumbnails.remove(<span class="kw-2">&amp;</span>file.id).unwrap_or_default();
+<a href=#230 id=230 data-nosnippet>230</a>            answer.insert(file.id, public.with_thumbnails(thumbnails));
+<a href=#231 id=231 data-nosnippet>231</a>        }
+<a href=#232 id=232 data-nosnippet>232</a>        <span class="prelude-val">Ok</span>(answer)
+<a href=#233 id=233 data-nosnippet>233</a>    }
+<a href=#234 id=234 data-nosnippet>234</a>
+<a href=#235 id=235 data-nosnippet>235</a>    <span class="doccomment">/// Địa chỉ công khai của file `id` ở khách `tenant`: tuyệt đối khi máy chủ có địa chỉ công khai
+<a href=#236 id=236 data-nosnippet>236</a>    /// (`AUTOXIDE_HTTP_PUBLIC_URL`), không thì tương đối với API (bắt đầu bằng `/api/v1/`).
+<a href=#237 id=237 data-nosnippet>237</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>public_url_of(<span class="kw-2">&amp;</span><span class="self">self</span>, tenant: <span class="kw-2">&amp;</span>TenantContext, id: Uuid) -&gt; String {
+<a href=#238 id=238 data-nosnippet>238</a>        <span class="kw">let </span>path = <span class="macro">format!</span>(<span class="string">"{PUBLIC_PATH}{}"</span>, address_token(tenant.id(), id));
+<a href=#239 id=239 data-nosnippet>239</a>        <span class="kw">match </span><span class="self">self</span>.links.public_url.base() {
+<a href=#240 id=240 data-nosnippet>240</a>            <span class="prelude-val">Ok</span>(base) =&gt; <span class="macro">format!</span>(<span class="string">"{base}{path}"</span>),
+<a href=#241 id=241 data-nosnippet>241</a>            <span class="prelude-val">Err</span>(<span class="kw">_</span>) =&gt; path,
+<a href=#242 id=242 data-nosnippet>242</a>        }
+<a href=#243 id=243 data-nosnippet>243</a>    }
+<a href=#244 id=244 data-nosnippet>244</a>
+<a href=#245 id=245 data-nosnippet>245</a>    <span class="doccomment">/// Dòng file `id` ở khách `tenant` (cả trong thùng rác, cả không công khai) nếu khách đó trả lời cho địa chỉ công khai
+<a href=#246 id=246 data-nosnippet>246</a>    /// mà khách `issuer` đã cấp. `None`: khách này không có file, hay dòng ở đây là bản chép trong khi `issuer` giữ bản của
+<a href=#247 id=247 data-nosnippet>247</a>    /// mình — `issuer` xoá bản đó rồi thì địa chỉ của nó hết hiệu lực, không mở nhờ bản của khách khác. Một câu đọc, dùng
+<a href=#248 id=248 data-nosnippet>248</a>    /// luôn cho lần tải.
+<a href=#249 id=249 data-nosnippet>249</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>addressed(
+<a href=#250 id=250 data-nosnippet>250</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#251 id=251 data-nosnippet>251</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#252 id=252 data-nosnippet>252</a>        issuer: TenantId,
+<a href=#253 id=253 data-nosnippet>253</a>        id: Uuid,
+<a href=#254 id=254 data-nosnippet>254</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;FileRecord&gt;, Error&gt; {
+<a href=#255 id=255 data-nosnippet>255</a>        <span class="comment">// Bản MỚI NHẤT: thôi công khai, vào thùng rác, quét lại ra nhiễm có hiệu lực ngay (bản sao đọc trễ thì không).
+<a href=#256 id=256 data-nosnippet>256</a>        </span><span class="kw">let </span>read = tenant.db().read_latest();
+<a href=#257 id=257 data-nosnippet>257</a>        <span class="kw">let </span>found = read.find::&lt;FileRow&gt;().with_deleted().filter(FileRow::ID.eq(id)).one().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#258 id=258 data-nosnippet>258</a>        <span class="prelude-val">Ok</span>(found.filter(|file| tenant.id() == issuer || !file.copy_of(issuer)))
+<a href=#259 id=259 data-nosnippet>259</a>    }
+<a href=#260 id=260 data-nosnippet>260</a>
+<a href=#261 id=261 data-nosnippet>261</a>    <span class="doccomment">/// Test: tải file `id` như qua địa chỉ mà chính `tenant` cấp.
+<a href=#262 id=262 data-nosnippet>262</a>    </span><span class="attr">#[cfg(test)]
+<a href=#263 id=263 data-nosnippet>263</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>download_public_id(
+<a href=#264 id=264 data-nosnippet>264</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#265 id=265 data-nosnippet>265</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#266 id=266 data-nosnippet>266</a>        id: Uuid,
+<a href=#267 id=267 data-nosnippet>267</a>        variant: <span class="prelude-ty">Option</span>&lt;u32&gt;,
+<a href=#268 id=268 data-nosnippet>268</a>        range: <span class="kw-2">&amp;</span>RangeRequest,
+<a href=#269 id=269 data-nosnippet>269</a>        unchanged: <span class="kw">impl </span>FnOnce(<span class="kw-2">&amp;</span>str) -&gt; bool,
+<a href=#270 id=270 data-nosnippet>270</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;Download&gt;, Error&gt; {
+<a href=#271 id=271 data-nosnippet>271</a>        <span class="kw">let </span>file = <span class="self">self</span>.addressed(tenant, tenant.id(), id).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#272 id=272 data-nosnippet>272</a>        <span class="kw">let </span>file = file.ok_or_else(public_file_not_found)<span class="question-mark">?</span>;
+<a href=#273 id=273 data-nosnippet>273</a>        <span class="self">self</span>.download_public(tenant, file, variant, range, unchanged).<span class="kw">await
+<a href=#274 id=274 data-nosnippet>274</a>    </span>}
+<a href=#275 id=275 data-nosnippet>275</a>
+<a href=#276 id=276 data-nosnippet>276</a>    <span class="doccomment">/// Tải `file` ([`addressed`](Self::addressed)) hay ảnh thu nhỏ cỡ `variant` của nó ở khách `tenant`, không người gọi. File không được phục
+<a href=#277 id=277 data-nosnippet>277</a>    /// vụ công khai vì bất cứ lý do gì: [`public_file_not_found`].
+<a href=#278 id=278 data-nosnippet>278</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>download_public(
+<a href=#279 id=279 data-nosnippet>279</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#280 id=280 data-nosnippet>280</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#281 id=281 data-nosnippet>281</a>        file: FileRecord,
+<a href=#282 id=282 data-nosnippet>282</a>        variant: <span class="prelude-ty">Option</span>&lt;u32&gt;,
+<a href=#283 id=283 data-nosnippet>283</a>        range: <span class="kw-2">&amp;</span>RangeRequest,
+<a href=#284 id=284 data-nosnippet>284</a>        unchanged: <span class="kw">impl </span>FnOnce(<span class="kw-2">&amp;</span>str) -&gt; bool,
+<a href=#285 id=285 data-nosnippet>285</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;Download&gt;, Error&gt; {
+<a href=#286 id=286 data-nosnippet>286</a>        <span class="kw">if </span>!served_publicly(<span class="kw-2">&amp;</span>file) {
+<a href=#287 id=287 data-nosnippet>287</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(public_file_not_found());
+<a href=#288 id=288 data-nosnippet>288</a>        }
+<a href=#289 id=289 data-nosnippet>289</a>        <span class="self">self</span>.serve(tenant, file, variant, range, unchanged).<span class="kw">await
+<a href=#290 id=290 data-nosnippet>290</a>    </span>}
+<a href=#291 id=291 data-nosnippet>291</a>}
+<a href=#292 id=292 data-nosnippet>292</a>
+<a href=#293 id=293 data-nosnippet>293</a><span class="doccomment">/// Phần cuối của địa chỉ công khai mà khách `tenant` cấp cho file `id`: token của link (`link_token`), khách mặc định thì
+<a href=#294 id=294 data-nosnippet>294</a>/// chỉ có ID file.
+<a href=#295 id=295 data-nosnippet>295</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>address_token(tenant: TenantId, id: Uuid) -&gt; String {
+<a href=#296 id=296 data-nosnippet>296</a>    <span class="kw">let </span>id = id.hyphenated();
+<a href=#297 id=297 data-nosnippet>297</a>    <span class="kw">if </span>tenant == DEFAULT_TENANT {
+<a href=#298 id=298 data-nosnippet>298</a>        id.to_string()
+<a href=#299 id=299 data-nosnippet>299</a>    } <span class="kw">else </span>{
+<a href=#300 id=300 data-nosnippet>300</a>        <span class="macro">format!</span>(<span class="string">"t{}.{id}"</span>, tenant.as_uuid().simple())
+<a href=#301 id=301 data-nosnippet>301</a>    }
+<a href=#302 id=302 data-nosnippet>302</a>}
+<a href=#303 id=303 data-nosnippet>303</a>
+<a href=#304 id=304 data-nosnippet>304</a><span class="doccomment">/// File `file` có đang được phục vụ ở địa chỉ công khai không: đã đánh dấu, không trong thùng rác, không bị giữ lại vì bản ghi đang
+<a href=#305 id=305 data-nosnippet>305</a>/// ẩn (`takedown.rs`), và tải được.
+<a href=#306 id=306 data-nosnippet>306</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>served_publicly(file: <span class="kw-2">&amp;</span>FileRecord) -&gt; bool {
+<a href=#307 id=307 data-nosnippet>307</a>    file.published_at.is_some()
+<a href=#308 id=308 data-nosnippet>308</a>        &amp;&amp; file.deleted_at.is_none()
+<a href=#309 id=309 data-nosnippet>309</a>        &amp;&amp; file.withheld_at.is_none()
+<a href=#310 id=310 data-nosnippet>310</a>        &amp;&amp; <span class="kw">crate</span>::scan::ensure_downloadable(file).is_ok()
+<a href=#311 id=311 data-nosnippet>311</a>}
+<a href=#312 id=312 data-nosnippet>312</a>
+<a href=#313 id=313 data-nosnippet>313</a><span class="doccomment">/// Số pixel đã lưu, ở kiểu của hợp đồng.
+<a href=#314 id=314 data-nosnippet>314</a></span><span class="kw">fn </span>pixels(stored: i64) -&gt; <span class="prelude-ty">Result</span>&lt;u32, Error&gt; {
+<a href=#315 id=315 data-nosnippet>315</a>    u32::try_from(stored).map_err(Error::internal)
+<a href=#316 id=316 data-nosnippet>316</a>}
+<a href=#317 id=317 data-nosnippet>317</a>
+<a href=#318 id=318 data-nosnippet>318</a><span class="kw">fn </span>snapshot(file: <span class="kw-2">&amp;</span>FileRecord) -&gt; events::PublicationSnapshot {
+<a href=#319 id=319 data-nosnippet>319</a>    events::PublicationSnapshot { file_id: file.id, file: details(file) }
+<a href=#320 id=320 data-nosnippet>320</a>}
+<a href=#321 id=321 data-nosnippet>321</a>
+<a href=#322 id=322 data-nosnippet>322</a><span class="doccomment">/// Không có file công khai ở địa chỉ này — một câu trả lời cho mọi lý do (không công khai, xoá, khách khác, chưa quét
+<a href=#323 id=323 data-nosnippet>323</a>/// sạch, token sai).
+<a href=#324 id=324 data-nosnippet>324</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>public_file_not_found() -&gt; Error {
+<a href=#325 id=325 data-nosnippet>325</a>    Error::not_found(<span class="string">"files.public_file_not_found"</span>, <span class="string">"There is no public file at this address."</span>)
+<a href=#326 id=326 data-nosnippet>326</a>}
+<a href=#327 id=327 data-nosnippet>327</a>
+<a href=#328 id=328 data-nosnippet>328</a><span class="attr">#[cfg(test)]
+<a href=#329 id=329 data-nosnippet>329</a></span><span class="kw">mod </span>tests;
+</code></pre></div></section></main></body></html>

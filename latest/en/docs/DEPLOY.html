@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Installing Autoxide - Autoxide documentation v0.7.0</title>
+        <title>Installing Autoxide - Autoxide documentation v0.8.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-7376749f.js";
+            window.path_to_searchindex_js = "../searchindex-8b5669b7.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-22e60d72.js"></script>
+        <script src="../toc-9d883031.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.7.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.8.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -178,8 +178,9 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="installing-autoxide"><a class="header" href="#installing-autoxide">Installing Autoxide</a></h1>
-<p>Pick one way to install. Running it afterwards (settings, upgrades, backups, tenants, monitoring):
-<a href="OPERATIONS.html"><code>OPERATIONS.md</code></a>. Incidents: <a href="RUNBOOK.html"><code>RUNBOOK.md</code></a>. What you, not the server, must secure:
+<p>A release is a git tag <code>vX.Y.Z</code> (<a href="https://github.com/thuongtamduy/autoxide/releases">list and notes</a>); there is no image
+or binary to download: every way below builds one from the tag. Pick one way to install. Running it afterwards
+(settings, upgrades, backups, tenants, monitoring): <a href="OPERATIONS.html"><code>OPERATIONS.md</code></a>. Incidents: <a href="RUNBOOK.html"><code>RUNBOOK.md</code></a>. What you, not the server, must secure:
 <a href="THREAT_MODEL.html#operator-responsibilities">Operator responsibilities</a>.</p>
 <div class="table-wrapper">
 <table>
@@ -187,10 +188,10 @@
 <tr><th>Way</th><th>Good for</th><th>You need</th><th>Database</th></tr>
 </thead>
 <tbody>
-<tr><td><a href="#a-docker-compose-with-postgresql">A. Docker Compose</a></td><td>Production, several writers, several servers</td><td>Docker with Compose</td><td>PostgreSQL 19 (16 and 18 supported), in a container</td></tr>
-<tr><td><a href="#b-one-binary-with-sqlite">B. One binary</a></td><td>Small install on one machine, trying it</td><td>A released binary, or Rust to build</td><td>SQLite file <code>data/autoxide.sqlite</code></td></tr>
+<tr><td><a href="#a-docker-compose-with-postgresql">A. Docker Compose</a></td><td>Production, several writers, several servers</td><td>Docker with Compose</td><td>PostgreSQL 19, in a container</td></tr>
+<tr><td><a href="#b-one-binary-with-sqlite">B. One binary</a></td><td>Small install on one machine, trying it</td><td>Rust to build</td><td>SQLite file <code>data/autoxide.sqlite</code></td></tr>
 <tr><td><a href="#b-one-binary-with-postgresql-from-scratch">B+. One binary, PostgreSQL</a></td><td>As B, with a PostgreSQL you run</td><td>As B</td><td>Your PostgreSQL</td></tr>
-<tr><td><a href="#c-one-container-with-sqlite">C. One container</a></td><td>Trying it, no build</td><td>Docker</td><td>SQLite in a volume</td></tr>
+<tr><td><a href="#c-one-container-with-sqlite">C. One container</a></td><td>Trying it</td><td>Docker</td><td>SQLite in a volume</td></tr>
 </tbody>
 </table>
 </div>
@@ -213,11 +214,11 @@
 <p><strong>From a file</strong> (Docker or Kubernetes secrets, systemd credentials): every secret setting also reads <code>&lt;NAME&gt;_FILE</code>, the
 path of a file holding the value (surrounding whitespace is removed): <code>DATABASE_URL_FILE</code>, <code>DATABASE_READ_URL_FILE</code>,
 <code>AUTOXIDE_SECRET_KEY_FILE</code>, <code>AUTOXIDE_AUTH_TOKEN_SECRET_FILE</code>, <code>AUTOXIDE_MAIL_SMTP_URL_FILE</code>,
-<code>AWS_SECRET_ACCESS_KEY_FILE</code>, and so on (a setting marked secret in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.7.0/.env.example"><code>.env.example</code></a>). Set the name or
+<code>AWS_SECRET_ACCESS_KEY_FILE</code>, and so on (a setting marked secret in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.8.0/.env.example"><code>.env.example</code></a>). Set the name or
 its <code>_FILE</code>, not both: the server refuses to start. <code>AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD_FILE</code> reads the first line.</p>
 <h2 id="a-docker-compose-with-postgresql"><a class="header" href="#a-docker-compose-with-postgresql">A. Docker Compose with PostgreSQL</a></h2>
 <h3 id="1-get-the-code-and-set-the-secrets"><a class="header" href="#1-get-the-code-and-set-the-secrets">1. Get the code and set the secrets</a></h3>
-<pre><code class="language-bash">git clone https://github.com/thuongtamduy/autoxide.git autoxide
+<pre><code class="language-bash">git clone --branch vX.Y.Z https://github.com/thuongtamduy/autoxide.git autoxide   # the release you install
 cd autoxide
 printf 'POSTGRES_PASSWORD=%s\nAUTOXIDE_AUTH_TOKEN_SECRET=%s\nAUTOXIDE_SECRET_KEY=%s\n' \
   "$(openssl rand -hex 24)" "$(openssl rand -base64 48 | tr -d '\n')" \
@@ -225,14 +226,11 @@ printf 'POSTGRES_PASSWORD=%s\nAUTOXIDE_AUTH_TOKEN_SECRET=%s\nAUTOXIDE_SECRET_KEY
 chmod 600 .env
 </code></pre>
 <h3 id="2-start"><a class="header" href="#2-start">2. Start</a></h3>
-<p>Build from source (<a href="#building-from-source">time, memory, company proxy</a>):</p>
+<p>The first start builds the image (<a href="#building-from-source">time, memory, company proxy</a>):</p>
 <pre><code class="language-bash">docker compose up -d --build
 </code></pre>
-<p>Or use a released image (<code>linux/amd64</code>, <code>linux/arm64</code>; <code>&lt;version&gt;</code> such as <code>0.0.1</code>, or <code>0.0</code> to follow bug fixes;
-check it first: <a href="VERIFYING.html#the-docker-image">VERIFYING.md</a>):</p>
-<pre><code class="language-bash">echo 'AUTOXIDE_IMAGE=ghcr.io/thuongtamduy/autoxide:&lt;version&gt;' &gt;&gt; .env
-docker compose up -d --no-build
-</code></pre>
+<p>Several servers: build once, <code>docker push</code> to your own registry, set <code>AUTOXIDE_IMAGE=&lt;registry&gt;/autoxide:&lt;version&gt;</code> in
+<code>.env</code> on each and start with <code>docker compose up -d --no-build</code>.</p>
 <p>Compose starts PostgreSQL, runs <code>autoxide upgrade</code> once (service <code>upgrade</code>), then the server on <code>127.0.0.1:8080</code>.
 <code>curl http://127.0.0.1:8080/health/ready</code> answers <code>{"data":{"status":"ok"}}</code> when ready.</p>
 <p>The image is distroless (no shell, no <code>curl</code>) and runs as user <code>10001</code>. <code>autoxide healthcheck</code> (<code>--live</code> for
@@ -281,10 +279,11 @@ connection: <code>keepalive 20s</code> in Caddy’s <code>transport http</code> 
 header. Behind the proxy every connection comes from the proxy: list its address in <code>AUTOXIDE_HTTP_TRUSTED_PROXIES</code>
 (not counted then), or set the per-address limit above the connections the proxy opens, or <code>0</code>.</p>
 <p>Several proxies, a CDN, forged forwarding headers: <a href="OPERATIONS.html#reverse-proxy-and-client-addresses">OPERATIONS.md</a>.
-Other settings: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.7.0/.env.example"><code>.env.example</code></a>; settings <code>compose.yml</code> does not pass on go under <code>environment:</code>
+Other settings: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.8.0/.env.example"><code>.env.example</code></a>; settings <code>compose.yml</code> does not pass on go under <code>environment:</code>
 of its <code>x-autoxide</code> block.</p>
 <h3 id="5-update"><a class="header" href="#5-update">5. Update</a></h3>
-<pre><code class="language-bash">git pull
+<pre><code class="language-bash">docker tag autoxide:local autoxide:&lt;old version&gt;   # keeps the way back without a rebuild
+git fetch --tags &amp;&amp; git checkout v&lt;new version&gt;
 docker compose up -d --build
 </code></pre>
 <p>The <code>upgrade</code> service backs up the databases with pending migrations into the <code>backups</code> volume, migrates and checks
@@ -293,17 +292,18 @@ docker compose up -d --build
 <pre><code class="language-bash">docker compose stop app
 docker compose run --rm upgrade rollback --to &lt;old version&gt; --dry-run
 docker compose run --rm upgrade rollback --to &lt;old version&gt; --yes
-# set AUTOXIDE_IMAGE (or check out the old compose.yml) back to &lt;old version&gt;, then:
-docker compose up -d
+git checkout v&lt;old version&gt;
+docker tag autoxide:&lt;old version&gt; autoxide:local   # or, without the kept image: docker compose build
+docker compose up -d --no-build
 </code></pre>
 <p>If the rollback refuses, restore the backup the upgrade took (<code>/var/lib/autoxide/backups/upgrade-&lt;from&gt;-to-&lt;to&gt;-&lt;time&gt;/</code>
 in the <code>backups</code> volume). <code>compose.yml</code> runs <code>upgrade --keep 3</code>: after a successful upgrade only the newest 3
 <code>upgrade-…</code> folders stay (only folders of that name holding a <code>backup.json</code> are ever removed); change the number, or
 drop <code>--keep</code> to delete none.</p>
-<p><strong>Before you update PostgreSQL to a new major version</strong> (for example 18 to 19, step 7): the new server starts with an
-<strong>empty</strong> database, and <code>upgrade</code> then installs a brand-new, empty Autoxide there. It does not fail: it prints a
-warning when the <code>backups</code> volume already holds earlier <code>upgrade-…</code> backups, but that is all it can tell. Move the data
-first, as in step 7.</p>
+<p><strong>PostgreSQL major.</strong> Autoxide supports PostgreSQL 19 only. The container of a new major does not read the data of an
+older one and starts <strong>empty</strong>, and <code>upgrade</code> then installs a new, empty Autoxide there: move the data first, with a
+backup before the change and a restore after it (step 6), or with
+<a href="https://www.postgresql.org/docs/19/pgupgrade.html"><code>pg_upgrade</code></a>.</p>
 <h3 id="6-back-up-and-restore"><a class="header" href="#6-back-up-and-restore">6. Back up and restore</a></h3>
 <pre><code class="language-bash">mkdir -p backups &amp;&amp; sudo chown 10001 backups
 docker compose run --rm -v "$PWD/backups:/backups" app backup "/backups/$(date +%F)"
@@ -315,39 +315,14 @@ docker compose run --rm --no-deps -v "$PWD/backups:/backups" app restore /backup
 docker compose up -d
 </code></pre>
 <p>Restore only backups you made. Details: <a href="OPERATIONS.html#backups-and-recovery">Backups</a>.</p>
-<h3 id="7-move-from-postgresql-18-to-19"><a class="header" href="#7-move-from-postgresql-18-to-19">7. Move from PostgreSQL 18 to 19</a></h3>
-<p><code>compose.yml</code> uses PostgreSQL 19, which does not read 18’s data (<code>/var/lib/postgresql/18/</code> in the <code>postgres</code> volume)
-and starts empty beside it. To stay on 18, keep your <code>image:</code> line. To move:</p>
-<ol>
-<li>
-<p>With 18 still running (before pulling the new <code>compose.yml</code>), back up as in step 6.</p>
-</li>
-<li>
-<p>Pull the new <code>compose.yml</code>, then:</p>
-<pre><code class="language-bash">docker compose stop app
-docker compose up -d --wait postgres
-docker compose run --rm --no-deps -v "$PWD/backups:/backups" app restore /backups/&lt;date&gt;
-docker compose up -d
-</code></pre>
-</li>
-<li>
-<p>Check the data, then <code>docker compose exec postgres rm -rf /var/lib/postgresql/18</code>.</p>
-</li>
-</ol>
 <h2 id="b-one-binary-with-sqlite"><a class="header" href="#b-one-binary-with-sqlite">B. One binary with SQLite</a></h2>
-<h3 id="1-get-the-binary"><a class="header" href="#1-get-the-binary">1. Get the binary</a></h3>
-<p><strong>Option 1: a released binary.</strong> From the <a href="https://github.com/thuongtamduy/autoxide/releases">Releases page</a>, download
-your file and <code>SHA256SUMS</code> (names and signature check: <a href="VERIFYING.html">VERIFYING.md</a>):</p>
-<pre><code class="language-bash">sha256sum --check --ignore-missing SHA256SUMS      # macOS: shasum -a 256 --check --ignore-missing SHA256SUMS
-tar -xzf autoxide-X.Y.Z-x86_64-unknown-linux-gnu.tar.gz
-sudo install -m 755 autoxide-X.Y.Z-x86_64-unknown-linux-gnu/autoxide /usr/local/bin/autoxide
-autoxide --version
-</code></pre>
-<p><code>GLIBC_2.… not found</code>: your system is too old; use option 2 or C. macOS and Windows files are for trying and
-developing, not production (<a href="VERIFYING.html#the-macos-and-windows-binaries">unsigned</a>).</p>
-<p><strong>Option 2: build it yourself</strong> (<a href="#building-from-source">requirements</a>):</p>
-<pre><code class="language-bash">cargo build --release --locked -p autoxide
+<h3 id="1-build-the-binary"><a class="header" href="#1-build-the-binary">1. Build the binary</a></h3>
+<p><a href="#building-from-source">Requirements</a>. Build on the machine that runs it, or on one whose glibc is not newer
+(<code>GLIBC_2.… not found</code> otherwise):</p>
+<pre><code class="language-bash">git clone --branch vX.Y.Z https://github.com/thuongtamduy/autoxide.git autoxide &amp;&amp; cd autoxide
+cargo build --release --locked -p autoxide
 sudo install -m 755 target/release/autoxide /usr/local/bin/autoxide
+autoxide --version
 </code></pre>
 <p>Build inside this repository: its <code>.cargo/config.toml</code> sets <code>LIBSQLITE3_FLAGS="-DSQLITE_ENABLE_QPSG"</code> (SQLite reuses
 compiled statements: about half the CPU per request) and <code>AWS_LC_SYS_USE_SYSTEM=0</code> (the TLS crypto library is built from
@@ -409,9 +384,12 @@ sudo systemctl enable --now autoxide
 <p>On an older install, also make existing data private once: <code>sudo chmod -R go-rwx /var/lib/autoxide</code>.</p>
 <p>Then a reverse proxy and <code>AUTOXIDE_HTTP_CLIENT_IP_HEADER</code>, as in <a href="#4-put-it-on-the-internet">A.4</a>.</p>
 <h3 id="5-update-1"><a class="header" href="#5-update-1">5. Update</a></h3>
-<pre><code class="language-bash">sudo systemctl stop autoxide
-# From source: target/release/autoxide. From a downloaded release: the verified binary from B.1.
-sudo install -m 755 &lt;new binary&gt; /usr/local/bin/autoxide
+<pre><code class="language-bash"># In the checkout from step 1
+git fetch --tags &amp;&amp; git checkout v&lt;new version&gt;
+cargo build --release --locked -p autoxide
+sudo cp /usr/local/bin/autoxide /usr/local/bin/autoxide-&lt;old version&gt;   # the way back without a rebuild
+sudo systemctl stop autoxide
+sudo install -m 755 target/release/autoxide /usr/local/bin/autoxide
 (cd /var/lib/autoxide &amp;&amp; sudo -u autoxide autoxide upgrade)
 sudo systemctl start autoxide
 </code></pre>
@@ -431,7 +409,7 @@ printf 'DATABASE_URL=postgres://autoxide:choose-a-long-password@127.0.0.1:5432/a
 </code></pre>
 <p>Then B steps 3, 3b and 4. Connection problems: <code>autoxide doctor</code> says what to fix.</p>
 <h2 id="c-one-container-with-sqlite"><a class="header" href="#c-one-container-with-sqlite">C. One container with SQLite</a></h2>
-<p>First run: README, <a href="../README.html#try-it-with-docker-no-build">Try it with Docker</a> (defines <code>IMAGE</code> and <code>RUN</code>). Then:</p>
+<p>First run: README, <a href="../README.html#try-it-with-plain-docker">Try it with plain Docker</a> (defines <code>IMAGE</code> and <code>RUN</code>). Then:</p>
 <ul>
 <li>
 <p><code>serve</code> does not migrate by itself (error <code>kernel.migrations_pending</code>): run <code>$RUN $IMAGE migrate up</code> first. On a
@@ -449,8 +427,8 @@ listens on every interface. More settings in <code>autoxide.env</code> (<code>NA
 </li>
 <li>
 <p>Update (mount <code>/var/lib/autoxide/backups</code> for the backup <code>upgrade</code> takes):</p>
-<pre><code class="language-bash">IMAGE=ghcr.io/thuongtamduy/autoxide:&lt;new version&gt;
-docker pull $IMAGE
+<pre><code class="language-bash">IMAGE=autoxide:&lt;new version&gt;
+docker build -t $IMAGE https://github.com/thuongtamduy/autoxide.git#v&lt;new version&gt;
 $RUN -v autoxide-backups:/var/lib/autoxide/backups $IMAGE upgrade
 docker rm -f autoxide
 docker run -d --name autoxide --restart unless-stopped --env-file autoxide.env \
@@ -470,13 +448,14 @@ $RUN -v "$PWD/backups:/backups" $IMAGE restore /backups/2026-11-11
 <ul>
 <li><a href="https://rustup.rs">Rust</a> (<code>rustup</code> installs the toolchain pinned in <code>rust-toolchain.toml</code>) and a C compiler (SQLite,
 libwebp and AWS-LC, the TLS crypto library, are bundled; Debian/Ubuntu: <code>sudo apt install build-essential</code>). Working
-on the code, tests and the gate: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.7.0/.github/CONTRIBUTING.md"><code>CONTRIBUTING.md</code></a>.</li>
+on the code, tests and the gate: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.8.0/.github/CONTRIBUTING.md"><code>CONTRIBUTING.md</code></a>.</li>
 <li>The first build (<code>cargo build --release</code> or <code>docker build</code>) takes 20 minutes to over an hour and needs at least 4 GB
 of memory (8 GB comfortable; raise Docker Desktop’s limit if the build is killed).</li>
 <li>Behind a company proxy: <code>cargo</code> and <code>rustup</code> read <code>HTTPS_PROXY</code>, <code>HTTP_PROXY</code>, <code>NO_PROXY</code>; <code>docker build</code> does not
 inherit them — pass <code>--build-arg HTTPS_PROXY=… --build-arg HTTP_PROXY=… --build-arg NO_PROXY=localhost,127.0.0.1</code>, or
 set <code>proxies</code> in <code>~/.docker/config.json</code> (also covers <code>docker compose build</code>). A proxy that inspects HTTPS with its
-own certificate breaks downloads inside the build: use a released image.</li>
+own certificate breaks downloads inside the build: build on a machine outside it and move the image
+(<code>docker save</code> / <code>docker load</code>, or your own registry).</li>
 </ul>
 <h2 id="moving-from-sqlite-to-postgresql"><a class="header" href="#moving-from-sqlite-to-postgresql">Moving from SQLite to PostgreSQL</a></h2>
 <p>Create an empty PostgreSQL database, stop the server, copy (every migration first, then all data in one

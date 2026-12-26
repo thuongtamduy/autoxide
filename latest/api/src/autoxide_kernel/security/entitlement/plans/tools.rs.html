@@ -155,7 +155,7 @@
 <a href=#155 id=155 data-nosnippet>155</a>                <span class="kw">let </span>update = update.clone();
 <a href=#156 id=156 data-nosnippet>156</a>                <span class="kw">async move </span>{
 <a href=#157 id=157 data-nosnippet>157</a>                    require_platform(<span class="kw-2">&amp;</span>principal)<span class="question-mark">?</span>;
-<a href=#158 id=158 data-nosnippet>158</a>                    <span class="kw">let </span>version = <span class="kw">crate</span>::data::tool_version::expected(input.version.as_deref())<span class="question-mark">?</span>;
+<a href=#158 id=158 data-nosnippet>158</a>                    <span class="kw">let </span>version = <span class="kw">crate</span>::version::expected(input.version.as_deref())<span class="question-mark">?</span>;
 <a href=#159 id=159 data-nosnippet>159</a>                    <span class="kw">let </span>changes = PlanChanges {
 <a href=#160 id=160 data-nosnippet>160</a>                        name: input.name,
 <a href=#161 id=161 data-nosnippet>161</a>                        is_default: input.is_default,
@@ -176,7 +176,7 @@
 <a href=#176 id=176 data-nosnippet>176</a>                <span class="kw">let </span>delete = delete.clone();
 <a href=#177 id=177 data-nosnippet>177</a>                <span class="kw">async move </span>{
 <a href=#178 id=178 data-nosnippet>178</a>                    require_platform(<span class="kw-2">&amp;</span>principal)<span class="question-mark">?</span>;
-<a href=#179 id=179 data-nosnippet>179</a>                    <span class="kw">let </span>version = <span class="kw">crate</span>::data::tool_version::expected(input.version.as_deref())<span class="question-mark">?</span>;
+<a href=#179 id=179 data-nosnippet>179</a>                    <span class="kw">let </span>version = <span class="kw">crate</span>::version::expected(input.version.as_deref())<span class="question-mark">?</span>;
 <a href=#180 id=180 data-nosnippet>180</a>                    <span class="kw">let </span>id =
 <a href=#181 id=181 data-nosnippet>181</a>                        delete.delete_plan(Actor::from(<span class="kw-2">&amp;</span>principal), <span class="kw-2">&amp;</span>input.plan, version).<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#182 id=182 data-nosnippet>182</a>                    <span class="prelude-val">Ok</span>::&lt;<span class="kw">_</span>, Error&gt;(Deleted::new(id))
@@ -225,7 +225,7 @@
 <a href=#225 id=225 data-nosnippet>225</a>                <span class="kw">let </span>remove = tenant_remove.clone();
 <a href=#226 id=226 data-nosnippet>226</a>                <span class="kw">async move </span>{
 <a href=#227 id=227 data-nosnippet>227</a>                    require_platform(<span class="kw-2">&amp;</span>principal)<span class="question-mark">?</span>;
-<a href=#228 id=228 data-nosnippet>228</a>                    <span class="kw">let </span>version = <span class="kw">crate</span>::data::tool_version::expected(input.version.as_deref())<span class="question-mark">?</span>;
+<a href=#228 id=228 data-nosnippet>228</a>                    <span class="kw">let </span>version = <span class="kw">crate</span>::version::expected(input.version.as_deref())<span class="question-mark">?</span>;
 <a href=#229 id=229 data-nosnippet>229</a>                    <span class="kw">let </span>tenant = remove.tenant(<span class="kw-2">&amp;</span>input.tenant).<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#230 id=230 data-nosnippet>230</a>                    remove.unassign(Actor::from(<span class="kw-2">&amp;</span>principal), tenant, version).<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#231 id=231 data-nosnippet>231</a>                    remove.status(tenant).<span class="kw">await

@@ -1,0 +1,198 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `crates/kernel/src/data/tenancy/sandbox/http.rs`."><title>http.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../../../../" data-static-root-path="../../../../../static.files/" data-current-crate="autoxide_kernel" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../../../static.files/src-script-813739b1.js"></script><script defer src="../../../../../src-files.js"></script><script defer src="../../../../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../../../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">autoxide_kernel/data/tenancy/sandbox/</div>http.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! REST of the sandbox, under `/api/v1/kernel`. A handler only: takes input → calls the service →
+<a href=#2 id=2 data-nosnippet>2</a>//! returns the envelope; the service checks permission and scope.
+<a href=#3 id=3 data-nosnippet>3</a>
+<a href=#4 id=4 data-nosnippet>4</a></span><span class="kw">use </span>std::sync::Arc;
+<a href=#5 id=5 data-nosnippet>5</a>
+<a href=#6 id=6 data-nosnippet>6</a><span class="kw">use </span>axum::extract::{Path, Query, State};
+<a href=#7 id=7 data-nosnippet>7</a><span class="kw">use </span>axum::http::StatusCode;
+<a href=#8 id=8 data-nosnippet>8</a><span class="kw">use </span>utoipa_axum::router::OpenApiRouter;
+<a href=#9 id=9 data-nosnippet>9</a><span class="kw">use </span>utoipa_axum::routes;
+<a href=#10 id=10 data-nosnippet>10</a><span class="kw">use </span>uuid::Uuid;
+<a href=#11 id=11 data-nosnippet>11</a>
+<a href=#12 id=12 data-nosnippet>12</a><span class="kw">use </span><span class="kw">super</span>::mailbox::SandboxMessage;
+<a href=#13 id=13 data-nosnippet>13</a><span class="kw">use </span><span class="kw">super</span>::service::{NewSandbox, Sandbox, SandboxCreated, TenantSandboxes};
+<a href=#14 id=14 data-nosnippet>14</a><span class="kw">use </span><span class="kw">crate</span>::access::Principal;
+<a href=#15 id=15 data-nosnippet>15</a><span class="kw">use </span><span class="kw">crate</span>::error::Error;
+<a href=#16 id=16 data-nosnippet>16</a><span class="kw">use </span><span class="kw">crate</span>::http::ValidJson;
+<a href=#17 id=17 data-nosnippet>17</a><span class="kw">use </span><span class="kw">crate</span>::pagination::{Page, PageQuery, PageRequest};
+<a href=#18 id=18 data-nosnippet>18</a><span class="kw">use </span><span class="kw">crate</span>::response::{Created, Data, Problem};
+<a href=#19 id=19 data-nosnippet>19</a><span class="kw">use </span><span class="kw">crate</span>::tenancy::TenantContext;
+<a href=#20 id=20 data-nosnippet>20</a>
+<a href=#21 id=21 data-nosnippet>21</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>routes(service: Arc&lt;TenantSandboxes&gt;) -&gt; OpenApiRouter {
+<a href=#22 id=22 data-nosnippet>22</a>    OpenApiRouter::new()
+<a href=#23 id=23 data-nosnippet>23</a>        .routes(<span class="macro">routes!</span>(list_sandboxes, create_sandbox))
+<a href=#24 id=24 data-nosnippet>24</a>        .routes(<span class="macro">routes!</span>(extend_sandbox))
+<a href=#25 id=25 data-nosnippet>25</a>        .routes(<span class="macro">routes!</span>(delete_sandbox))
+<a href=#26 id=26 data-nosnippet>26</a>        .routes(<span class="macro">routes!</span>(list_sandbox_messages))
+<a href=#27 id=27 data-nosnippet>27</a>        .with_state(service)
+<a href=#28 id=28 data-nosnippet>28</a>}
+<a href=#29 id=29 data-nosnippet>29</a>
+<a href=#30 id=30 data-nosnippet>30</a><span class="doccomment">/// List the sandboxes of a tenant.
+<a href=#31 id=31 data-nosnippet>31</a>///
+<a href=#32 id=32 data-nosnippet>32</a>/// Requires `kernel.sandboxes.read`. `{id}` is your own tenant (platform staff with
+<a href=#33 id=33 data-nosnippet>33</a>/// `kernel.tenants.manage` may name any tenant). Newest first unless `order=asc`.
+<a href=#34 id=34 data-nosnippet>34</a></span><span class="attr">#[utoipa::path(
+<a href=#35 id=35 data-nosnippet>35</a>    get,
+<a href=#36 id=36 data-nosnippet>36</a>    path = <span class="string">"/tenants/{id}/sandboxes"</span>,
+<a href=#37 id=37 data-nosnippet>37</a>    extensions((<span class="string">"x-permissions" </span>= <span class="macro">json!</span>([<span class="string">"kernel.sandboxes.read"</span>]</span>))),
+<a href=#38 id=38 data-nosnippet>38</a>    operation_id = <span class="string">"list_tenant_sandboxes"</span>,
+<a href=#39 id=39 data-nosnippet>39</a>    security((<span class="string">"bearer" </span>= [])),
+<a href=#40 id=40 data-nosnippet>40</a>    params((<span class="string">"id" </span>= Uuid, Path, description = <span class="string">"Id of the real tenant."</span>), PageQuery),
+<a href=#41 id=41 data-nosnippet>41</a>    responses(
+<a href=#42 id=42 data-nosnippet>42</a>        (status = <span class="number">200</span>, description = <span class="string">"One page of sandboxes."</span>, body = Page&lt;Sandbox&gt;),
+<a href=#43 id=43 data-nosnippet>43</a>        (status = <span class="number">401</span>, description = <span class="string">"Not signed in; see `GET /api/v1/auth/me` for the codes."</span>, body = Problem),
+<a href=#44 id=44 data-nosnippet>44</a>        (status = <span class="number">403</span>, description = <span class="string">"Missing permission `kernel.sandboxes.read`; code `permission_denied`."</span>, body = Problem),
+<a href=#45 id=45 data-nosnippet>45</a>        (status = <span class="number">404</span>, description = <span class="string">"Not your tenant; code `tenant_not_found`."</span>, body = Problem),
+<a href=#46 id=46 data-nosnippet>46</a>        (status = <span class="number">422</span>, description = <span class="string">"A paging parameter is invalid; code `validation_failed`."</span>, body = Problem),
+<a href=#47 id=47 data-nosnippet>47</a>    )
+<a href=#48 id=48 data-nosnippet>48</a>)]
+<a href=#49 id=49 data-nosnippet>49</a><span class="kw">async fn </span>list_sandboxes(
+<a href=#50 id=50 data-nosnippet>50</a>    State(service): State&lt;Arc&lt;TenantSandboxes&gt;&gt;,
+<a href=#51 id=51 data-nosnippet>51</a>    tenant: TenantContext,
+<a href=#52 id=52 data-nosnippet>52</a>    principal: Principal,
+<a href=#53 id=53 data-nosnippet>53</a>    Path(id): Path&lt;Uuid&gt;,
+<a href=#54 id=54 data-nosnippet>54</a>    Query(page): Query&lt;PageQuery&gt;,
+<a href=#55 id=55 data-nosnippet>55</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Page&lt;Sandbox&gt;, Error&gt; {
+<a href=#56 id=56 data-nosnippet>56</a>    <span class="comment">// Quyền trước tham số trang: người không có quyền nhận 403, không phải 422.
+<a href=#57 id=57 data-nosnippet>57</a>    </span>principal.require(<span class="kw-2">&amp;</span><span class="kw">super</span>::SANDBOXES_READ)<span class="question-mark">?</span>;
+<a href=#58 id=58 data-nosnippet>58</a>    service.list(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, id, <span class="kw-2">&amp;</span>PageRequest::try_from(page)<span class="question-mark">?</span>).<span class="kw">await
+<a href=#59 id=59 data-nosnippet>59</a></span>}
+<a href=#60 id=60 data-nosnippet>60</a>
+<a href=#61 id=61 data-nosnippet>61</a><span class="doccomment">/// Create a sandbox of a tenant.
+<a href=#62 id=62 data-nosnippet>62</a>///
+<a href=#63 id=63 data-nosnippet>63</a>/// Requires `kernel.sandboxes.manage`, called inside the tenant `{id}` (platform staff enter it
+<a href=#64 id=64 data-nosnippet>64</a>/// first under a support access grant in force). A sandbox is a test copy with the configuration of the
+<a href=#65 id=65 data-nosnippet>65</a>/// tenant and no personal data (no users, end users, business records, documents, notifications,
+<a href=#66 id=66 data-nosnippet>66</a>/// secrets or domains). Partners are always simulated in it, mail only reaches staff who may enter
+<a href=#67 id=67 data-nosnippet>67</a>/// it, and every response carries `Autoxide-Sandbox: true` and `X-Robots-Tag: noindex, nofollow`.
+<a href=#68 id=68 data-nosnippet>68</a>/// It is `provisioning` until the copy job (`job_id`) is done, then holders of `role_id` (the
+<a href=#69 id=69 data-nosnippet>69</a>/// `admin` role by default) enter it with the header `Autoxide-Tenant: &lt;sandbox id&gt;`. It is
+<a href=#70 id=70 data-nosnippet>70</a>/// deleted after `AUTOXIDE_TENANCY_SANDBOX_DAYS` days unless extended. Send an `Idempotency-Key`
+<a href=#71 id=71 data-nosnippet>71</a>/// to retry safely.
+<a href=#72 id=72 data-nosnippet>72</a></span><span class="attr">#[utoipa::path(
+<a href=#73 id=73 data-nosnippet>73</a>    post,
+<a href=#74 id=74 data-nosnippet>74</a>    path = <span class="string">"/tenants/{id}/sandboxes"</span>,
+<a href=#75 id=75 data-nosnippet>75</a>    extensions((<span class="string">"x-permissions" </span>= <span class="macro">json!</span>([<span class="string">"kernel.sandboxes.manage"</span>]</span>))),
+<a href=#76 id=76 data-nosnippet>76</a>    operation_id = <span class="string">"create_tenant_sandbox"</span>,
+<a href=#77 id=77 data-nosnippet>77</a>    security((<span class="string">"bearer" </span>= [])),
+<a href=#78 id=78 data-nosnippet>78</a>    params((<span class="string">"id" </span>= Uuid, Path, description = <span class="string">"Id of the real tenant."</span>)),
+<a href=#79 id=79 data-nosnippet>79</a>    request_body = NewSandbox,
+<a href=#80 id=80 data-nosnippet>80</a>    responses(
+<a href=#81 id=81 data-nosnippet>81</a>        (status = <span class="number">201</span>, description = <span class="string">"Created; the configuration is being copied."</span>, body = Data&lt;SandboxCreated&gt;),
+<a href=#82 id=82 data-nosnippet>82</a>        (status = <span class="number">401</span>, description = <span class="string">"Not signed in; see `GET /api/v1/auth/me` for the codes."</span>, body = Problem),
+<a href=#83 id=83 data-nosnippet>83</a>        (status = <span class="number">403</span>, description = <span class="string">"Missing permission `kernel.sandboxes.manage` (`permission_denied`), the tenant already keeps as many sandboxes as its plan allows (`limit_exceeded`, 1 when the plan does not say), the platform tenant (`tenancy.sandbox_forbidden`), or platform staff naming a tenant they have not entered (`tenancy.sandbox_needs_tenant_access`)."</span>, body = Problem),
+<a href=#84 id=84 data-nosnippet>84</a>        (status = <span class="number">404</span>, description = <span class="string">"Not your tenant; code `tenant_not_found`."</span>, body = Problem),
+<a href=#85 id=85 data-nosnippet>85</a>        (status = <span class="number">422</span>, description = <span class="string">"A value is invalid (`validation_failed`, see `errors`), `role_id` is not a role of your tenant (`tenancy.sandbox_role_not_found`), or the tenant is itself a sandbox (`tenancy.sandbox_nested`)."</span>, body = Problem),
+<a href=#86 id=86 data-nosnippet>86</a>    )
+<a href=#87 id=87 data-nosnippet>87</a>)]
+<a href=#88 id=88 data-nosnippet>88</a><span class="kw">async fn </span>create_sandbox(
+<a href=#89 id=89 data-nosnippet>89</a>    State(service): State&lt;Arc&lt;TenantSandboxes&gt;&gt;,
+<a href=#90 id=90 data-nosnippet>90</a>    tenant: TenantContext,
+<a href=#91 id=91 data-nosnippet>91</a>    principal: Principal,
+<a href=#92 id=92 data-nosnippet>92</a>    Path(id): Path&lt;Uuid&gt;,
+<a href=#93 id=93 data-nosnippet>93</a>    ValidJson(input): ValidJson&lt;NewSandbox&gt;,
+<a href=#94 id=94 data-nosnippet>94</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Created&lt;SandboxCreated&gt;, Error&gt; {
+<a href=#95 id=95 data-nosnippet>95</a>    <span class="kw">let </span>created = service.create(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, id, input).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#96 id=96 data-nosnippet>96</a>    <span class="kw">let </span>location = <span class="macro">format!</span>(<span class="string">"/kernel/tenants/{id}/sandboxes"</span>);
+<a href=#97 id=97 data-nosnippet>97</a>    <span class="prelude-val">Ok</span>(Created::new(location, created))
+<a href=#98 id=98 data-nosnippet>98</a>}
+<a href=#99 id=99 data-nosnippet>99</a>
+<a href=#100 id=100 data-nosnippet>100</a><span class="doccomment">/// Extend a sandbox.
+<a href=#101 id=101 data-nosnippet>101</a>///
+<a href=#102 id=102 data-nosnippet>102</a>/// Requires `kernel.sandboxes.manage`, in the real tenant of the sandbox. It is then deleted
+<a href=#103 id=103 data-nosnippet>103</a>/// `AUTOXIDE_TENANCY_SANDBOX_DAYS` days from now.
+<a href=#104 id=104 data-nosnippet>104</a></span><span class="attr">#[utoipa::path(
+<a href=#105 id=105 data-nosnippet>105</a>    post,
+<a href=#106 id=106 data-nosnippet>106</a>    path = <span class="string">"/sandboxes/{id}/extend"</span>,
+<a href=#107 id=107 data-nosnippet>107</a>    extensions((<span class="string">"x-permissions" </span>= <span class="macro">json!</span>([<span class="string">"kernel.sandboxes.manage"</span>]</span>))),
+<a href=#108 id=108 data-nosnippet>108</a>    operation_id = <span class="string">"extend_sandbox"</span>,
+<a href=#109 id=109 data-nosnippet>109</a>    security((<span class="string">"bearer" </span>= [])),
+<a href=#110 id=110 data-nosnippet>110</a>    params((<span class="string">"id" </span>= Uuid, Path, description = <span class="string">"Id of the sandbox."</span>)),
+<a href=#111 id=111 data-nosnippet>111</a>    responses(
+<a href=#112 id=112 data-nosnippet>112</a>        (status = <span class="number">200</span>, description = <span class="string">"The sandbox with its new expiry date."</span>, body = Data&lt;Sandbox&gt;),
+<a href=#113 id=113 data-nosnippet>113</a>        (status = <span class="number">401</span>, description = <span class="string">"Not signed in; see `GET /api/v1/auth/me` for the codes."</span>, body = Problem),
+<a href=#114 id=114 data-nosnippet>114</a>        (status = <span class="number">403</span>, description = <span class="string">"Missing permission `kernel.sandboxes.manage`; code `permission_denied`."</span>, body = Problem),
+<a href=#115 id=115 data-nosnippet>115</a>        (status = <span class="number">404</span>, description = <span class="string">"No such sandbox of your tenant; code `tenancy.sandbox_not_found`."</span>, body = Problem),
+<a href=#116 id=116 data-nosnippet>116</a>    )
+<a href=#117 id=117 data-nosnippet>117</a>)]
+<a href=#118 id=118 data-nosnippet>118</a><span class="kw">async fn </span>extend_sandbox(
+<a href=#119 id=119 data-nosnippet>119</a>    State(service): State&lt;Arc&lt;TenantSandboxes&gt;&gt;,
+<a href=#120 id=120 data-nosnippet>120</a>    tenant: TenantContext,
+<a href=#121 id=121 data-nosnippet>121</a>    principal: Principal,
+<a href=#122 id=122 data-nosnippet>122</a>    Path(id): Path&lt;Uuid&gt;,
+<a href=#123 id=123 data-nosnippet>123</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Data&lt;Sandbox&gt;, Error&gt; {
+<a href=#124 id=124 data-nosnippet>124</a>    <span class="prelude-val">Ok</span>(Data { data: service.extend(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, id).<span class="kw">await</span><span class="question-mark">? </span>})
+<a href=#125 id=125 data-nosnippet>125</a>}
+<a href=#126 id=126 data-nosnippet>126</a>
+<a href=#127 id=127 data-nosnippet>127</a><span class="doccomment">/// Delete a sandbox.
+<a href=#128 id=128 data-nosnippet>128</a>///
+<a href=#129 id=129 data-nosnippet>129</a>/// Requires `kernel.sandboxes.manage`, in the real tenant of the sandbox. Everything tried in it is
+<a href=#130 id=130 data-nosnippet>130</a>/// deleted now and cannot be recovered.
+<a href=#131 id=131 data-nosnippet>131</a>///
+<a href=#132 id=132 data-nosnippet>132</a>/// An AI agent's call waits for a person's approval (202, see `x-approval`).
+<a href=#133 id=133 data-nosnippet>133</a></span><span class="attr">#[utoipa::path(
+<a href=#134 id=134 data-nosnippet>134</a>    delete,
+<a href=#135 id=135 data-nosnippet>135</a>    path = <span class="string">"/sandboxes/{id}"</span>,
+<a href=#136 id=136 data-nosnippet>136</a>    extensions((<span class="string">"x-approval" </span>= <span class="macro">json!</span>(<span class="string">"agent"</span>)), (<span class="string">"x-permissions" </span>= <span class="macro">json!</span>([<span class="string">"kernel.sandboxes.manage"</span>]</span>))),
+<a href=#137 id=137 data-nosnippet>137</a>    operation_id = <span class="string">"delete_sandbox"</span>,
+<a href=#138 id=138 data-nosnippet>138</a>    security((<span class="string">"bearer" </span>= [])),
+<a href=#139 id=139 data-nosnippet>139</a>    params((<span class="string">"id" </span>= Uuid, Path, description = <span class="string">"Id of the sandbox."</span>)),
+<a href=#140 id=140 data-nosnippet>140</a>    responses(
+<a href=#141 id=141 data-nosnippet>141</a>        (status = <span class="number">204</span>, description = <span class="string">"Deleted."</span>),
+<a href=#142 id=142 data-nosnippet>142</a>        (status = <span class="number">401</span>, description = <span class="string">"Not signed in; see `GET /api/v1/auth/me` for the codes."</span>, body = Problem),
+<a href=#143 id=143 data-nosnippet>143</a>        (status = <span class="number">403</span>, description = <span class="string">"Missing permission `kernel.sandboxes.manage`; code `permission_denied`."</span>, body = Problem),
+<a href=#144 id=144 data-nosnippet>144</a>        (status = <span class="number">404</span>, description = <span class="string">"No such sandbox of your tenant; code `tenancy.sandbox_not_found`."</span>, body = Problem),
+<a href=#145 id=145 data-nosnippet>145</a>        (status = <span class="number">409</span>, description = <span class="string">"The sandbox is still being set up (`tenant_erase_provisioning`; the setup stops, delete again in a moment), it is being moved, split or merged (`tenant_erase_moving`, `tenant_moving`), or another deletion of it is running (`tenant_not_suspended`)."</span>, body = Problem),
+<a href=#146 id=146 data-nosnippet>146</a>    )
+<a href=#147 id=147 data-nosnippet>147</a>)]
+<a href=#148 id=148 data-nosnippet>148</a><span class="kw">async fn </span>delete_sandbox(
+<a href=#149 id=149 data-nosnippet>149</a>    State(service): State&lt;Arc&lt;TenantSandboxes&gt;&gt;,
+<a href=#150 id=150 data-nosnippet>150</a>    tenant: TenantContext,
+<a href=#151 id=151 data-nosnippet>151</a>    principal: Principal,
+<a href=#152 id=152 data-nosnippet>152</a>    Path(id): Path&lt;Uuid&gt;,
+<a href=#153 id=153 data-nosnippet>153</a>) -&gt; <span class="prelude-ty">Result</span>&lt;StatusCode, Error&gt; {
+<a href=#154 id=154 data-nosnippet>154</a>    service.delete(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, id).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#155 id=155 data-nosnippet>155</a>    <span class="prelude-val">Ok</span>(StatusCode::NO_CONTENT)
+<a href=#156 id=156 data-nosnippet>156</a>}
+<a href=#157 id=157 data-nosnippet>157</a>
+<a href=#158 id=158 data-nosnippet>158</a><span class="doccomment">/// Filter of the sandbox message box.
+<a href=#159 id=159 data-nosnippet>159</a></span><span class="attr">#[derive(Debug, serde::Deserialize, utoipa::IntoParams)]
+<a href=#160 id=160 data-nosnippet>160</a>#[into_params(parameter_in = Query)]
+<a href=#161 id=161 data-nosnippet>161</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>MessageFilter {
+<a href=#162 id=162 data-nosnippet>162</a>    <span class="doccomment">/// Only this channel: `sms`, `push`, `mail` or `webhook`.
+<a href=#163 id=163 data-nosnippet>163</a>    </span>channel: <span class="prelude-ty">Option</span>&lt;String&gt;,
+<a href=#164 id=164 data-nosnippet>164</a>}
+<a href=#165 id=165 data-nosnippet>165</a>
+<a href=#166 id=166 data-nosnippet>166</a><span class="doccomment">/// List what this sandbox kept instead of sending out.
+<a href=#167 id=167 data-nosnippet>167</a>///
+<a href=#168 id=168 data-nosnippet>168</a>/// Requires `kernel.sandboxes.read`, called inside a sandbox (`Autoxide-Tenant: &lt;sandbox id&gt;`).
+<a href=#169 id=169 data-nosnippet>169</a>/// Partners are always simulated in a sandbox: SMS and push notifications get receipts starting
+<a href=#170 id=170 data-nosnippet>170</a>/// with `SANDBOX-` and are listed here instead of being sent. Mail to anyone but staff who may enter the sandbox, and
+<a href=#171 id=171 data-nosnippet>171</a>/// webhooks to URLs not listed in the tenant setting `kernel.sandbox.webhook_urls`, are listed
+<a href=#172 id=172 data-nosnippet>172</a>/// here too instead of being sent. Newest first unless `order=asc`.
+<a href=#173 id=173 data-nosnippet>173</a></span><span class="attr">#[utoipa::path(
+<a href=#174 id=174 data-nosnippet>174</a>    get,
+<a href=#175 id=175 data-nosnippet>175</a>    path = <span class="string">"/sandbox/messages"</span>,
+<a href=#176 id=176 data-nosnippet>176</a>    extensions((<span class="string">"x-permissions" </span>= <span class="macro">json!</span>([<span class="string">"kernel.sandboxes.read"</span>]</span>))),
+<a href=#177 id=177 data-nosnippet>177</a>    operation_id = <span class="string">"list_sandbox_messages"</span>,
+<a href=#178 id=178 data-nosnippet>178</a>    security((<span class="string">"bearer" </span>= [])),
+<a href=#179 id=179 data-nosnippet>179</a>    params(MessageFilter, PageQuery),
+<a href=#180 id=180 data-nosnippet>180</a>    responses(
+<a href=#181 id=181 data-nosnippet>181</a>        (status = <span class="number">200</span>, description = <span class="string">"One page of kept messages."</span>, body = Page&lt;SandboxMessage&gt;),
+<a href=#182 id=182 data-nosnippet>182</a>        (status = <span class="number">401</span>, description = <span class="string">"Not signed in; see `GET /api/v1/auth/me` for the codes."</span>, body = Problem),
+<a href=#183 id=183 data-nosnippet>183</a>        (status = <span class="number">403</span>, description = <span class="string">"Missing permission `kernel.sandboxes.read`; code `permission_denied`."</span>, body = Problem),
+<a href=#184 id=184 data-nosnippet>184</a>        (status = <span class="number">409</span>, description = <span class="string">"The current tenant is not a sandbox; code `tenancy.sandbox_only`."</span>, body = Problem),
+<a href=#185 id=185 data-nosnippet>185</a>        (status = <span class="number">422</span>, description = <span class="string">"A paging parameter is invalid; code `validation_failed`."</span>, body = Problem),
+<a href=#186 id=186 data-nosnippet>186</a>    )
+<a href=#187 id=187 data-nosnippet>187</a>)]
+<a href=#188 id=188 data-nosnippet>188</a><span class="kw">async fn </span>list_sandbox_messages(
+<a href=#189 id=189 data-nosnippet>189</a>    tenant: TenantContext,
+<a href=#190 id=190 data-nosnippet>190</a>    principal: Principal,
+<a href=#191 id=191 data-nosnippet>191</a>    Query(filter): Query&lt;MessageFilter&gt;,
+<a href=#192 id=192 data-nosnippet>192</a>    Query(page): Query&lt;PageQuery&gt;,
+<a href=#193 id=193 data-nosnippet>193</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Page&lt;SandboxMessage&gt;, Error&gt; {
+<a href=#194 id=194 data-nosnippet>194</a>    principal.require(<span class="kw-2">&amp;</span><span class="kw">super</span>::SANDBOXES_READ)<span class="question-mark">?</span>;
+<a href=#195 id=195 data-nosnippet>195</a>    <span class="kw">let </span>page = PageRequest::try_from(page)<span class="question-mark">?</span>;
+<a href=#196 id=196 data-nosnippet>196</a>    <span class="kw">super</span>::mailbox::list(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, filter.channel.as_deref(), <span class="kw-2">&amp;</span>page).<span class="kw">await
+<a href=#197 id=197 data-nosnippet>197</a></span>}
+</code></pre></div></section></main></body></html>

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MAX_LIMIT"],"enum":["Order"],"fn":["page_of"],"struct":["NaturalOrderPageQuery","Page","PageQuery","PageRequest","Pagination","SortChoicePageQuery"]};

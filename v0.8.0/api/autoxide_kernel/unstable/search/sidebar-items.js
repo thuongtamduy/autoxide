@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["is_text_index","is_text_index_table"]};

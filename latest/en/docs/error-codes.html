@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Error codes - Autoxide documentation v0.7.0</title>
+        <title>Error codes - Autoxide documentation v0.8.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-7376749f.js";
+            window.path_to_searchindex_js = "../searchindex-8b5669b7.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-22e60d72.js"></script>
+        <script src="../toc-9d883031.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.7.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.8.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -235,6 +235,8 @@
 <tr><td><a id="export_access_narrowed"></a><code>export_access_narrowed</code></td><td><a href="#status-403">403</a></td><td>What you may see with this sign-in or API key is narrower than when this export was made. Start the export again to get a file of what you may see now.</td></tr>
 <tr><td><a id="export_expired"></a><code>export_expired</code></td><td><a href="#status-410">410</a></td><td>The file of export <code>{id}</code> is no longer kept. Start the export again.</td></tr>
 <tr><td><a id="export_exporter_not_found"></a><code>export_exporter_not_found</code></td><td><a href="#status-404">404</a></td><td>No installed module offers exporter <code>{key}</code>; list them with <code>GET /api/v1/kernel/exports/exporters</code>.</td></tr>
+<tr><td><a id="export_filters_changed"></a><code>export_filters_changed</code></td><td><a href="#status-409">409</a></td><td>The exporter no longer takes the filters this export was started with. Start it again with the filters the exporter has now.</td></tr>
+<tr><td><a id="export_handler_failed"></a><code>export_handler_failed</code></td><td><a href="#status-409">409</a></td><td>The module that writes this export stopped it. Its reason is left out, as it may repeat the filters of the export; start the export again without filters to read it.</td></tr>
 <tr><td><a id="export_job_failed"></a><code>export_job_failed</code></td><td><a href="#status-503">503</a></td><td>The export stopped after repeated errors on the server; start it again.</td></tr>
 <tr><td><a id="export_not_found"></a><code>export_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no export <code>{id}</code> you may see.</td></tr>
 <tr><td><a id="export_not_ready"></a><code>export_not_ready</code></td><td><a href="#status-409">409</a></td><td>Export <code>{id}</code> has no file (<code>{status}</code>): wait until it is <code>succeeded</code>, or start it again if it failed.</td></tr>
@@ -358,6 +360,7 @@
 <tr><td><a id="kernel.stream_unknown_event"></a><code>kernel.stream_unknown_event</code></td><td><a href="#status-422">422</a></td><td>Event <code>{name}</code> does not exist or cannot be streamed. The module catalog (<code>GET /api/v1/kernel/modules</code>) lists each event with its <code>stream_permission</code>.</td></tr>
 <tr><td><a id="kernel.subject_data_failed"></a><code>kernel.subject_data_failed</code></td><td><a href="#status-503">503</a></td><td>These modules could not finish with the data they hold about this person: {modules}. Send the request again; modules already done are not affected.</td></tr>
 <tr><td><a id="kernel.tenant_key_not_initialized"></a><code>kernel.tenant_key_not_initialized</code></td><td><a href="#status-500">500</a></td><td>Tenant {tenant} has no key yet. Run <code>{program} keys init</code>.</td></tr>
+<tr><td><a id="kernel.tenants_moving"></a><code>kernel.tenants_moving</code></td><td><a href="#status-503">503</a></td><td>A tenant is being moved, split or merged (since {since}): where people have an account cannot be told until it finishes or is aborted. Try again then.</td></tr>
 <tr><td><a id="kernel.version_changed"></a><code>kernel.version_changed</code></td><td><a href="#status-412">412</a></td><td>The record changed since you read it. Read it again, reapply your change, and pass the new <code>version</code>.</td></tr>
 <tr><td><a id="length_required"></a><code>length_required</code></td><td><a href="#status-411">411</a></td><td><em>Varies with the cause.</em> The request has a body but no <code>Content-Length</code>.</td></tr>
 <tr><td><a id="limit_exceeded"></a><code>limit_exceeded</code></td><td><a href="#status-403">403</a></td><td>The limit <code>{limit}</code> is used up ({used}/{max}). Upgrade the plan or free some up.</td></tr>
@@ -859,6 +862,7 @@
 <tr><td><a id="privacy.breach_not_found"></a><code>privacy.breach_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no breach record <code>{id}</code>.</td></tr>
 <tr><td><a id="privacy.breach_notification_overdue"></a><code>privacy.breach_notification_overdue</code></td><td><a href="#status-409">409</a></td><td>The subjects of breach <code>{id}</code> were due to be notified already; record that notification first.</td></tr>
 <tr><td><a id="privacy.breach_notification_pending"></a><code>privacy.breach_notification_pending</code></td><td><a href="#status-409">409</a></td><td>Breach <code>{id}</code> cannot be closed before the authority (and the subjects, when required) are notified, and after a public notice, before each subject is notified too.</td></tr>
+<tr><td><a id="privacy.consent_approval_required"></a><code>privacy.consent_approval_required</code></td><td><a href="#status-403">403</a></td><td>An AI agent, or any call through MCP, does not record a consent on its own: send it to the REST endpoint, where an agent’s call waits for a person’s approval (202). A withdrawal needs no approval.</td></tr>
 <tr><td><a id="privacy.consent_not_basis"></a><code>privacy.consent_not_basis</code></td><td><a href="#status-409">409</a></td><td>The purpose <code>{key}</code> rests on <code>{basis}</code>, not on consent: do not ask for consent to it.</td></tr>
 <tr><td><a id="privacy.contact_token_expired"></a><code>privacy.contact_token_expired</code></td><td><a href="#status-400">400</a></td><td>This confirmation link has expired; the address is being removed from the request. Contact the sender to be told how the request stands.</td></tr>
 <tr><td><a id="privacy.controller_not_set"></a><code>privacy.controller_not_set</code></td><td><a href="#status-404">404</a></td><td>The tenant has not set its legal-entity profile yet (<code>PUT /privacy/controller</code>).</td></tr>
@@ -883,8 +887,10 @@
 <tr><td><a id="privacy.purpose_inactive"></a><code>privacy.purpose_inactive</code></td><td><a href="#status-409">409</a></td><td>The purpose <code>{key}</code> is turned off and takes no new consent.</td></tr>
 <tr><td><a id="privacy.purpose_key_taken"></a><code>privacy.purpose_key_taken</code></td><td><a href="#status-409">409</a></td><td>A purpose with key <code>{key}</code> already exists. Choose another key.</td></tr>
 <tr><td><a id="privacy.purpose_not_found"></a><code>privacy.purpose_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no purpose <code>{id}</code>.</td></tr>
+<tr><td><a id="privacy.refused_since_asked"></a><code>privacy.refused_since_asked</code></td><td><a href="#status-409">409</a></td><td>The person withdrew consent to <code>{key}</code>, or asked to stop the processing, after this was asked, less than {minutes} minutes before, or in a request that was open at that time. Nothing was recorded; ask the person again before asking for a new approval.</td></tr>
 <tr><td><a id="privacy.request_already_extended"></a><code>privacy.request_already_extended</code></td><td><a href="#status-409">409</a></td><td>Request <code>{id}</code> was already extended once; the law allows one extension.</td></tr>
 <tr><td><a id="privacy.request_closed"></a><code>privacy.request_closed</code></td><td><a href="#status-409">409</a></td><td>Request <code>{id}</code> is closed and cannot change.</td></tr>
+<tr><td><a id="privacy.request_closing_itself"></a><code>privacy.request_closing_itself</code></td><td><a href="#status-409">409</a></td><td>The account of the subject of request <code>{id}</code> was deleted. The request closes by itself once every module has deleted what it kept about them.</td></tr>
 <tr><td><a id="privacy.request_contact_missing"></a><code>privacy.request_contact_missing</code></td><td><a href="#status-409">409</a></td><td>Request <code>{id}</code> has no email address waiting for confirmation: none was left with it, it was removed, or its time to confirm ran out. Record the request again with the address to send the news there.</td></tr>
 <tr><td><a id="privacy.request_kind_mismatch"></a><code>privacy.request_kind_mismatch</code></td><td><a href="#status-409">409</a></td><td>Request <code>{id}</code> is not a request to see or receive data; only those are answered with an export.</td></tr>
 <tr><td><a id="privacy.request_link_busy"></a><code>privacy.request_link_busy</code></td><td><a href="#status-429">429</a></td><td>Too many requests for a link for this organization in the last hour. Wait {seconds} seconds, then try again.</td></tr>
@@ -895,6 +901,7 @@
 <tr><td><a id="privacy.request_overdue"></a><code>privacy.request_overdue</code></td><td><a href="#status-409">409</a></td><td>Request <code>{id}</code> is past its deadline; its deadline can no longer be moved later.</td></tr>
 <tr><td><a id="privacy.request_subject_deleted"></a><code>privacy.request_subject_deleted</code></td><td><a href="#status-409">409</a></td><td>The account of the subject of request <code>{id}</code> was deleted; there is no processing to resume.</td></tr>
 <tr><td><a id="privacy.request_token_expired"></a><code>privacy.request_token_expired</code></td><td><a href="#status-400">400</a></td><td>This request link has expired. Ask the sender for a new link, or contact them to make your request.</td></tr>
+<tr><td><a id="privacy.restriction_in_force"></a><code>privacy.restriction_in_force</code></td><td><a href="#status-409">409</a></td><td>The person asked to restrict, or objected to, the processing for <code>{key}</code>, and that request still holds: a consent recorded by an AI agent does not end it. Nothing was recorded. The person consents again themselves, or staff record their consent or lift the request.</td></tr>
 <tr><td><a id="privacy.subject_id_taken"></a><code>privacy.subject_id_taken</code></td><td><a href="#status-409">409</a></td><td>Id <code>{id}</code> already names another data subject of this tenant, or an erased one.</td></tr>
 <tr><td><a id="privacy.subject_is_user"></a><code>privacy.subject_is_user</code></td><td><a href="#status-409">409</a></td><td>Data subject <code>{id}</code> is a user account: export or delete its data through the account (<code>GET /api/v1/auth/me/export</code>, account deletion).</td></tr>
 <tr><td><a id="privacy.subject_not_found"></a><code>privacy.subject_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no data subject <code>{id}</code>. Find or register it with <code>POST /api/v1/privacy/subjects/resolve</code>.</td></tr>
@@ -931,7 +938,7 @@
 
                     <nav class="nav-wrapper" aria-label="Page navigation">
                         <!-- Mobile navigation buttons -->
-                            <a rel="prev" href="../docs/VERIFYING.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                            <a rel="prev" href="../docs/TRADEMARK.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
@@ -945,7 +952,7 @@
             </div>
 
             <nav class="nav-wide-wrapper" aria-label="Page navigation">
-                    <a rel="prev" href="../docs/VERIFYING.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                    <a rel="prev" href="../docs/TRADEMARK.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 

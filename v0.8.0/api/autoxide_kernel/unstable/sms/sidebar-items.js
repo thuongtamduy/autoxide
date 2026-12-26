@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["SmsPurpose"],"struct":["PhoneNumber","SmsMessage","SmsReceipt"],"trait":["SmsSender"]};

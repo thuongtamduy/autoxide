@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Getting started - Autoxide documentation v0.7.0</title>
+        <title>Getting started - Autoxide documentation v0.8.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-7376749f.js";
+            window.path_to_searchindex_js = "../searchindex-8b5669b7.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-22e60d72.js"></script>
+        <script src="../toc-9d883031.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.7.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.8.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -196,16 +196,18 @@
 with a SQLite database, random secrets, an administrator <code>admin@example.com</code> (password and two-step sign-in secret
 printed on screen: the built-in <code>admin</code> role requires two-step sign-in) and the
 reference data (Vietnamese administrative units, <code>GET /api/v1/address/provinces</code>). Running it again keeps the data.</p>
-<pre><code class="language-bash">docker run --rm -it -p 127.0.0.1:8080:8080 ghcr.io/thuongtamduy/autoxide:latest demo
+<pre><code class="language-bash">docker build -t autoxide:local "https://github.com/thuongtamduy/autoxide.git#vX.Y.Z"   # a release tag
+docker run --rm -it -p 127.0.0.1:8080:8080 autoxide:local demo
 # keep the data in a volume:
 docker run --rm -it -p 127.0.0.1:8080:8080 -v autoxide-demo:/var/lib/autoxide/data \
-  ghcr.io/thuongtamduy/autoxide:latest demo --dir data
+  autoxide:local demo --dir data
 </code></pre>
-<p>Without Docker: download the file for your system from the
-<a href="https://github.com/thuongtamduy/autoxide/releases/latest">release page</a> (<code>x86_64-</code> / <code>aarch64-unknown-linux-gnu</code>,
-<code>aarch64-</code> / <code>x86_64-apple-darwin</code>, <code>x86_64-pc-windows-msvc</code> <code>.zip</code>), unpack, run <code>./autoxide demo</code>. Verify it with
-<a href="VERIFYING.html"><code>VERIFYING.md</code></a>. The macOS and Windows files are not signed with a vendor certificate: on macOS run
-<code>xattr -d com.apple.quarantine ./autoxide</code>; on Windows choose “More info”, “Run anyway”.</p>
+<p>The tags are on the <a href="https://github.com/thuongtamduy/autoxide/releases">release page</a>; a release has no image or binary to
+download. Without Docker (Linux, macOS, Windows; <a href="DEPLOY.html#building-from-source">requirements</a>):</p>
+<pre><code class="language-bash">git clone --depth 1 --branch vX.Y.Z https://github.com/thuongtamduy/autoxide.git autoxide &amp;&amp; cd autoxide
+cargo build --release --locked -p autoxide
+./target/release/autoxide demo
+</code></pre>
 <p>Then open <code>http://127.0.0.1:8080/api/docs</code> (API reference) and sign in with the printed account.</p>
 <ul>
 <li><strong>Port busy</strong>: <code>AUTOXIDE_HTTP_ADDRESS=127.0.0.1:8081 ./autoxide demo</code> (there is no <code>AUTOXIDE_PORT</code>); with Docker
@@ -214,7 +216,7 @@ docker run --rm -it -p 127.0.0.1:8080:8080 -v autoxide-demo:/var/lib/autoxide/da
 OpenTelemetry from your environment (<code>--keep-external-services</code> to keep them): mail goes to files, uploads stay in
 the folder.</li>
 <li><strong>Not for production</strong>: secrets sit in a plain file, and the reference page loads its viewer from a public CDN.</li>
-<li>The server holds no business module; the sample module <code>notes</code> is not in the release files or the image.</li>
+<li>The server holds no business module; the sample module <code>notes</code> is not in the binary.</li>
 </ul>
 <h3 id="your-first-requests"><a class="header" href="#your-first-requests">Your first requests</a></h3>
 <p><code>--json</code> needs curl 7.82+; without <code>uuidgen</code> use <code>cat /proc/sys/kernel/random/uuid</code>.</p>
@@ -273,7 +275,7 @@ servers, HTTPS: <a href="DEPLOY.html"><code>DEPLOY.md</code></a>.</p>
 <h2 id="3-your-own-module-cargo-autoxide-new"><a class="header" href="#3-your-own-module-cargo-autoxide-new">3. Your own module (<code>cargo autoxide new</code>)</a></h2>
 <p>Your product’s features live in modules in your own repository; no copy of Autoxide needed. Needs Rust 1.99+
 (<a href="https://rustup.rs">rustup.rs</a>, <code>rustup update stable</code>). <code>vX.Y.Z</code> is the release you build on (release page);
-PostgreSQL tests also need a PostgreSQL 16+ user that may <code>CREATE DATABASE</code>.</p>
+PostgreSQL tests also need a PostgreSQL 19 user that may <code>CREATE DATABASE</code>.</p>
 <pre><code class="language-bash">cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli
 cargo autoxide new bookmarks     # module `bookmarks`, server `acme`, tests, CI, README, AGENTS.md
 cd bookmarks &amp;&amp; ./check.sh       # format, lints, tests on SQLite; first run 10–15 min (compiles the core), then seconds
@@ -295,7 +297,7 @@ PostgreSQL, port 8080), or on your own machine:</p>
 <pre><code class="language-bash">cargo xtask doctor      # read-only: the tools you need, one install command each
 ./gate.sh --quick       # what "done" means before a commit
 </code></pre>
-<p>Rules: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.7.0/AGENTS.md"><code>AGENTS.md</code></a> and <a href="https://github.com/thuongtamduy/autoxide/blob/v0.7.0/.github/CONTRIBUTING.md"><code>CONTRIBUTING.md</code></a>.</p>
+<p>Rules: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.8.0/AGENTS.md"><code>AGENTS.md</code></a> and <a href="https://github.com/thuongtamduy/autoxide/blob/v0.8.0/.github/CONTRIBUTING.md"><code>CONTRIBUTING.md</code></a>.</p>
 
                     </main>
 

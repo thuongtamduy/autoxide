@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Features and modules - Autoxide documentation v0.7.0</title>
+        <title>Features and modules - Autoxide documentation v0.8.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-7376749f.js";
+            window.path_to_searchindex_js = "../searchindex-8b5669b7.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-22e60d72.js"></script>
+        <script src="../toc-9d883031.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.7.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.8.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -179,7 +179,7 @@
                     <main>
                         <h1 id="features-and-modules"><a class="header" href="#features-and-modules">Features and modules</a></h1>
 <p>The one list of what Autoxide contains. Endpoints, fields and permissions: the OpenAPI document
-(<code>/api/v1/openapi.json</code>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.7.0/docs/openapi.json"><code>openapi.json</code></a>); settings: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.7.0/docs/config.json"><code>config.json</code></a> and
+(<code>/api/v1/openapi.json</code>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.8.0/docs/openapi.json"><code>openapi.json</code></a>); settings: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.8.0/docs/config.json"><code>config.json</code></a> and
 <a href="OPERATIONS.html#settings-worth-knowing"><code>OPERATIONS.md</code></a>.</p>
 <h2 id="core"><a class="header" href="#core">Core</a></h2>
 <p>The kernel, always present. No business concepts: catalog, orders, posts, payments, e-invoices… belong to modules of
@@ -226,7 +226,7 @@ contracts themselves. The core keeps the general ones (mail, SMS, push, file sto
 </div>
 <!-- modules:end -->
 <p>The sample module <code>notes</code> (in <code>modules/notes</code>) is a teaching example for module authors, not a product module: it is
-not in the release binary or the image, so <code>AUTOXIDE_MODULES</code> cannot turn it on there. To try it, build from source
+not in the <code>autoxide</code> binary, so <code>AUTOXIDE_MODULES</code> cannot turn it on there. To try it, build from source
 (<a href="DEPLOY.html#building-from-source"><code>DEPLOY.md</code></a>) with <code>autoxide_notes::module()</code> added to <code>all()</code> in
 <code>crates/app/src/modules.rs</code> and <code>autoxide-notes</code> moved to <code>[dependencies]</code> in <code>crates/app/Cargo.toml</code>. Its manifest
 declares no tier, so in such a build <code>autoxide modules</code> lists it as <code>official</code> and <code>AUTOXIDE_MODULES=official</code> runs it;

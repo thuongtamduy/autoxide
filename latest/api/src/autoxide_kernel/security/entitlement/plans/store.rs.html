@@ -270,7 +270,7 @@
 <a href=#270 id=270 data-nosnippet>270</a>        expected: <span class="prelude-ty">Option</span>&lt;Timestamp&gt;,
 <a href=#271 id=271 data-nosnippet>271</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Plan, Error&gt; {
 <a href=#272 id=272 data-nosnippet>272</a>        <span class="kw">let </span>before = <span class="self">self</span>.get_plan(id_or_code).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#273 id=273 data-nosnippet>273</a>        <span class="kw">crate</span>::data::tool_version::require(before.updated_at, expected)<span class="question-mark">?</span>;
+<a href=#273 id=273 data-nosnippet>273</a>        <span class="kw">crate</span>::version::require(before.updated_at, expected)<span class="question-mark">?</span>;
 <a href=#274 id=274 data-nosnippet>274</a>        <span class="kw">let </span>before_default = before.is_default;
 <a href=#275 id=275 data-nosnippet>275</a>        <span class="kw">let </span><span class="kw-2">mut </span>after = before.clone();
 <a href=#276 id=276 data-nosnippet>276</a>        <span class="kw">let </span><span class="kw-2">mut </span>problems = Vec::new();

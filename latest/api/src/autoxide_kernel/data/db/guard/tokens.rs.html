@@ -475,9 +475,9 @@
 <a href=#475 id=475 data-nosnippet>475</a>    name
 <a href=#476 id=476 data-nosnippet>476</a>}
 <a href=#477 id=477 data-nosnippet>477</a>
-<a href=#478 id=478 data-nosnippet>478</a><span class="comment">// Hết một số bắt đầu ở `start` như database đọc: `0x…` (cả hai), Postgres 16 thêm `0o…` / `0b…`; chữ số (có `_` ngăn
-<a href=#479 id=479 data-nosnippet>479</a>// cách), phần thập phân, số mũ `e[+-]…`. Chữ dính sau số (`0or`) không thuộc số: Postgres ≤ 14 đọc `0 or`, Postgres 15+
-<a href=#480 id=480 data-nosnippet>480</a>// và SQLite báo lỗi — tách ra để `or` vẫn được thấy.
+<a href=#478 id=478 data-nosnippet>478</a><span class="comment">// Hết một số bắt đầu ở `start` như database đọc: `0x…` (cả hai), Postgres thêm `0o…` / `0b…`; chữ số (có `_` ngăn
+<a href=#479 id=479 data-nosnippet>479</a>// cách), phần thập phân, số mũ `e[+-]…`. Chữ dính sau số (`0or`) không thuộc số: cả hai
+<a href=#480 id=480 data-nosnippet>480</a>// database báo lỗi — tách ra để `or` vẫn được thấy.
 <a href=#481 id=481 data-nosnippet>481</a></span><span class="kw">fn </span>number_end(characters: <span class="kw-2">&amp;</span>[char], start: usize) -&gt; usize {
 <a href=#482 id=482 data-nosnippet>482</a>    <span class="kw">let </span>at = |index: usize| characters.get(index).copied();
 <a href=#483 id=483 data-nosnippet>483</a>    <span class="kw">let </span>digits = |<span class="kw-2">mut </span>index: usize, radix: u32| {

@@ -673,125 +673,123 @@
 <a href=#673 id=673 data-nosnippet>673</a>                    (<span class="string">"configuration"</span>, <span class="string">"ok"</span>),
 <a href=#674 id=674 data-nosnippet>674</a>                    (<span class="string">"modules"</span>, <span class="string">"ok"</span>),
 <a href=#675 id=675 data-nosnippet>675</a>                    (<span class="string">"database"</span>, <span class="string">"ok"</span>),
-<a href=#676 id=676 data-nosnippet>676</a>                    <span class="comment">// Bản database của CI (PostgreSQL 16 / 18 / 19, SQLite nhúng) nằm trong danh sách được hỗ trợ.
-<a href=#677 id=677 data-nosnippet>677</a>                    // Dòng này đỏ từ 09/11/2028 (ngày PostgreSQL 16 hết được vá, `POSTGRES_MAJORS` ở
-<a href=#678 id=678 data-nosnippet>678</a>                    // `doctor/database_version.rs`) nếu CI còn chạy PostgreSQL 16: đúng ngày chính sách bỏ bản 16 —
-<a href=#679 id=679 data-nosnippet>679</a>                    // nâng bản thấp nhất của CI (gate.yml) và `docs/COMPATIBILITY.md`, đừng sửa bài test.
-<a href=#680 id=680 data-nosnippet>680</a>                    </span>(<span class="string">"database_version"</span>, <span class="string">"ok"</span>),
-<a href=#681 id=681 data-nosnippet>681</a>                    (<span class="string">"migrations"</span>, <span class="string">"failed"</span>),
-<a href=#682 id=682 data-nosnippet>682</a>                    (<span class="string">"secret_key"</span>, <span class="string">"skipped"</span>)
-<a href=#683 id=683 data-nosnippet>683</a>                ]
-<a href=#684 id=684 data-nosnippet>684</a>            );
-<a href=#685 id=685 data-nosnippet>685</a>            <span class="comment">// Module đang chạy và đang tắt; test đọc cấu hình với mọi module.
-<a href=#686 id=686 data-nosnippet>686</a>            </span><span class="macro">assert!</span>(lines[<span class="number">1</span>].message.contains(<span class="string">"modules run: mail, files,"</span>), <span class="string">"{}"</span>, lines[<span class="number">1</span>].message);
-<a href=#687 id=687 data-nosnippet>687</a>            <span class="macro">assert!</span>(lines[<span class="number">1</span>].message.ends_with(<span class="string">"No module is turned off."</span>), <span class="string">"{}"</span>, lines[<span class="number">1</span>].message);
-<a href=#688 id=688 data-nosnippet>688</a>            <span class="macro">assert_eq!</span>(lines[<span class="number">4</span>].hint.as_deref(), <span class="prelude-val">Some</span>(<span class="string">"Run `autoxide migrate up`."</span>));
-<a href=#689 id=689 data-nosnippet>689</a>            <span class="macro">assert!</span>(lines[<span class="number">4</span>].message.contains(<span class="string">" more"</span>), <span class="string">"{}"</span>, lines[<span class="number">4</span>].message);
-<a href=#690 id=690 data-nosnippet>690</a>
-<a href=#691 id=691 data-nosnippet>691</a>            <span class="kw">let </span>setup = settings(test.url(), <span class="kw-2">&amp;</span>dir);
-<a href=#692 id=692 data-nosnippet>692</a>            autoxide_testkit::prepare_from_template(
-<a href=#693 id=693 data-nosnippet>693</a>                <span class="kw-2">&amp;</span>setup.config.database,
-<a href=#694 id=694 data-nosnippet>694</a>                <span class="kw-2">&amp;</span>setup.modules.migrator().unwrap(),
-<a href=#695 id=695 data-nosnippet>695</a>            )
-<a href=#696 id=696 data-nosnippet>696</a>            .<span class="kw">await</span>;
-<a href=#697 id=697 data-nosnippet>697</a>            <span class="kw">let </span>database = Database::connect(<span class="kw-2">&amp;</span>setup.config.database).<span class="kw">await</span>.unwrap();
-<a href=#698 id=698 data-nosnippet>698</a>            setup.modules.migrator().unwrap().up(<span class="kw-2">&amp;</span>database).<span class="kw">await</span>.unwrap();
-<a href=#699 id=699 data-nosnippet>699</a>            database.close().<span class="kw">await</span>.unwrap();
-<a href=#700 id=700 data-nosnippet>700</a>
-<a href=#701 id=701 data-nosnippet>701</a>            <span class="kw">let </span>lines = diagnose(settings(test.url(), <span class="kw-2">&amp;</span>dir), <span class="bool-val">false</span>).<span class="kw">await</span>;
-<a href=#702 id=702 data-nosnippet>702</a>            <span class="kw">let </span>found = statuses(<span class="kw-2">&amp;</span>lines);
-<a href=#703 id=703 data-nosnippet>703</a>            <span class="kw">for </span>expected <span class="kw">in </span>[
-<a href=#704 id=704 data-nosnippet>704</a>                (<span class="string">"migrations"</span>, <span class="string">"ok"</span>),
-<a href=#705 id=705 data-nosnippet>705</a>                (<span class="string">"secret_key"</span>, <span class="string">"warning"</span>),
-<a href=#706 id=706 data-nosnippet>706</a>                <span class="comment">// Bản cài mới chưa có bản backup theo lịch nào.
-<a href=#707 id=707 data-nosnippet>707</a>                </span>(<span class="string">"kernel.backup_age"</span>, <span class="string">"warning"</span>),
-<a href=#708 id=708 data-nosnippet>708</a>                (<span class="string">"auth.administrator"</span>, <span class="string">"warning"</span>),
-<a href=#709 id=709 data-nosnippet>709</a>                <span class="comment">// Chưa đặt khoá ký access token: khoá dẫn từ khoá gốc (ổn định), không phải cảnh báo.
-<a href=#710 id=710 data-nosnippet>710</a>                </span>(<span class="string">"auth.token_secret"</span>, <span class="string">"ok"</span>),
-<a href=#711 id=711 data-nosnippet>711</a>                (<span class="string">"files.storage"</span>, <span class="string">"ok"</span>),
-<a href=#712 id=712 data-nosnippet>712</a>                (<span class="string">"mail.smtp"</span>, <span class="string">"warning"</span>),
-<a href=#713 id=713 data-nosnippet>713</a>                <span class="comment">// Chưa nhập danh mục đơn vị hành chính.
-<a href=#714 id=714 data-nosnippet>714</a>                </span>(<span class="string">"address.administrative_units"</span>, <span class="string">"warning"</span>),
-<a href=#715 id=715 data-nosnippet>715</a>            ] {
-<a href=#716 id=716 data-nosnippet>716</a>                <span class="macro">assert!</span>(found.contains(<span class="kw-2">&amp;</span>expected), <span class="string">"{expected:?} not in {found:?}"</span>);
-<a href=#717 id=717 data-nosnippet>717</a>            }
-<a href=#718 id=718 data-nosnippet>718</a>            <span class="macro">assert!</span>(lines.iter().all(|line| line.status != <span class="string">"failed"</span>), <span class="string">"{lines:?}"</span>);
-<a href=#719 id=719 data-nosnippet>719</a>            <span class="kw">let </span>text = render(<span class="kw-2">&amp;</span>lines, <span class="bool-val">true</span>);
-<a href=#720 id=720 data-nosnippet>720</a>            <span class="macro">assert!</span>(text.contains(<span class="string">"→ Run `autoxide user create"</span>), <span class="string">"{text}"</span>);
-<a href=#721 id=721 data-nosnippet>721</a>            <span class="macro">assert!</span>(!text.contains(<span class="string">"→ Set AUTOXIDE_AUTH_TOKEN_SECRET"</span>), <span class="string">"{text}"</span>);
-<a href=#722 id=722 data-nosnippet>722</a>            <span class="macro">assert!</span>(
-<a href=#723 id=723 data-nosnippet>723</a>                text.ends_with(<span class="string">"No failed checks; 5 warning(s) to look at before going live.\n"</span>),
-<a href=#724 id=724 data-nosnippet>724</a>                <span class="string">"{text}"
-<a href=#725 id=725 data-nosnippet>725</a>            </span>);
-<a href=#726 id=726 data-nosnippet>726</a>
-<a href=#727 id=727 data-nosnippet>727</a>            <span class="comment">// Database được một bản mới hơn migrate: báo `kernel.database_newer` và cách sửa riêng,
-<a href=#728 id=728 data-nosnippet>728</a>            // không phải "migration hỏng".
-<a href=#729 id=729 data-nosnippet>729</a>            </span><span class="kw">let </span>database = Database::connect(<span class="kw-2">&amp;</span>setup.config.database).<span class="kw">await</span>.unwrap();
-<a href=#730 id=730 data-nosnippet>730</a>            <span class="kw">let </span>write = database.write();
-<a href=#731 id=731 data-nosnippet>731</a>            <span class="kw">let </span>sql = <span class="string">"INSERT INTO kernel_migrations (version, applied_at) \
-<a href=#732 id=732 data-nosnippet>732</a>                       VALUES ('m9999_from_a_newer_release', 0)"</span>;
-<a href=#733 id=733 data-nosnippet>733</a>            write
-<a href=#734 id=734 data-nosnippet>734</a>                .execute_raw(autoxide_kernel::database::statement(
-<a href=#735 id=735 data-nosnippet>735</a>                    write.get_database_backend(),
-<a href=#736 id=736 data-nosnippet>736</a>                    sql,
-<a href=#737 id=737 data-nosnippet>737</a>                    [],
-<a href=#738 id=738 data-nosnippet>738</a>                ))
-<a href=#739 id=739 data-nosnippet>739</a>                .<span class="kw">await
-<a href=#740 id=740 data-nosnippet>740</a>                </span>.unwrap();
-<a href=#741 id=741 data-nosnippet>741</a>            database.close().<span class="kw">await</span>.unwrap();
-<a href=#742 id=742 data-nosnippet>742</a>            <span class="kw">let </span>lines = diagnose(settings(test.url(), <span class="kw-2">&amp;</span>dir), <span class="bool-val">false</span>).<span class="kw">await</span>;
-<a href=#743 id=743 data-nosnippet>743</a>            <span class="kw">let </span>migrations = lines.iter().find(|line| line.name == <span class="string">"migrations"</span>).unwrap();
-<a href=#744 id=744 data-nosnippet>744</a>            <span class="macro">assert_eq!</span>(migrations.status, <span class="string">"failed"</span>);
-<a href=#745 id=745 data-nosnippet>745</a>            <span class="macro">assert!</span>(migrations.message.contains(<span class="string">"m9999_from_a_newer_release"</span>), <span class="string">"{migrations:?}"</span>);
-<a href=#746 id=746 data-nosnippet>746</a>            <span class="macro">assert!</span>(migrations.message.contains(<span class="string">"newer Autoxide"</span>), <span class="string">"{migrations:?}"</span>);
-<a href=#747 id=747 data-nosnippet>747</a>            <span class="kw">let </span>hint = migrations.hint.as_deref().unwrap_or_default();
-<a href=#748 id=748 data-nosnippet>748</a>            <span class="macro">assert!</span>(hint.contains(<span class="string">"rollback --to"</span>), <span class="string">"{hint}"</span>);
-<a href=#749 id=749 data-nosnippet>749</a>            <span class="macro">assert!</span>(newer_database_hint(<span class="string">"bookmarks"</span>).contains(<span class="string">"restore the backup"</span>));
-<a href=#750 id=750 data-nosnippet>750</a>            <span class="kw">let _ </span>= std::fs::remove_dir_all(dir);
-<a href=#751 id=751 data-nosnippet>751</a>        })
-<a href=#752 id=752 data-nosnippet>752</a>        .<span class="kw">await
-<a href=#753 id=753 data-nosnippet>753</a>        </span>.unwrap();
-<a href=#754 id=754 data-nosnippet>754</a>    }
-<a href=#755 id=755 data-nosnippet>755</a>
-<a href=#756 id=756 data-nosnippet>756</a>    <span class="doccomment">/// Biến đặt bằng tên cũ: cảnh báo kèm cách sửa, không hỏng, không in giá trị.
-<a href=#757 id=757 data-nosnippet>757</a>    </span><span class="attr">#[test]
-<a href=#758 id=758 data-nosnippet>758</a>    </span><span class="kw">fn </span>bao_bien_dat_bang_ten_cu() {
-<a href=#759 id=759 data-nosnippet>759</a>        <span class="kw">const </span>RENAMED: autoxide_kernel::config::Setting =
-<a href=#760 id=760 data-nosnippet>760</a>            autoxide_kernel::config::Setting::new(<span class="string">"AUTOXIDE_NEW_NAME"</span>, <span class="string">"A renamed setting."</span>)
-<a href=#761 id=761 data-nosnippet>761</a>                .with_default(<span class="string">"1"</span>)
-<a href=#762 id=762 data-nosnippet>762</a>                .renamed_from(<span class="kw-2">&amp;</span>[<span class="string">"AUTOXIDE_OLD_NAME"</span>]);
-<a href=#763 id=763 data-nosnippet>763</a>        <span class="kw">let </span>probe = |pairs: <span class="kw-2">&amp;</span>[(<span class="kw-2">&amp;</span>str, <span class="kw-2">&amp;</span>str)]| {
-<a href=#764 id=764 data-nosnippet>764</a>            <span class="kw">let </span>source = ConfigSource::from_pairs(pairs.iter().copied());
-<a href=#765 id=765 data-nosnippet>765</a>            <span class="kw">let </span><span class="kw-2">mut </span>reader = autoxide_kernel::config::ConfigReader::new(<span class="kw-2">&amp;</span>source);
-<a href=#766 id=766 data-nosnippet>766</a>            <span class="kw">let _</span>: u32 = reader.get(<span class="kw-2">&amp;</span>RENAMED).unwrap();
-<a href=#767 id=767 data-nosnippet>767</a>            probe_renamed(reader.values())
-<a href=#768 id=768 data-nosnippet>768</a>        };
-<a href=#769 id=769 data-nosnippet>769</a>        <span class="macro">assert!</span>(probe(<span class="kw-2">&amp;</span>[(<span class="string">"AUTOXIDE_NEW_NAME"</span>, <span class="string">"2"</span>)]).is_none());
-<a href=#770 id=770 data-nosnippet>770</a>        <span class="kw">let </span>finding = probe(<span class="kw-2">&amp;</span>[(<span class="string">"AUTOXIDE_OLD_NAME"</span>, <span class="string">"4242"</span>)]).unwrap();
-<a href=#771 id=771 data-nosnippet>771</a>        <span class="macro">assert_eq!</span>(finding.status, Status::Warning);
-<a href=#772 id=772 data-nosnippet>772</a>        <span class="macro">assert!</span>(finding.message.contains(<span class="string">"rename it to AUTOXIDE_NEW_NAME"</span>), <span class="string">"{}"</span>, finding.message);
-<a href=#773 id=773 data-nosnippet>773</a>        <span class="macro">assert!</span>(!finding.message.contains(<span class="string">"4242"</span>), <span class="string">"{}"</span>, finding.message);
-<a href=#774 id=774 data-nosnippet>774</a>    }
-<a href=#775 id=775 data-nosnippet>775</a>
-<a href=#776 id=776 data-nosnippet>776</a>    <span class="attr">#[test]
-<a href=#777 id=777 data-nosnippet>777</a>    </span><span class="kw">fn </span>json_cho_ai_agent() {
-<a href=#778 id=778 data-nosnippet>778</a>        <span class="kw">let </span>report = Report {
-<a href=#779 id=779 data-nosnippet>779</a>            healthy: <span class="bool-val">false</span>,
-<a href=#780 id=780 data-nosnippet>780</a>            checks: <span class="macro">vec!</span>[
-<a href=#781 id=781 data-nosnippet>781</a>                line(<span class="string">"migrations"</span>, <span class="prelude-val">Some</span>(Finding::failed(<span class="string">"1 pending"</span>).with_hint(<span class="string">"Run it."</span>))),
-<a href=#782 id=782 data-nosnippet>782</a>                line(<span class="string">"secret_key"</span>, <span class="prelude-val">None</span>),
-<a href=#783 id=783 data-nosnippet>783</a>            ],
-<a href=#784 id=784 data-nosnippet>784</a>        };
-<a href=#785 id=785 data-nosnippet>785</a>        <span class="macro">assert_eq!</span>(
-<a href=#786 id=786 data-nosnippet>786</a>            serde_json::to_value(<span class="kw-2">&amp;</span>report).unwrap(),
-<a href=#787 id=787 data-nosnippet>787</a>            <span class="macro">serde_json::json!</span>({
-<a href=#788 id=788 data-nosnippet>788</a>                <span class="string">"healthy"</span>: <span class="bool-val">false</span>,
-<a href=#789 id=789 data-nosnippet>789</a>                <span class="string">"checks"</span>: [
-<a href=#790 id=790 data-nosnippet>790</a>                    {<span class="string">"name"</span>: <span class="string">"migrations"</span>, <span class="string">"status"</span>: <span class="string">"failed"</span>, <span class="string">"message"</span>: <span class="string">"1 pending"</span>, <span class="string">"hint"</span>: <span class="string">"Run it."</span>},
-<a href=#791 id=791 data-nosnippet>791</a>                    {<span class="string">"name"</span>: <span class="string">"secret_key"</span>, <span class="string">"status"</span>: <span class="string">"skipped"</span>, <span class="string">"message"</span>: <span class="string">"Not run: an earlier check failed."</span>}
-<a href=#792 id=792 data-nosnippet>792</a>                ]
-<a href=#793 id=793 data-nosnippet>793</a>            })
-<a href=#794 id=794 data-nosnippet>794</a>        );
-<a href=#795 id=795 data-nosnippet>795</a>    }
-<a href=#796 id=796 data-nosnippet>796</a>}
+<a href=#676 id=676 data-nosnippet>676</a>                    <span class="comment">// Bản database của CI (PostgreSQL 19, SQLite nhúng) là bản được hỗ trợ. Dòng này đỏ thì máy đang
+<a href=#677 id=677 data-nosnippet>677</a>                    // chạy test trên bản PostgreSQL khác, hay bản 19 đã hết được vá (13/11/2031): đừng sửa bài test.
+<a href=#678 id=678 data-nosnippet>678</a>                    </span>(<span class="string">"database_version"</span>, <span class="string">"ok"</span>),
+<a href=#679 id=679 data-nosnippet>679</a>                    (<span class="string">"migrations"</span>, <span class="string">"failed"</span>),
+<a href=#680 id=680 data-nosnippet>680</a>                    (<span class="string">"secret_key"</span>, <span class="string">"skipped"</span>)
+<a href=#681 id=681 data-nosnippet>681</a>                ]
+<a href=#682 id=682 data-nosnippet>682</a>            );
+<a href=#683 id=683 data-nosnippet>683</a>            <span class="comment">// Module đang chạy và đang tắt; test đọc cấu hình với mọi module.
+<a href=#684 id=684 data-nosnippet>684</a>            </span><span class="macro">assert!</span>(lines[<span class="number">1</span>].message.contains(<span class="string">"modules run: mail, files,"</span>), <span class="string">"{}"</span>, lines[<span class="number">1</span>].message);
+<a href=#685 id=685 data-nosnippet>685</a>            <span class="macro">assert!</span>(lines[<span class="number">1</span>].message.ends_with(<span class="string">"No module is turned off."</span>), <span class="string">"{}"</span>, lines[<span class="number">1</span>].message);
+<a href=#686 id=686 data-nosnippet>686</a>            <span class="macro">assert_eq!</span>(lines[<span class="number">4</span>].hint.as_deref(), <span class="prelude-val">Some</span>(<span class="string">"Run `autoxide migrate up`."</span>));
+<a href=#687 id=687 data-nosnippet>687</a>            <span class="macro">assert!</span>(lines[<span class="number">4</span>].message.contains(<span class="string">" more"</span>), <span class="string">"{}"</span>, lines[<span class="number">4</span>].message);
+<a href=#688 id=688 data-nosnippet>688</a>
+<a href=#689 id=689 data-nosnippet>689</a>            <span class="kw">let </span>setup = settings(test.url(), <span class="kw-2">&amp;</span>dir);
+<a href=#690 id=690 data-nosnippet>690</a>            autoxide_testkit::prepare_from_template(
+<a href=#691 id=691 data-nosnippet>691</a>                <span class="kw-2">&amp;</span>setup.config.database,
+<a href=#692 id=692 data-nosnippet>692</a>                <span class="kw-2">&amp;</span>setup.modules.migrator().unwrap(),
+<a href=#693 id=693 data-nosnippet>693</a>            )
+<a href=#694 id=694 data-nosnippet>694</a>            .<span class="kw">await</span>;
+<a href=#695 id=695 data-nosnippet>695</a>            <span class="kw">let </span>database = Database::connect(<span class="kw-2">&amp;</span>setup.config.database).<span class="kw">await</span>.unwrap();
+<a href=#696 id=696 data-nosnippet>696</a>            setup.modules.migrator().unwrap().up(<span class="kw-2">&amp;</span>database).<span class="kw">await</span>.unwrap();
+<a href=#697 id=697 data-nosnippet>697</a>            database.close().<span class="kw">await</span>.unwrap();
+<a href=#698 id=698 data-nosnippet>698</a>
+<a href=#699 id=699 data-nosnippet>699</a>            <span class="kw">let </span>lines = diagnose(settings(test.url(), <span class="kw-2">&amp;</span>dir), <span class="bool-val">false</span>).<span class="kw">await</span>;
+<a href=#700 id=700 data-nosnippet>700</a>            <span class="kw">let </span>found = statuses(<span class="kw-2">&amp;</span>lines);
+<a href=#701 id=701 data-nosnippet>701</a>            <span class="kw">for </span>expected <span class="kw">in </span>[
+<a href=#702 id=702 data-nosnippet>702</a>                (<span class="string">"migrations"</span>, <span class="string">"ok"</span>),
+<a href=#703 id=703 data-nosnippet>703</a>                (<span class="string">"secret_key"</span>, <span class="string">"warning"</span>),
+<a href=#704 id=704 data-nosnippet>704</a>                <span class="comment">// Bản cài mới chưa có bản backup theo lịch nào.
+<a href=#705 id=705 data-nosnippet>705</a>                </span>(<span class="string">"kernel.backup_age"</span>, <span class="string">"warning"</span>),
+<a href=#706 id=706 data-nosnippet>706</a>                (<span class="string">"auth.administrator"</span>, <span class="string">"warning"</span>),
+<a href=#707 id=707 data-nosnippet>707</a>                <span class="comment">// Chưa đặt khoá ký access token: khoá dẫn từ khoá gốc (ổn định), không phải cảnh báo.
+<a href=#708 id=708 data-nosnippet>708</a>                </span>(<span class="string">"auth.token_secret"</span>, <span class="string">"ok"</span>),
+<a href=#709 id=709 data-nosnippet>709</a>                (<span class="string">"files.storage"</span>, <span class="string">"ok"</span>),
+<a href=#710 id=710 data-nosnippet>710</a>                (<span class="string">"mail.smtp"</span>, <span class="string">"warning"</span>),
+<a href=#711 id=711 data-nosnippet>711</a>                <span class="comment">// Chưa nhập danh mục đơn vị hành chính.
+<a href=#712 id=712 data-nosnippet>712</a>                </span>(<span class="string">"address.administrative_units"</span>, <span class="string">"warning"</span>),
+<a href=#713 id=713 data-nosnippet>713</a>            ] {
+<a href=#714 id=714 data-nosnippet>714</a>                <span class="macro">assert!</span>(found.contains(<span class="kw-2">&amp;</span>expected), <span class="string">"{expected:?} not in {found:?}"</span>);
+<a href=#715 id=715 data-nosnippet>715</a>            }
+<a href=#716 id=716 data-nosnippet>716</a>            <span class="macro">assert!</span>(lines.iter().all(|line| line.status != <span class="string">"failed"</span>), <span class="string">"{lines:?}"</span>);
+<a href=#717 id=717 data-nosnippet>717</a>            <span class="kw">let </span>text = render(<span class="kw-2">&amp;</span>lines, <span class="bool-val">true</span>);
+<a href=#718 id=718 data-nosnippet>718</a>            <span class="macro">assert!</span>(text.contains(<span class="string">"→ Run `autoxide user create"</span>), <span class="string">"{text}"</span>);
+<a href=#719 id=719 data-nosnippet>719</a>            <span class="macro">assert!</span>(!text.contains(<span class="string">"→ Set AUTOXIDE_AUTH_TOKEN_SECRET"</span>), <span class="string">"{text}"</span>);
+<a href=#720 id=720 data-nosnippet>720</a>            <span class="macro">assert!</span>(
+<a href=#721 id=721 data-nosnippet>721</a>                text.ends_with(<span class="string">"No failed checks; 5 warning(s) to look at before going live.\n"</span>),
+<a href=#722 id=722 data-nosnippet>722</a>                <span class="string">"{text}"
+<a href=#723 id=723 data-nosnippet>723</a>            </span>);
+<a href=#724 id=724 data-nosnippet>724</a>
+<a href=#725 id=725 data-nosnippet>725</a>            <span class="comment">// Database được một bản mới hơn migrate: báo `kernel.database_newer` và cách sửa riêng,
+<a href=#726 id=726 data-nosnippet>726</a>            // không phải "migration hỏng".
+<a href=#727 id=727 data-nosnippet>727</a>            </span><span class="kw">let </span>database = Database::connect(<span class="kw-2">&amp;</span>setup.config.database).<span class="kw">await</span>.unwrap();
+<a href=#728 id=728 data-nosnippet>728</a>            <span class="kw">let </span>write = database.write();
+<a href=#729 id=729 data-nosnippet>729</a>            <span class="kw">let </span>sql = <span class="string">"INSERT INTO kernel_migrations (version, applied_at) \
+<a href=#730 id=730 data-nosnippet>730</a>                       VALUES ('m9999_from_a_newer_release', 0)"</span>;
+<a href=#731 id=731 data-nosnippet>731</a>            write
+<a href=#732 id=732 data-nosnippet>732</a>                .execute_raw(autoxide_kernel::database::statement(
+<a href=#733 id=733 data-nosnippet>733</a>                    write.get_database_backend(),
+<a href=#734 id=734 data-nosnippet>734</a>                    sql,
+<a href=#735 id=735 data-nosnippet>735</a>                    [],
+<a href=#736 id=736 data-nosnippet>736</a>                ))
+<a href=#737 id=737 data-nosnippet>737</a>                .<span class="kw">await
+<a href=#738 id=738 data-nosnippet>738</a>                </span>.unwrap();
+<a href=#739 id=739 data-nosnippet>739</a>            database.close().<span class="kw">await</span>.unwrap();
+<a href=#740 id=740 data-nosnippet>740</a>            <span class="kw">let </span>lines = diagnose(settings(test.url(), <span class="kw-2">&amp;</span>dir), <span class="bool-val">false</span>).<span class="kw">await</span>;
+<a href=#741 id=741 data-nosnippet>741</a>            <span class="kw">let </span>migrations = lines.iter().find(|line| line.name == <span class="string">"migrations"</span>).unwrap();
+<a href=#742 id=742 data-nosnippet>742</a>            <span class="macro">assert_eq!</span>(migrations.status, <span class="string">"failed"</span>);
+<a href=#743 id=743 data-nosnippet>743</a>            <span class="macro">assert!</span>(migrations.message.contains(<span class="string">"m9999_from_a_newer_release"</span>), <span class="string">"{migrations:?}"</span>);
+<a href=#744 id=744 data-nosnippet>744</a>            <span class="macro">assert!</span>(migrations.message.contains(<span class="string">"newer Autoxide"</span>), <span class="string">"{migrations:?}"</span>);
+<a href=#745 id=745 data-nosnippet>745</a>            <span class="kw">let </span>hint = migrations.hint.as_deref().unwrap_or_default();
+<a href=#746 id=746 data-nosnippet>746</a>            <span class="macro">assert!</span>(hint.contains(<span class="string">"rollback --to"</span>), <span class="string">"{hint}"</span>);
+<a href=#747 id=747 data-nosnippet>747</a>            <span class="macro">assert!</span>(newer_database_hint(<span class="string">"bookmarks"</span>).contains(<span class="string">"restore the backup"</span>));
+<a href=#748 id=748 data-nosnippet>748</a>            <span class="kw">let _ </span>= std::fs::remove_dir_all(dir);
+<a href=#749 id=749 data-nosnippet>749</a>        })
+<a href=#750 id=750 data-nosnippet>750</a>        .<span class="kw">await
+<a href=#751 id=751 data-nosnippet>751</a>        </span>.unwrap();
+<a href=#752 id=752 data-nosnippet>752</a>    }
+<a href=#753 id=753 data-nosnippet>753</a>
+<a href=#754 id=754 data-nosnippet>754</a>    <span class="doccomment">/// Biến đặt bằng tên cũ: cảnh báo kèm cách sửa, không hỏng, không in giá trị.
+<a href=#755 id=755 data-nosnippet>755</a>    </span><span class="attr">#[test]
+<a href=#756 id=756 data-nosnippet>756</a>    </span><span class="kw">fn </span>bao_bien_dat_bang_ten_cu() {
+<a href=#757 id=757 data-nosnippet>757</a>        <span class="kw">const </span>RENAMED: autoxide_kernel::config::Setting =
+<a href=#758 id=758 data-nosnippet>758</a>            autoxide_kernel::config::Setting::new(<span class="string">"AUTOXIDE_NEW_NAME"</span>, <span class="string">"A renamed setting."</span>)
+<a href=#759 id=759 data-nosnippet>759</a>                .with_default(<span class="string">"1"</span>)
+<a href=#760 id=760 data-nosnippet>760</a>                .renamed_from(<span class="kw-2">&amp;</span>[<span class="string">"AUTOXIDE_OLD_NAME"</span>]);
+<a href=#761 id=761 data-nosnippet>761</a>        <span class="kw">let </span>probe = |pairs: <span class="kw-2">&amp;</span>[(<span class="kw-2">&amp;</span>str, <span class="kw-2">&amp;</span>str)]| {
+<a href=#762 id=762 data-nosnippet>762</a>            <span class="kw">let </span>source = ConfigSource::from_pairs(pairs.iter().copied());
+<a href=#763 id=763 data-nosnippet>763</a>            <span class="kw">let </span><span class="kw-2">mut </span>reader = autoxide_kernel::config::ConfigReader::new(<span class="kw-2">&amp;</span>source);
+<a href=#764 id=764 data-nosnippet>764</a>            <span class="kw">let _</span>: u32 = reader.get(<span class="kw-2">&amp;</span>RENAMED).unwrap();
+<a href=#765 id=765 data-nosnippet>765</a>            probe_renamed(reader.values())
+<a href=#766 id=766 data-nosnippet>766</a>        };
+<a href=#767 id=767 data-nosnippet>767</a>        <span class="macro">assert!</span>(probe(<span class="kw-2">&amp;</span>[(<span class="string">"AUTOXIDE_NEW_NAME"</span>, <span class="string">"2"</span>)]).is_none());
+<a href=#768 id=768 data-nosnippet>768</a>        <span class="kw">let </span>finding = probe(<span class="kw-2">&amp;</span>[(<span class="string">"AUTOXIDE_OLD_NAME"</span>, <span class="string">"4242"</span>)]).unwrap();
+<a href=#769 id=769 data-nosnippet>769</a>        <span class="macro">assert_eq!</span>(finding.status, Status::Warning);
+<a href=#770 id=770 data-nosnippet>770</a>        <span class="macro">assert!</span>(finding.message.contains(<span class="string">"rename it to AUTOXIDE_NEW_NAME"</span>), <span class="string">"{}"</span>, finding.message);
+<a href=#771 id=771 data-nosnippet>771</a>        <span class="macro">assert!</span>(!finding.message.contains(<span class="string">"4242"</span>), <span class="string">"{}"</span>, finding.message);
+<a href=#772 id=772 data-nosnippet>772</a>    }
+<a href=#773 id=773 data-nosnippet>773</a>
+<a href=#774 id=774 data-nosnippet>774</a>    <span class="attr">#[test]
+<a href=#775 id=775 data-nosnippet>775</a>    </span><span class="kw">fn </span>json_cho_ai_agent() {
+<a href=#776 id=776 data-nosnippet>776</a>        <span class="kw">let </span>report = Report {
+<a href=#777 id=777 data-nosnippet>777</a>            healthy: <span class="bool-val">false</span>,
+<a href=#778 id=778 data-nosnippet>778</a>            checks: <span class="macro">vec!</span>[
+<a href=#779 id=779 data-nosnippet>779</a>                line(<span class="string">"migrations"</span>, <span class="prelude-val">Some</span>(Finding::failed(<span class="string">"1 pending"</span>).with_hint(<span class="string">"Run it."</span>))),
+<a href=#780 id=780 data-nosnippet>780</a>                line(<span class="string">"secret_key"</span>, <span class="prelude-val">None</span>),
+<a href=#781 id=781 data-nosnippet>781</a>            ],
+<a href=#782 id=782 data-nosnippet>782</a>        };
+<a href=#783 id=783 data-nosnippet>783</a>        <span class="macro">assert_eq!</span>(
+<a href=#784 id=784 data-nosnippet>784</a>            serde_json::to_value(<span class="kw-2">&amp;</span>report).unwrap(),
+<a href=#785 id=785 data-nosnippet>785</a>            <span class="macro">serde_json::json!</span>({
+<a href=#786 id=786 data-nosnippet>786</a>                <span class="string">"healthy"</span>: <span class="bool-val">false</span>,
+<a href=#787 id=787 data-nosnippet>787</a>                <span class="string">"checks"</span>: [
+<a href=#788 id=788 data-nosnippet>788</a>                    {<span class="string">"name"</span>: <span class="string">"migrations"</span>, <span class="string">"status"</span>: <span class="string">"failed"</span>, <span class="string">"message"</span>: <span class="string">"1 pending"</span>, <span class="string">"hint"</span>: <span class="string">"Run it."</span>},
+<a href=#789 id=789 data-nosnippet>789</a>                    {<span class="string">"name"</span>: <span class="string">"secret_key"</span>, <span class="string">"status"</span>: <span class="string">"skipped"</span>, <span class="string">"message"</span>: <span class="string">"Not run: an earlier check failed."</span>}
+<a href=#790 id=790 data-nosnippet>790</a>                ]
+<a href=#791 id=791 data-nosnippet>791</a>            })
+<a href=#792 id=792 data-nosnippet>792</a>        );
+<a href=#793 id=793 data-nosnippet>793</a>    }
+<a href=#794 id=794 data-nosnippet>794</a>}
 </code></pre></div></section></main></body></html>

@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Bulk export: CSV files - Autoxide documentation v0.7.0</title>
+        <title>Bulk export: CSV files - Autoxide documentation v0.8.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-7376749f.js";
+            window.path_to_searchindex_js = "../../searchindex-8b5669b7.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-22e60d72.js"></script>
+        <script src="../../toc-9d883031.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.7.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.8.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -179,7 +179,7 @@
                     <main>
                         <h1 id="bulk-export-csv-files"><a class="header" href="#bulk-export-csv-files">Bulk export: CSV files</a></h1>
 <p>Read when: getting many records out as a CSV file, or offering an exporter in a module.</p>
-<p>A module declares an <strong>exporter</strong> (key <code>&lt;module&gt;.&lt;kind&gt;</code>, columns, permission); the core reads its rows in the
+<p>A module declares an <strong>exporter</strong> (key <code>&lt;module&gt;.&lt;kind&gt;</code>, columns, filters, permission); the core reads its rows in the
 background as the person who asked, keeps the file, serves it to that person and deletes it. The counterpart of
 <a href="bulk-import.html">bulk import</a>: an exporter and an importer with the same column names make files that import again. <code>GET /api/v1/kernel/exports/exporters</code> lists those you may use; a standard server has <code>organizations.units</code>,
 <code>privacy.requests</code>, <code>privacy.breaches</code> and <code>auth.members</code> (one row per person, role and unit; needs <code>auth.read_personal</code>
@@ -196,12 +196,20 @@ person is checked again before each page of 200 rows: a lost permission (<code>p
 (<code>actor_revoked</code>) or credential (<code>credential_revoked</code>), or narrower access than when the file was started
 (<code>export_access_narrowed</code>), fails the export and no file is kept. Access gained while
 it runs does not reach the file.</li>
+<li><strong>Filters:</strong> <code>{"exporter": "…", "filters": {"status": "active"}}</code>; each exporter lists those it takes in <code>filters</code> of <code>GET …/exports/exporters</code> (<code>name</code>, <code>type</code> <code>text</code> / <code>uuid</code> / <code>choice</code> / <code>date</code> / <code>boolean</code>, <code>choices</code>, <code>max_length</code>, <code>not_before</code>).
+One value each, or a list of 1 to 100 where <code>many</code> is <code>true</code> (rows matching any). Rows match all the filters given. Leave a
+filter out not to filter by it: <code>null</code>, blank text (accent marks alone included) and an empty list are refused. An unknown filter or a wrong value answers
+<code>422 validation_failed</code> with every problem at once, on <code>filters.&lt;name&gt;</code>. A filter only narrows the file: a unit you may
+not see gives no row, not an error. The export keeps its <code>filters</code> until it is deleted and shows them to the person who
+started it while they have its permission (<code>null</code> otherwise, and always for an API key limited to chosen records or to one unit); no
+event, log or tenant data export has them. For the same reason an export with filters keeps only the <code>code</code> of what its module
+refused, and the sentence with every value masked (<code>•••</code>). An export still waiting when an upgrade changes the filters of its exporter fails with <code>export_filters_changed</code>.</li>
 <li><strong>Format:</strong> CSV in UTF-8 with a BOM, <code>,</code>, CRLF, column names in the first row; money in the smallest unit, dates
 <code>YYYY-MM-DD</code>, moments RFC 3339 in UTC.</li>
 <li><strong>Formulas:</strong> a text cell a spreadsheet would run as a formula (<code>=</code>, <code>+</code>, <code>-</code>, <code>@</code>, their full-width forms, tab or carriage
-return first, also after spaces or <code>'</code>) gets one <code>'</code> in front. Bulk import takes exactly that one off. Numbers are not
-touched. Open the file as comma-separated: a spreadsheet set to split at <code>;</code> cuts a cell in two and may read the second
-half as a formula.</li>
+return first, also after spaces or quotes) gets one <code>'</code> in front, and so does a part of a cell after a <code>;</code>, a tab or a line
+break: a spreadsheet set to split at <code>;</code> reads that part as a cell of its own. Bulk import takes exactly those marks off.
+Numbers are not touched. Open the file as comma-separated.</li>
 <li><strong>Who gets the file:</strong> only the person who started the export, with the exporter’s permission, while they still reach
 everything they reached when the file was started: every permission, role and unit, no record share ended, no unit moved
 out of their branch, with the sign-in or API key they use now (a “selected records only” key gets only its own files).
@@ -236,6 +244,11 @@ by the audit log). <code>kernel.export_finished</code> names the person who star
 <!-- example: list-exporters -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/kernel/exports/exporters" -H "Authorization: Bearer $TOKEN"
 </code></pre>
+<p>Only the active units below one unit:</p>
+<pre><code class="language-bash">curl -sS -X POST "$API/api/v1/kernel/exports" \
+  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  --json '{"exporter":"organizations.units","filters":{"under":"'"$UNIT"'","status":"active"}}'
+</code></pre>
 <p>With <code>notes</code> registered:</p>
 <pre><code class="language-bash">curl -sS -X POST "$API/api/v1/kernel/exports" \
   -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" --json '{"exporter":"notes.notes"}'
@@ -251,20 +264,60 @@ curl -sS "$API/api/v1/kernel/exports/$EXPORT/download" -H "Authorization: Bearer
 and registered with <code>context.export_handler(…)</code> in <code>start</code> (<code>modules/notes/src/lib.rs</code>). Types are in
 <code>autoxide_kernel::exports</code> (stable tier); column types are <code>autoxide_kernel::imports::ColumnKind</code>.</p>
 <ul>
-<li><code>page(context, page)</code> returns one <code>Page&lt;ExportRow&gt;</code>: call the same service function as the module’s REST list with
+<li>
+<p><code>page(context, page)</code> returns one <code>Page&lt;ExportRow&gt;</code>: call the same service function as the module’s REST list with
 <code>context.principal()</code> and <code>page</code>, then <code>.map(…)</code> each item to
 <code>ExportRow::new().with("title", note.title).with("qty", 3)</code>. Never read rows around that function: the kernel cannot
-see that a row is out of the person’s scope.</li>
-<li>Pages are asked in ascending order until <code>next_cursor</code> is <code>None</code>. An error below 500 ends the export with its code; a
-server error makes the job start the file again.</li>
-<li><code>with</code> takes text, whole numbers, <code>bool</code>, <code>Date</code>, <code>Timestamp</code>, <code>Uuid</code> and <code>Option</code> of them. A column left out is empty; a
-column the exporter does not declare, or a value of another type, fails the export (a mistake in the module).</li>
-<li>Give a column the name of the importer’s column so the file imports again; columns an importer does not know are
-ignored.</li>
-<li>The permission is one of the module’s own; a wrong declaration stops the server at startup.</li>
-<li>Do not defuse formulas or write CSV yourself, and keep no copy of the file.</li>
-<li>Tests: <code>.provide::&lt;dyn Storage&gt;(Arc::new(MemoryStorage::new()))</code> and <code>.publish_users()</code> on the <code>TestApp</code> builder
-(<code>modules/notes/src/export_tests.rs</code>).</li>
+see that a row is out of the person’s scope.</p>
+</li>
+<li>
+<p><strong>Filters:</strong> <code>.filters(&amp;FILTERS)</code> on the <code>Exporter</code>, with <code>ExportFilter::text</code> / <code>uuid</code> / <code>choice</code> / <code>date</code> / <code>boolean</code>, then
+<code>.many()</code>, <code>.max_length(n)</code>, <code>.not_before("created_from")</code> (the end of a range of days). The kernel checks the values;
+read them in <code>page</code> with <code>context.filters()</code>: <code>text</code>, <code>texts</code>, <code>uuid</code>, <code>uuids</code>, <code>date</code>, <code>boolean</code>, each <code>None</code> when not given.
+A name the exporter does not declare, or another type, is an error.</p>
+<ul>
+<li>Pass them to the service function of the list, <strong>next to</strong> the person’s scope, never instead of it: a filter by unit is a
+second condition. A filter that includes sub-categories or sub-units is resolved there too.</li>
+<li>An unknown id gives no row. Do not answer that it exists or not: the person may not see it.</li>
+<li>Say in the description what the filter means: whether the unit’s branch counts, whether the last day counts, the time zone.</li>
+<li>Never log the values: they may be personal data. An error of <code>page</code> may name one: in a run with filters the core keeps its
+code and its sentence with the values masked, no field and no cause. Write both in the program and fill the sentence with
+<code>with_param</code>; one built with <code>format!</code> is replaced (<code>export_handler_failed</code>). Test each filter: a page with rows
+fails the export when a filter that was given was not read, but the core cannot see one that was read and not applied.</li>
+</ul>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>const FILTERS: [ExportFilter; 4] = [
+    ExportFilter::uuid("category_id", "Only items of these categories and the ones below them.").many(),
+    ExportFilter::choice("status", &amp;["draft", "active"], "Only items in this status."),
+    ExportFilter::date("created_from", "Only items created on this day (UTC) or later."),
+    ExportFilter::date("created_to", "Only items created on this day (UTC) or earlier.").not_before("created_from"),
+];
+// In `page`: let categories = context.filters().uuids("category_id")?;
+<span class="boring">}</span></code></pre>
+</li>
+<li>
+<p>Pages are asked in ascending order until <code>next_cursor</code> is <code>None</code>. An error below 500 ends the export with its code; a
+server error makes the job start the file again.</p>
+</li>
+<li>
+<p><code>with</code> takes text, whole numbers, <code>bool</code>, <code>Date</code>, <code>Timestamp</code>, <code>Uuid</code> and <code>Option</code> of them. A column left out is empty; a
+column the exporter does not declare, or a value of another type, fails the export (a mistake in the module).</p>
+</li>
+<li>
+<p>Give a column the name of the importer’s column so the file imports again; columns an importer does not know are
+ignored.</p>
+</li>
+<li>
+<p>The permission is one of the module’s own; a wrong declaration stops the server at startup.</p>
+</li>
+<li>
+<p>Do not defuse formulas or write CSV yourself, and keep no copy of the file.</p>
+</li>
+<li>
+<p>Tests: <code>.provide::&lt;dyn Storage&gt;(Arc::new(MemoryStorage::new()))</code> and <code>.publish_users()</code> on the <code>TestApp</code> builder
+(<code>modules/notes/src/export_tests.rs</code>).</p>
+</li>
 </ul>
 
                     </main>
