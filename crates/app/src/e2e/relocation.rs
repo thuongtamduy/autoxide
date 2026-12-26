@@ -20,12 +20,14 @@ mod files;
 mod old_links;
 mod one_row;
 mod people;
+mod quiet;
 mod settings;
 mod sync_and_control;
 mod templates;
 
 /// Bảng theo đơn vị của các bài này: giá trị cài đặt riêng của từng nút.
 const SETTINGS: &str = "organizations_setting";
+use quiet::quiet;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
 use sea_orm::{ConnectionTrait as _, DatabaseBackend};
 use serde_json::{Value, json};
@@ -99,58 +101,6 @@ async fn settle(app: &TestApp) {
         let ran = worker.run_once().await.unwrap();
         if delivered == 0 && ran == 0 {
             return;
-        }
-    }
-}
-
-/// Trước mọi lượt tách / gộp: chạy việc đến hạn và việc lịch đã xếp cho đêm nay, rồi các khách của lượt không được còn job
-/// hẹn trong 10 phút tới. Job như vậy tới hạn giữa lúc lượt chờ hàng đợi mà test không có worker: lượt hết giờ, chỉ trên
-/// máy chậm. Đỏ ngay ở đây và nêu tên job.
-async fn quiet(app: &TestApp, slugs: &[&str]) {
-    settle(app).await;
-    // Lịch theo khách rải giờ chạy theo ID khách (ngẫu nhiên), nên có lần rơi đúng vào 10 phút tới: chạy nốt ngay.
-    for slug in slugs {
-        let tenant = tenant(app, slug).await;
-        let update = Query::update()
-            .table(Alias::new("audit_jobs"))
-            .value(Alias::new("run_at"), Timestamp::now())
-            .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
-            .and_where(Expr::col(Alias::new("kind")).eq("audit.scheduled_check"))
-            .and_where(Expr::col(Alias::new("completed_at")).is_null())
-            .and_where(Expr::col(Alias::new("failed_at")).is_null())
-            .to_owned();
-        tenant.database().write().execute(&update).await.unwrap();
-    }
-    settle(app).await;
-    let soon = Timestamp::now() + autoxide_kernel::time::Duration::from_mins(10);
-    for slug in slugs {
-        let tenant = tenant(app, slug).await;
-        let database = tenant.database();
-        let snapshot =
-            autoxide_testkit::schema_snapshot_where(database, |name| name.ends_with("_jobs"))
-                .await
-                .unwrap();
-        for table in snapshot.tables {
-            // Sổ của migration cũng có đuôi `_jobs` nhưng không phải hàng đợi.
-            if !table.columns.iter().any(|column| column.name == "run_at") {
-                continue;
-            }
-            let select = Query::select()
-                .column(Alias::new("kind"))
-                .from(Alias::new(table.name))
-                .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
-                .and_where(Expr::col(Alias::new("completed_at")).is_null())
-                .and_where(Expr::col(Alias::new("failed_at")).is_null())
-                .and_where(Expr::col(Alias::new("run_at")).lte(soon))
-                .to_owned();
-            let rows = database.write().query_all(&select).await.unwrap();
-            let kinds: Vec<String> =
-                rows.iter().map(|row| row.try_get("", "kind").unwrap()).collect();
-            assert_eq!(
-                kinds,
-                Vec::<String>::new(),
-                "jobs of `{slug}` due soon, before a split / merge"
-            );
         }
     }
 }
