@@ -1137,11 +1137,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (`mcp.rs`), vì tool không có chỗ nhận ngôn ngữ ở chữ ký. Ngoại lệ có chủ đích của "không `task_local!`" (mục Nền đa khách):
   khách vẫn là tham số tường minh. Module đọc nó bằng `autoxide_kernel::mcp::language()` (đường ổn định trong
   `xtask/stable-surface.txt`): tool trả câu chữ theo ngôn ngữ người gọi như REST cùng việc.
-- **Gate `mcp-parity`** (`xtask/src/mcp_parity.rs`, đọc `docs/openapi.json` và `docs/mcp-tools.json`): mỗi operation REST
+- **Gate `mcp-parity`** (`crates/cli/src/mcp_parity.rs`; `cargo xtask check` đọc `docs/openapi.json` và `docs/mcp-tools.json`): mỗi operation REST
   (không công khai, không phải SCIM của IdP) có tool cùng việc, và tool với operation nhận ĐÚNG cùng tập permission
   (`x-permissions` và `Tool::requires` + `or_requires` — `or_requires` gọi được nhiều lần, mỗi lần một permission thay thế — đều nghĩa "bất kỳ một"; `also_requires` không thuộc tập này). "Cùng việc" theo tên (`<module>_<tên>` ↔
   `<module>.<tên>`) hay cặp khai tay ở `xtask/mcp-parity-pairs.txt` khi tên khác nhau. Ngoại lệ ở
   `xtask/mcp-parity-allow.txt` (`rest-only`, `permission`), chỉ giảm. Tool được hẹp hơn REST, không bao giờ rộng hơn.
+  Module ở repo riêng: `cargo autoxide check` dựng máy chủ của repo đó, chạy `openapi` và `mcp-manifest` không cài đặt nào, so
+  phần của từng module; ngoại lệ và cặp tên ở `mcp-parity-allow.txt` / `mcp-parity-pairs.txt` cạnh `Cargo.toml` của module.
+  Vì: permission, đường dẫn và schema chỉ đủ khi chương trình đã dựng; bản dựng dùng lại cho `cargo build` của `check.sh`.
+  Giới hạn: module có cài đặt bắt buộc (không mặc định) thì máy chủ không in được tài liệu, luật đỏ và nói lý do.
 - **Tool cần nhiều permission cùng lúc khai `Tool::also_requires`:** người gọi cần một permission "bất kỳ một"
   (`requires` / `or_requires`) VÀ mọi permission `also_requires`; áp cả `tools/list` (`Tool::allows`) lẫn lúc gọi
   (`Tool::authorize`, từng cái qua `Principal::require` như service REST, kể cả xác nhận lại). Tách khỏi tập "bất kỳ

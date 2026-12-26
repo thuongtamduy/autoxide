@@ -1181,7 +1181,7 @@ fn snapshot(bookmark: &Bookmark) -> BookmarkSnapshot {
     BookmarkSnapshot { url: bookmark.url.clone(), title: bookmark.title.clone() }
 }
 
-file: bookmarks/src/tests.rs 14404
+file: bookmarks/src/tests.rs 14581
 //! Tests of the module, on the database `TEST_DATABASE_URL` selects: unset is SQLite, a
 //! `postgres://…` URL is PostgreSQL. Run them on both — `../check.sh` does.
 //!
@@ -1309,6 +1309,8 @@ async fn rest_and_mcp_share_one_service() {
         assert_eq!(fields, ["url", "title"], "{problem}");
 
         let id = created["data"]["id"].as_str().unwrap();
+        let one = ada.call_tool(tool("bookmarks.get_bookmark", json!({"id": id}))).await.unwrap();
+        assert_eq!(one.structured_content.unwrap()["data"], created["data"]);
         let deleted = ada.call_tool(tool("bookmarks.delete_bookmark", json!({"id": id}))).await;
         assert_eq!(deleted.unwrap().is_error, Some(false));
         let gone = app.get(&format!("/api/v1/bookmarks/{id}")).token("ada").send().await.unwrap();
@@ -1532,7 +1534,7 @@ async fn bookmarks_of_a_deleted_user_are_removed() {
     .unwrap();
 }
 
-file: bookmarks/src/tools.rs 2858
+file: bookmarks/src/tools.rs 3392
 //! MCP tools of the module, for AI agents. Each tool has an input type (checked like a REST
 //! body), the permission of the matching REST endpoint, and a body that is ONE call into the
 //! service — a tool can never do what REST with the same permission cannot. The core names them
@@ -1563,7 +1565,8 @@ pub(crate) struct BookmarkId {
 
 pub(crate) fn all(service: &Arc<BookmarkService>) -> Vec<Tool> {
     // Each tool keeps its own `Arc` to the service (cloning an `Arc` only bumps a counter).
-    let (list, create, delete) = (service.clone(), service.clone(), service.clone());
+    let (list, get) = (service.clone(), service.clone());
+    let (create, delete) = (service.clone(), service.clone());
     vec![
         Tool::new(
             "list_bookmarks",
@@ -1573,6 +1576,19 @@ pub(crate) fn all(service: &Arc<BookmarkService>) -> Vec<Tool> {
                 async move {
                     let page = service.list(&tenant, &principal, &input.page()?).await?;
                     Ok::<Page<BookmarkResponse>, Error>(page.map(BookmarkResponse::from))
+                }
+            },
+        )
+        .requires(BOOKMARKS_READ)
+        .read_only(),
+        Tool::new(
+            "get_bookmark",
+            "Get one of your bookmarks.",
+            move |tenant: TenantContext, principal: Principal, input: BookmarkId| {
+                let service = get.clone();
+                async move {
+                    let bookmark = service.get(&tenant, &principal, input.id).await?;
+                    Ok::<_, Error>(BookmarkResponse::from(bookmark))
                 }
             },
         )

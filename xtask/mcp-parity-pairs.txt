@@ -1,4 +1,4 @@
-# Cặp tool MCP ↔ operation REST cùng việc mà tên khác nhau (luật `mcp-parity`, xtask/src/mcp_parity.rs).
+# Cặp tool MCP ↔ operation REST cùng việc mà tên khác nhau (luật `mcp-parity`, crates/cli/src/mcp_parity.rs).
 # Tên theo quy ước (`<module>_<tên>` ↔ `<module>.<tên>`) tự khớp, không cần dòng ở đây. Dòng: `<tool> <METHOD> <đường dẫn>`;
 # một tool đi với nhiều operation thì nhiều dòng. Manifest tool chưa mang đường dẫn REST, nên đây là chỗ nối duy nhất.
 

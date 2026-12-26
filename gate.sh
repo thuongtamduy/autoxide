@@ -415,7 +415,10 @@ if runs example && example_needed; then
   cargo metadata -q --format-version 1 --manifest-path examples/external-module/Cargo.toml >/dev/null
   cargo build -q -p autoxide-cli
   cargo_autoxide="${CARGO_TARGET_DIR:-$PWD/target}/debug/cargo-autoxide"
-  "$cargo_autoxide" check examples/external-module
+  # Luật `mcp-parity` cần máy chủ của ví dụ đã dựng; bỏ qua lặng lẽ (không thấy máy chủ, module chưa đăng ký) là đỏ.
+  example_report="$("$cargo_autoxide" check examples/external-module)" || { echo "$example_report"; exit 1; }
+  echo "$example_report"
+  grep -qF 'mcp-parity: compared REST with MCP for `bookmarks`' <<<"$example_report"
   step "module outside the repository: examples/external-module/check.sh"
   POSTGRES_URL="${GATE_POSTGRES_URL:-}" ./examples/external-module/check.sh
   # Repo `cargo autoxide new` sinh ra (từ khuôn NHÚNG trong binary, không đọc examples/): sinh vào thư mục tạm, trỏ
@@ -430,8 +433,10 @@ if runs example && example_needed; then
     EXAMPLE_PROFILE=(--config 'profile.dev.package."*".opt-level=0')
   fi
   "$cargo_autoxide" new reading_lists --dir "$scaffold_dir/acme" --core-path . >/dev/null
-  "$cargo_autoxide" check "$scaffold_dir/acme"
+  # Lock và thư mục build của ví dụ: lệnh kiểm dựng module và máy chủ, dùng lại core đã dựng thay vì dựng lại từ đầu.
   cp Cargo.lock "$scaffold_dir/acme/Cargo.lock"
+  cargo metadata -q --format-version 1 --manifest-path "$scaffold_dir/acme/Cargo.toml" >/dev/null
+  CARGO_TARGET_DIR="$example_target" "$cargo_autoxide" check "$scaffold_dir/acme"
   (
     cd "$scaffold_dir/acme"
     export CARGO_TARGET_DIR="$example_target"
