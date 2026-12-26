@@ -23,7 +23,8 @@ Endpoint details (filters, paging, errors): OpenAPI under `/api/v1/audit`; MCP t
   `include=actor` (tool `include_actor`) adds who made each change.
 - `details.access` tells how the actor came in, when not plainly: `kind` and `id` of a delegation, support grant, automation
   run or OAuth grant, and `via: "mcp"` when the call went through the MCP endpoint. `actor_kind` tells the credential, so an
-  agent using a person's own session is `user` with `via: "mcp"`.
+  agent using a person's own session is `user` with `via: "mcp"`: to find everything agents did, take `actor_kind=agent` and
+  the entries with that mark (no filter for it: read `details.access.via` of the list or the export).
 - Export: oldest first, same filters, reach and masking as the list; CSV cells that a spreadsheet would read as a
   formula (`=`, `+`, `-`, `@`) get a `'` prefix. At most 20000 entries and 32 MB of before / after / details, else
   `422 audit.export_too_large`: split the period.
