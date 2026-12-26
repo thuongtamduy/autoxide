@@ -115,6 +115,10 @@ impl PrivacyService {
             None => None,
         };
         let transaction = tenant.db().begin_write().await?;
+        // Chờ câu trả lời, và lệnh đóng yêu cầu rút, đang ghi của họ — trước mọi khoá dòng, như các bên đó.
+        for row in &found.rows {
+            transaction.lock_key(&crate::consent::answer_key(row.subject_id)).await?;
+        }
         // Khoá theo thứ tự ID (hai lệnh cho hai dòng của cùng một người không khoá chéo nhau).
         for row in &found.rows {
             match self.erase_row(&transaction, tenant, principal, row, modules.as_deref()).await {

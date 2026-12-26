@@ -80,6 +80,8 @@ impl PrivacyService {
             .find::<ConsentState>()
             .filter(ConsentState::USER_ID.eq(user_id))
             .filter(ConsentState::GRANTED.eq(true))
+            // Khoá dòng theo cùng thứ tự với `subjects::void_for_representative`.
+            .order_asc(ConsentState::ID)
             .all()
             .await?;
         let mut voided = 0usize;

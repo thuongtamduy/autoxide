@@ -262,10 +262,14 @@ impl PrivacyService {
             .append(&transaction, tenant, Recorder::Principal(principal), subject_id, input)
             .await?;
         transaction.commit().await?;
-        Ok(state)
+        if self.settle_answer(tenant, subject_id).await? {
+            Ok(state)
+        } else {
+            Err(crate::subjects::subject_not_found(subject_id))
+        }
     }
 
-    /// `subject_id` là chủ thể đã đăng ký, hay một tài khoản còn đó. Tài khoản đã xoá thì 404: ghi thêm cho ID ấy là lưu tên
+    /// `subject_id` là chủ thể không tài khoản đã đăng ký, hay một tài khoản còn đó. Tài khoản đã xoá thì 404: ghi thêm cho ID ấy là lưu tên
     /// và giấy tờ không có hạn (`consent_proof.rs` đã chạy xong lúc xoá). App không có module tài khoản thì không hỏi được.
     /// Đọc bản vừa commit ở cả hai chỗ (`ResourceResolver::resolve`). Không hỏi khi module khác ghi: nó tự biết nó ghi cho ai.
     pub(crate) async fn require_someone(
@@ -273,22 +277,33 @@ impl PrivacyService {
         tenant: &TenantContext,
         subject_id: Uuid,
     ) -> Result<(), Error> {
-        const ACCOUNT: &str = "auth.user";
-        if !self.resources.knows(ACCOUNT) {
+        if self.account_exists(tenant, subject_id).await? {
             return Ok(());
         }
-        let registered = tenant
+        Err(crate::subjects::subject_not_found(subject_id))
+    }
+
+    /// `subject_id` không phải một tài khoản đã xoá: là chủ thể không tài khoản, hay tài khoản còn đó. Người dùng có dòng chủ thể (ngày
+    /// sinh) vẫn phải hỏi tài khoản: dòng ấy dọn sau câu trả lời của họ (`forget.rs`).
+    pub(crate) async fn account_exists(
+        &self,
+        tenant: &TenantContext,
+        subject_id: Uuid,
+    ) -> Result<bool, Error> {
+        const ACCOUNT: &str = "auth.user";
+        if !self.resources.knows(ACCOUNT) {
+            return Ok(true);
+        }
+        let without_account = tenant
             .db()
             .read_latest()
             .find::<crate::entity::Subject>()
             .filter(crate::entity::Subject::SUBJECT_ID.eq(subject_id))
+            .filter(crate::entity::Subject::KIND.ne(crate::subjects::USER.to_owned()))
             .exists()
             .await?;
         let id = subject_id.to_string();
-        if registered || self.resources.resolve(tenant, ACCOUNT, &id).await?.is_some() {
-            return Ok(());
-        }
-        Err(crate::subjects::subject_not_found(subject_id))
+        Ok(without_account || self.resources.resolve(tenant, ACCOUNT, &id).await?.is_some())
     }
 
     /// Module khác ghi thay (`SubjectConsents::record_subject_consent` của kernel): kênh rộng hơn nhân sự (form web của
@@ -336,11 +351,9 @@ impl PrivacyService {
         if input.granted && agent.is_some() && approval.is_none() {
             return Err(approval_required());
         }
-        if input.granted {
-            // Xếp hàng với yêu cầu rút / hạn chế / phản đối đang ghi (`insert_request`): yêu cầu nào commit trước thì
-            // `Stops::of` thấy, yêu cầu ghi sau thì chờ lần đồng ý này xong. RÚT không cần: nó không gỡ yêu cầu nào.
-            transaction.lock_key(&answer_key(subject_id)).await?;
-        }
+        // Xếp hàng với yêu cầu rút / hạn chế / phản đối đang ghi (`insert_request`): yêu cầu nào commit trước thì `Stops::of` thấy, yêu
+        // cầu ghi sau thì chờ lần này xong. Cả lần RÚT cũng giữ: để lệnh dọn người đã xoá (`forget.rs`) chờ và dọn cả nó.
+        transaction.lock_key(&answer_key(subject_id)).await?;
         let purpose = transaction
             .find::<Purpose>()
             .filter(Purpose::ID.eq(input.purpose_id))

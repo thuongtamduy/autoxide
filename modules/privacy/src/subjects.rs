@@ -458,6 +458,8 @@ impl PrivacyService {
         let basis = basis.map(|value| crate::service::text(&mut problems, "basis", &value, 1, 500));
         invalid(problems)?;
         let transaction = tenant.db().begin_write().await?;
+        // Trước khoá dòng chủ thể, như mọi bên ghi nhiều câu trả lời của một người.
+        transaction.lock_key(&crate::consent::answer_key(id)).await?;
         let before = live_for_update(&transaction, id).await?;
         let mut after = before.clone();
         after.representative_basis = basis;

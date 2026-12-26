@@ -3929,6 +3929,10 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   Giới hạn: máy lệch quá 5 phút thì vẫn có thể hiểu ngược; đóng `completed` một yêu cầu rút vẫn cần duyệt như mọi lần agent đóng yêu cầu (ghi rút thẳng vào sổ thì không);
   người dùng credential của mình qua MCP không ghi đồng ý bằng tool được, phải qua REST; module khác ghi qua
   `SubjectConsents` thì tự khai `approval` ở endpoint của nó (kernel không biết ai gọi).
+- **Khoá hay xoá tài khoản xếp hàng với câu trả lời đồng ý** (do AI chọn, 26/12/2026): vô hiệu khi tài khoản bị khoá, dọn khi tài khoản bị
+  xoá, xoá chủ thể, đổi người đại diện, đóng yêu cầu rút, và mọi lần ghi câu trả lời đều giữ `consent::answer_key` trước mọi khoá dòng. Nhân sự ghi và link rút hỏi lại tài khoản
+  sau khi commit (`PrivacyService::settle_answer`); không còn thì dọn câu trả lời vừa ghi. Hỏi sau commit, không hỏi trong transaction
+  ghi: giữ một kết nối mà chờ kết nối nữa thì lúc tải nặng cùng kẹt.
 - **Hỏi đồng ý theo lô** (`Consents::has_consent_many`): cùng quy tắc, bốn câu mỗi 1000 người; hàm mặc định của trait
   hỏi từng người (bản giả của module khác trong test không phải sửa).
 - **Người thành niên có người đại diện theo pháp luật**: nhân sự (`privacy.consents.record`) ghi căn cứ
