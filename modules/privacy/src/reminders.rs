@@ -376,7 +376,7 @@ impl PrivacyService {
 }
 
 /// Nội dung lời nhắc: hạn ứng với mốc vừa tới (sắp tới hạn, hay đúng hạn); mốc không ứng với hạn nào (nhắc ngay khi ghi
-/// trễ, mốc bản cũ đặt) thì hạn gần nhất chưa xong. Không còn hạn nào thì không nhắc.
+/// trễ, hạn bị rút ngắn, mốc bản cũ đặt) thì hạn đã qua muộn nhất, hay hạn gần nhất chưa tới. Không còn hạn nào thì không nhắc.
 fn deadline(
     id: Uuid,
     deadlines: &[Due],
@@ -385,7 +385,9 @@ fn deadline(
 ) -> Option<Deadline> {
     let matched = fired_at
         .and_then(|point| deadlines.iter().find(|due| due.at == point || due.warn_at == point));
-    let due_at = matched.or_else(|| deadlines.iter().min_by_key(|due| due.at))?.at;
+    // Không ứng với mốc nào: hạn muộn nhất đã qua (việc phải làm đã trễ, không chỉ câu trả lời đầu), chưa hạn nào qua thì hạn gần nhất.
+    let passed = || deadlines.iter().filter(|due| due.at <= at).max_by_key(|due| due.at);
+    let due_at = matched.or_else(passed).or_else(|| deadlines.iter().min_by_key(|due| due.at))?.at;
     Some(Deadline { id, due_at, overdue: due_at <= at })
 }
 

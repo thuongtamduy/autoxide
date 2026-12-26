@@ -18,7 +18,8 @@ pub struct NewApproval {
     /// decided: name records by their code rather than people. An email address or phone number in it is masked when
     /// that person is erased.
     pub summary: String,
-    /// Who asks; they cannot decide it.
+    /// Who asks; they cannot decide it. Always the account that acted (`principal.user_id()`), never an id from a request
+    /// body: data kept under an id without an account is deleted ([`PersonalData::people`](crate::privacy::PersonalData::people)).
     pub requested_by: Uuid,
     /// Any of these permissions decides it (at least one); with [`NewApproval::reach`], the person must hold every
     /// one of them the reach holds, as widely.

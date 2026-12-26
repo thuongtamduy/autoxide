@@ -64,7 +64,7 @@ impl PeoplePage {
     /// `find` the same from page to page.
     pub async fn read<H: Handle, R: Record, T: PersonColumn>(
         &self,
-        find: Find<'_, H, R>,
+        mut find: Find<'_, H, R>,
         column: Col<R, T>,
     ) -> Result<Vec<Uuid>, Error> {
         let key = format!("{} {}", column.name(), find.fingerprint());

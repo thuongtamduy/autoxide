@@ -41,6 +41,9 @@ const SETTLED: Duration = Duration::from_hours(24);
 /// Số trang mỗi job; còn thì job kế đi tiếp từ đó. Khách có hàng trăm nghìn người thì không job nào chạy quá lâu, và một job hỏng không làm
 /// lại từ đầu: người có ID lớn (tài khoản mới nhất) vẫn tới lượt.
 const PAGES: usize = if cfg!(test) { 2 } else { 200 };
+/// Chạy chừng này (giờ thật) thì cũng để job kế đi tiếp: bản cài có hàng trăm database riêng thì mỗi trang phải hỏi từng database, và job quá
+/// trần [`TIME_LIMIT`] sẽ làm lại đúng đoạn đó mãi.
+const SLICE: std::time::Duration = std::time::Duration::from_secs(600);
 /// Trang đầu của mỗi job đọc qua các bảng lớn, nên cho lâu hơn trần thường của một job.
 pub(crate) const TIME_LIMIT: std::time::Duration = std::time::Duration::from_secs(1800);
 
@@ -118,9 +121,11 @@ impl ForgetGone {
             return Ok(());
         }
         let (mut forgotten, mut failed) = (0, BTreeSet::new());
+        let started = std::time::Instant::now();
         let mut page = PeoplePage::new(after, BATCH);
         for turn in 0.. {
-            if turn == PAGES {
+            // Ít nhất một trang mỗi job, nên lượt quét luôn đi tới.
+            if turn == PAGES || (turn > 0 && started.elapsed() >= SLICE) {
                 self.go_on_later(tenant, page.after()).await?;
                 break;
             }
