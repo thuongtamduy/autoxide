@@ -1,5 +1,7 @@
 # Ghim toolchain: máy dev, CI và Docker build ra cùng một kết quả.
 # Nâng phiên bản là một quyết định — ghi bằng skill `record-decision`.
+# Mỗi lần nâng: khi `--jobs-frontend` lên stable (`rustc --help -v` liệt kê nó) thì bật ở
+# `.cargo/config.toml` và đo lại.
 [toolchain]
 channel = "1.100.1"
 components = ["rustfmt", "clippy", "rust-analyzer"]

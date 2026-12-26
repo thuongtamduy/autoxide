@@ -3,7 +3,6 @@
 //! (resolver 2) với lần dựng thật.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::process::Command;
 
 /// Một crate trong cây: tên, bộ feature, có phải proc-macro không, thư mục (chỉ crate trong workspace).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -90,7 +89,7 @@ pub struct Loaded {
 /// sách crate (kể cả proc-macro).
 pub fn load() -> Result<Loaded, String> {
     let run = |args: &[&str]| -> Result<Vec<u8>, String> {
-        let output = Command::new(crate::workspace::cargo())
+        let output = crate::workspace::cargo_plain()
             .args(args)
             .output()
             .map_err(|error| format!("cannot run cargo {}: {error}", args[0]))?;

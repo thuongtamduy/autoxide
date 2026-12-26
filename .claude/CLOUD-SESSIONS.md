@@ -22,8 +22,8 @@ Chạy lại nhiều lần được; thứ đã có thì bỏ qua. Không cần 
 scripts/cloud-setup.sh          # toolchain + công cụ
 scripts/cloud-setup.sh --warm   # thêm cargo fetch và build trước xtask (vài chục giây)
 scripts/cloud-setup.sh --prebuild   # thêm build trước test cả workspace (~13 phút, ~12 GB): chạy nền, xem mục Build lạnh
-scripts/cloud-setup.sh --prebuild-bg  # thêm biên dịch NỀN clippy + binary autoxide (gate nhẹ), thoát ngay; hook SessionStart dùng
-scripts/cloud-setup.sh --prebuild-budget=240  # dựng chính hai thứ đó ngay, dừng khi script chạy đủ 240 giây (setup script dùng)
+scripts/cloud-setup.sh --prebuild-bg  # thêm biên dịch NỀN clippy + test cả workspace (lệnh gõ tay, gate nhẹ), thoát ngay; hook SessionStart dùng
+scripts/cloud-setup.sh --prebuild-budget=240  # dựng chính các thứ đó ngay, dừng khi script chạy đủ 240 giây (setup script dùng)
 ```
 
 ## Chạy test trên Postgres ở máy cloud
@@ -129,8 +129,8 @@ chạy xong trước.
    (`static.rust-lang.org`, `crates.io`, `github.com` và `release-assets.githubusercontent.com` nằm trong danh sách mặc định).
 2. **SessionStart hook** (đã có trong `.claude/settings.json`, chỉ chạy khi `CLAUDE_CODE_REMOTE=true`): gọi cùng script
    mỗi phiên, với `--prebuild-bg`. Khi mọi thứ đã có thì dưới một giây; khi snapshot cũ hay chưa dán setup script thì nó
-   cài bù. Rồi nó khởi động **biên dịch nền**: clippy cả workspace và binary `autoxide`,
-   đúng hai thứ gate nhẹ dựng, log ở `/tmp/autoxide-prebuild.log` (dòng cuối "biên dịch nền xong" hay "… lỗi"). Máy lạnh
+   cài bù. Rồi nó khởi động **biên dịch nền**: clippy và bản build test của cả workspace
+   cho lệnh gõ tay (`CARGO_INCREMENTAL=1`), rồi clippy cho gate (`0`); đĩa trống dưới 30 GB thì bỏ bản build test. Log ở `/tmp/autoxide-prebuild.log` (dòng cuối "biên dịch nền xong" hay "… lỗi"). Máy lạnh
    mất vài phút; lệnh cargo gõ trong lúc đó chờ khoá rồi dùng lại kết quả. Biên dịch nền đặt ở hook chứ không ở setup
    script vì setup script không chạy ở các phiên mở từ snapshot.
 

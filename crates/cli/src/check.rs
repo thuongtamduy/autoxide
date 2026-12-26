@@ -148,7 +148,7 @@ pub fn compile_alone(dir: &Path) -> Result<Vec<Violation>, String> {
         dir.canonicalize().map_err(|error| format!("cannot open {}: {error}", dir.display()))?;
     let (package, workspace_root) = this_package(&dir)?;
     let cargo = crate::workspace::cargo();
-    let mut command = std::process::Command::new(&cargo);
+    let mut command = crate::workspace::cargo_plain();
     command
         .args(["check", "--lib", "--quiet", "--message-format", "short", "-p", &package.name])
         .arg("--manifest-path")

@@ -20,6 +20,8 @@ pub enum Role {
     App,
     /// `crates/macros` — macro thủ tục của kernel; module dùng qua `autoxide_kernel`, không khai trực tiếp.
     Macros,
+    /// `crates/features` — bộ feature chung của thư viện ngoài, không có mã; kernel kéo nó vào mọi cây.
+    Features,
     /// `crates/host` — phần chỉ binary dùng (log, bộ thu số đo, xuất trace); không phải hợp đồng.
     Host,
     /// `modules/<tên>` — một module.
@@ -40,6 +42,7 @@ impl Role {
             "crates/testkit" => Role::Testkit,
             "crates/app" => Role::App,
             "crates/macros" => Role::Macros,
+            "crates/features" => Role::Features,
             "crates/host" => Role::Host,
             "xtask" => Role::Tool,
             "crates/cli" => Role::Cli,
@@ -141,6 +144,18 @@ pub fn load_at(manifest: &Path) -> Result<Workspace, String> {
 /// dùng lại để chắc chắn cùng toolchain đang ghim.
 pub fn cargo() -> String {
     std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned())
+}
+
+/// Lệnh cargo mà ta đọc chữ nó in ra: luôn không màu. CI đặt `CARGO_TERM_COLOR=always`, khi đó cargo chèn mã màu vào
+/// giữa dòng kể cả khi in ra pipe; cờ `--color` thắng biến môi trường, bỏ biến để tiến trình con (rustc) cũng không màu.
+pub fn cargo_plain() -> Command {
+    let mut command = Command::new(cargo());
+    command
+        .args(["--color", "never"])
+        .env_remove("CARGO_TERM_COLOR")
+        .env_remove("CLICOLOR_FORCE")
+        .env_remove("FORCE_COLOR");
+    command
 }
 
 fn metadata(extra: &[&std::ffi::OsStr]) -> Result<Workspace, String> {

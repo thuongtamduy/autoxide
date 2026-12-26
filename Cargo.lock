@@ -385,6 +385,7 @@ name = "autoxide-auth"
 version = "0.7.0"
 dependencies = [
  "argon2",
+ "autoxide-address",
  "autoxide-kernel",
  "autoxide-organizations",
  "autoxide-testkit",
@@ -412,10 +413,31 @@ name = "autoxide-cli"
 version = "0.7.0"
 dependencies = [
  "clap",
+ "memchr",
+ "proc-macro2",
  "quote",
  "serde",
+ "serde_core",
  "serde_json",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "autoxide-features"
+version = "0.7.0"
+dependencies = [
+ "clap",
+ "getrandom 0.2.17",
+ "hashbrown 0.17.1",
+ "lazy_static",
+ "num-traits",
+ "rand 0.9.5",
+ "reqwest",
+ "rustls",
+ "simd-adler32",
+ "subtle",
+ "tokio-rustls",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -447,6 +469,7 @@ name = "autoxide-host"
 version = "0.7.0"
 dependencies = [
  "autoxide-kernel",
+ "autoxide-testkit",
  "axum",
  "metrics",
  "metrics-exporter-prometheus",
@@ -483,6 +506,7 @@ version = "0.7.0"
 dependencies = [
  "async-graphql",
  "async-trait",
+ "autoxide-features",
  "autoxide-macros",
  "autoxide-testkit",
  "axum",
@@ -547,6 +571,7 @@ dependencies = [
 name = "autoxide-mail"
 version = "0.7.0"
 dependencies = [
+ "autoxide-address",
  "autoxide-auth",
  "autoxide-files",
  "autoxide-kernel",
@@ -581,6 +606,7 @@ dependencies = [
 name = "autoxide-notifications"
 version = "0.7.0"
 dependencies = [
+ "autoxide-address",
  "autoxide-auth",
  "autoxide-files",
  "autoxide-kernel",
@@ -3125,7 +3151,6 @@ dependencies = [
  "portable-atomic",
  "rand 0.9.5",
  "thiserror",
- "tokio",
 ]
 
 [[package]]

@@ -281,19 +281,51 @@ mod tests {
     use super::*;
     use metrics_exporter_prometheus::PrometheusBuilder;
     use opentelemetry::metrics::MeterProvider as _;
-    use opentelemetry_sdk::metrics::data::{AggregatedMetrics, MetricData};
-    use opentelemetry_sdk::metrics::{InMemoryMetricExporter, PeriodicReader, SdkMeterProvider};
+    use opentelemetry_sdk::error::OTelSdkResult;
+    use opentelemetry_sdk::metrics::data::{
+        AggregatedMetrics, Metric, MetricData, ResourceMetrics,
+    };
+    use opentelemetry_sdk::metrics::exporter::PushMetricExporter;
+    use opentelemetry_sdk::metrics::{PeriodicReader, SdkMeterProvider, Temporality};
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
 
-    /// Giá trị cuối của số đo `name` trong những gì bộ xuất đã nhận (tổng, gauge, hay số lần của histogram).
-    fn value(exporter: &InMemoryMetricExporter, name: &str) -> f64 {
-        let batches = exporter.get_finished_metrics().unwrap();
-        let metric = batches
-            .iter()
-            .flat_map(|batch| batch.scope_metrics())
-            .flat_map(|scope| scope.metrics())
-            .filter(|metric| metric.name() == name)
-            .last()
-            .unwrap_or_else(|| panic!("{name} was not exported"));
+    /// Bộ xuất giữ giá trị cuối của từng số đo. Tự viết vì bộ có sẵn của `opentelemetry_sdk` nằm sau feature `testing`:
+    /// bật nó thì bản test và binary phát hành phải dựng riêng cả nhóm thư viện OpenTelemetry.
+    #[derive(Clone, Default)]
+    struct LastValues(Arc<Mutex<HashMap<String, f64>>>);
+
+    impl PushMetricExporter for LastValues {
+        async fn export(&self, metrics: &ResourceMetrics) -> OTelSdkResult {
+            let mut values = self.0.lock().unwrap();
+            for metric in metrics.scope_metrics().flat_map(|scope| scope.metrics()) {
+                values.insert(metric.name().to_owned(), number(metric));
+            }
+            Ok(())
+        }
+
+        fn force_flush(&self) -> OTelSdkResult {
+            Ok(())
+        }
+
+        fn shutdown_with_timeout(&self, _: Duration) -> OTelSdkResult {
+            Ok(())
+        }
+
+        fn temporality(&self) -> Temporality {
+            Temporality::Cumulative
+        }
+    }
+
+    /// Giá trị cuối của số đo `name` mà bộ xuất đã nhận.
+    fn value(exporter: &LastValues, name: &str) -> f64 {
+        let values = exporter.0.lock().unwrap();
+        *values.get(name).unwrap_or_else(|| panic!("{name} was not exported"))
+    }
+
+    /// Tổng, gauge, hay số lần của histogram.
+    fn number(metric: &Metric) -> f64 {
         match metric.data() {
             AggregatedMetrics::U64(MetricData::Sum(sum)) => {
                 sum.data_points().map(|point| point.value() as f64).sum()
@@ -304,13 +336,13 @@ mod tests {
             AggregatedMetrics::F64(MetricData::Histogram(histogram)) => {
                 histogram.data_points().map(|point| point.count() as f64).sum()
             }
-            other => panic!("{name}: unexpected data {other:?}"),
+            other => panic!("{}: unexpected data {other:?}", metric.name()),
         }
     }
 
     #[test]
     fn so_do_di_toi_ca_prometheus_va_opentelemetry() {
-        let exporter = InMemoryMetricExporter::default();
+        let exporter = LastValues::default();
         let provider = SdkMeterProvider::builder()
             .with_reader(PeriodicReader::builder(exporter.clone()).build())
             .build();

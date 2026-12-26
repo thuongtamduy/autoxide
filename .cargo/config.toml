@@ -2,6 +2,15 @@
 [alias]
 xtask = "run --quiet --package xtask --"
 
+# Phân tích song song trong MỘT crate (rustc `--jobs-frontend`): đang TẮT, và đây là chỗ bật duy nhất.
+# Vì sao tắt: ở rustc 1.100.1 cờ này còn đòi `-Z unstable-options`, bản stable từ chối. Khi nó lên stable: bỏ dấu `#` hai
+# dòng dưới, đo lại (dựng lạnh, vòng sửa một dòng, RAM đỉnh) rồi ghi số vào docs/DECISIONS.md, mục "Môi trường phát triển".
+# Số tham khảo khi mở khoá thử: dựng lạnh nhanh hơn 25–30%, vòng ấm không lợi, RAM đỉnh thêm 0,1 GB.
+# Lưu ý: bật là đổi cờ của mọi crate nên `target/` dựng lại từ đầu một lần; nơi đặt biến `RUSTFLAGS` (Dockerfile) thì cargo
+# bỏ qua mục này.
+#[build]
+#rustflags = ["--jobs-frontend=4"]
+
 # SQLite đi kèm (libsqlite3-sys, feature `bundled`) build với QPSG — "query planner stability guarantee":
 # SQLite không lập lại kế hoạch theo giá trị tham số, nên câu đã biên dịch
 # (`cột = ?`, `LIMIT ?`) được dùng lại thay vì biên dịch lại ở mọi lần chạy (~gấp đôi CPU mỗi request).

@@ -21,7 +21,7 @@ under the kernel (`sea-orm`, `axum`, `utoipa`…) are not part of the contract.
 
    Configuration, REST, events and database changes are under **Changed** and **Removed**.
 2. **Change the tag** of `autoxide`, `autoxide-kernel` and `autoxide-testkit` together in the workspace `Cargo.toml`.
-3. **Build** (`cargo check --all-targets`) and fix what the compiler reports (table below), deprecation warnings too.
+3. **Build** (`cargo clippy --workspace --all-targets -- -D warnings`, the same command `check.sh` runs) and fix what the compiler reports (table below), deprecation warnings too.
 4. **Check the rules** with the new release's command:
    `cargo install --git https://github.com/thuongtamduy/autoxide --tag v<new> autoxide-cli && cargo autoxide check`.
 5. **Test on both databases** (`./check.sh`): defaults, checks and error codes can change without a compile error.

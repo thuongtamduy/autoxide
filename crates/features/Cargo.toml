@@ -1,0 +1,50 @@
+# Bộ feature chung của thư viện ngoài. Crate này KHÔNG có mã: nó chỉ bật feature.
+#
+# Vì sao: cargo gộp feature theo phạm vi lệnh. `cargo test --workspace` thấy mọi crate nên bật hợp của mọi feature;
+# `cargo test -p autoxide-notes` chỉ thấy cây của `notes` nên bật ít hơn → khác bộ feature → dựng lại thư viện đó và mọi
+# thứ đứng trên nó, gồm cả kernel. Kernel phụ thuộc crate này, nên mọi lệnh thấy cùng một bộ. (Cargo có tuỳ chọn
+# `feature-unification` làm việc này, nhưng chỉ ở nightly.)
+#
+# Chỉ ghi feature mà binary phát hành ĐÃ bật sẵn (qua crate khác): dòng ở đây không đổi gì trong binary. Feature dành cho
+# test không vào đây.
+#
+# Hai công cụ `crates/cli` và `xtask` không phụ thuộc crate này (nó kéo cả cây HTTP): phần của chúng là vài dòng trong
+# `crates/cli/Cargo.toml`, và feature khai thẳng ở `[workspace.dependencies]`.
+#
+# Sửa khi nào: luật `feature-set` của `cargo xtask check` đỏ và nêu đúng thư viện, feature còn thiếu; dòng không còn ai
+# khác dùng thì luật cũng báo để xoá.
+[package]
+name = "autoxide-features"
+description = "Feature set of the third-party libraries of Autoxide, declared once so that every cargo command builds them the same way. Contains no code."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Thư viện repo dùng thẳng: phiên bản ở `Cargo.toml` gốc, ở đây chỉ thêm feature.
+clap.workspace = true
+reqwest = { workspace = true, features = ["blocking"] }
+rustls = { workspace = true, features = ["logging"] }
+tracing-subscriber.workspace = true
+# Thư viện chỉ có trong cây qua thư viện khác. Phiên bản là dòng (vd `0.2`) mà cây đang dùng.
+getrandom_0_2 = { package = "getrandom", version = "0.2", features = ["std"] }
+hashbrown = { version = "0.17", default-features = false, features = ["default-hasher", "raw-entry"] }
+lazy_static = { version = "1.5", features = ["spin_no_std"] }
+num-traits = { version = "0.2", features = ["i128", "libm"] }
+rand_0_9 = { package = "rand", version = "0.9", default-features = false, features = [
+  "alloc",
+  "os_rng",
+  "small_rng",
+  "std",
+  "std_rng",
+  "thread_rng",
+] }
+simd-adler32 = "0.3"
+subtle = { version = "2.6", default-features = false, features = ["i128"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["logging"] }
+
+[lints]
+workspace = true

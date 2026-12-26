@@ -3,6 +3,7 @@
 #
 # Bố cục (luật ranh giới do `cargo xtask check` kiểm, xem docs/DECISIONS.md):
 #   crates/kernel   nền mà mọi module dựa vào; không phụ thuộc module nào
+#   crates/features bộ feature chung của thư viện ngoài, không có mã
 #   crates/testkit  đồ dùng cho test; chỉ được là dev-dependency
 #   crates/app      binary `autoxide`: nơi duy nhất đăng ký module
 #   modules/<tên>   mỗi module một crate
@@ -40,6 +41,7 @@ dbg_macro = "deny"
 # Chỉ `path`: cargo lấy mọi crate từ cùng một tag git nên không cần ghim `version` ở đây.
 autoxide-kernel = { path = "crates/kernel" }
 autoxide-macros = { path = "crates/macros" }
+autoxide-features = { path = "crates/features" }
 autoxide-host = { path = "crates/host" }
 autoxide-testkit = { path = "crates/testkit" }
 autoxide-cli = { path = "crates/cli" }
@@ -113,8 +115,10 @@ utoipa-axum = "0.3"
 utoipa-scalar = { version = "0.4", features = ["axum"] }
 # GraphQL: chỉ API `dynamic` — schema chiếu từ OpenAPI lúc chạy, không macro, không GraphiQL.
 async-graphql = { version = "7.2", default-features = false, features = ["dynamic-schema"] }
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
+# `serde`, `serde_json`, `jiff`, `syn`: ngoài phần repo cần còn khai feature mà thư viện khác trong binary đã bật, để lệnh
+# `-p <crate>` và `--workspace` dựng cùng một bản (luật `feature-set`; phần còn lại ở `crates/features/Cargo.toml`).
+serde = { version = "1.0", features = ["alloc", "derive", "rc"] }
+serde_json = { version = "1.0", features = ["alloc", "raw_value"] }
 validator = { version = "0.21", features = ["derive"] }
 # Tên miền Unicode → ASCII (UTS 46) khi kiểm email ở `email::is_valid` của kernel; đã có trong cây phụ
 # thuộc qua `url`.
@@ -135,7 +139,13 @@ mrml = { version = "7.0.0", default-features = false, features = ["parse", "rend
 # dựng trên `jiff`. Bỏ `tz-system` / `tzdb-zoneinfo` (đọc `/usr/share/zoneinfo` của máy): cơ sở dữ liệu múi giờ
 # luôn nhúng vào binary (`tzdb-bundle-always`) như `chrono-tz`, để mọi máy (kể cả image không có zoneinfo) tính
 # giờ địa phương giống nhau.
-jiff = { version = "1.0.1", default-features = false, features = ["std", "tz-fat", "tzdb-bundle-always", "perf-inline"] }
+jiff = { version = "1.0.1", default-features = false, features = [
+  "perf-inline",
+  "serde",
+  "std",
+  "tz-fat",
+  "tzdb-bundle-always",
+] }
 clap = { version = "4.6", features = ["derive", "env"] }
 # Trait có hàm `async` dùng được qua `dyn` (hợp đồng giữa các module). Rust chưa
 # hỗ trợ trực tiếp; SeaORM vốn đã kéo thư viện này vào cây phụ thuộc.
@@ -201,7 +211,7 @@ image = { version = "0.25.10", default-features = false, features = ["gif", "jpe
 # Macro thủ tục của kernel (`autoxide-macros`): đọc cú pháp Rust và sinh mã.
 proc-macro2 = "1.0.107"
 quote = "1.0.47"
-syn = { version = "3.0.10", features = ["full"] }
+syn = { version = "3.0.10", features = ["extra-traits", "fold", "full", "visit", "visit-mut"] }
 base64 = "0.23"
 getrandom = "0.4"
 # Mã hoá secret khi lưu (AES-256-GCM), khoá Ed25519 của kernel và kiểm chữ ký RS256 của OIDC: `ring` dùng thẳng (nhỏ,
