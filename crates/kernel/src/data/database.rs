@@ -349,6 +349,19 @@ impl Database {
         Ok(self.latest.ping().await?)
     }
 
+    /// The same database with every [`read`](Self::read) seeing the last commit, never a replica that may lag: for code
+    /// written for reads whose answer this time leads to a write.
+    pub(crate) fn reading_latest(&self) -> Database {
+        Database {
+            read: self.latest.clone(),
+            replica: false,
+            // Bản đọc đông cứng của test đóng vai bản sao trễ: handle này không đọc nó.
+            #[cfg(feature = "testing")]
+            frozen: Arc::default(),
+            ..self.clone()
+        }
+    }
+
     /// Whether there is a read replica (`DATABASE_READ_URL`) to ask with [`ping_read_replica`](Self::ping_read_replica).
     #[autoxide_macros::unstable_pub(feature = "host")]
     pub fn has_read_replica(&self) -> bool {

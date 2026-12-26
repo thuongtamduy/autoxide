@@ -187,7 +187,9 @@ pub trait SubjectConsents: Send + Sync {
         purpose: &str,
     ) -> Result<bool, Error>;
 
-    /// Records an answer of `subject`, on behalf of the calling module: for example a newsletter form after the address
+    /// Records an answer of `subject`, on behalf of the calling module, which answers for who gave it: a consent of a signed-in
+    /// person belongs in `PUT /api/v1/privacy/me/consents/{purpose_id}`, which refuses one whose session was cut meanwhile. For
+    /// example a newsletter form after the address
     /// was confirmed. A withdrawal, by anyone, ends both the person's and the guardian's consent. Returns whether the
     /// consent counts now, as [`has_subject_consent`](Self::has_subject_consent) would. A consent is refused with
     /// `privacy.notice_outdated` when it names another version than the one in use, `privacy.purpose_inactive` when the

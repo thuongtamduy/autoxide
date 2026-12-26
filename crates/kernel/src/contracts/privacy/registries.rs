@@ -132,6 +132,17 @@ impl PersonalDataExport {
         Ok(data)
     }
 
+    /// Like [`export`](Self::export), read from the last commit instead of a replica that may lag: when what is left of a
+    /// person decides something (a request to delete is closed with it as proof).
+    pub async fn export_latest(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+    ) -> Result<BTreeMap<&'static str, Value>, Error> {
+        // Module viết `tenant.db().read()` như mọi bản xuất: đổi chỗ đọc ở khách đưa cho nó, không bắt module viết hai bản.
+        self.export(&tenant.reading_latest(), user_id).await
+    }
+
     /// The parts about people without an account.
     pub fn subjects(&self) -> &SubjectDataRegistry {
         &self.subjects

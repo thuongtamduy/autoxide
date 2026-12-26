@@ -252,17 +252,18 @@ impl Module for PrivacyModule {
             settle::SETTLE,
             Arc::new(settle::Settler(service.clone())),
         );
-        context.job(settle.allowed_while_read_only())?;
+        // Dọn dữ liệu của người đã xoá tài khoản: như event xoá, không gói nào của khách giữ lại được.
+        context.job(settle.allowed_outside_plan())?;
         let finish = autoxide_kernel::job::JobRegistration::new(
             finishing::FINISH,
             Arc::new(finishing::Finisher(service.clone())),
         );
-        context.job(finish.allowed_while_read_only())?;
+        context.job(finish.allowed_outside_plan())?;
         let forget_gone = autoxide_kernel::job::JobRegistration::new(
             gone::FORGET_GONE,
             Arc::new(gone::ForgetGone(service.clone())),
         );
-        context.job(forget_gone.allowed_while_read_only())?;
+        context.job(forget_gone.allowed_outside_plan())?;
         context.contribute::<dyn PersonalData>(service.clone())?;
         context.contribute::<dyn autoxide_kernel::figures::FigureSource>(Arc::new(
             figures::OpenRequests,

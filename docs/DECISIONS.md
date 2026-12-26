@@ -3975,7 +3975,8 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   ID nhân sự của khách cha.
 - **Yêu cầu xoá, hạn chế, phản đối chỉ đóng khi mọi module đã nhận xong event xoá** (`finishing.rs`, `unstable::event::finished_everywhere`): đóng sớm là
   ghi "đã xoá" hay cho xử lý tiếp trong khi dữ liệu còn. "Xong" hỏi theo sổ giao event, không theo bản xuất rỗng: có thứ module phải giữ (audit
-  log), nên phần còn lại chỉ được đếm và ghi vào bằng chứng. Còn phần giữ lại thì hạn chế ở lại hiệu lực (`completed`), không phát `processing_resumed`.
+  log), nên phần còn lại chỉ được đếm (từ bản vừa commit, không từ bản sao trễ) và ghi vào bằng chứng. Còn phần giữ lại thì hạn chế ở lại hiệu lực (`completed`), không phát `processing_resumed`.
+  Các job của việc này không bị gói của khách giữ lại (`JobRegistration::allowed_outside_plan`), như chính event xoá.
 - **Đồng ý của chính chủ kiểm lại phiên trong transaction ghi** (`AccountPresence::still_signed_in`), sau khi giữ `consent::answer_key` — khoá mà lần khoá
   tài khoản cũng giữ tới lúc commit. Trong transaction đó vì hỏi bằng kết nối khác thì tải nặng cùng kẹt. Người vào từ khách khác không kiểm được: phiên
   của họ ở database khác.

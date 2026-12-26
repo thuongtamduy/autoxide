@@ -108,6 +108,8 @@ pub(crate) struct Gate {
     pub delay: Option<SignedDuration>,
     /// Job kinds that run while the tenant's plan is read-only (`JobRegistration::allowed_while_read_only`).
     pub while_read_only: Arc<HashSet<&'static str>>,
+    /// Job kinds no plan holds back (`JobRegistration::allowed_outside_plan`).
+    pub outside_plan: Arc<HashSet<&'static str>>,
     /// Turned-off modules: no plan includes them, and only their retention jobs are claimed, which no plan holds back.
     pub dormant: Arc<HashSet<&'static str>>,
 }
@@ -115,7 +117,7 @@ pub(crate) struct Gate {
 impl Gate {
     /// Whether a job of kind `kind` of module `module` for tenant `tenant` is blocked by the plan: the module is not
     /// enabled for the tenant, or the tenant is read-only because of its subscription and the kind is not marked to run
-    /// then. A module that is `always_enabled`, or turned off (its retention jobs), is never blocked.
+    /// then. A kind marked to run outside the plan is never blocked, nor is a module that is `always_enabled`, or turned off (its retention jobs).
     pub(super) async fn blocks(
         &self,
         module: &str,
@@ -125,6 +127,7 @@ impl Gate {
         if !self.entitlements.is_enforced()
             || self.entitlements.catalog().is_always_enabled(module)
             || self.dormant.contains(module)
+            || self.outside_plan.contains(kind)
         {
             return Ok(false);
         }

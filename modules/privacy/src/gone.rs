@@ -10,7 +10,7 @@
 //! Hỏi theo lô; chạy lại, hay hai máy cùng chạy, không đổi gì thêm. Module tài khoản không trả lời chắc chắn được (một
 //! database không mở được, một khách đang dời) thì không dọn ai; lượt sau quét lại.
 //!
-//! Cuối lượt, làm nốt yêu cầu của người đã xoá tài khoản mà còn mở (`finishing.rs`: module tắt lúc event tới, job hỏng). Một người lỗi thì
+//! Đầu lượt, làm nốt yêu cầu của người đã xoá tài khoản mà còn mở (`finishing.rs`: module tắt lúc event tới, job hỏng). Một người lỗi thì
 //! ghi lại, làm tiếp người sau, và báo lượt này hỏng khi xong.
 
 use std::collections::HashSet;
@@ -24,6 +24,7 @@ use autoxide_kernel::time::{Duration, Timestamp};
 use uuid::Uuid;
 
 use crate::entity::{Consent, ConsentState, Request, Subject};
+use crate::finishing::Finished;
 use crate::held::put_off;
 use crate::service::PrivacyService;
 
@@ -120,6 +121,21 @@ impl JobHandler for ForgetGone {
             .tenant
             .as_ref()
             .ok_or_else(|| Error::internal("privacy.forget_gone needs a tenant"))?;
+        // Trước, và không tuỳ phần sau: đóng yêu cầu của người đã xoá không cần biết ai còn tài khoản, nên khách đang dời hay module tài
+        // khoản lỗi không được giữ nó lại.
+        let finished = self.finish_all(tenant).await;
+        let found = self.find_gone(tenant).await;
+        if let (Err(error), Err(_)) = (&finished, &found) {
+            // Chỉ trả được một lỗi: lỗi hoãn của phần sau quyết lúc chạy lại.
+            tracing::error!(%error, "requests of deleted users cannot be finished");
+        }
+        found.and(finished)
+    }
+}
+
+impl ForgetGone {
+    /// Tìm người không còn tài khoản mà khách còn giữ dữ liệu, báo mọi module xoá.
+    async fn find_gone(&self, tenant: &TenantContext) -> Result<(), Error> {
         if self.0.accounts()?.is_none() {
             return Ok(());
         }
@@ -139,11 +155,9 @@ impl JobHandler for ForgetGone {
             let people = forgotten.len();
             tracing::info!(people, "data of people without an account any more is being removed");
         }
-        self.finish_all(tenant).await
+        Ok(())
     }
-}
 
-impl ForgetGone {
     /// Làm nốt mọi yêu cầu còn chờ của người đã xoá tài khoản.
     async fn finish_all(&self, tenant: &TenantContext) -> Result<(), Error> {
         let mut failed = 0_u64;
@@ -165,10 +179,16 @@ impl ForgetGone {
             let Some((last,)) = people.last().copied() else { break };
             after = last;
             for (user_id,) in people {
-                // Chưa xong thì thôi: job của người đó, hay lượt mai, làm tiếp.
-                if let Err(error) = self.0.finish_deletion(tenant, user_id).await {
-                    tracing::error!(%user_id, %error, "a request of a deleted user cannot be finished");
-                    failed += 1;
+                match self.0.finish_deletion(tenant, user_id).await {
+                    Ok(Finished::Yes) => {}
+                    // Module chưa dọn xong: lượt mai làm tiếp. Chờ quá một ngày thì báo, vì job của người đó có thể không còn.
+                    Ok(Finished::NotYet(since)) => {
+                        crate::held::wait(crate::held::MODULES, since);
+                    }
+                    Err(error) => {
+                        tracing::error!(%user_id, %error, "a request of a deleted user cannot be finished");
+                        failed += 1;
+                    }
                 }
             }
         }

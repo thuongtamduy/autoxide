@@ -181,34 +181,42 @@ async fn lich_tu_kiem_va_bao() {
 }
 
 /// Người sửa database ghi một giờ kiểm mới (hay ở tương lai) vào dòng kết quả để lịch bỏ qua: lịch vẫn kiểm.
+///
+/// Bắt đầu ở bốn giờ cách đều trong ngày: lượt đêm mới có thể bắt đầu ở bất kỳ chỗ nào giữa hai lần chạy job, test không được phụ thuộc giờ
+/// máy đang chạy nó.
 #[tokio::test]
 async fn gio_kiem_gia_khong_tat_duoc_lich() {
-    TestDatabase::run(async |test| {
-        let app = setup(test).await;
-        let ids = record(&app, 2).await;
-        assert_eq!(check(&app).await, "intact");
-        for forged in [Timestamp::now(), Timestamp::now() + Duration::from_hours(24 * 3650)] {
-            set_action(&app, ids[1], "auth.forged").await;
-            let tx = app.default_tenant().db().begin_write().await.unwrap();
-            tx.update::<Verification>()
-                .set(Verification::CHECKED_AT, Some(forged))
-                .exec()
-                .await
-                .unwrap();
-            tx.commit().await.unwrap();
-            let before = told(&app).await.len();
-            app.clock().advance(Duration::from_hours(24));
-            for hours in [0, 5] {
-                app.clock().advance(Duration::from_hours(hours));
-                while app.run_jobs().await.unwrap() > 0 {}
-            }
-            assert_eq!(told(&app).await.len(), before + 1, "{forged:?}");
-            set_action(&app, ids[1], "auth.user_updated").await;
+    for start in [0, 6, 12, 18] {
+        TestDatabase::run(async |test| {
+            test.clock().advance(Duration::from_hours(start));
+            let app = setup(test).await;
+            let ids = record(&app, 2).await;
             assert_eq!(check(&app).await, "intact");
-        }
-    })
-    .await
-    .unwrap();
+            for ahead in [0, 24 * 3650] {
+                let forged = Timestamp::now() + Duration::from_hours(ahead);
+                set_action(&app, ids[1], "auth.forged").await;
+                let tx = app.default_tenant().db().begin_write().await.unwrap();
+                tx.update::<Verification>()
+                    .set(Verification::CHECKED_AT, Some(forged))
+                    .exec()
+                    .await
+                    .unwrap();
+                tx.commit().await.unwrap();
+                let before = told(&app).await.len();
+                // Lượt đêm kế tiếp bắt đầu trong 24 giờ; job của nó rải trong bốn giờ kể từ lần chạy job đầu tiên sau đó. Mỗi bước dài
+                // hơn bốn giờ thì bước sau chạy nó, trước khi lượt sau nữa bắt đầu và thay nó.
+                for _ in 0..6 {
+                    app.clock().advance(Duration::from_hours(5));
+                    while app.run_jobs().await.unwrap() > 0 {}
+                }
+                assert_eq!(told(&app).await.len(), before + 1, "{forged:?}, start +{start}h");
+                set_action(&app, ids[1], "auth.user_updated").await;
+                assert_eq!(check(&app).await, "intact");
+            }
+        })
+        .await
+        .unwrap();
+    }
 }
 
 /// Khoá chuỗi đã nghỉ bị sửa tay trong khi khoá đang dùng còn tốt: báo một lần, không lặp ở mỗi lần kiểm.

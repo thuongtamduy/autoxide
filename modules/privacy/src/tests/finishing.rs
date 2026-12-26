@@ -2,6 +2,7 @@
 //! trên SQLite và Postgres.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::db::Queries as _;
@@ -9,8 +10,9 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler, Subscription};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{PersonalData, USER_DELETED, deleted_user};
-use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::entitlement::{Entitlements, Limit, TenantEntitlements};
 use autoxide_kernel::unstable::job::Deferred;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
@@ -71,10 +73,54 @@ impl Module for ShelfModule {
     }
 }
 
+/// Gói của khách: mọi module, cho tới khi `off` thì không còn module nào.
+#[derive(Default)]
+struct NoModules {
+    off: AtomicBool,
+}
+
+#[autoxide_kernel::async_trait]
+impl Entitlements for NoModules {
+    async fn snapshot(&self, _: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
+        let plan = TenantEntitlements::default();
+        let on = plan.clone().enable_module("privacy").enable_module("shelf").enable_module("auth");
+        Ok(Arc::new(if self.off.load(Ordering::SeqCst) { plan } else { on }))
+    }
+
+    async fn reserve(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
+        Ok(())
+    }
+
+    async fn confirm(&self, _: TenantId, _: &Limit, _: &str) -> Result<(), Error> {
+        Ok(())
+    }
+
+    async fn release(&self, _: TenantId, _: &Limit, _: &str) -> Result<(), Error> {
+        Ok(())
+    }
+
+    async fn record_usage(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
+        Ok(())
+    }
+}
+
 /// Mỗi người có hai mục ở module kia, một yêu cầu xoá và một yêu cầu hạn chế đang mở; rồi mất tài khoản mà không event nào tới đây.
-async fn start(test: &TestDatabase, shelf: Shelf) -> (TestApp, Arc<Shelf>) {
+async fn start(test: &TestDatabase, shelf: Shelf) -> (TestApp, Arc<Shelf>, Arc<Gate>) {
+    start_with(test, shelf, None).await
+}
+
+async fn start_with(
+    test: &TestDatabase,
+    shelf: Shelf,
+    plan: Option<Arc<NoModules>>,
+) -> (TestApp, Arc<Shelf>, Arc<Gate>) {
     let (gate, shelf) = (Arc::new(Gate::default()), Arc::new(shelf));
-    let app = TestApp::builder(test)
+    let mut builder = TestApp::builder(test);
+    if let Some(plan) = plan {
+        let plan: Arc<dyn Entitlements> = plan;
+        builder = builder.provide(plan);
+    }
+    let app = builder
         .user("ada", ADA, &[])
         .user("bob", BOB, &[])
         .user("dpo", DPO, &ALL)
@@ -96,7 +142,7 @@ async fn start(test: &TestDatabase, shelf: Shelf) -> (TestApp, Arc<Shelf>) {
     }
     while app.run_jobs().await.unwrap() > 0 || app.deliver_events().await.unwrap() > 0 {}
     gate.deleted.lock().unwrap().extend(PEOPLE.map(|(_, id)| Uuid::from_u128(id)));
-    (app, shelf)
+    (app, shelf, gate)
 }
 
 async fn hours(app: &TestApp, hours: i64) {
@@ -114,7 +160,7 @@ async fn requests(app: &TestApp, user: u128) -> Vec<(String, String, Value)> {
     let rows = rows.order_asc(Request::ID).all().await.unwrap();
     rows.into_iter()
         .map(|row| {
-            assert_eq!(row.details, "");
+            assert_eq!(row.details.is_empty(), row.subject_deleted_at.is_some());
             let evidence: Value =
                 row.evidence.map_or(Value::Null, |text| serde_json::from_str(&text).unwrap());
             (row.kind, row.status, evidence["account_deleted"]["remaining"].clone())
@@ -135,7 +181,7 @@ async fn resumed(app: &TestApp) -> usize {
 #[tokio::test]
 async fn cho_moi_module_don_xong_roi_moi_dong() {
     TestDatabase::run(async |test| {
-        let (app, shelf) = start(test, Shelf::default()).await;
+        let (app, shelf, _) = start(test, Shelf::default()).await;
         *shelf.stuck.lock().unwrap() = true;
         hours(&app, 48).await;
         let open = [
@@ -179,7 +225,7 @@ async fn cho_moi_module_don_xong_roi_moi_dong() {
 #[tokio::test]
 async fn phan_con_lai_duoc_neu_va_van_bi_han_che() {
     TestDatabase::run(async |test| {
-        let (app, _) = start(test, Shelf { keeps_one: true, ..Shelf::default() }).await;
+        let (app, _, _) = start(test, Shelf { keeps_one: true, ..Shelf::default() }).await;
         hours(&app, 48).await;
         let done = [
             is("delete", "completed", json!({"shelf": 1})),
@@ -200,7 +246,7 @@ async fn phan_con_lai_duoc_neu_va_van_bi_han_che() {
 #[tokio::test]
 async fn mot_nguoi_loi_khong_chan_nguoi_sau() {
     TestDatabase::run(async |test| {
-        let (app, shelf) = start(test, Shelf::default()).await;
+        let (app, shelf, _) = start(test, Shelf::default()).await;
         shelf.unreadable.lock().unwrap().insert(Uuid::from_u128(ADA));
         hours(&app, 24 * 4).await;
         assert_eq!(requests(&app, ADA).await[0], is("delete", "received", Value::Null));
@@ -211,6 +257,44 @@ async fn mot_nguoi_loi_khong_chan_nguoi_sau() {
     })
     .await
     .unwrap();
+}
+
+/// Gói của khách không còn module này: event xoá vẫn tới, và việc dọn, đóng yêu cầu theo nó cũng không bị gói giữ lại.
+#[tokio::test]
+async fn goi_khong_co_module_van_don_va_dong() {
+    TestDatabase::run(async |test| {
+        let plan = Arc::new(NoModules::default());
+        let (app, shelf, _) = start_with(test, Shelf::default(), Some(plan.clone())).await;
+        plan.off.store(true, Ordering::SeqCst);
+        hours(&app, 48).await;
+        assert_eq!(shelf.items.lock().unwrap()[&Uuid::from_u128(ADA)], 0);
+        assert_eq!(requests(&app, ADA).await[0], is("delete", "completed", json!({})));
+    })
+    .await
+    .unwrap();
+}
+
+/// Không hỏi được ai còn tài khoản (khách đang dời, module tài khoản lỗi): yêu cầu của người đã xoá, không còn job nào của nó, vẫn được lượt
+/// quét đóng.
+#[tokio::test]
+async fn khong_hoi_duoc_tai_khoan_van_dong_yeu_cau() {
+    for broken in [false, true] {
+        TestDatabase::run(async |test| {
+            let (app, _, gate) = start(test, Shelf::default()).await;
+            // Như module đang tắt lúc event tới: dọn mà không xếp job.
+            let (tenant, ada) = (app.default_tenant(), Uuid::from_u128(ADA));
+            let event = Uuid::now_v7();
+            crate::forget::forget_user(None, None, &tenant, ada, event).await.unwrap();
+            assert_eq!(requests(&app, ADA).await[0].1, "received");
+            let held = if broken { &gate.broken } else { &gate.moving };
+            held.store(true, Ordering::SeqCst);
+            hours(&app, 48).await;
+            assert_eq!(requests(&app, ADA).await[0].1, "completed", "broken: {broken}");
+            assert_eq!(requests(&app, BOB).await[0].1, "received", "chưa biết Bob còn không");
+        })
+        .await
+        .unwrap();
+    }
 }
 
 /// Chờ lâu thì hỏi thưa dần; lỗi "khách đang dời" nêu lúc bắt đầu thì tính từ lúc đó, lỗi khác không thành hoãn.

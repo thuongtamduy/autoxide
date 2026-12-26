@@ -37,8 +37,6 @@ const STILL_RESTRICTED: &str =
 #[derive(Debug, Serialize, Deserialize)]
 struct FinishDeletion {
     user_id: Uuid,
-    /// Lúc bắt đầu chờ.
-    since: Timestamp,
 }
 
 impl Job for FinishDeletion {
@@ -52,7 +50,7 @@ pub(crate) async fn finish_later(
     tenant: &TenantContext,
     user_id: Uuid,
 ) -> Result<(), Error> {
-    let job = FinishDeletion { user_id, since: Timestamp::now() };
+    let job = FinishDeletion { user_id };
     jobs.enqueue(transaction, tenant, &job, EnqueueOptions::default()).await?;
     Ok(())
 }
@@ -62,8 +60,8 @@ pub(crate) async fn finish_later(
 pub(crate) enum Finished {
     /// Không còn yêu cầu nào chờ.
     Yes,
-    /// Còn module chưa dọn xong.
-    NotYet,
+    /// Còn module chưa dọn xong từ lúc này.
+    NotYet(Timestamp),
 }
 
 impl PrivacyService {
@@ -81,12 +79,15 @@ impl PrivacyService {
         let events: BTreeSet<Uuid> = waiting.iter().filter_map(awaited_event).collect();
         for event_id in &events {
             if !is_finished(tenant, *event_id).await? {
-                return Ok(Finished::NotYet);
+                let since = waiting.iter().filter_map(|request| request.subject_deleted_at).min();
+                return Ok(Finished::NotYet(since.unwrap_or_else(Timestamp::now)));
             }
         }
         let remaining = self.remaining_elsewhere(tenant, user_id).await?;
         let checked_at = Timestamp::now();
         let transaction = tenant.db().begin_write().await?;
+        // Cùng khoá đầu tiên với `forget.rs`: một event xoá nữa tới lúc này thì xếp hàng, không khoá chéo các dòng yêu cầu.
+        transaction.lock_key(&crate::consent::answer_key(user_id)).await?;
         let open = transaction
             .find::<Request>()
             .filter(waiting_of(user_id))
@@ -118,13 +119,14 @@ impl PrivacyService {
     }
 
     /// Phần dữ liệu các module khác còn giữ về tài khoản `user_id` (module → số mục trong bản xuất), bỏ module không còn gì. Không có phần
-    /// của chính `privacy`: sổ đồng ý và yêu cầu là bằng chứng phải giữ.
+    /// của chính `privacy`: sổ đồng ý và yêu cầu là bằng chứng phải giữ. Đọc bản vừa commit: con số này thành bằng chứng, và quyết hạn chế còn
+    /// hiệu lực không.
     pub(crate) async fn remaining_elsewhere(
         &self,
         tenant: &TenantContext,
         user_id: Uuid,
     ) -> Result<BTreeMap<&'static str, usize>, Error> {
-        let data = self.export.export(tenant, user_id).await?;
+        let data = self.export.export_latest(tenant, user_id).await?;
         Ok(data
             .iter()
             .filter(|(module, _)| **module != "privacy")
@@ -172,7 +174,7 @@ pub(crate) struct Finisher(pub(crate) Arc<PrivacyService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for Finisher {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let FinishDeletion { user_id, since } =
+        let FinishDeletion { user_id } =
             serde_json::from_value(job.payload.clone()).map_err(Error::internal)?;
         let tenant = job
             .tenant
@@ -180,7 +182,7 @@ impl JobHandler for Finisher {
             .ok_or_else(|| Error::internal("privacy: a finishing job without a tenant"))?;
         match self.0.finish_deletion(tenant, user_id).await? {
             Finished::Yes => Ok(()),
-            Finished::NotYet => Err(crate::held::wait(crate::held::MODULES, since).into()),
+            Finished::NotYet(since) => Err(crate::held::wait(crate::held::MODULES, since).into()),
         }
     }
 }

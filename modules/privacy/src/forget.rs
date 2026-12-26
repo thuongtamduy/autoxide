@@ -116,6 +116,7 @@ async fn close_gone(
         .find::<Request>()
         .filter(Request::USER_ID.eq(user_id))
         .filter(Request::CLOSED_AT.is_null())
+        .order_asc(Request::ID)
         .for_update()
         .all()
         .await?;

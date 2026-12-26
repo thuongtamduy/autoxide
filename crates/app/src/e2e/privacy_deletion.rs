@@ -222,6 +222,43 @@ async fn nguoi_khach_cha_de_lai_ghi_chu_va_file_o_database_rieng() {
     visitor_leaves_everything(true).await;
 }
 
+/// Bản sao đọc còn trễ lúc yêu cầu xoá được đóng: bằng chứng đếm theo bản vừa commit, không nêu dữ liệu đã xoá.
+#[tokio::test]
+async fn bang_chung_khong_dem_theo_ban_sao_tre() {
+    TestDatabase::run(async |test| {
+        let app = build(builder(test)).await;
+        let tenant = app.default_tenant();
+        let slug = tenant.slug().to_owned();
+        let ada = person(&app, &tenant, "ada", true).await;
+        person(&app, &tenant, "boss", true).await;
+        let sign_in = super::usable::kit::admin_login_in;
+        let token = sign_in(&app, &slug, "ada@people.example", PASSWORD).await;
+        let boss = sign_in(&app, &slug, "boss@people.example", PASSWORD).await;
+        made(&app, "/notes", &token, &slug, json!({"title": "Mine", "body": "Text."})).await;
+        made(&app, "/privacy/me/requests", &token, &slug, json!({"kind": "delete"})).await;
+        while app.run_jobs().await.unwrap() > 0 || app.deliver_events().await.unwrap() > 0 {}
+        test.freeze_reads(app.database()).await.unwrap();
+        let path = format!("/auth/users/{ada}");
+        let (status, body) = call(&app, Method::DELETE, &path, &boss, &slug, None).await;
+        assert!(status.is_success(), "{status:?} {body}");
+        while app.run_jobs().await.unwrap() > 0 || app.deliver_events().await.unwrap() > 0 {}
+        assert_eq!(rows(&tenant, "notes_note", "owner_id", ada).await, 0);
+        let select = Query::select()
+            .column(Alias::new("evidence"))
+            .from(Alias::new("privacy_request"))
+            .and_where(Expr::col(Alias::new("user_id")).eq(ada))
+            .to_owned();
+        let row = tenant.database().write().query_one(&select).await.unwrap().unwrap();
+        let evidence: String = row.try_get("", "evidence").unwrap();
+        let evidence: Value = serde_json::from_str(&evidence).unwrap();
+        let remaining = evidence["account_deleted"]["remaining"].as_object();
+        let remaining: Vec<&String> = remaining.expect("đã đóng").keys().collect();
+        assert_eq!(remaining, ["audit"], "{evidence}");
+    })
+    .await
+    .unwrap();
+}
+
 /// Request đồng ý đã qua bước xác thực, chờ khoá trong lúc tài khoản bị khoá hết cửa vào: không ghi được gì.
 #[tokio::test]
 async fn dong_y_bang_phien_vua_bi_cat() {

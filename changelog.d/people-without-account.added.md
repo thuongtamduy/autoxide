@@ -7,3 +7,5 @@
   caller's session, API key or OAuth grant is still open. `unstable::event::finished_everywhere`: whether every subscriber is done with
   an event.
 - Metric `privacy_deletions_held_total`: deletions that have waited for over a day.
+- Kernel: `JobRegistration::allowed_outside_plan`: jobs that finish the deletion of a person's data run also for a tenant whose
+  plan does not include the module, like the event itself. Experimental: `PersonalDataExport::export_latest` reads the last commit.
