@@ -122,7 +122,12 @@ impl SecretKey {
         // kiểm của lượt chuyển thấy nguồn đổi — từ chối, chạy lại sau.
         let mark = retire::refuse_while_moving(registry.control()).await?;
         let mut report = ResealReport::default();
-        let databases = retire::every_database(registry).await?;
+        let databases: Vec<_> = registry
+            .whole_installation()
+            .await?
+            .into_iter()
+            .map(|(_, name, database)| (name, database))
+            .collect();
         for (index, (name, database)) in databases.iter().enumerate() {
             for place in present(database, &places, index).await? {
                 let done = reseal_place(database, place, &sealer, &current).await?;

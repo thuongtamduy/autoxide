@@ -101,7 +101,7 @@ pub(super) async fn uses_of(
     let markers = super::reseal::markers_of(master)?;
     let mut uses = Uses::new();
     let mut tenant_keys = Vec::new();
-    for (name, database) in every_database(registry).await? {
+    for (_, name, database) in registry.whole_installation().await? {
         uses.extend(
             scan_database(&database, &markers)
                 .await?
@@ -112,28 +112,6 @@ pub(super) async fn uses_of(
     }
     uses.extend(check_key_store(key_store, &tenant_keys, &markers).await?);
     Ok(uses)
-}
-
-/// The control database and the database of every placement (ready or not, whichever server runs its jobs):
-/// `(name, database)`, each database once.
-pub(super) async fn every_database(
-    registry: &DatabaseRegistry,
-) -> Result<Vec<(String, Database)>, Error> {
-    let control = registry.control();
-    let mut all = vec![("main".to_owned(), control.clone())];
-    // Placement không có URL riêng nằm ngay trong database điều khiển: đã quét ở trên.
-    let select = Query::select()
-        .columns(["id", "name"].map(Alias::new))
-        .from(Alias::new("kernel_placements"))
-        .and_where(Expr::col(Alias::new("url_sealed")).is_not_null())
-        .order_by(Alias::new("name"), sea_orm::sea_query::Order::Asc)
-        .to_owned();
-    for row in control.write().query_all(&select).await? {
-        let id = crate::tenancy::PlacementId::from_uuid(row.try_get::<Uuid>("", "id")?);
-        let name: String = row.try_get("", "name")?;
-        all.push((name, registry.placement_database(id).await?));
-    }
-    Ok(all)
 }
 
 /// Text columns of `database` holding a value that contains one of `markers`: `(table.column, rows)`.

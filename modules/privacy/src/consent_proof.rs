@@ -49,6 +49,25 @@ pub(crate) async fn limit(transaction: &TenantTx, user_id: Uuid) -> Result<(), E
     Ok(())
 }
 
+/// Dòng sổ mà [`limit`] còn phải xử lý: có phần kèm chưa có hạn, trừ mã hệ thống ghi ở lần rút. Hai điều kiện đầu trùng điều kiện của index
+/// `privacy_consent_open_proof_idx`.
+pub(crate) fn open_ended() -> Cond<Consent> {
+    Cond::all()
+        .with(Consent::PROOF_UNTIL.is_null())
+        .with(
+            Cond::any()
+                .with(Consent::GUARDIAN_NAME.is_not_null())
+                .with(Consent::EVIDENCE.is_not_null()),
+        )
+        .with(
+            Cond::any().with(Consent::GRANTED.eq(true)).with(
+                Cond::all()
+                    .with(Consent::CHANNEL.ne(REQUEST_CHANNEL.to_owned()))
+                    .with(Consent::CHANNEL.ne(VOIDED_CHANNEL.to_owned())),
+            ),
+        )
+}
+
 /// Bỏ phần kèm đã quá hạn giữ, ở mọi khách. Trả số dòng.
 pub(crate) async fn purge(sweep: &AllTenants<'_>) -> Result<u64, Error> {
     let transaction = sweep.begin_write().await?;

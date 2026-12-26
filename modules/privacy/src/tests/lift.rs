@@ -33,7 +33,7 @@ fn service(app: &TestApp) -> crate::service::PrivacyService {
         Outbox::standalone("privacy", crate::events::all()),
         crate::rules::Rules::vietnam().unwrap(),
         crate::service::KernelParts {
-            resources: Default::default(),
+            accounts: None,
             export: app.modules().personal_data(),
             processors: Default::default(),
             retention: Default::default(),

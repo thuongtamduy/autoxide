@@ -29,8 +29,6 @@ use crate::purposes::purpose_not_found;
 use crate::restrictions::Stops;
 use crate::service::{PrivacyService, invalid, one_of, staff, text};
 
-/// Loại đối tượng "tài khoản người dùng" trong sổ đối tượng của kernel.
-pub(crate) const ACCOUNT: &str = "auth.user";
 /// Kênh chính chủ tự ghi qua API.
 pub(crate) const SELF_CHANNELS: [&str; 3] = ["web", "app", "api"];
 /// Kênh nhân sự ghi thay (Nghị định 356/2025 Điều 6 khoản 1: văn bản, cuộc gọi ghi âm, tin nhắn, thư điện tử…).
@@ -239,9 +237,7 @@ impl PrivacyService {
         let state = self
             .append_consent(&transaction, tenant, principal, principal.user_id(), input)
             .await?;
-        if crate::settle::account_is_here(principal) {
-            self.settle_later(&transaction, tenant, principal.user_id()).await?;
-        }
+        self.settle_later(&transaction, tenant, principal.user_id()).await?;
         transaction.commit().await?;
         Ok(state)
     }
@@ -269,42 +265,6 @@ impl PrivacyService {
         self.settle_later(&transaction, tenant, subject_id).await?;
         transaction.commit().await?;
         Ok(state)
-    }
-
-    /// `subject_id` là chủ thể không tài khoản đã đăng ký, hay một tài khoản còn đó. Tài khoản đã xoá thì 404: ghi thêm cho ID ấy là lưu tên
-    /// và giấy tờ không có hạn (`consent_proof.rs` đã chạy xong lúc xoá). App không có module tài khoản thì không hỏi được.
-    /// Đọc bản vừa commit ở cả hai chỗ (`ResourceResolver::resolve`). Không hỏi khi module khác ghi: nó tự biết nó ghi cho ai.
-    pub(crate) async fn require_someone(
-        &self,
-        tenant: &TenantContext,
-        subject_id: Uuid,
-    ) -> Result<(), Error> {
-        if self.account_exists(tenant, subject_id).await? {
-            return Ok(());
-        }
-        Err(crate::subjects::subject_not_found(subject_id))
-    }
-
-    /// `subject_id` không phải một tài khoản đã xoá: là chủ thể không tài khoản, hay tài khoản còn đó. Người dùng có dòng chủ thể (ngày
-    /// sinh) vẫn phải hỏi tài khoản: dòng ấy dọn sau câu trả lời của họ (`forget.rs`).
-    pub(crate) async fn account_exists(
-        &self,
-        tenant: &TenantContext,
-        subject_id: Uuid,
-    ) -> Result<bool, Error> {
-        if !self.resources.knows(ACCOUNT) {
-            return Ok(true);
-        }
-        let without_account = tenant
-            .db()
-            .read_latest()
-            .find::<crate::entity::Subject>()
-            .filter(crate::entity::Subject::SUBJECT_ID.eq(subject_id))
-            .filter(crate::entity::Subject::KIND.ne(crate::subjects::USER.to_owned()))
-            .exists()
-            .await?;
-        let id = subject_id.to_string();
-        Ok(without_account || self.resources.resolve(tenant, ACCOUNT, &id).await?.is_some())
     }
 
     /// Module khác ghi thay (`SubjectConsents::record_subject_consent` của kernel): kênh rộng hơn nhân sự (form web của

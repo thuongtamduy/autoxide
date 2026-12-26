@@ -3960,8 +3960,18 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   commit: tiến trình chết hay module tài khoản lỗi thì job chạy lại, còn người gọi không nhận lỗi cho việc đã ghi. Không hỏi trong
   transaction ghi: giữ một kết nối mà chờ kết nối nữa thì lúc tải nặng cùng kẹt. Tài khoản đã xoá từ trước thì nhân sự nhận
   `404 privacy.subject_not_found` ở mọi đường ghi. Module khác ghi thay thì không hỏi: nó có thể ghi trước khi tài khoản được tạo xong.
-  Người làm việc ở khách con bằng uỷ quyền tự ghi thì cũng không hỏi: tài khoản của họ ở khách cha, hỏi ở đây sẽ dọn nhầm người còn sống. Nhân sự
-  khách con ghi thay họ thì nhận 404 (giới hạn: `privacy` không đọc khách khác).
+
+- **Còn tài khoản hay không hỏi trên cả bản cài** (`unstable::accounts::AccountPresence`, `auth` cài, `privacy` hỏi; do AI chọn, 26/12/2026): dữ liệu
+  và tài khoản của một người có thể ở hai khách (uỷ quyền, hỗ trợ, sandbox). `gone` tra khoá chính `auth_user.id` ở MỌI database của bản cài
+  (`TenantDirectory::whole_installation`), một database không mở được là lỗi, không bao giờ là "đã xoá": trả lời sai ở đây là xoá dữ liệu
+  của người còn sống. Không đoán khách nhà theo cây khách (gộp, tách làm lệch), không dùng `every_database` (chỉ gồm database máy này chạy
+  job). `belongs`: có tài khoản ở khách, hay đang có quyền vào.
+- **Lần quét `privacy.forget_gone`** mỗi khách một lần mỗi ngày dọn người không còn tài khoản ở đâu: event `auth.user_deleted` chỉ tới khách có tài
+  khoản. Một cơ chế cho cả người vào từ khách khác lẫn dòng mồ côi của bản cũ, nên không có migration dữ liệu riêng (migration cũng không
+  hỏi được module khác). Dòng mới trong 24 giờ chưa xét: module khác có thể ghi trước khi tài khoản được tạo xong. Sổ đồng ý chỉ
+  đọc dòng còn kèm giấy tờ chưa có hạn giữ, qua index một phần (`m0020`), không quét cả sổ mỗi đêm.
+- **Nhân sự ghi thay người có tài khoản ở khách khác**: được khi người đó đang có quyền vào, hay khi khách này đang giữ dữ liệu của họ — hết quyền
+  vào không làm mất quyền yêu cầu về dữ liệu của mình.
 - **Hỏi đồng ý theo lô** (`Consents::has_consent_many`): cùng quy tắc, bốn câu mỗi 1000 người; hàm mặc định của trait
   hỏi từng người (bản giả của module khác trong test không phải sửa).
 - **Người thành niên có người đại diện theo pháp luật**: nhân sự (`privacy.consents.record`) ghi căn cứ

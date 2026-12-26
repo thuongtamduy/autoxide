@@ -16,7 +16,7 @@
 //! account, or a parent or guardian, how the request stands; `m0017_request_link_resolved` records when a request link
 //! ask was looked up, matched or not, and keeps unmatched asks for the same day; `m0018_consent_proof` records until
 //! when the proof kept with the consents of an erased person stays; `m0019_consent_agent` records which AI agent recorded
-//! a consent and who approved it.
+//! a consent and who approved it; `m0020_consent_proof_people` indexes by person the proof still kept with no end date.
 
 mod m0001_create_privacy;
 mod m0002_notice_reconsent;
@@ -37,6 +37,7 @@ mod m0016_request_contact;
 mod m0017_request_link_resolved;
 mod m0018_consent_proof;
 mod m0019_consent_agent;
+mod m0020_consent_proof_people;
 
 use autoxide_kernel::migration::Migration;
 
@@ -61,5 +62,6 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         Box::new(m0017_request_link_resolved::Migration),
         Box::new(m0018_consent_proof::Migration),
         Box::new(m0019_consent_agent::Migration),
+        Box::new(m0020_consent_proof_people::Migration),
     ]
 }

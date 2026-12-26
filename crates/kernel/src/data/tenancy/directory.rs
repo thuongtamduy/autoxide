@@ -280,10 +280,26 @@ impl TenantDirectory {
     #[autoxide_macros::unstable_pub]
     pub async fn every_database(&self, reason: &CrossTenant) -> Result<Vec<DatabaseSweep>, Error> {
         self.admit(reason, Kind::EveryDatabase)?;
-        Ok(self
-            .registry
-            .databases()
-            .await?
+        Ok(self.sweeps(self.registry.databases().await?, reason))
+    }
+
+    /// Every database of the installation, also those this server runs no jobs for: for a question whose answer
+    /// "nowhere" must be right. Fails when one of them cannot be opened.
+    #[autoxide_macros::unstable_pub]
+    pub async fn whole_installation(
+        &self,
+        reason: &CrossTenant,
+    ) -> Result<Vec<DatabaseSweep>, Error> {
+        self.admit(reason, Kind::EveryDatabase)?;
+        Ok(self.sweeps(self.registry.whole_installation().await?, reason))
+    }
+
+    fn sweeps(
+        &self,
+        databases: Vec<(PlacementId, String, Database)>,
+        reason: &CrossTenant,
+    ) -> Vec<DatabaseSweep> {
+        databases
             .into_iter()
             .map(|(placement, name, database)| DatabaseSweep {
                 placement,
@@ -292,7 +308,7 @@ impl TenantDirectory {
                 module: self.module,
                 reason: *reason,
             })
-            .collect())
+            .collect()
     }
 
     /// Handles across every tenant on the database of `tenant` (a tenant this module already opened): for work that
@@ -488,6 +504,8 @@ mod tests {
                 let sweeps = directory.every_database(&GOOD).await.unwrap();
                 let names: Vec<&str> = sweeps.iter().map(DatabaseSweep::name).collect();
                 assert_eq!(names, ["main"], "{mode:?}");
+                let whole = directory.whole_installation(&GOOD).await.unwrap();
+                assert_eq!(whole.iter().map(DatabaseSweep::name).collect::<Vec<_>>(), ["main"]);
                 assert_eq!(sweeps[0].placement(), super::super::MAIN_PLACEMENT);
                 let _handle = sweeps[0].all_tenants().read();
                 let platform = directory.platform_tenant(&GOOD).unwrap();

@@ -236,7 +236,7 @@ async fn xoa_tai_khoan_dong_yeu_cau() {
             Outbox::standalone("privacy", crate::events::all()),
             crate::rules::Rules::vietnam().unwrap(),
             crate::service::KernelParts {
-                resources: Default::default(),
+                accounts: None,
                 export: app.modules().personal_data(),
                 processors: Default::default(),
                 retention: Default::default(),
@@ -290,10 +290,10 @@ async fn nhac_han_yeu_cau() {
         let body = json!({"user_id": Uuid::from_u128(ADA), "kind": "rectify", "channel": "email", "received_at": late});
         let (status, created) = rest(&app, "POST", "/requests", "dpo", Some(body)).await;
         assert_eq!(status, StatusCode::CREATED, "{created}");
-        app.run_jobs().await.unwrap();
+        while app.run_jobs().await.unwrap() > 0 {}
         let reminders = |names: Vec<String>| names.iter().filter(|name| *name == "privacy.request_deadline").count();
         assert_eq!(reminders(events(app.database()).await), 1);
-        app.run_jobs().await.unwrap();
+        while app.run_jobs().await.unwrap() > 0 {}
         assert_eq!(reminders(events(app.database()).await), 1);
     })
     .await
@@ -397,7 +397,7 @@ async fn khong_lui_han_khi_da_qua_han_va_giu_loi_nhac() {
         let assign = json!({"assignee_id": Uuid::from_u128(super::DPO)});
         let (status, _) = rest(&app, "PATCH", &format!("/requests/{id}"), "dpo", Some(assign)).await;
         assert_eq!(status, StatusCode::OK);
-        app.run_jobs().await.unwrap();
+        while app.run_jobs().await.unwrap() > 0 {}
         let reminders = events(app.database()).await.into_iter().filter(|name| name == "privacy.request_deadline").count();
         assert_eq!(reminders, 1);
     })
@@ -422,7 +422,7 @@ async fn xoa_tai_khoan_huy_yeu_cau_khac() {
             Outbox::standalone("privacy", crate::events::all()),
             crate::rules::Rules::vietnam().unwrap(),
             crate::service::KernelParts {
-                resources: Default::default(),
+                accounts: None,
                 export: app.modules().personal_data(),
                 processors: Default::default(),
                 retention: Default::default(),

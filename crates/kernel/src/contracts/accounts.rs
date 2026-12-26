@@ -9,6 +9,8 @@
 //! [`AccountLockOut`]: what another module does in the very transaction that locks an account out, when the order against
 //! its own writes matters.
 //!
+//! [`AccountPresence`]: whether a person still has an account, here or in another tenant.
+//!
 //! [`API_KEY_REVOKED`] and [`OAUTH_REVOKED`]: one credential that acts for an account was revoked; what it set up
 //! (an automation rule saved with an API key) must stop. [`revoked_credential`] reads its id.
 
@@ -35,6 +37,21 @@ pub trait AccountLockOut: Send + Sync {
         tenant: &TenantContext,
         user_id: Uuid,
     ) -> Result<(), Error>;
+}
+
+/// Where a person still has an account, answered by the module that owns accounts. For a module that keeps data about
+/// people under their user id and must know whether that person is still there: an account may live in another tenant
+/// than the data (staff of a parent tenant or of the platform, who work here through a delegation or a support grant, and
+/// staff of the tenant a sandbox was copied from).
+#[async_trait::async_trait]
+pub trait AccountPresence: Send + Sync {
+    /// Which of `user_ids` have no account in any tenant of the installation. Reads the last commit of every database:
+    /// one that does not answer is an error, never "gone". Ask in batches (up to about a thousand), outside a transaction.
+    async fn gone(&self, tenant: &TenantContext, user_ids: &[Uuid]) -> Result<Vec<Uuid>, Error>;
+
+    /// Whether `user_id` belongs in `tenant` now: they have an account in it, or may enter it with an account of another
+    /// tenant (a delegation or a support grant in force).
+    async fn belongs(&self, tenant: &TenantContext, user_id: Uuid) -> Result<bool, Error>;
 }
 
 /// Name of the event emitted when every way into a user account was cut. `payload.after.user_id` is the

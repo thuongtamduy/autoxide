@@ -100,12 +100,8 @@ impl PrivacyService {
         require_person(principal)?;
         let at = Timestamp::now();
         let actor = Actor::from(principal);
-        let by = Submitter {
-            actor,
-            user_id: Some(principal.user_id()),
-            open_cap: None,
-            settle: crate::settle::account_is_here(principal),
-        };
+        let by =
+            Submitter { actor, user_id: Some(principal.user_id()), open_cap: None, settle: true };
         self.insert_request(tenant, by, principal.user_id(), input, SELF_CHANNEL, at, Vec::new())
             .await
     }

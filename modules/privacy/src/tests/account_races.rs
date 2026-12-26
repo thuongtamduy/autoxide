@@ -2,22 +2,18 @@
 //! khoản đã xoá thì không câu trả lời nào ở lại như của người còn đó, giấy tờ kèm theo luôn có hạn. Chạy trên SQLite và Postgres.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 
 use autoxide_kernel::db::Queries as _;
-use autoxide_kernel::error::Error;
-use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{
     ConsentChannel, Guardian, GuardianRelation, Subject, SubjectConsent, SubjectConsents,
 };
-use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Date, Timestamp};
-use autoxide_kernel::unstable::resource::{Resource, ResourceResolver};
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
-use tokio::sync::Notify;
 use uuid::Uuid;
 
+use super::accounts::{Accounts, Gate};
 use super::subject_requests::service;
 use super::*;
 use crate::api::Subjects;
@@ -193,45 +189,6 @@ async fn khoa_tai_khoan_va_doi_nguoi_dai_dien_khong_khoa_cheo() {
     })
     .await
     .unwrap();
-}
-
-/// Tài khoản của module `auth` giả: khi `armed`, trả "còn" rồi chờ, để test xoá tài khoản đúng sau lần hỏi đó.
-#[derive(Default)]
-struct Gate {
-    gone: AtomicBool,
-    /// Module tài khoản đang lỗi.
-    broken: AtomicBool,
-    armed: AtomicBool,
-    asked: Notify,
-    go: Notify,
-}
-
-struct Accounts(Arc<Gate>);
-
-#[autoxide_kernel::async_trait]
-impl ResourceResolver for Accounts {
-    async fn resolve(&self, _: &TenantContext, _: &str) -> Result<Option<Resource>, Error> {
-        if self.0.broken.load(Ordering::SeqCst) {
-            return Err(Error::internal("accounts are down"));
-        }
-        let found = (!self.0.gone.load(Ordering::SeqCst)).then(|| Resource::new("Ada"));
-        if self.0.armed.swap(false, Ordering::SeqCst) {
-            self.0.asked.notify_one();
-            self.0.go.notified().await;
-        }
-        Ok(found)
-    }
-}
-
-#[cfg(test)]
-impl Module for Accounts {
-    fn manifest(&self) -> Manifest {
-        Manifest::new("auth", "")
-    }
-
-    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        context.resource_type("auth.user", Arc::new(Accounts(self.0.clone())))
-    }
 }
 
 /// Gọi `method uri` (bằng `dpo`), và xoá tài khoản của Ada cùng phần của module này đúng sau lần gọi ấy hỏi tài khoản còn không.

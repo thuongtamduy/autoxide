@@ -71,12 +71,12 @@ async fn ho_so_da_nop_co_han_cap_nhat_khi_co_thay_doi() {
             .await
             .unwrap();
         transaction.commit().await.unwrap();
-        app.run_jobs().await.unwrap();
+        while app.run_jobs().await.unwrap() > 0 {}
         let count = |names: Vec<String>| {
             names.iter().filter(|name| *name == "privacy.dossier_deadline").count()
         };
         assert_eq!(count(events(app.database()).await), 1);
-        app.run_jobs().await.unwrap();
+        while app.run_jobs().await.unwrap() > 0 {}
         assert_eq!(count(events(app.database()).await), 1);
         // Hạn đã qua không chặn hạn của thay đổi mới: mục đích mới đặt lại mốc 06 tháng kế tiếp.
         purpose(&app, "marketing.push").await;

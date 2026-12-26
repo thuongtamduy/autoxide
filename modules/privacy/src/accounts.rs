@@ -1,0 +1,79 @@
+//! Người dùng mà module giữ dữ liệu còn tài khoản không, hỏi module tài khoản (`autoxide_kernel::unstable::accounts::AccountPresence`).
+//! App không có module tài khoản thì không hỏi được: không từ chối ai, không dọn ai.
+
+use std::sync::Arc;
+
+use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::error::Error;
+use autoxide_kernel::module::Later;
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::accounts::AccountPresence;
+use uuid::Uuid;
+
+use crate::entity::{Consent, ConsentState, Request, Subject};
+use crate::service::PrivacyService;
+use crate::subjects::{USER, subject_not_found};
+
+/// Module tài khoản, có thể khởi động sau module này. `None`: test dựng service bằng tay.
+pub(crate) type Accounts = Option<Later<dyn AccountPresence>>;
+
+impl PrivacyService {
+    pub(crate) fn accounts(&self) -> Result<Option<Arc<dyn AccountPresence>>, Error> {
+        Ok(self.accounts.as_ref().map(Later::get).transpose()?.flatten())
+    }
+
+    /// Nhân sự ghi được gì đó về `subject_id`: chủ thể không tài khoản đã đăng ký; người dùng thuộc về khách này lúc này (có tài khoản ở đây,
+    /// hay đang có quyền vào bằng tài khoản ở khách khác); hay người còn tài khoản ở khách khác mà khách này đang giữ dữ liệu (đã hết quyền
+    /// vào vẫn có quyền yêu cầu về dữ liệu của mình). Còn lại 404: ghi thêm cho ID của tài khoản đã xoá là lưu tên và giấy tờ không có hạn.
+    pub(crate) async fn require_someone(
+        &self,
+        tenant: &TenantContext,
+        subject_id: Uuid,
+    ) -> Result<(), Error> {
+        let Some(accounts) = self.accounts()? else { return Ok(()) };
+        if !users_among(tenant, vec![subject_id]).await?.is_empty()
+            && !accounts.belongs(tenant, subject_id).await?
+            && !(holds_data(tenant, subject_id).await?
+                && accounts.gone(tenant, &[subject_id]).await?.is_empty())
+        {
+            return Err(subject_not_found(subject_id));
+        }
+        Ok(())
+    }
+
+    /// Những ai trong `ids` là người dùng không còn tài khoản ở khách nào.
+    pub(crate) async fn gone_among(
+        &self,
+        tenant: &TenantContext,
+        ids: Vec<Uuid>,
+    ) -> Result<Vec<Uuid>, Error> {
+        let Some(accounts) = self.accounts()? else { return Ok(Vec::new()) };
+        let users = users_among(tenant, ids).await?;
+        accounts.gone(tenant, &users).await
+    }
+}
+
+/// `ids` bỏ đi chủ thể không tài khoản (kể cả đã xoá): module tài khoản không biết họ, và họ không bị dọn như tài khoản. Người dùng có dòng
+/// chủ thể (ngày sinh) vẫn phải hỏi tài khoản.
+async fn users_among(tenant: &TenantContext, mut ids: Vec<Uuid>) -> Result<Vec<Uuid>, Error> {
+    let others: Vec<(Uuid,)> = tenant
+        .db()
+        .read_latest()
+        .find::<Subject>()
+        .filter(Subject::SUBJECT_ID.is_in(ids.clone()))
+        .filter(Subject::KIND.ne(USER.to_owned()))
+        .select((Subject::SUBJECT_ID,))
+        .all()
+        .await?;
+    ids.retain(|id| !others.iter().any(|(other,)| other == id));
+    Ok(ids)
+}
+
+/// Khách này đang giữ gì đó về người dùng `user_id`.
+async fn holds_data(tenant: &TenantContext, user_id: Uuid) -> Result<bool, Error> {
+    let read = tenant.db().read_latest();
+    Ok(read.find::<ConsentState>().filter(ConsentState::USER_ID.eq(user_id)).exists().await?
+        || read.find::<Request>().filter(Request::USER_ID.eq(user_id)).exists().await?
+        || read.find::<Subject>().filter(Subject::SUBJECT_ID.eq(user_id)).exists().await?
+        || read.find::<Consent>().filter(Consent::USER_ID.eq(user_id)).exists().await?)
+}

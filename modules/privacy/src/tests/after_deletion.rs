@@ -1,6 +1,6 @@
 //! Rút lời của một bên: event và sổ nói đúng đồng ý còn tính hay không. Ghi cho tài khoản đã xoá, do chính người đó hay nhân sự: không gì
 //! ở lại. Chạy trên SQLite và Postgres.
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::access::AccessPath;
@@ -12,10 +12,10 @@ use autoxide_kernel::privacy::{
     ConsentChannel, Guardian, GuardianRelation, Subject as Person, SubjectConsent, SubjectConsents,
 };
 use autoxide_kernel::time::{Date, Duration, Timestamp};
-use autoxide_kernel::unstable::resource::{Resource, ResourceResolver};
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::json;
 
+use super::accounts::{Accounts, Gate};
 use super::subject_requests::service;
 use super::*;
 use crate::api::{Consents, Subjects};
@@ -53,26 +53,6 @@ impl Module for MailingModule {
     }
 }
 
-#[derive(Default)]
-struct Gate {
-    gone: AtomicBool,
-}
-struct Accounts(Arc<Gate>);
-#[autoxide_kernel::async_trait]
-impl ResourceResolver for Accounts {
-    async fn resolve(&self, _: &TenantContext, _: &str) -> Result<Option<Resource>, Error> {
-        Ok((!self.0.gone.load(Ordering::SeqCst)).then(|| Resource::new("Ada")))
-    }
-}
-#[cfg(test)]
-impl Module for Accounts {
-    fn manifest(&self) -> Manifest {
-        Manifest::new("auth", "")
-    }
-    fn start(&mut self, c: &mut StartContext<'_>) -> Result<(), Error> {
-        c.resource_type("auth.user", Arc::new(Accounts(self.0.clone())))
-    }
-}
 async fn gated(test: &TestDatabase) -> (TestApp, Arc<Gate>) {
     let gate = Arc::new(Gate::default());
     let app = TestApp::builder(test)
@@ -426,9 +406,8 @@ async fn nguoi_cua_khach_khac_tu_ghi_khong_bi_don() {
             Principal::new(ada(), []).with_access(AccessPath::Delegation(Uuid::from_u128(0xde1)));
         let supported = Principal::new(Uuid::from_u128(BOB), [])
             .with_access(AccessPath::Support(Uuid::from_u128(0x5a1)));
-        // Module tài khoản của khách này không biết ai cả.
         let gate = Arc::new(Gate::default());
-        gate.gone.store(true, Ordering::SeqCst);
+        gate.elsewhere.lock().unwrap().extend([ada(), Uuid::from_u128(BOB)]);
         let app = TestApp::builder(test)
             .user("dpo", DPO, &ALL)
             .principal("ada", delegated)

@@ -80,7 +80,8 @@ texts. A request or breach keeps the version in force on the day it was received
    email), every consent of the person in force at that moment is **voided** in the same transaction: the history gains a withdrawal
    with `channel: "voided"` (recorded by the system, `evidence` naming the event), the current answer becomes `false`
    and `privacy.consent_recorded` is emitted. No history entry is removed. Consents recorded after the lock-out stay, and so
-   does what a guardian answered, which never went through the account. Runs while the module is on (a turned-off module only
+   does what a guardian answered, which never went through the account. A request the server had already let in when the
+   lock-out committed can still record its answer just after it. Runs while the module is on (a turned-off module only
    handles account deletion).
 
 ## People without an account
@@ -294,9 +295,17 @@ linked to the account (a sender links them with `Mail::to_user`), keeping only a
 suppression — the person's own refusal of mail — unlinked from the account. The event carries the id only, so no email
 address lingers in event payloads, webhook deliveries or the audit log.
 
+### People whose account is gone
+
+The `auth.user_deleted` event cleans up at once, in the tenant that had the account. The daily job `privacy.forget_gone` (each
+tenant, at night Vietnam time) does the same for every user id this tenant holds data under that has no account in any tenant
+any more: people who worked here from another tenant (their account was deleted there), and rows recorded for an account
+deleted before. It leaves rows younger than a day for the next night, never touches a person without an account
+(`email`, `phone`, `contact`), and changes nothing when it cannot ask every database.
+
 Closing a `delete` request stores **evidence** on it (in the `privacy.request_updated` event and the person's export):
 closed by the account deletion → `{"account_deleted": {"event_id": …}}` (the `auth.user_deleted` event, kept in the
-audit log; `null` for a request recorded while the account was being deleted); closed by staff as `completed` → `{"confirmed": {"by", "checked_at", "remaining": {module: entries}}}`,
+audit log; `null` when the event did not reach this tenant, see [below](#people-whose-account-is-gone)); closed by staff as `completed` → `{"confirmed": {"by", "checked_at", "remaining": {module: entries}}}`,
 what the person's export still held then outside `privacy` (a partial deletion is allowed; the remainder is on record).
 A `delete` request of a subject without an account is carried out with `POST /subjects/{id}/erase`, which closes it.
 Closing it by hand as `completed`, for a deletion done in part, records `remaining: null`: what is left was not checked.
@@ -317,10 +326,12 @@ No law names the period: 3 years is the general time limit for civil claims (Civ
 **Tell the person**: whoever asks to be erased must be told what could not be erased and why (Law 91/2025, Article 14,
 clause 5). For example, in the `resolution` of the request or your account deletion page: "We keep the record of the
 consents given, with the proof of who gave them, for 3 years in case of a dispute." For people erased before
-the upgrade the 3 years count from the upgrade; an account deleted before it that never sent a request is not known to this
-module, so its proof has no end date. Staff cannot record an answer, a request, a birth date or a representative for a
-user id with no account in this tenant (`404 privacy.subject_not_found`): a deleted account, or a person who works here from
-the parent tenant by delegation, who answers and asks for themselves. Another module that does so keeps its `evidence` with no end date.
+the period existed the 3 years count from the upgrade that brought it, or from the night the daily job finds their account
+[gone](#people-whose-account-is-gone). Staff cannot record an answer, a request, a birth date or a representative for a
+user id that no longer has an account (`404 privacy.subject_not_found`). Someone whose account is in another tenant (staff of
+the parent tenant working here through a delegation, platform staff with a support grant) can be recorded while they may
+enter this tenant, and afterwards as long as this tenant holds data about them. What another module records for
+a deleted account is found by the daily job.
 
 ### Restriction and objection
 

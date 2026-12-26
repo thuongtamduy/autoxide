@@ -5,7 +5,9 @@
 //! [`SETTLE`]: job hỏi lại, không còn tài khoản thì dọn như khi event tới. Tài khoản bị xoá sau lần hỏi của job thì event của nó
 //! tới sau và dọn như thường.
 //!
-//! Không hỏi khi người tự ghi có tài khoản ở khách khác ([`account_is_here`]). Module khác ghi thay thì cũng không: nó có thể ghi trước khi transaction tạo tài khoản commit, job chạy lúc đó sẽ dọn nhầm.
+//! Module khác ghi thay thì không hỏi: nó có thể ghi trước khi transaction tạo tài khoản commit, job chạy lúc đó sẽ dọn nhầm. Thứ nó để lại
+//! cho người không có tài khoản, và thứ của người có tài khoản ở khách khác (event xoá tài khoản tới khách đó, không tới đây), do lần quét hằng
+//! ngày dọn (`gone.rs`).
 //!
 //! Là job, không phải một bước sau commit: tiến trình chết hay module tài khoản lỗi thì job chạy lại, còn người gọi đã nhận câu trả
 //! lời đúng (đã ghi). Không hỏi trong transaction ghi: module tài khoản đọc bằng kết nối khác, giữ một kết nối ghi mà chờ kết
@@ -13,7 +15,6 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::access::{AccessPath, Principal};
 use autoxide_kernel::db::TenantTx;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
@@ -36,12 +37,6 @@ impl Job for SettleAccount {
     const KIND: &'static str = SETTLE;
 }
 
-/// Người `principal` tự ghi: tài khoản của họ có nằm ở chính khách này không. Vào từ khách cha (uỷ quyền), hay nhân sự nền tảng vào khách khác,
-/// thì tài khoản ở khách kia: hỏi ở đây sẽ thấy "không có" dù người đó còn, nên không hỏi.
-pub(crate) fn account_is_here(principal: &Principal) -> bool {
-    principal.access() == AccessPath::Direct && principal.operator_from().is_none()
-}
-
 impl PrivacyService {
     /// Xếp job hỏi lại tài khoản `user_id` trong `transaction` của lần ghi. App không có module tài khoản thì không có gì để hỏi.
     pub(crate) async fn settle_later(
@@ -50,11 +45,23 @@ impl PrivacyService {
         tenant: &TenantContext,
         user_id: Uuid,
     ) -> Result<(), Error> {
-        if self.resources.knows(crate::consent::ACCOUNT) {
+        if self.accounts()?.is_some() {
             let job = SettleAccount { user_id };
             self.jobs.enqueue(transaction, tenant, &job, EnqueueOptions::default()).await?;
         }
         Ok(())
+    }
+}
+
+impl PrivacyService {
+    /// Dọn mọi thứ của `user_id`, người không còn tài khoản ở khách nào, như khi event xoá tài khoản tới.
+    pub(crate) async fn forget_gone(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+    ) -> Result<(), Error> {
+        self.forget_user(tenant, user_id, None).await?;
+        crate::subjects::forget_user(tenant, user_id).await
     }
 }
 
@@ -70,10 +77,9 @@ impl JobHandler for Settler {
             .tenant
             .as_ref()
             .ok_or_else(|| Error::internal("privacy: a settle job without a tenant"))?;
-        if self.0.account_exists(tenant, user_id).await? {
+        if self.0.gone_among(tenant, vec![user_id]).await?.is_empty() {
             return Ok(());
         }
-        self.0.forget_user(tenant, user_id, None).await?;
-        crate::subjects::forget_user(tenant, user_id).await
+        self.0.forget_gone(tenant, user_id).await
     }
 }

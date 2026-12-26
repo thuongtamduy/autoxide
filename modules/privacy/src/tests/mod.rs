@@ -2,6 +2,7 @@
 //! binary dựng; gọi qua REST và qua client MCP thật.
 
 mod account_races;
+mod accounts;
 mod after_deletion;
 mod agent_consent;
 mod agent_refusals;
@@ -21,6 +22,7 @@ mod dossier_updates;
 mod dossiers;
 mod export;
 mod figures;
+mod gone;
 mod key_rotation;
 mod legal_basis;
 mod lift;

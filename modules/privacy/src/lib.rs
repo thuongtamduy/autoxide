@@ -16,6 +16,7 @@
 //!
 //! Không phụ thuộc module nào: xoá tài khoản nghe qua event `auth.user_deleted` của kernel.
 
+mod accounts;
 pub mod api;
 #[cfg(any(test, feature = "bench-seed"))]
 mod bench_seed;
@@ -33,6 +34,7 @@ mod events;
 mod export;
 mod figures;
 mod forget;
+mod gone;
 mod http;
 mod intake;
 mod migration;
@@ -123,7 +125,7 @@ impl Module for PrivacyModule {
                 )],
             )
         })
-        .schedules([reminders::schedule()])
+        .schedules([reminders::schedule(), gone::schedule()])
         .tenant_settings([request_links::REQUEST_LINK_PAGE, request_contact::CONTACT_CONFIRM_PAGE])
         .cross_tenant([reminders::REMIND_REASON, BENCH_SEED])
         // Sổ sự cố có dữ liệu vị trí / sinh trắc học phải giữ tối thiểu 5 năm sau khi khắc phục xong (Nghị định
@@ -166,7 +168,9 @@ impl Module for PrivacyModule {
                     "privacy_request_link",
                     "privacy_throttle",
                 ])
-                .ephemeral_jobs(&[request_links::SEND_REQUEST_LINK, settle::SETTLE]),
+                .ephemeral_jobs(&[request_links::SEND_REQUEST_LINK])
+                // Sổ đồng ý, yêu cầu, chủ thể sang khách nhận: việc hỏi lại tài khoản của họ cũng vậy.
+                .stay_jobs(&[settle::SETTLE, gone::FORGET_GONE]),
         )
         // Lần xin link: dòng khớp chủ thể có `subject_id`, dòng không khớp thì không — bản xuất dữ liệu khách chụp lúc đó
         // là lộ địa chỉ có trong sổ. Không xuất.
@@ -228,8 +232,7 @@ impl Module for PrivacyModule {
                 .require::<autoxide_kernel::tenancy::SiteLinks>()
                 .map(|links| (*links).clone())
                 .unwrap_or_default(),
-            // Hỏi một ID còn là tài khoản không, không phụ thuộc module tài khoản.
-            resources: context.kernel()?,
+            accounts: Some(context.later()),
         };
         let service = Arc::new(PrivacyService::new(context.kernel()?, rules, parts));
         context.job(autoxide_kernel::job::JobRegistration::new(
@@ -248,6 +251,11 @@ impl Module for PrivacyModule {
             Arc::new(settle::Settler(service.clone())),
         );
         context.job(settle.allowed_while_read_only())?;
+        let forget_gone = autoxide_kernel::job::JobRegistration::new(
+            gone::FORGET_GONE,
+            Arc::new(gone::ForgetGone(service.clone())),
+        );
+        context.job(forget_gone.allowed_while_read_only())?;
         context.contribute::<dyn PersonalData>(service.clone())?;
         context.contribute::<dyn autoxide_kernel::figures::FigureSource>(Arc::new(
             figures::OpenRequests,

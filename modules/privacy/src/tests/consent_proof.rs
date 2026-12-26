@@ -272,43 +272,15 @@ async fn ban_xuat_du_truong_khong_lo_nguoi_khac() {
     .unwrap();
 }
 
-/// Module `auth` giả: chỉ Ada còn tài khoản.
-struct Accounts;
-
-#[autoxide_kernel::async_trait]
-impl autoxide_kernel::unstable::resource::ResourceResolver for Accounts {
-    async fn resolve(
-        &self,
-        _: &autoxide_kernel::tenancy::TenantContext,
-        id: &str,
-    ) -> Result<Option<autoxide_kernel::unstable::resource::Resource>, autoxide_kernel::error::Error>
-    {
-        Ok((id == Uuid::from_u128(ADA).to_string())
-            .then(|| autoxide_kernel::unstable::resource::Resource::new("Ada")))
-    }
-}
-
-#[cfg(test)]
-impl autoxide_kernel::module::Module for Accounts {
-    fn manifest(&self) -> autoxide_kernel::module::Manifest {
-        autoxide_kernel::module::Manifest::new("auth", "")
-    }
-
-    fn start(
-        &mut self,
-        context: &mut autoxide_kernel::module::StartContext<'_>,
-    ) -> Result<(), autoxide_kernel::error::Error> {
-        context.resource_type("auth.user", std::sync::Arc::new(Accounts))
-    }
-}
-
 /// Nhân sự không ghi thêm được câu trả lời (kèm giấy tờ) cho ID của tài khoản đã xoá: không gì đặt hạn cho dòng đó nữa.
 #[tokio::test]
 async fn khong_ghi_cho_tai_khoan_da_xoa() {
     TestDatabase::run(async |test| {
+        let gate = std::sync::Arc::new(super::accounts::Gate::default());
+        gate.deleted.lock().unwrap().insert(Uuid::from_u128(BOB));
         let app = TestApp::builder(test)
             .user("dpo", super::DPO, &super::ALL)
-            .module(Accounts)
+            .module(super::accounts::Accounts(gate))
             .module(crate::module())
             .build()
             .await

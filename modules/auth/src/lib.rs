@@ -119,6 +119,9 @@ mod phone_tests;
 #[cfg(test)]
 mod phone_verification_tests;
 mod policy;
+mod presence;
+#[cfg(test)]
+mod presence_tests;
 mod privacy;
 #[cfg(test)]
 mod privacy_tests;
@@ -449,6 +452,14 @@ impl Module for AuthModule {
             jobs: jobs.clone(),
             mfa_policy: mfa_policy.clone(),
         });
+        // Module giữ dữ liệu theo ID người dùng hỏi người đó còn không, kể cả khi tài khoản ở khách khác (`presence.rs`).
+        context.provide::<dyn autoxide_kernel::unstable::accounts::AccountPresence>(Arc::new(
+            presence::Presence {
+                tenants: tenants.clone(),
+                delegations: delegations.clone(),
+                support: support.clone(),
+            },
+        ))?;
         let guardrails = Arc::new(guardrail::GuardrailService::new(
             tenants.clone(),
             context.kernel::<autoxide_kernel::db::ControlPlane>()?,
