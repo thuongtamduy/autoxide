@@ -431,7 +431,7 @@ async fn write_requests(
             close(&mut request, subjects.staff, &mut random);
         }
         // Hạn và lần nhắc tính đúng như service (`plan`): đã đóng thì không nhắc; còn mở thì mốc nhắc ở tương lai.
-        if let Err(error) = crate::requests::plan(&mut request, rules.at(received), now) {
+        if let Err(error) = crate::request_deadlines::plan(&mut request, rules.at(received), now) {
             failed.get_or_insert(error);
         }
         if sample.len() < 100 && (index.is_multiple_of(ADMIN_EVERY) || sample.len() < 50) {

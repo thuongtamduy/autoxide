@@ -19,7 +19,7 @@ use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::time::Timestamp;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -30,11 +30,9 @@ use crate::intake::{Submitter, check_representative};
 use crate::permissions::{REQUESTS_EXPORT, REQUESTS_MANAGE, REQUESTS_READ};
 use crate::purposes::purpose_not_found;
 use crate::request_contact::Contact;
-use crate::rules::{KINDS, RuleVersion, add_working_days};
-use crate::service::{
-    Due, PrivacyService, first_reminder, invalid, keep_due, next_reminder, one_of, past_moment,
-    staff, text,
-};
+use crate::request_deadlines::{pending, plan, rule_of};
+use crate::rules::KINDS;
+use crate::service::{PrivacyService, first_reminder, invalid, one_of, past_moment, staff, text};
 
 /// Kênh của yêu cầu chính chủ gửi khi đã đăng nhập.
 const SELF_CHANNEL: &str = "self";
@@ -583,54 +581,6 @@ impl PrivacyService {
         let (outbox, jobs) = (Some(&self.outbox), Some(&self.jobs));
         crate::forget::forget_user(outbox, jobs, tenant, user_id, event_id).await
     }
-}
-
-/// Đặt hạn phản hồi, hạn thực hiện (theo loại, bên thứ ba, gia hạn) và lần nhắc kế tiếp của `request`.
-pub(crate) fn plan(
-    request: &mut Request,
-    rules: &RuleVersion,
-    now: Timestamp,
-) -> Result<(), Error> {
-    let rule = rule_of(rules, &request.kind)?;
-    let due_before = request.due_at;
-    request.respond_by = add_working_days(request.received_at, rule.respond_working_days);
-    let days = if request.third_parties { rule.third_party_days } else { rule.complete_days };
-    request.due_at =
-        request.received_at + Duration::from_days(days + i64::from(request.extension_days));
-    request.remind_at = if request.closed_at.is_some() {
-        None
-    } else {
-        let deadlines = pending(request, rules);
-        // Hạn bị rút ngắn (thôi có bên thứ ba) có thể đã tới mốc nhắc hay đã qua: nhắc ngay, như việc ghi trễ.
-        let next = if request.due_at < due_before {
-            first_reminder(&deadlines, now)
-        } else {
-            next_reminder(&deadlines, now)
-        };
-        keep_due(request.remind_at, next, now)
-    };
-    Ok(())
-}
-
-/// Hạn chưa xong của một yêu cầu còn mở: phản hồi (khi chưa phản hồi) và thực hiện.
-pub(crate) fn pending(request: &Request, rules: &RuleVersion) -> Vec<Due> {
-    if request.closed_at.is_some() {
-        return Vec::new();
-    }
-    let lead = Duration::from_hours(rules.reminders.request_hours_before);
-    let due = |at| Due::new(request.received_at, at, lead);
-    let mut deadlines = vec![due(request.due_at)];
-    if request.responded_at.is_none() {
-        deadlines.push(due(request.respond_by));
-    }
-    deadlines
-}
-
-fn rule_of<'a>(rules: &'a RuleVersion, kind: &str) -> Result<&'a crate::rules::RequestRule, Error> {
-    rules
-        .requests
-        .get(kind)
-        .ok_or_else(|| Error::internal(format!("privacy rules have no deadlines for `{kind}`")))
 }
 
 /// Yêu cầu còn mở, khoá dòng tới hết transaction (hai lệnh cùng lúc không gia hạn hai lần).

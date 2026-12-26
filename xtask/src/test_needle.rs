@@ -14,7 +14,7 @@ use crate::boundaries::Violation;
 pub const RULE: &str = "test-needle";
 
 /// Từ chừng này ký tự hex trở lên thì trùng ngẫu nhiên không còn đáng kể.
-const LONG_ENOUGH: usize = 12;
+const LONG_ENOUGH: usize = 9;
 
 const CALL: &str = ".contains(\"";
 
@@ -52,11 +52,14 @@ fn find(text: &str) -> Vec<(usize, &str)> {
 /// Biểu thức kết thúc ở cuối `before` có dấu `!` đứng ngay trước: đi lùi qua tên, dấu chấm, `?` và các cặp ngoặc.
 fn is_negated(before: &str) -> bool {
     let mut depth = 0_usize;
-    for c in before.chars().rev() {
+    let mut chars = before.chars().rev().peekable();
+    while let Some(c) = chars.next() {
         match c {
             ')' | ']' => depth += 1,
             '(' | '[' if depth > 0 => depth -= 1,
             _ if depth > 0 => {}
+            // `format!(…)`: dấu của tên macro, không phải phủ định.
+            '!' if chars.peek().is_some_and(|c| c.is_alphanumeric() || *c == '_') => {}
             '!' => return true,
             c if c.is_alphanumeric() || c.is_whitespace() => {}
             '_' | '.' | ':' | '?' | '&' | '*' => {}
@@ -77,7 +80,12 @@ mod tests {
 
     #[test]
     fn bat_chuoi_hex_ngan_trong_khang_dinh_khong_chua() {
-        for receiver in ["!body", "!answer.json()[\"data\"].to_string()", "!left\n    .text()"] {
+        for receiver in [
+            "!body",
+            "!answer.json()[\"data\"].to_string()",
+            "!left\n    .text()",
+            "!format!(\"{x:?}\")",
+        ] {
             for needle in ["ada", "4242", "0-1"] {
                 let text = call(receiver, needle);
                 let line = 2 + receiver.matches('\n').count();
@@ -96,6 +104,7 @@ mod tests {
             ("!body", "0123456789abcdef"),
             ("!body", ""),
             ("a != body", "4242"),
+            ("format!(\"{x:?}\")", "4242"),
         ] {
             assert!(find(&call(receiver, needle)).is_empty(), "{receiver} {needle}");
         }

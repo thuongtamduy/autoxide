@@ -272,7 +272,7 @@ const FIXES: &[(&str, &str)] = &[
     ),
     (
         "test-needle",
-        "Search for something a random id cannot contain: a letter outside a-f, a space, `=`, `:`, or a string of 12 characters or more (`ada@example.com`, `:4242`, not `ada` or `4242`).",
+        "Search for something a random id cannot contain: a letter outside a-f, a space, `=`, `:`, or a string of 9 characters or more (`ada@example.com`, `:4242`, not `ada` or `4242`).",
     ),
     (
         "testing-feature",

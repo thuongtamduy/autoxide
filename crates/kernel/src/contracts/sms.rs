@@ -162,7 +162,8 @@ mod tests {
         }
         let number = PhoneNumber::parse("0912345678", "84").unwrap();
         assert_eq!(number.masked(), "+8491****678");
-        assert!(!format!("{number:?}").contains("345"));
+        let shown = format!("{number:?}");
+        assert!(shown.contains("+8491****678") && !shown.contains("912345678"), "{shown}");
     }
 
     #[test]

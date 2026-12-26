@@ -308,7 +308,8 @@ impl PrivacyService {
             return Ok(false);
         };
         let fired_at = request.remind_at;
-        let deadlines = crate::requests::pending(&request, self.rules.at(request.received_at));
+        let deadlines =
+            crate::request_deadlines::pending(&request, self.rules.at(request.received_at));
         let next = next_reminder(&deadlines, at);
         transaction
             .update::<Request>()
