@@ -92,7 +92,7 @@ pub(crate) fn tools(service: Arc<SettingsService>) -> Vec<Tool> {
                 let service = remover.clone();
                 async move {
                     principal.require_at_root(&SETTINGS_MANAGE)?;
-                    let expected = crate::data::tool_version::expected(input.version.as_deref())?;
+                    let expected = crate::version::expected(input.version.as_deref())?;
                     service.delete(&tenant, &principal, &input.name, expected).await?;
                     Ok(SettingDeleted { name: input.name, deleted: true })
                 }
@@ -224,7 +224,7 @@ pub(crate) fn platform_tools(platform: super::rest::PlatformSettings) -> Vec<Too
                 let platform = remove.clone();
                 async move {
                     require_platform(&principal)?;
-                    let expected = crate::data::tool_version::expected(input.version.as_deref())?;
+                    let expected = crate::version::expected(input.version.as_deref())?;
                     let tenant = platform.tenant(&input.tenant, true).await?;
                     platform.service.delete(&tenant, &principal, &input.name, expected).await?;
                     Ok(SettingDeleted { name: input.name, deleted: true })

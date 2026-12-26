@@ -515,8 +515,8 @@ and registered with `context.routes(…)`. A module declares only the tail; it i
 - **Versions**: a changeable record has `updated_at`; return `Tagged { version: row.updated_at, data }` (adds
   `ETag`); the update takes `if_match: IfMatch`, passes `if_match.expected()?` (or `.required()?`: 428 when missing)
   to the service, which answers `version::changed()` (412) when no row matched. `If-None-Match` → 304 needs no code.
-  The tool of the same update takes `version` (`unstable::version::expected`), and the response carries it (`version::text`)
-  (`modules/notes`: `NoteResponse::version`, `update_note`). `cargo xtask check` (`mcp-parity`) requires it wherever the
+  The tool of the same update takes `version` (`version::expected`), and the response carries it (`version::text`)
+  (`modules/notes`: `NoteResponse::version`, `update_note`). `cargo xtask check` and `cargo autoxide check` (`mcp-parity`) require it wherever the
   REST operation documents `If-Match`. An answer that is not exactly the record (a list, a status with live counters)
   carries `version` in its body instead of an `ETag`.
 - <a id="create-or-replace"></a>**Create or replace** (`PUT` on a fixed address): a caller who saw no record has no `ETag`,

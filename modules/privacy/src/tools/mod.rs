@@ -395,7 +395,7 @@ pub(crate) fn all(service: &Arc<PrivacyService>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: CloseRequestInput| {
                 let service = close.clone();
                 async move {
-                    let expected = autoxide_kernel::unstable::version::expected(input.version.as_deref())?;
+                    let expected = autoxide_kernel::version::expected(input.version.as_deref())?;
                     let closing = crate::request_closing::Closing {
                         outcome: input.outcome,
                         resolution: input.resolution,
@@ -531,7 +531,7 @@ fn dossier_tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                 let service = update.clone();
                 async move {
                     let changes = DossierChanges { title: input.title, content: input.content };
-                    let expected = autoxide_kernel::unstable::version::expected(input.version.as_deref())?;
+                    let expected = autoxide_kernel::version::expected(input.version.as_deref())?;
                     let dossier = service
                         .update_dossier(&tenant, &principal, input.id, changes, expected)
                         .await?;
@@ -546,7 +546,7 @@ fn dossier_tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: DossierDraftInput| {
                 let service = finalize.clone();
                 async move {
-                    let expected = autoxide_kernel::unstable::version::expected(input.version.as_deref())?;
+                    let expected = autoxide_kernel::version::expected(input.version.as_deref())?;
                     let dossier =
                         service.finalize_dossier(&tenant, &principal, input.id, expected).await?;
                     DossierResponse::try_from(dossier)
@@ -569,7 +569,7 @@ fn dossier_tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                             input.id,
                             input.submitted_at,
                             input.reference,
-                            autoxide_kernel::unstable::version::expected(input.version.as_deref())?,
+                            autoxide_kernel::version::expected(input.version.as_deref())?,
                         )
                         .await?;
                     DossierResponse::try_from(dossier)
@@ -596,7 +596,7 @@ fn dossier_tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: DossierDraftInput| {
                 let service = delete.clone();
                 async move {
-                    let expected = autoxide_kernel::unstable::version::expected(input.version.as_deref())?;
+                    let expected = autoxide_kernel::version::expected(input.version.as_deref())?;
                     service.delete_dossier(&tenant, &principal, input.id, expected).await?;
                     Ok::<_, Error>(autoxide_kernel::mcp::Deleted::new(input.id))
                 }

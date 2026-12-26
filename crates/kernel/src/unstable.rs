@@ -335,11 +335,9 @@ pub mod tenancy {
 }
 
 /// The precondition of a command that creates a record the first time and replaces it afterwards (`If-Match` or
-/// `If-None-Match: *`; commands that only change an existing record use [`crate::version::IfMatch`]), and the version of
-/// a record as the `version` field of an answer and the `version` parameter of an MCP tool.
+/// `If-None-Match: *`; commands that only change an existing record use [`crate::version::IfMatch`]).
 pub mod version {
     pub use crate::data::precondition::Precondition;
-    pub use crate::data::tool_version::{expected, require, text};
 }
 
 /// Keys for data at rest: the key provider contract (KMS / Vault connectors) and the data keys of each tenant.

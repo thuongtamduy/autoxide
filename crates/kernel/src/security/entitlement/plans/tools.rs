@@ -155,7 +155,7 @@ pub(super) fn all(service: Arc<PlanService>) -> Vec<Tool> {
                 let update = update.clone();
                 async move {
                     require_platform(&principal)?;
-                    let version = crate::data::tool_version::expected(input.version.as_deref())?;
+                    let version = crate::version::expected(input.version.as_deref())?;
                     let changes = PlanChanges {
                         name: input.name,
                         is_default: input.is_default,
@@ -176,7 +176,7 @@ pub(super) fn all(service: Arc<PlanService>) -> Vec<Tool> {
                 let delete = delete.clone();
                 async move {
                     require_platform(&principal)?;
-                    let version = crate::data::tool_version::expected(input.version.as_deref())?;
+                    let version = crate::version::expected(input.version.as_deref())?;
                     let id =
                         delete.delete_plan(Actor::from(&principal), &input.plan, version).await?;
                     Ok::<_, Error>(Deleted::new(id))
@@ -225,7 +225,7 @@ pub(super) fn all(service: Arc<PlanService>) -> Vec<Tool> {
                 let remove = tenant_remove.clone();
                 async move {
                     require_platform(&principal)?;
-                    let version = crate::data::tool_version::expected(input.version.as_deref())?;
+                    let version = crate::version::expected(input.version.as_deref())?;
                     let tenant = remove.tenant(&input.tenant).await?;
                     remove.unassign(Actor::from(&principal), tenant, version).await?;
                     remove.status(tenant).await

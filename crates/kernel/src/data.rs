@@ -15,6 +15,6 @@ pub(crate) mod rows;
 pub mod search;
 pub mod sync;
 pub mod tenancy;
-pub(crate) mod tool_version;
+mod tool_version;
 pub mod transfer;
 pub mod version;

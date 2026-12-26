@@ -65,7 +65,7 @@ impl PrivacyService {
         };
         let transaction = tenant.db().begin_write().await?;
         let before = open_request(&transaction, id).await?;
-        autoxide_kernel::unstable::version::require(before.updated_at, expected)?;
+        autoxide_kernel::version::require(before.updated_at, expected)?;
         let at = Timestamp::now();
         let mut after = before.clone();
         after.refusal_basis = refusal_basis;

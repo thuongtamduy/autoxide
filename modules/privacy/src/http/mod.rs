@@ -201,7 +201,7 @@ impl From<(Purpose, Notice)> for PurposeResponse {
             consent_from_version: purpose.consent_from_version,
             created_at: purpose.created_at,
             updated_at: purpose.updated_at,
-            etag: autoxide_kernel::unstable::version::text(purpose.updated_at),
+            etag: autoxide_kernel::version::text(purpose.updated_at),
         }
     }
 }
@@ -490,7 +490,7 @@ impl From<Request> for RequestResponse {
             evidence: request.evidence.as_deref().and_then(|text| serde_json::from_str(text).ok()),
             rule_version: request.rule_version,
             updated_at: request.updated_at,
-            version: autoxide_kernel::unstable::version::text(request.updated_at),
+            version: autoxide_kernel::version::text(request.updated_at),
             lifted_at: request.lifted_at,
             lifted_by: request.lifted_by,
             lift_reason: request.lift_reason,
