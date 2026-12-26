@@ -3,6 +3,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use autoxide_kernel::access::AccessPath;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler, Subscription};
@@ -406,6 +407,59 @@ async fn bang_chung_xoa_co_id_event_toi_sau() {
             r.evidence.unwrap(),
             json!({"account_deleted": {"event_id": event}}).to_string()
         );
+        let sql =
+            "SELECT payload FROM privacy_events WHERE name = 'privacy.request_updated' ORDER BY id";
+        let read = autoxide_testkit::all_tenants(app.database());
+        let told: Vec<(String,)> = read.read().sql(sql).all().await.unwrap();
+        assert!(told.last().unwrap().0.contains(&event.to_string()), "event nói cả bằng chứng đủ");
+    })
+    .await
+    .unwrap();
+}
+
+/// Người của khách cha làm việc ở khách con bằng uỷ quyền, hay nhân sự hỗ trợ của nền tảng: tài khoản của họ không ở khách này, nên thứ họ
+/// tự ghi không bị dọn như của người đã xoá tài khoản.
+#[tokio::test]
+async fn nguoi_cua_khach_khac_tu_ghi_khong_bi_don() {
+    TestDatabase::run(async |test| {
+        let delegated =
+            Principal::new(ada(), []).with_access(AccessPath::Delegation(Uuid::from_u128(0xde1)));
+        let supported = Principal::new(Uuid::from_u128(BOB), [])
+            .with_access(AccessPath::Support(Uuid::from_u128(0x5a1)));
+        // Module tài khoản của khách này không biết ai cả.
+        let gate = Arc::new(Gate::default());
+        gate.gone.store(true, Ordering::SeqCst);
+        let app = TestApp::builder(test)
+            .user("dpo", DPO, &ALL)
+            .principal("ada", delegated)
+            .principal("bob", supported)
+            .module(Accounts(gate))
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let purpose = pid(&app, "offers").await;
+        for who in ["ada", "bob"] {
+            let yes = json!({"granted": true, "notice_version": 1});
+            let uri = format!("/me/consents/{purpose}");
+            assert_eq!(rest(&app, "PUT", &uri, who, Some(yes)).await.0, StatusCode::OK);
+            let ask = json!({"kind": "access", "details": "My data, please."});
+            let (status, _) = rest(&app, "POST", "/me/requests", who, Some(ask)).await;
+            assert_eq!(status, StatusCode::CREATED);
+            let born = json!({"birth_date": "1990-02-03"});
+            assert_eq!(
+                rest(&app, "PUT", "/me/birth-date", who, Some(born)).await.0,
+                StatusCode::OK
+            );
+        }
+        drain(&app).await;
+        let tenant = app.default_tenant();
+        let read = tenant.db().read_latest();
+        let requests = read.find::<Request>().all().await.unwrap();
+        assert!(requests.iter().all(|r| r.status == "received" && !r.details.is_empty()));
+        assert!(read.find::<ConsentState>().all().await.unwrap().iter().all(|s| s.granted));
+        let subjects = read.find::<Subject>().all().await.unwrap();
+        assert_eq!(subjects.iter().filter(|s| s.birth_date.is_some()).count(), 2);
     })
     .await
     .unwrap();

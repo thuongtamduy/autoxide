@@ -296,7 +296,7 @@ address lingers in event payloads, webhook deliveries or the audit log.
 
 Closing a `delete` request stores **evidence** on it (in the `privacy.request_updated` event and the person's export):
 closed by the account deletion → `{"account_deleted": {"event_id": …}}` (the `auth.user_deleted` event, kept in the
-audit log); closed by staff as `completed` → `{"confirmed": {"by", "checked_at", "remaining": {module: entries}}}`,
+audit log; `null` for a request recorded while the account was being deleted); closed by staff as `completed` → `{"confirmed": {"by", "checked_at", "remaining": {module: entries}}}`,
 what the person's export still held then outside `privacy` (a partial deletion is allowed; the remainder is on record).
 A `delete` request of a subject without an account is carried out with `POST /subjects/{id}/erase`, which closes it.
 Closing it by hand as `completed`, for a deletion done in part, records `remaining: null`: what is left was not checked.
@@ -318,8 +318,9 @@ No law names the period: 3 years is the general time limit for civil claims (Civ
 clause 5). For example, in the `resolution` of the request or your account deletion page: "We keep the record of the
 consents given, with the proof of who gave them, for 3 years in case of a dispute." For people erased before
 the upgrade the 3 years count from the upgrade; an account deleted before it that never sent a request is not known to this
-module, so its proof has no end date. Staff cannot record an answer for a deleted account (`404
-privacy.subject_not_found`); another module that does so keeps its `evidence` with no end date.
+module, so its proof has no end date. Staff cannot record an answer, a request, a birth date or a representative for a
+user id with no account in this tenant (`404 privacy.subject_not_found`): a deleted account, or a person who works here from
+the parent tenant by delegation, who answers and asks for themselves. Another module that does so keeps its `evidence` with no end date.
 
 ### Restriction and objection
 

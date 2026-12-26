@@ -239,7 +239,9 @@ impl PrivacyService {
         let state = self
             .append_consent(&transaction, tenant, principal, principal.user_id(), input)
             .await?;
-        self.settle_later(&transaction, tenant, principal.user_id()).await?;
+        if crate::settle::account_is_here(principal) {
+            self.settle_later(&transaction, tenant, principal.user_id()).await?;
+        }
         transaction.commit().await?;
         Ok(state)
     }

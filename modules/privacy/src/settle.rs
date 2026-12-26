@@ -5,7 +5,7 @@
 //! [`SETTLE`]: job hỏi lại, không còn tài khoản thì dọn như khi event tới. Tài khoản bị xoá sau lần hỏi của job thì event của nó
 //! tới sau và dọn như thường.
 //!
-//! Module khác ghi thay thì không: nó có thể ghi trước khi transaction tạo tài khoản commit, job chạy lúc đó sẽ dọn nhầm.
+//! Không hỏi khi người tự ghi có tài khoản ở khách khác ([`account_is_here`]). Module khác ghi thay thì cũng không: nó có thể ghi trước khi transaction tạo tài khoản commit, job chạy lúc đó sẽ dọn nhầm.
 //!
 //! Là job, không phải một bước sau commit: tiến trình chết hay module tài khoản lỗi thì job chạy lại, còn người gọi đã nhận câu trả
 //! lời đúng (đã ghi). Không hỏi trong transaction ghi: module tài khoản đọc bằng kết nối khác, giữ một kết nối ghi mà chờ kết
@@ -13,6 +13,7 @@
 
 use std::sync::Arc;
 
+use autoxide_kernel::access::{AccessPath, Principal};
 use autoxide_kernel::db::TenantTx;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
@@ -33,6 +34,12 @@ struct SettleAccount {
 
 impl Job for SettleAccount {
     const KIND: &'static str = SETTLE;
+}
+
+/// Người `principal` tự ghi: tài khoản của họ có nằm ở chính khách này không. Vào từ khách cha (uỷ quyền), hay nhân sự nền tảng vào khách khác,
+/// thì tài khoản ở khách kia: hỏi ở đây sẽ thấy "không có" dù người đó còn, nên không hỏi.
+pub(crate) fn account_is_here(principal: &Principal) -> bool {
+    principal.access() == AccessPath::Direct && principal.operator_from().is_none()
 }
 
 impl PrivacyService {

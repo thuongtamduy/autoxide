@@ -40,19 +40,49 @@ pub(crate) async fn forget_user(
     };
     let closed = close_gone(&transaction, outbox, tenant, user_id, &gone).await?;
     if event_id.is_some() {
-        // `settle.rs` thấy tài khoản mất trước khi event này tới: bằng chứng nó ghi chưa có ID event.
-        transaction
-            .update::<Request>()
-            .set(Request::EVIDENCE, Some(gone.evidence.to_string()))
-            .set(Request::UPDATED_AT, Timestamp::now())
-            .filter(Request::USER_ID.eq(user_id))
-            .filter(Request::EVIDENCE.eq(Some(account_deleted(None).to_string())))
-            .exec()
-            .await?;
+        name_event(&transaction, outbox, tenant, user_id, &gone).await?;
     }
     forget_answers(&transaction, user_id).await?;
     transaction.commit().await?;
     tracing::info!(user_id = %user_id, closed, "privacy data of a deleted user handled");
+    Ok(())
+}
+
+/// `settle.rs` thấy tài khoản mất trước khi event xoá tới: bằng chứng nó ghi chưa có ID event, điền vào đây (`gone.evidence`).
+async fn name_event(
+    transaction: &TenantTx,
+    outbox: Option<&Outbox>,
+    tenant: &TenantContext,
+    user_id: Uuid,
+    gone: &Gone,
+) -> Result<(), Error> {
+    let unnamed = transaction
+        .find::<Request>()
+        .filter(Request::USER_ID.eq(user_id))
+        .filter(Request::EVIDENCE.eq(Some(account_deleted(None).to_string())))
+        .order_asc(Request::ID)
+        .for_update()
+        .all()
+        .await?;
+    for before in &unnamed {
+        let mut after = before.clone();
+        after.evidence = Some(gone.evidence.to_string());
+        after.updated_at = Timestamp::now();
+        transaction
+            .update::<Request>()
+            .set(Request::EVIDENCE, after.evidence.clone())
+            .set(Request::UPDATED_AT, after.updated_at)
+            .filter(Request::ID.eq(before.id))
+            .exec()
+            .await?;
+        if let Some(outbox) = outbox {
+            let change =
+                Change::updated(RequestSnapshot::from(before), RequestSnapshot::from(&after));
+            let subject = events::request_subject(before.id);
+            let event = events::RequestUpdated(change);
+            outbox.record(transaction, tenant, gone.actor, subject, &event).await?;
+        }
+    }
     Ok(())
 }
 

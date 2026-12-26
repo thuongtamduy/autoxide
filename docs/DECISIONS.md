@@ -3960,6 +3960,8 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   commit: tiến trình chết hay module tài khoản lỗi thì job chạy lại, còn người gọi không nhận lỗi cho việc đã ghi. Không hỏi trong
   transaction ghi: giữ một kết nối mà chờ kết nối nữa thì lúc tải nặng cùng kẹt. Tài khoản đã xoá từ trước thì nhân sự nhận
   `404 privacy.subject_not_found` ở mọi đường ghi. Module khác ghi thay thì không hỏi: nó có thể ghi trước khi tài khoản được tạo xong.
+  Người làm việc ở khách con bằng uỷ quyền tự ghi thì cũng không hỏi: tài khoản của họ ở khách cha, hỏi ở đây sẽ dọn nhầm người còn sống. Nhân sự
+  khách con ghi thay họ thì nhận 404 (giới hạn: `privacy` không đọc khách khác).
 - **Hỏi đồng ý theo lô** (`Consents::has_consent_many`): cùng quy tắc, bốn câu mỗi 1000 người; hàm mặc định của trait
   hỏi từng người (bản giả của module khác trong test không phải sửa).
 - **Người thành niên có người đại diện theo pháp luật**: nhân sự (`privacy.consents.record`) ghi căn cứ

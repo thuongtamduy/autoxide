@@ -152,7 +152,7 @@ pub(crate) async fn renew_hash(
 pub(crate) enum Settle {
     /// Chính người đó hay nhân sự ghi.
     Later,
-    /// Module khác ghi: nó tự biết nó ghi cho ai, có khi trước lúc tài khoản được tạo xong.
+    /// Module khác ghi: nó tự biết nó ghi cho ai, có khi trước lúc tài khoản được tạo xong. Hay người tự ghi có tài khoản ở khách khác.
     Never,
 }
 
@@ -407,9 +407,10 @@ impl PrivacyService {
         let birth_date = parse_birth_date(birth_date)?;
         let actor = Actor::from(principal);
         let identifier = Identifier::of(&Person::User(principal.user_id()))?;
-        let subject = self.resolve(tenant, actor, &identifier, Settle::Later).await?;
-        let id = subject.subject_id;
-        self.write_birth_date(tenant, actor, id, Some(birth_date), true, Settle::Later).await
+        let here = crate::settle::account_is_here(principal);
+        let settle = if here { Settle::Later } else { Settle::Never };
+        let id = self.resolve(tenant, actor, &identifier, settle).await?.subject_id;
+        self.write_birth_date(tenant, actor, id, Some(birth_date), true, settle).await
     }
 
     /// Module khác ghi ngày sinh của `subject` (đăng ký lần đầu), sau khi tự kiểm tuổi (Nghị định 330/2026/NĐ-CP Điều
