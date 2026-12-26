@@ -1,5 +1,5 @@
 //! Khoá hết cửa vào của một tài khoản (báo "không phải tôi", SCIM nhận tài khoản, link đăng nhập nhận tài khoản
-//! chưa xác minh).
+//! chưa xác minh), và thu hồi thứ tài khoản đã dựng để làm thay nó.
 
 use super::*;
 
@@ -129,6 +129,32 @@ impl UserService {
         }
         Ok(())
     }
+}
+
+/// Thu hồi các uỷ quyền BỀN tài khoản `id` đã tạo — thứ có sức mạnh đo bằng quyền hiện tại (hay
+/// sau này) của tài khoản: token SCIM nó tạo, và vai "người cấu hình" của nhà cung cấp đăng nhập ngoài
+/// (tự liên kết). Gọi ở mọi đường khoá hết cửa vào (`lock_out_in`, nhận lại tài khoản chưa xác minh)
+/// và khi khoá tài khoản — không thì mở khoá lại làm chúng sống lại.
+///
+/// Ghi thêm event `auth.access_revoked` (hợp đồng `autoxide_kernel::unstable::accounts::ACCESS_REVOKED`, lý do `reason`):
+/// module khác dừng thứ tài khoản dựng để làm thay nó (luật tự động của `automations`) mà không đọc bảng của
+/// `auth`.
+pub(crate) async fn revoke_durable_grants_in(
+    connection: &TenantTx,
+    tenant: &TenantContext,
+    outbox: &autoxide_kernel::event::Outbox,
+    actor: Actor,
+    id: Uuid,
+    reason: &'static str,
+) -> Result<(), Error> {
+    crate::scim::revoke_created_by_in(connection, tenant, outbox, actor, id).await?;
+    crate::oidc::provider::forget_configurer_in(connection, tenant, outbox, actor, id).await?;
+    // Client MCP người dùng đã duyệt cũng làm thay họ.
+    crate::oauth::revoke_user_grants_in(connection, tenant, outbox, actor, id).await?;
+    let event = events::AccessRevoked {
+        after: events::RevokedAccess { user_id: id, reason: reason.to_owned() },
+    };
+    outbox.record(connection, tenant, actor, events::user_subject(id), &event).await
 }
 
 /// Loại token một lần (`auth_tokens`) mà chủ (`subject`) là ID tài khoản và mở được một cửa vào: đặt lại mật khẩu,
