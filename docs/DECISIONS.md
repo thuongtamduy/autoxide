@@ -221,6 +221,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   - Quét chạy sau khi lưu, từ event có sẵn: bộ quét hỏng không chặn ai. Module chủ muốn hỏi trước khi lưu thì tự gọi
     `ContentChecker` và tự quyết lỗi nghĩa là gì. Kết luận trả về module chủ kèm dấu băm của nội dung đã đọc; nội dung đã đổi
     thì bỏ, tránh ẩn nhầm bài người ta vừa sửa.
+  - Kết luận nói đã xem tới đâu (`Verdict::coverage`; 26/12/2026, do AI chọn): "chưa kiểm hết" là mặc định, bộ quét phải tự nói `complete()`.
+    Vì: quá dài, hết giờ, bỏ ảnh mà không nói thì bên nhận thấy "không có gì" và hiểu là sạch. Bên nhận hỏi `is_clean()`; kernel hạ
+    về "chưa hết" khi bộ quét chỉ nạp chữ của bản ghi có ảnh.
   - Tên trường kiểu mật khẩu, mã OTP, khoá, thẻ, giấy tờ tuỳ thân: khai đọc là không khởi động được; email, điện thoại, địa chỉ:
     không khai gửi ra ngoài được. Chỉ xét được tên, nên người viết và người xem lại vẫn phải tự thấy.
   - Dấu băm gồm cả trạng thái công khai, và kết luận rỗng kèm `not_sent` không gỡ kết luận cũ: bài vừa bị ẩn thì không gửi ra

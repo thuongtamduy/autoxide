@@ -44,7 +44,7 @@ pub trait ContentSource: Send + Sync {
 
     /// A scanner finished with `record`, which still says what the scanner read. The module decides what follows: hide
     /// it, ask someone, or nothing (the default). It may come more than once for the same content; an error makes the
-    /// scanner try again later.
+    /// scanner try again later. Only [`Verdict::is_clean`] says that all of it was looked at and nothing was found.
     ///
     /// A module that hides what was found must not show it again by itself because of an empty verdict: once hidden, the
     /// record is not sent outside any more ([`OutsideUse::NotSent`](super::OutsideUse::NotSent)), so the next verdict is
@@ -72,7 +72,8 @@ pub trait ContentSource: Send + Sync {
 pub trait ContentChecker: Send + Sync {
     /// What `draft` ([`ContentRecord::draft`]) seems to be. The scanner first refuses undeclared fields with
     /// [`Contents::only_declared`](super::Contents::only_declared). Nothing is stored. Trouble with a service outside is told in
-    /// [`Verdict::outside`], not as an error.
+    /// [`Verdict::outside`], and a draft not looked at to the end in [`Verdict::coverage`], not as an error: accept a draft
+    /// without a person on [`Verdict::is_clean`], never on empty findings.
     ///
     /// **Check first that `principal` may write such a record**: this does not. `language`: of the reasons.
     async fn check(

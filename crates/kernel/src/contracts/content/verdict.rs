@@ -7,17 +7,58 @@ use std::collections::BTreeMap;
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Verdict {
-    /// Empty: nothing was found **in what was looked at**, never "this is clean". When [`outside`](Self::outside) is not
-    /// [`OutsideUse::Used`], that is only the words. `Used` does not say that the service saw everything either: a
-    /// scanner may read the words without the pictures. An empty verdict does not take back what was found earlier.
+    /// Empty: nothing was found **in what was looked at**, which is not "this is clean": ask [`is_clean`](Self::is_clean).
+    /// An empty verdict does not take back what was found earlier.
     pub findings: Vec<Finding>,
     /// Whether a service outside the server had a part in it.
     pub outside: OutsideUse,
+    /// How much of the record was looked at.
+    pub coverage: Coverage,
 }
 
 impl Verdict {
+    /// What was found so far, of a record not looked at to the end ([`Coverage::Partial`]) until the scanner says
+    /// [`complete`](Self::complete).
     pub fn new(findings: Vec<Finding>, outside: OutsideUse) -> Self {
-        Verdict { findings, outside }
+        Verdict { findings, outside, coverage: Coverage::Partial }
+    }
+
+    /// The scanner went through **every** text and picture of the record, to the end, by every means the tenant turned
+    /// on. Not when a text was cut, a picture was left out or could not be read, or time ran out.
+    #[must_use]
+    pub fn complete(self) -> Self {
+        Verdict { coverage: Coverage::Complete, ..self }
+    }
+
+    /// Nothing was found, everything was looked at, and the service outside the server, if the tenant turned one on,
+    /// answered. `false` is not "bad": there may be nothing wrong with a record nobody finished looking at. The scanner can
+    /// still be wrong.
+    pub fn is_clean(&self) -> bool {
+        self.findings.is_empty()
+            && self.coverage == Coverage::Complete
+            && matches!(self.outside, OutsideUse::Off | OutsideUse::Used)
+    }
+}
+
+/// How much of a record a [`Verdict`] speaks of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum Coverage {
+    /// Not all of it: too long, out of time, a picture nobody read. The rest may hold anything.
+    // Mặc định là "chưa kiểm hết": bộ quét quên nói thì bên gọi không tưởng là sạch.
+    #[default]
+    Partial,
+    /// Every text and picture.
+    Complete,
+}
+
+impl Coverage {
+    /// The name in snake case.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Coverage::Partial => "partial",
+            Coverage::Complete => "complete",
+        }
     }
 }
 
@@ -106,6 +147,32 @@ impl OutsideUse {
             OutsideUse::LimitReached => "limit_reached",
             OutsideUse::Busy => "busy",
             OutsideUse::Unavailable => "unavailable",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chi_sach_khi_da_xem_het_va_khong_thay_gi() {
+        let empty = |outside| Verdict::new(Vec::new(), outside);
+        assert_eq!(Coverage::default(), Coverage::Partial);
+        for outside in [OutsideUse::Off, OutsideUse::Used] {
+            assert!(!empty(outside).is_clean(), "bộ quét chưa nói đã xem hết");
+            assert!(empty(outside).complete().is_clean());
+            let found = vec![Finding::new(None, vec![Place::new("name", "x")])];
+            assert!(!Verdict::new(found, outside).complete().is_clean());
+        }
+        // Dịch vụ bên ngoài đã bật mà không trả lời được: chưa xem hết, dù bộ quét nói gì.
+        for outside in [
+            OutsideUse::NotSent,
+            OutsideUse::LimitReached,
+            OutsideUse::Busy,
+            OutsideUse::Unavailable,
+        ] {
+            assert!(!empty(outside).complete().is_clean(), "{outside:?}");
         }
     }
 }
