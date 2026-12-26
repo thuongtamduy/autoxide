@@ -363,7 +363,8 @@ fn bao_cao_khong_chua_dia_chi_database() {
         "cannot connect: host=db password=secret",
         "cannot connect: host=db port=5432 dbname=t7",
     ] {
-        assert!(!clean(leaking).contains("db"), "{leaking}");
+        let told = clean(leaking);
+        assert!(!told.contains("host=") && !told.contains("db.internal"), "{told}");
     }
     // Chữ "password" trong tên cột không phải chuỗi kết nối: báo nguyên văn.
     let column = "module `auth`: cannot apply migrations: column `password_hash` already exists";

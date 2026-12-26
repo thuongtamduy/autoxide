@@ -17,6 +17,7 @@ autoxide_kernel::module::Manifest
 autoxide_kernel::module::StartContext
 autoxide_kernel::module::DormantContext
 autoxide_kernel::module::Later
+autoxide_kernel::module::LaterContributions
 autoxide_kernel::module::Stability
 
 # ---- lỗi ----
@@ -304,6 +305,8 @@ autoxide_kernel::public_url::PublicUrl
 
 # ---- dữ liệu cá nhân, phiên bản (ETag), thời gian, tiền, secret ----
 autoxide_kernel::privacy::PersonalData
+autoxide_kernel::privacy::PeoplePage
+autoxide_kernel::privacy::PersonColumn
 autoxide_kernel::privacy::Subject
 autoxide_kernel::privacy::SubjectData
 autoxide_kernel::privacy::SubjectConsents
@@ -380,6 +383,8 @@ autoxide_testkit::TestApp
 autoxide_testkit::TestAppBuilder
 autoxide_testkit::TestAppError
 autoxide_testkit::TestClock
+autoxide_testkit::TEST_CLOCK_START
+autoxide_testkit::edge_instants
 autoxide_testkit::TestRequest
 autoxide_testkit::TestResponse
 autoxide_testkit::TestStream

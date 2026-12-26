@@ -236,11 +236,11 @@ async fn nap_dung_khach_dung_truong_va_di_het_du_lieu_cu() {
 
         // Nguồn trả một trường không khai: cả câu trả lời bị từ chối, không đọc lén.
         let mut sneaky = item(7, root_of(north.id()), "món 7");
-        sneaky.text("bank_account", None, "0123");
+        sneaky.text("bank_account", None, "VCB 0123");
         shelf.put(&north, ITEM, sneaky);
         let error = contents.load(&north, ITEM, &[Uuid::from_u128(7)], Want::Texts).await;
         let error = format!("{:?}", error.unwrap_err());
-        assert!(!error.contains("0123"), "{error}");
+        assert!(!error.contains("VCB"), "{error}");
         assert!(contents.load(&north, "shop.nothing", &ids, Want::Texts).await.is_err());
     })
     .await

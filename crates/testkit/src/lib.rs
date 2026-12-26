@@ -50,6 +50,7 @@ mod host_bridge;
 pub mod http;
 #[cfg(feature = "unstable")]
 mod idempotency;
+mod instants;
 mod leak;
 #[cfg(feature = "unstable")]
 mod left_of_person;
@@ -87,6 +88,7 @@ pub use app::FakeUsers;
 pub use app::relocation_violations;
 pub use app::{TestApp, TestAppBuilder, TestAppError, TestRequest, TestResponse, TestStream, tool};
 pub use clock::TestClock;
+pub use instants::{TEST_CLOCK_START, edge_instants};
 // Hạng thử nghiệm của testkit (feature `unstable`): đồ giả của hợp đồng thử nghiệm của kernel (DNS, idempotency,
 // lưu file, nhà cung cấp, S3) và công cụ của chính repo này (đo độ phủ API, database mẫu, ghi log theo thread, chụp văn
 // bản). Hợp đồng ổn định của testkit chỉ là các mục trong `xtask/stable-surface.txt`.
@@ -331,7 +333,7 @@ impl TestDatabase {
                     backend: DatabaseBackend::Sqlite,
                     cleanup: Cleanup::SqliteDirectory(directory),
                     extras: std::sync::Mutex::default(),
-                    clock: TestClock::default(),
+                    clock: TestClock::at_start()?,
                     statements: std::sync::Arc::default(),
                 })
             }
@@ -351,7 +353,7 @@ impl TestDatabase {
                     backend: DatabaseBackend::Postgres,
                     cleanup: Cleanup::PostgresDatabase { admin_url: admin_url.to_owned(), name },
                     extras: std::sync::Mutex::default(),
-                    clock: TestClock::default(),
+                    clock: TestClock::at_start()?,
                     statements: std::sync::Arc::default(),
                 })
             }

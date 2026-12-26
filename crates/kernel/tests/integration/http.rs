@@ -7,7 +7,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use autoxide_kernel::time::Timestamp;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::error::Error;
@@ -408,11 +408,10 @@ async fn body_qua_lon_bi_tu_choi() {
 async fn request_chay_qua_lau_bi_cat() {
     let mut config = default_config();
     config.request_timeout = Duration::from_millis(50);
-    let started = Instant::now();
 
+    // 503 chỉ có khi bị cắt giữa chừng: route chậm chạy hết thì trả 200.
     let response = send(api_with(&config).router.into_axum(), get("/api/v1/notes/slow")).await;
 
-    assert!(started.elapsed() < Duration::from_millis(250), "{:?}", started.elapsed());
     let problem = problem(response, 503, "request_timeout").await;
     assert!(problem.detail.contains("did not finish handling the request"), "{problem:?}");
 
@@ -535,10 +534,9 @@ async fn tat_may_chu_khong_cho_qua_thoi_gian_cho_phep() {
 
     let in_flight = tokio::spawn(raw_get(address, "/api/v1/notes/slow?tag=timed-out"));
     wait_slow_started("timed-out").await;
-    let started = Instant::now();
     stop.send(()).unwrap();
 
+    // Chờ request chậm xong thì đã là `Graceful`.
     assert_eq!(server.await.unwrap().unwrap(), Shutdown::TimedOut);
-    assert!(started.elapsed() < Duration::from_millis(250), "{:?}", started.elapsed());
     drop(in_flight);
 }

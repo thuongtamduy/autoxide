@@ -180,6 +180,8 @@ async fn dong_y_thay_khong_go_phan_doi() {
 #[tokio::test]
 async fn yeu_cau_ghi_lui_tinh_tuoi_theo_ngay_nhan() {
     TestDatabase::run(async |test| {
+        // Đồng hồ đứng yên: test chạy qua nửa đêm giờ Việt Nam thì ngày nhận không lệch một ngày so với `today`.
+        test.clock().set(Timestamp::now());
         let app = app(test).await;
         let subjects = app.api::<dyn Subjects>().unwrap();
         let tenant = app.default_tenant();

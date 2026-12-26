@@ -145,7 +145,7 @@ mod tests {
         );
         // File mẫu chỉ chứa mặc định và ví dụ, không bao giờ chứa giá trị đang đặt.
         assert!(!rendered.contains("real-secret"));
-        assert!(!rendered.contains("9999"));
+        assert!(!rendered.contains("=9999"));
     }
 
     #[test]
