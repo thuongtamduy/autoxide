@@ -1,4 +1,4 @@
-//! Phần ổn định của kernel / testkit / `autoxide` / `autoxide-files` / `autoxide-notifications` không nhắc tới module (khác chính nó), và hệ quả:
+//! Phần ổn định của kernel / testkit / `autoxide` / `autoxide-files` / `autoxide-notifications` / `autoxide-address` không nhắc tới module (khác chính nó), và hệ quả:
 //! gate nhanh bỏ được `stable-signatures` khi thay đổi chỉ chạm module khác hai module đó (hay crate ngoài cây phụ thuộc
 //! của các crate trên). Module mà `api` là hợp đồng ([`super::CONTRACT_MODULES`]) nằm trong [`inputs`] như kernel.
 //!
@@ -268,6 +268,7 @@ mod tests {
                     "modules/notifications",
                     &[("autoxide-kernel", Normal), ("autoxide-files", Normal)],
                 ),
+                package("autoxide-address", "modules/address", &[("autoxide-kernel", Normal)]),
                 package("autoxide-host", "crates/host", &[("autoxide-kernel", Normal)]),
                 package(
                     "autoxide",
@@ -353,13 +354,14 @@ mod tests {
         assert!(needed);
     }
 
-    /// `autoxide-files`, `autoxide-notifications` có `api` là hợp đồng: đổi chữ ký hay file gốc thì chạy, chỉ đổi thân hàm thì bỏ như kernel.
+    /// `autoxide-files`, `autoxide-notifications`, `autoxide-address` có `api` là hợp đồng: đổi chữ ký hay file gốc thì chạy, chỉ đổi thân hàm thì bỏ như kernel.
     #[test]
     fn module_hop_dong_la_dau_vao() {
         for file in [
             "modules/files/src/api.rs",
             "modules/files/src/public.rs",
             "modules/notifications/src/api/units.rs",
+            "modules/address/src/api/testing.rs",
         ] {
             let (needed, reason) = needed_with(&[file], Some((OLD, SIGNATURE)));
             assert!(needed, "{file}: {reason}");

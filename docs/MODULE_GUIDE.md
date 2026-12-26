@@ -1235,8 +1235,7 @@ let client = app.mcp("ada").await.unwrap();              // a real MCP client
   `PrincipalSnapshot::recheck` must refuse the work (`crates/testkit/tests/integration/sessions.rs`).
 - Fakes: `FakeTenantSettings`, `FakeMailer`, `FakeAccountVerification`; of experimental contracts, behind the test kit's `unstable` feature:
   `FakeProviderServer`, `MemoryStorage`, `MemoryIdempotencyStore`; `autoxide_notifications::api::testing::FakeNotifier`
-  and `autoxide_address::api::testing::FakeAdministrativeUnits` behind each crate's `testing` feature
-  (dev-dependency only).
+  behind that crate's `testing` feature (dev-dependency only), and `autoxide_address::api::testing::FakeAdministrativeUnits`.
 - Every module has: REST and MCP give the same result, permissions refused, a concurrency test for anything written
   concurrently (unique values, single-use tokens, counters), a tenant leak test, the table-rule tests. Examples:
   `modules/notes/src/tests.rs`, `examples/external-module/bookmarks/src/tests.rs`.
@@ -1397,8 +1396,9 @@ name. What differs:
 
 A module builds on the **module contract**: the part of `autoxide-kernel` and `autoxide-testkit` listed in
 [COMPATIBILITY.md](COMPATIBILITY.md#rust-api-for-modules), `autoxide::Autoxide`, `autoxide_files::api` for a
-module that reads uploaded files, attaches files to its records or shows public files, and `autoxide_notifications::api`
-for one that notifies people (depend on `autoxide-files`, `autoxide-notifications` from git at the same tag; their own code
+module that reads uploaded files, attaches files to its records or shows public files, `autoxide_notifications::api`
+for one that notifies people, and `autoxide_address::api` for one that takes addresses (depend on `autoxide-files`,
+`autoxide-notifications`, `autoxide-address` from git at the same tag; their own code
 turns on the kernel feature `unstable` for the whole build, yours still does not need it and must not use it). Other public kernel items and the Rust `api` of other modules are not part of it. The policy (breaks while `0.x`, SemVer from `1.x`, `#[non_exhaustive]`
 types, deprecation) is in [COMPATIBILITY.md](COMPATIBILITY.md).
 

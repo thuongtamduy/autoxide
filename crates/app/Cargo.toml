@@ -58,8 +58,6 @@ libc.workspace = true
 tikv-jemallocator.workspace = true
 
 [dev-dependencies]
-# Danh mục hành chính giả dùng chung (`autoxide_address::api::testing`).
-autoxide-address = { workspace = true, features = ["testing"] }
 async-trait.workspace = true
 autoxide-testkit = { workspace = true, features = ["unstable"] }
 # Module mẫu, không đăng ký trong binary: test migration chạy cả migration của nó.

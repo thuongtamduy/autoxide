@@ -7,7 +7,7 @@ Tạo một cuốn mdBook tiếng Anh từ các file Markdown sẵn có và ch�
 Tài liệu cho người ngoài chỉ có tiếng Anh: `README.md` và mọi `docs/**/*.md`, trừ tài liệu nội bộ (tiếng Việt: quyết định,
 stack, quy trình phát hành) trong `INTERNAL`.
 Với `--api` còn dựng rustdoc của các crate người viết module dùng (`autoxide-kernel`, `autoxide-testkit`, `autoxide`,
-`autoxide-files`, `autoxide-notifications`) vào
+`autoxide-files`, `autoxide-notifications`, `autoxide-address`) vào
 <out-dir>/<version>/api/, cạnh `en/`; cần `cargo` và lỗi link hỏng trong doc làm dựng thất bại.
 Chỉ dùng thư viện chuẩn của Python; cần `mdbook` trong PATH.
 """
@@ -26,7 +26,7 @@ SKIP_DIRS = {"target", "node_modules", ".git", "examples", "sdk", "fuzz", ".gith
 INTERNAL = {"docs/DECISIONS.md", "docs/STACK.md", "docs/RELEASING.md"}
 TITLE = "Autoxide documentation"
 # Các crate một module ở repo riêng dùng; feature mặc định, không gồm thư viện phụ thuộc.
-API_CRATES = ["autoxide-kernel", "autoxide-testkit", "autoxide", "autoxide-files", "autoxide-notifications"]
+API_CRATES = ["autoxide-kernel", "autoxide-testkit", "autoxide", "autoxide-files", "autoxide-notifications", "autoxide-address"]
 API_LANDING = """<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -50,6 +50,8 @@ so this is the equivalent of docs.rs. Generated with the default features, witho
     <code>api</code>, for modules that read uploaded files, attach files to their records or show public files.</li>
   <li><a href="autoxide_notifications/"><code>autoxide_notifications</code></a>: the <code>notifications</code>
     module's Rust <code>api</code>, for modules that notify people.</li>
+  <li><a href="autoxide_address/"><code>autoxide_address</code></a>: the <code>address</code> module's Rust
+    <code>api</code>, for modules that take addresses.</li>
 </ul>
 <h2>What is stable</h2>
 <p>Only the items listed in the table
@@ -193,7 +195,8 @@ def api_page(src: Path):
         "[`autoxide_testkit`](../../api/autoxide_testkit/index.html), "
         "[`autoxide`](../../api/autoxide/index.html), "
         "[`autoxide_files`](../../api/autoxide_files/index.html), "
-        "[`autoxide_notifications`](../../api/autoxide_notifications/index.html). "
+        "[`autoxide_notifications`](../../api/autoxide_notifications/index.html), "
+        "[`autoxide_address`](../../api/autoxide_address/index.html). "
         "What is stable: [Rust API for modules](../docs/COMPATIBILITY.md#rust-api-for-modules).\n",
         encoding="utf-8",
     )

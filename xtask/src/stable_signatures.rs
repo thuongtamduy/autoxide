@@ -46,7 +46,7 @@ pub mod modules;
 mod skeleton;
 
 /// Crate có phần ổn định được kiểm: (tên package, tên crate trong JSON, feature bật thêm).
-const CRATES: [(&str, &str, &[&str]); 5] = [
+const CRATES: [(&str, &str, &[&str]); 6] = [
     ("autoxide-kernel", "autoxide_kernel", &[]),
     ("autoxide-testkit", "autoxide_testkit", &[]),
     // Phần công khai của crate `autoxide` chỉ có `Autoxide`; kiểm để mục `pub` mới không lọt vào im lặng.
@@ -56,10 +56,12 @@ const CRATES: [(&str, &str, &[&str]); 5] = [
     ("autoxide-files", "autoxide_files", &[]),
     // `testing`: `api::testing::FakeNotifier` cho test của module khác cũng là hợp đồng.
     ("autoxide-notifications", "autoxide_notifications", &["testing"]),
+    ("autoxide-address", "autoxide_address", &[]),
 ];
 
 /// Crate module có `api` Rust thuộc hợp đồng.
-pub const CONTRACT_MODULES: [&str; 2] = ["autoxide-files", "autoxide-notifications"];
+pub const CONTRACT_MODULES: [&str; 3] =
+    ["autoxide-address", "autoxide-files", "autoxide-notifications"];
 
 /// Dựng rustdoc JSON của các crate trong [`CRATES`] rồi kiểm. `Err` là lỗi dựng / đọc, không phải vi phạm.
 pub fn run(workspace: &Workspace) -> Result<Vec<Violation>, String> {

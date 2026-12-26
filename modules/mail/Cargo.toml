@@ -33,8 +33,6 @@ url.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-# `testing`: cùng bản `autoxide-address` với cả workspace (`cargo test -p` không dựng lại nó).
-autoxide-address = { workspace = true, features = ["testing"] }
 autoxide-testkit = { workspace = true, features = ["unstable"] }
 
 [lints]
