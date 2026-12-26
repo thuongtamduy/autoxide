@@ -26,6 +26,7 @@ use crate::entity::{Consent, ConsentState, Purpose};
 use crate::events::{self, ConsentSnapshot};
 use crate::permissions::{CONSENTS_READ, CONSENTS_RECORD};
 use crate::purposes::purpose_not_found;
+use crate::restrictions::Stops;
 use crate::service::{PrivacyService, invalid, one_of, staff, text};
 
 /// Kênh chính chủ tự ghi qua API.
@@ -331,9 +332,11 @@ impl PrivacyService {
         if input.granted && agent.is_some() && approval.is_none() {
             return Err(approval_required());
         }
-        if input.granted && approval.is_some() {
+        // Lần đồng ý agent ghi thay theo một lượt duyệt: người duyệt có thể không biết người đó đã nói không, nên kiểm thêm ở dưới.
+        let approved_grant = approval.as_ref().filter(|_| input.granted);
+        if approved_grant.is_some() {
             // Xếp hàng với yêu cầu rút / hạn chế / phản đối đang ghi (`insert_request`): yêu cầu nào commit trước thì
-            // `refused_since` thấy, yêu cầu ghi sau thì mới hơn lần đồng ý này.
+            // `Stops::of` thấy, yêu cầu ghi sau thì chờ lần đồng ý này xong.
             transaction.lock_key(&answer_key(subject_id)).await?;
         }
         let purpose = transaction
@@ -361,6 +364,11 @@ impl PrivacyService {
                 return Err(crate::intake::not_a_child(subject_id));
             }
         }
+        // Phản đối còn hiệu lực hay không tính theo câu trả lời TRƯỚC lần ghi này: đọc trước upsert, khoá dòng.
+        let stops = match approved_grant {
+            Some(_) => Some(Stops::of(transaction, subject_id, &purpose, requires).await?),
+            None => None,
+        };
         let at = Timestamp::now();
         let tenant_key = TenantKey::new(tenant.id());
         let guardian_grant = input.granted && matches!(input.party, Party::Guardian(_));
@@ -466,13 +474,14 @@ impl PrivacyService {
         // Người đó nói không trong lúc yêu cầu của agent chờ duyệt: người duyệt có thể chưa biết. Xét SAU upsert (dòng trạng thái
         // đã khoá, lần rút chen ngang đã commit thì thấy ở đây; đồng ý không đụng `refused_at`). Lỗi: transaction của người
         // gọi bỏ mọi thứ vừa ghi.
-        if input.granted
-            && let Some(since) = approval.as_ref().map(|approval| approval.requested_at)
-            && (state.refused_at.is_some_and(|at| at >= since)
-                || crate::restrictions::stops_since(transaction, subject_id, purpose.id, since)
-                    .await?)
-        {
-            return Err(refused_since_asked(&purpose));
+        if let (Some(approval), Some(stops)) = (approved_grant, stops) {
+            let since = approval.requested_at;
+            if state.refused_at.is_some_and(|at| at >= since) || stops.said_since(since) {
+                return Err(refused_since_asked(&purpose));
+            }
+            if stops.in_force() {
+                return Err(restriction_in_force(&purpose));
+            }
         }
         // `purpose` khoá chia sẻ tới cuối transaction: không lệnh nào đổi nó giữa chừng, nên câu trả lời đúng lúc commit.
         Ok(CurrentConsent::of(state, &purpose, requires))
@@ -583,6 +592,18 @@ fn refused_since_asked(purpose: &Purpose) -> Error {
         "privacy.refused_since_asked",
         "The person withdrew consent to `{key}`, or asked to stop the processing, after this was asked or in a request \
          that was open at that time. Nothing was recorded; ask the person again before asking for a new approval.",
+    )
+    .with_param("key", &purpose.key)
+}
+
+/// Yêu cầu hạn chế / phản đối của người đó còn hiệu lực, dù ghi trước lúc agent xin: chỉ chính họ, hay nhân sự biết rõ họ đã đổi ý,
+/// ghi đồng ý lên trên nó.
+fn restriction_in_force(purpose: &Purpose) -> Error {
+    Error::conflict(
+        "privacy.restriction_in_force",
+        "The person asked to restrict, or objected to, the processing for `{key}`, and that request still holds: a \
+         consent recorded by an AI agent does not end it. Nothing was recorded. The person consents again themselves, or \
+         staff record their consent or lift the request.",
     )
     .with_param("key", &purpose.key)
 }

@@ -2,6 +2,7 @@
 //! binary dựng; gọi qua REST và qua client MCP thật.
 
 mod agent_consent;
+mod agent_refusals;
 mod birth_date;
 mod breaches;
 mod children;

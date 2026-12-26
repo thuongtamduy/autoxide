@@ -3909,7 +3909,10 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   kèm lượt duyệt thì từ chối. `/me/consents` cũng vậy (agent không phải là chủ của nó; chính chủ duyệt). Sổ đồng ý ghi credential
   của agent, yêu cầu duyệt, người duyệt; chủ thể chỉ thấy là có agent ghi. Người đó rút, phản đối, hay gửi yêu cầu rút sau lúc
   agent xin (yêu cầu rút lúc xin còn mở cũng tính, dù sau đó đã đóng) thì lượt duyệt không ghi được (`privacy.refused_since_asked`): ý chí mới
-  nhất thắng. Vì thế bấm link rút khi chưa từng trả lời ghi một lần từ chối; đã rút rồi thì chỉ làm mới `refused_at`.
+  nhất thắng. Yêu cầu hạn chế / phản đối còn hiệu lực thì chặn dù ghi TRƯỚC lúc agent xin (`privacy.restriction_in_force`; do AI chọn,
+  26/12/2026): người duyệt có thể không biết có nó, và một chương trình không gỡ được lời phản đối; chính người đó đồng ý lại, hay nhân
+  sự ghi / gỡ. Lần rút đã xong từ trước lúc xin thì không chặn: rút là một câu trả lời, câu trả lời sau thay được nó.
+  Vì thế bấm link rút khi chưa từng trả lời ghi một lần từ chối; đã rút rồi thì chỉ làm mới `refused_at`.
   Căn cứ: Luật 91/2025/QH15 Điều 9 khoản 1, 2 (đồng ý là của chính chủ thể, tự nguyện, biết rõ), Điều 10 (rút đồng ý); NĐ 356/2025
   Điều 6 khoản 1–2 (kiểm chứng được ai đồng ý) — nguồn ở mục căn cứ.
   Giới hạn: "sau lúc xin" so đồng hồ của các máy chủ, không có biên lệch giờ; đóng `completed` một yêu cầu rút vẫn cần duyệt như mọi lần agent đóng yêu cầu (ghi rút thẳng vào sổ thì không);

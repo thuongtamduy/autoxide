@@ -88344,7 +88344,7 @@
                 }
               }
             },
-            "description": "The notice changed since you read it (`privacy.notice_outdated`: read the new version), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), or its key changed since the notice was published (`privacy.notice_required`). For an approved AI agent: the person withdrew or objected after the agent asked (`privacy.refused_since_asked`), or the approval cannot be used (`kernel.approval_invalid`)."
+            "description": "The notice changed since you read it (`privacy.notice_outdated`: read the new version), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), or its key changed since the notice was published (`privacy.notice_required`). For an approved AI agent: the person withdrew or objected after the agent asked (`privacy.refused_since_asked`), a request of theirs to restrict or object still holds (`privacy.restriction_in_force`), or the approval cannot be used (`kernel.approval_invalid`)."
           },
           "422": {
             "content": {
@@ -92562,7 +92562,7 @@
                 }
               }
             },
-            "description": "The notice changed (`privacy.notice_outdated`), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), its key changed since the notice was published (`privacy.notice_required`), or a guardian consents for a person who is neither a child by the birth date recorded nor has a legal representative recorded (`privacy.not_a_child`). For an approved AI agent: the person withdrew or objected after the agent asked (`privacy.refused_since_asked`), or the approval cannot be used (`kernel.approval_invalid`)."
+            "description": "The notice changed (`privacy.notice_outdated`), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), its key changed since the notice was published (`privacy.notice_required`), or a guardian consents for a person who is neither a child by the birth date recorded nor has a legal representative recorded (`privacy.not_a_child`). For an approved AI agent: the person withdrew or objected after the agent asked (`privacy.refused_since_asked`), a request of theirs to restrict or object still holds (`privacy.restriction_in_force`), or the approval cannot be used (`kernel.approval_invalid`)."
           },
           "422": {
             "content": {
@@ -93659,7 +93659,7 @@
                 }
               }
             },
-            "description": "The notice changed (`privacy.notice_outdated`), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), or its key changed since the notice was published (`privacy.notice_required`). For an approved AI agent: the person withdrew or objected after the agent asked (`privacy.refused_since_asked`), or the approval cannot be used (`kernel.approval_invalid`)."
+            "description": "The notice changed (`privacy.notice_outdated`), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), or its key changed since the notice was published (`privacy.notice_required`). For an approved AI agent: the person withdrew or objected after the agent asked (`privacy.refused_since_asked`), a request of theirs to restrict or object still holds (`privacy.restriction_in_force`), or the approval cannot be used (`kernel.approval_invalid`)."
           },
           "422": {
             "content": {

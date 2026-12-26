@@ -23,7 +23,8 @@ use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
-use crate::entity::{Purpose, Request};
+use crate::children::Requires;
+use crate::entity::{ConsentState, Purpose, Request};
 use crate::events::{self, RestrictionSnapshot};
 use crate::permissions::REQUESTS_MANAGE;
 use crate::requests::{COMPLETED, IN_PROGRESS, LIFTED, RECEIVED, request_not_found};
@@ -48,28 +49,60 @@ pub(crate) async fn restrictions(
     read.find::<Request>().filter(Request::USER_ID.eq(user_id)).filter(restricting()).all().await
 }
 
-/// `user_id` có yêu cầu nào nói "dừng" với mục đích `purpose_id` mà một lần đồng ý người khác ghi thay, xin từ lúc `since`,
-/// không được vượt qua: yêu cầu hạn chế / phản đối / rút đồng ý ghi từ lúc đó (dù đã bị từ chối hay gỡ: đó vẫn là lời của
-/// chính họ, sau lúc xin), hay yêu cầu rút ghi từ trước mà lúc xin còn đang mở. Đóng nó sau lúc xin không mở đường lại:
-/// yêu cầu không nêu mục đích chỉ rút những đồng ý đang có, nên mục đích chưa từng trả lời không có dòng rút nào trong sổ.
-pub(crate) async fn stops_since(
-    transaction: &TenantTx,
-    user_id: Uuid,
+/// Mọi yêu cầu "dừng xử lý" (hạn chế, phản đối, rút đồng ý) của một người áp cho một mục đích, và lần đồng ý gần nhất của họ: thứ một lần
+/// đồng ý agent ghi thay không được vượt qua.
+pub(crate) struct Stops {
+    requests: Vec<Request>,
     purpose_id: Uuid,
-    since: Timestamp,
-) -> Result<bool, Error> {
-    let requests = transaction
-        .find::<Request>()
-        .filter(Request::USER_ID.eq(user_id))
-        .filter(Request::KIND.is_in(crate::intake::STOP_KINDS.map(str::to_owned)))
-        .all()
-        .await?;
-    let open_when_asked = requests.iter().any(|request| {
-        !is_restricting(request)
-            && request.closed_at.is_none_or(|at| at >= since)
-            && request.purpose_id.is_none_or(|id| id == purpose_id)
-    });
-    Ok(open_when_asked || restricts(&requests, purpose_id, Some(since)))
+    consented_at: Option<Timestamp>,
+}
+
+impl Stops {
+    /// Đọc trong `transaction` của lần ghi, TRƯỚC khi ghi câu trả lời mới (khoá luôn dòng trạng thái), sau khi giữ
+    /// `consent::answer_key`: không yêu cầu dừng nào chen vào được.
+    pub(crate) async fn of(
+        transaction: &TenantTx,
+        user_id: Uuid,
+        purpose: &Purpose,
+        requires: Requires,
+    ) -> Result<Self, Error> {
+        let state = transaction
+            .find::<ConsentState>()
+            .filter(ConsentState::USER_ID.eq(user_id))
+            .filter(ConsentState::PURPOSE_ID.eq(purpose.id))
+            .for_update()
+            .one()
+            .await?;
+        let requests = transaction
+            .find::<Request>()
+            .filter(Request::USER_ID.eq(user_id))
+            .filter(Request::KIND.is_in(crate::intake::STOP_KINDS.map(str::to_owned)))
+            .all()
+            .await?;
+        let consented_at = state.and_then(|state| crate::consent::consented_at(&state, requires));
+        Ok(Stops { requests, purpose_id: purpose.id, consented_at })
+    }
+
+    /// Người đó nói "dừng" từ lúc `since`: yêu cầu ghi từ lúc đó (dù đã bị từ chối hay gỡ: đó vẫn là lời của chính họ, sau lúc
+    /// xin), hay yêu cầu rút ghi từ trước mà lúc đó còn đang mở. Đóng nó sau lúc xin không mở đường lại: yêu cầu không nêu mục đích
+    /// chỉ rút những đồng ý đang có, nên mục đích chưa từng trả lời không có dòng rút nào trong sổ.
+    pub(crate) fn said_since(&self, since: Timestamp) -> bool {
+        let open_then = self.requests.iter().any(|request| {
+            !is_restricting(request)
+                && request.closed_at.is_none_or(|at| at >= since)
+                && request.purpose_id.is_none_or(|id| id == self.purpose_id)
+        });
+        open_then || restricts(&self.requests, self.purpose_id, Some(since))
+    }
+
+    /// Yêu cầu hạn chế / phản đối đang chặn mục đích, ghi lúc nào cũng vậy: đúng điều `is_restricted` trả lời.
+    pub(crate) fn in_force(&self) -> bool {
+        let held = |request: &&Request| {
+            is_restricting(request) && RESTRICTING_STATUSES.contains(&request.status.as_str())
+        };
+        let held: Vec<Request> = self.requests.iter().filter(held).cloned().collect();
+        restricts(&held, self.purpose_id, self.consented_at)
+    }
 }
 
 /// Yêu cầu hạn chế / phản đối còn hiệu lực.
