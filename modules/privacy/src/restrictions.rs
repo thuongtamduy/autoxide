@@ -83,7 +83,7 @@ impl Stops {
         Ok(Stops { requests, purpose_id: purpose.id, consented_at })
     }
 
-    /// Người đó nói "dừng" từ lúc `since`: yêu cầu ghi từ lúc đó (dù đã bị từ chối hay gỡ: đó vẫn là lời của chính họ, sau lúc
+    /// Người đó nói "dừng" từ lúc `since` (bên gọi đã trừ biên lệch giờ): yêu cầu ghi từ lúc đó (dù đã bị từ chối hay gỡ: đó vẫn là lời của chính họ, sau lúc
     /// xin), hay yêu cầu rút ghi từ trước mà lúc đó còn đang mở. Đóng nó sau lúc xin không mở đường lại: yêu cầu không nêu mục đích
     /// chỉ rút những đồng ý đang có, nên mục đích chưa từng trả lời không có dòng rút nào trong sổ.
     pub(crate) fn said_since(&self, since: Timestamp) -> bool {
@@ -95,13 +95,15 @@ impl Stops {
         open_then || restricts(&self.requests, self.purpose_id, Some(since))
     }
 
-    /// Yêu cầu hạn chế / phản đối đang chặn mục đích, ghi lúc nào cũng vậy: đúng điều `is_restricted` trả lời.
+    /// Yêu cầu hạn chế / phản đối đang chặn mục đích, ghi lúc nào cũng vậy: như `is_restricted`, thêm biên lệch giờ — một lần
+    /// đồng ý chỉ gỡ được phản đối khi chắc chắn đến sau nó.
     pub(crate) fn in_force(&self) -> bool {
         let held = |request: &&Request| {
             is_restricting(request) && RESTRICTING_STATUSES.contains(&request.status.as_str())
         };
         let held: Vec<Request> = self.requests.iter().filter(held).cloned().collect();
-        restricts(&held, self.purpose_id, self.consented_at)
+        let consented_at = self.consented_at.map(|at| at - crate::consent::CLOCK_SKEW);
+        restricts(&held, self.purpose_id, consented_at)
     }
 }
 

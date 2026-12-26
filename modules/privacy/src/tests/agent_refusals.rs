@@ -118,3 +118,82 @@ async fn phan_doi_moi_muc_dich_dua_voi_luot_duyet() {
     .await
     .unwrap();
 }
+
+/// Máy chủ nhận lời xin của agent chạy nhanh hai phút so với máy ghi lời từ chối: lời từ chối đến sau lúc xin mà giờ ghi lại sớm hơn.
+/// Vẫn là "sau lúc xin", ở mọi đường nói không.
+#[tokio::test]
+async fn dong_ho_lech_van_thay_loi_tu_choi_sau_luc_xin() {
+    TestDatabase::run(async |test| {
+        let app = agents(test).await;
+        let ahead = autoxide_kernel::time::Duration::from_secs(120);
+        let ways = ["rút", "link", "phản đối bị từ chối", "yêu cầu rút đã đóng"];
+        for (index, way) in ways.into_iter().enumerate() {
+            let purpose = purpose(&app, &format!("offers.{index}")).await;
+            let purpose = purpose["id"].as_str().unwrap().to_owned();
+            let bob = Uuid::from_u128(BOB);
+            let path = format!("/users/{bob}/consents/{purpose}");
+            let key = Uuid::now_v7().to_string();
+            test.clock().advance(ahead);
+            let waiting = put(&app, "robot", &path, &paper(true), &key, None).await;
+            test.clock().advance(-ahead);
+            let approval = waiting.json()["data"]["id"].as_str().unwrap().to_owned();
+            match way {
+                "rút" => {
+                    let own = format!("/me/consents/{purpose}");
+                    let no = json!({"granted": false, "notice_version": 1});
+                    let (status, body) = rest(&app, "PUT", &own, "bob", Some(no)).await;
+                    assert_eq!(status, StatusCode::OK, "{body}");
+                }
+                "link" => {
+                    let uri = format!("/subjects/{bob}/withdrawal-token?purpose_id={purpose}");
+                    let (_, token) = rest(&app, "GET", &uri, "dpo", None).await;
+                    let token = json!({"token": token["data"]["token"]});
+                    let link = app.post("/api/v1/privacy/withdrawals").json(token);
+                    assert_eq!(link.send().await.unwrap().status_code(), StatusCode::OK);
+                }
+                "phản đối bị từ chối" => {
+                    let body = json!({"kind": "object", "purpose_id": purpose});
+                    let request = ask(&app, "bob", body).await;
+                    let close = json!({"outcome": "rejected", "resolution": "Needed by law.",
+                                       "refusal_basis": "legal_obligation"});
+                    let uri = format!("/requests/{request}/close");
+                    let (status, body) = rest(&app, "POST", &uri, "dpo", Some(close)).await;
+                    assert_eq!(status, StatusCode::OK, "{body}");
+                }
+                _ => {
+                    let body = json!({"kind": "withdraw_consent", "purpose_id": purpose});
+                    let request = ask(&app, "bob", body).await;
+                    close(&app, &request).await;
+                }
+            }
+            assert_eq!(decide(&app, "dpo", &approval).await.status_code(), StatusCode::OK);
+            let late = put(&app, "robot", &path, &paper(true), &key, Some(&approval)).await;
+            assert_eq!(late.status_code(), StatusCode::CONFLICT, "{way}: {}", late.text());
+            assert_eq!(late.json()["code"], "privacy.refused_since_asked", "{way}");
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Lần đồng ý lại ghi ở máy chủ chạy nhanh hai phút, rồi người đó phản đối ở máy khác: phản đối là lời sau, vẫn chặn agent.
+#[tokio::test]
+async fn dong_ho_lech_khong_lam_phan_doi_sau_thanh_cu() {
+    TestDatabase::run(async |test| {
+        let app = agents(test).await;
+        let purpose = purpose(&app, "offers").await["id"].as_str().unwrap().to_owned();
+        let ahead = autoxide_kernel::time::Duration::from_secs(120);
+        test.clock().advance(ahead);
+        let own = format!("/me/consents/{purpose}");
+        let yes = json!({"granted": true, "notice_version": 1});
+        let (status, body) = rest(&app, "PUT", &own, "bob", Some(yes)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        test.clock().advance(-ahead);
+        ask(&app, "bob", json!({"kind": "object", "purpose_id": purpose})).await;
+        test.clock().advance(autoxide_kernel::time::Duration::from_days(2));
+        assert_eq!(approved_grant(&app, BOB, &purpose).await.json()["code"], HELD);
+        assert_eq!(history(&app, BOB).await.len(), 1, "chỉ có lần người đó tự trả lời");
+    })
+    .await
+    .unwrap();
+}

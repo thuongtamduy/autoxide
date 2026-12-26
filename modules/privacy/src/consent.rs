@@ -17,7 +17,7 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::time::{Duration, Timestamp};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -37,6 +37,10 @@ pub(crate) const STAFF_CHANNELS: [&str; 5] = ["paper", "call", "sms", "email", "
 pub(crate) const REQUEST_CHANNEL: &str = "request";
 /// Kênh của việc rút đồng ý qua link trong thư (`POST /privacy/withdrawals`).
 pub(crate) const LINK_CHANNEL: &str = "link";
+/// Hai máy chủ của cùng hệ thống được lệch giờ tới chừng này mà thứ tự "nói không" / "đồng ý" / "agent xin" vẫn không bị hiểu ngược: các mốc
+/// ấy do máy khác nhau ghi. Trong khoảng này thì coi như lời từ chối đến SAU — agent xin lại sau vài phút là được, còn ghi đè ý
+/// chí của người ta thì không gỡ được. Rộng hơn nhiều so với lệch thường gặp của máy có NTP (dưới một giây).
+pub(crate) const CLOCK_SKEW: Duration = Duration::from_mins(5);
 /// Quan hệ của người đồng ý thay trẻ em: cha / mẹ, người giám hộ, người do Toà án chỉ định (Bộ luật Dân sự 2015 Điều
 /// 136 khoản 1–3).
 pub(crate) const GUARDIAN_RELATIONS: [&str; 3] = ["parent", "guardian", "court_appointed"];
@@ -475,7 +479,7 @@ impl PrivacyService {
         // đã khoá, lần rút chen ngang đã commit thì thấy ở đây; đồng ý không đụng `refused_at`). Lỗi: transaction của người
         // gọi bỏ mọi thứ vừa ghi.
         if let (Some(approval), Some(stops)) = (approved_grant, stops) {
-            let since = approval.requested_at;
+            let since = approval.requested_at - CLOCK_SKEW;
             if state.refused_at.is_some_and(|at| at >= since) || stops.said_since(since) {
                 return Err(refused_since_asked(&purpose));
             }
@@ -585,15 +589,17 @@ fn approval_required() -> Error {
     )
 }
 
-/// Người đó đã nói không sau lúc agent xin (hay lúc đó còn một yêu cầu rút đang mở): người duyệt có thể chưa biết, ý chí mới hơn
+/// Người đó đã nói không sau lúc agent xin, trước đó dưới [`CLOCK_SKEW`] (hay lúc đó còn một yêu cầu rút đang mở): người duyệt có thể chưa biết, ý chí mới hơn
 /// của chính họ thắng.
 fn refused_since_asked(purpose: &Purpose) -> Error {
     Error::conflict(
         "privacy.refused_since_asked",
-        "The person withdrew consent to `{key}`, or asked to stop the processing, after this was asked or in a request \
-         that was open at that time. Nothing was recorded; ask the person again before asking for a new approval.",
+        "The person withdrew consent to `{key}`, or asked to stop the processing, after this was asked, less than \
+         {minutes} minutes before, or in a request that was open at that time. Nothing was recorded; ask the person again \
+         before asking for a new approval.",
     )
     .with_param("key", &purpose.key)
+    .with_param("minutes", CLOCK_SKEW.as_mins())
 }
 
 /// Yêu cầu hạn chế / phản đối của người đó còn hiệu lực, dù ghi trước lúc agent xin: chỉ chính họ, hay nhân sự biết rõ họ đã đổi ý,

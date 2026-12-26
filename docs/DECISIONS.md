@@ -3919,7 +3919,10 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   Vì thế bấm link rút khi chưa từng trả lời ghi một lần từ chối; đã rút rồi thì chỉ làm mới `refused_at`.
   Căn cứ: Luật 91/2025/QH15 Điều 9 khoản 1, 2 (đồng ý là của chính chủ thể, tự nguyện, biết rõ), Điều 10 (rút đồng ý); NĐ 356/2025
   Điều 6 khoản 1–2 (kiểm chứng được ai đồng ý) — nguồn ở mục căn cứ.
-  Giới hạn: "sau lúc xin" so đồng hồ của các máy chủ, không có biên lệch giờ; đóng `completed` một yêu cầu rút vẫn cần duyệt như mọi lần agent đóng yêu cầu (ghi rút thẳng vào sổ thì không);
+  Khi xét một lượt duyệt, "sau lúc xin" so giờ do các máy chủ khác nhau ghi, nên có biên 5 phút nghiêng về lời từ chối (`consent::CLOCK_SKEW`; do AI chọn,
+  26/12/2026). Vì: lúc xin nằm ở bảng của kernel, lời từ chối ở bảng của module, không có số thứ tự chung để so; ghi đè ý chí của người ta
+  thì không gỡ được, còn agent xin lại sau vài phút là được.
+  Giới hạn: máy lệch quá 5 phút thì vẫn có thể hiểu ngược; đóng `completed` một yêu cầu rút vẫn cần duyệt như mọi lần agent đóng yêu cầu (ghi rút thẳng vào sổ thì không);
   người dùng credential của mình qua MCP không ghi đồng ý bằng tool được, phải qua REST; module khác ghi qua
   `SubjectConsents` thì tự khai `approval` ở endpoint của nó (kernel không biết ai gọi).
 - **Hỏi đồng ý theo lô** (`Consents::has_consent_many`): cùng quy tắc, bốn câu mỗi 1000 người; hàm mặc định của trait
