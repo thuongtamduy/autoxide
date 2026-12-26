@@ -54,8 +54,7 @@ const CRATES: [(&str, &str, &[&str]); 6] = [
     // Module có `api` Rust là hợp đồng (module nghiệp vụ ở repo khác dùng `Files`, `Attachments`, `Notifier`): kiểm như
     // kernel, nên `pub` mới ở đây cũng phải vào `xtask/stable-surface.txt`.
     ("autoxide-files", "autoxide_files", &[]),
-    // `testing`: `api::testing::FakeNotifier` cho test của module khác cũng là hợp đồng.
-    ("autoxide-notifications", "autoxide_notifications", &["testing"]),
+    ("autoxide-notifications", "autoxide_notifications", &[]),
     ("autoxide-address", "autoxide_address", &[]),
 ];
 

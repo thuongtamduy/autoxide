@@ -77,6 +77,8 @@ pub struct Manifest {
     pub(crate) schedules: Vec<crate::job::Schedule>,
     pub(crate) after_missed_events: Option<&'static str>,
     pub(crate) deprecations: Vec<crate::http::Deprecation>,
+    pub(crate) cors_request_headers: Vec<&'static str>,
+    pub(crate) cors_response_headers: Vec<&'static str>,
     pub(crate) graphql: Vec<crate::graphql::Relation>,
     pub(crate) translations: Vec<(&'static str, &'static str)>,
     pub(crate) error_docs: Option<&'static str>,
@@ -123,6 +125,8 @@ impl Manifest {
             schedules: Vec::new(),
             after_missed_events: None,
             deprecations: Vec::new(),
+            cors_request_headers: Vec::new(),
+            cors_response_headers: Vec::new(),
             graphql: Vec::new(),
             translations: Vec::new(),
             error_docs: None,
@@ -536,6 +540,22 @@ impl Manifest {
     /// (`cargo xtask check` verifies this).
     pub fn translation(mut self, language: &'static str, json: &'static str) -> Self {
         self.translations.push((language, json));
+        self
+    }
+
+    /// Request headers of the module's own that a web page may send, lowercase (`x-device-id`): a browser refuses to send a
+    /// header the server does not list. The headers every endpoint shares (`authorization`, `idempotency-key`,
+    /// `autoxide-tenant`…) are listed already. Which origins may call stays the operator's choice
+    /// (`AUTOXIDE_HTTP_CORS_ORIGINS`). A name that is not a lowercase header name is a startup error.
+    pub fn cors_request_headers(mut self, names: impl IntoIterator<Item = &'static str>) -> Self {
+        self.cors_request_headers.extend(names);
+        self
+    }
+
+    /// Response headers of the module's own that JavaScript of a web page may read, lowercase: a browser hides any other
+    /// from it. Same rules as [`cors_request_headers`](Self::cors_request_headers).
+    pub fn cors_response_headers(mut self, names: impl IntoIterator<Item = &'static str>) -> Self {
+        self.cors_response_headers.extend(names);
         self
     }
 

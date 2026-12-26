@@ -24,6 +24,12 @@ examples use `notes.notes` of the sample module `notes`, which is a teaching exa
 - **`dry_run=true`:** check and report errors, write nothing.
 - **Crash-safe:** a stopped server resumes after the last saved batch; no row is written twice. A batch refused for
   one row is retried row by row, so only that row fails.
+- **Rows that belong together:** when the importer has `grouped_by` (a column, see `GET …/importers`), rows with the same
+  value there are one group, e.g. the lines of one document: all are written in one transaction or none is. One bad row
+  refuses its whole group: that row has its own error, the others `import_group_refused` naming it. Keep the rows of a
+  group next to each other, at most 1000. The whole file is checked before anything is written: a row without the value
+  (`import_group_missing`), a group in two places (`import_group_split`) or too long (`import_group_too_large`) fails the
+  import.
 - **Files:** CSV in UTF-8 (BOM optional), `,` or `;`, names in the first row; `.xlsx` first sheet, names in the first
   non-empty row. Empty rows skipped. Headers match columns case-insensitively; otherwise pass `mapping`
   (URL-encoded JSON `{"Your header":"column"}`; an unknown column answers `422`).
@@ -105,6 +111,9 @@ Reference: `modules/notes/src/import.rs` (`Importer::new`, `ImportHandler`), dec
   name), or another error for the whole row. A 5xx makes the job retry later. The core keeps the English
   template with its `with_param` values and translates it when someone reads it (`field:<template>`, or the error code, in
   `locales/vi.json`): never build the sentence with `format!`.
+- Rows that must be saved together (a document with several lines): `Importer::new(…).grouped_by("document")`, a required
+  column. `write` then always receives whole groups (several per batch), in file order: group them by that column.
+  `check_group` checks one group as a whole (the lines add up), also in a dry run.
 - `write` runs in the kernel's transaction: don't commit it, don't call the network; write through the same service
   functions as the endpoints, and re-check the permission at the row's unit.
 - `context.principal()` is the starter, with the permissions they had then and still have (checked again before

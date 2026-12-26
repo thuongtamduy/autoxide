@@ -32,6 +32,15 @@ enum Held<T: ?Sized> {
     Published(Weak<T>),
 }
 
+impl<T: ?Sized> Held<T> {
+    fn get(&self) -> Result<Arc<T>, Error> {
+        match self {
+            Held::Owned(api) => Ok(Arc::clone(api)),
+            Held::Published(api) => api.upgrade().ok_or_else(stopped),
+        }
+    }
+}
+
 // Viết tay thay vì `#[derive(Clone)]`: derive đòi `T: Clone`, mà `dyn Trait` không có kích thước
 // nên không Clone được; nhân bản tay cầm chỉ cần nhân bản `Arc`.
 impl<T: ?Sized> Clone for Later<T> {
@@ -68,11 +77,7 @@ impl<T: ?Sized> Later<T> {
     /// starting. The error `shutting_down` (503) when it was published but the program that owned it has been
     /// dropped: do not treat that as "not available".
     pub fn get(&self) -> Result<Option<Arc<T>>, Error> {
-        match self.slot.get() {
-            None | Some(None) => Ok(None),
-            Some(Some(Held::Owned(api))) => Ok(Some(Arc::clone(api))),
-            Some(Some(Held::Published(api))) => api.upgrade().map(Some).ok_or_else(stopped),
-        }
+        self.slot.get().and_then(Option::as_ref).map(Held::get).transpose()
     }
 
     /// Fills the slot (the kernel calls this exactly once after every module has started). Keeps only a `Weak`:
@@ -91,7 +96,7 @@ pub struct LaterContributions<T: ?Sized> {
 }
 
 /// Each contributing module with its contribution.
-type Named<T> = Vec<(&'static str, Weak<T>)>;
+type Named<T> = Vec<(&'static str, Held<T>)>;
 
 impl<T: ?Sized> Clone for LaterContributions<T> {
     fn clone(&self) -> Self {
@@ -115,16 +120,32 @@ impl<T: ?Sized> LaterContributions<T> {
         LaterContributions { slot: Arc::new(OnceLock::new()) }
     }
 
+    /// A handle that is already filled, by contributing module (for tests that assemble a service themselves).
+    pub fn ready(contributed: impl IntoIterator<Item = (&'static str, Arc<T>)>) -> Self {
+        let held = contributed.into_iter().map(|(module, api)| (module, Held::Owned(api)));
+        let slot = OnceLock::new();
+        let _ = slot.set(held.collect());
+        LaterContributions { slot: Arc::new(slot) }
+    }
+
+    /// Every contribution with the module it comes from, in registration order: empty when there is none, and always
+    /// before every module has finished starting. The error `shutting_down` (503) once the program has been dropped.
+    pub fn all(&self) -> Result<Vec<(&'static str, Arc<T>)>, Error> {
+        let found = self.slot.get().into_iter().flatten();
+        found.map(|(module, api)| Ok((*module, api.get()?))).collect()
+    }
+
     /// The contribution of module `module`: `Ok(None)` when it made none (not installed, turned off), and always before
     /// every module has finished starting. The error `shutting_down` (503) once the program has been dropped.
     pub fn of(&self, module: &str) -> Result<Option<Arc<T>>, Error> {
         let found = self.slot.get().and_then(|all| all.iter().find(|(name, _)| *name == module));
-        found.map(|(_, api)| api.upgrade().ok_or_else(stopped)).transpose()
+        found.map(|(_, api)| api.get()).transpose()
     }
 
     /// Fills the slot, once, after every module has started; the module registry owns the contributions.
     pub(crate) fn fill(&self, contributed: &[(&'static str, Arc<T>)]) {
-        let held = contributed.iter().map(|(module, api)| (*module, Arc::downgrade(api)));
+        let held =
+            contributed.iter().map(|(module, api)| (*module, Held::Published(Arc::downgrade(api))));
         let _ = self.slot.set(held.collect());
     }
 }
@@ -241,11 +262,27 @@ mod tests {
         assert_eq!(copy.of("news").ok().flatten().map(|api| api.hello()), Some("hello"));
         assert!(matches!(copy.of("orders"), Ok(None)));
         assert!(format!("{later:?}").contains("news"));
-        drop(english);
+        let all = copy.all().unwrap_or_default();
+        assert_eq!(
+            all.iter().map(|(name, api)| (*name, api.hello())).collect::<Vec<_>>(),
+            [("news", "hello")]
+        );
+        drop((english, all));
+        assert!(copy.all().is_err(), "chương trình đã bị bỏ");
         assert_eq!(
             copy.of("news").err().map(|error| error.code().to_owned()).as_deref(),
             Some("shutting_down")
         );
+    }
+
+    #[test]
+    fn dong_gop_dung_san_cho_test() {
+        let empty: LaterContributions<dyn Greeter> = LaterContributions::ready([]);
+        assert_eq!(empty.all().map(|all| all.len()).ok(), Some(0));
+        let english: Arc<dyn Greeter> = Arc::new(English);
+        let ready = LaterContributions::ready([("news", english)]);
+        // Không ai khác giữ bản này: tay cầm tự giữ.
+        assert_eq!(ready.of("news").ok().flatten().map(|api| api.hello()), Some("hello"));
     }
 
     #[test]

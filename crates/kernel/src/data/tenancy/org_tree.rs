@@ -456,6 +456,39 @@ impl OrgTree {
         Ok(())
     }
 
+    /// Those of `ids` that cannot be written now, because the node itself or one above it is locked: the ones
+    /// [`ensure_writable_unlocked`](Self::ensure_writable_unlocked) refuses, asked in one statement per 500 nodes. For a
+    /// list or a screen that shows the state of many units. A node not in the tree counts as writable. Takes no lock:
+    /// a write still calls [`ensure_writable`](Self::ensure_writable) in its own transaction.
+    pub async fn frozen_among<C: crate::db::Executor>(
+        connection: &C,
+        tenant: TenantId,
+        ids: &[OrgId],
+    ) -> Result<std::collections::HashSet<OrgId>, Error> {
+        let connection = &crate::db::Via::of(connection);
+        let mut frozen = std::collections::HashSet::new();
+        for chunk in ids.chunks(NODES_PER_STATEMENT) {
+            let locked = Query::select()
+                .column(unit::Column::Id)
+                .from(unit::Entity)
+                .and_where(unit::Column::TenantId.eq(tenant.as_uuid()))
+                .and_where(unit::Column::Writable.eq(false))
+                .to_owned();
+            let found: Vec<Uuid> = closure::Entity::find()
+                .select_only()
+                .column(closure::Column::DescendantId)
+                .filter(closure::Column::TenantId.eq(tenant.as_uuid()))
+                .filter(closure::Column::DescendantId.is_in(chunk.iter().map(OrgId::as_uuid)))
+                .filter(closure::Column::AncestorId.in_subquery(locked))
+                .distinct()
+                .into_tuple()
+                .all(connection)
+                .await?;
+            frozen.extend(found.into_iter().map(OrgId::from_uuid));
+        }
+        Ok(frozen)
+    }
+
     /// One page of the units of `tenant`'s tree by unit id (`order=desc` reverses it), with the same keyset rules
     /// as the rest of the API: for a figure per unit (people, records) computed one page at a time with
     /// [`ancestors_of`](Self::ancestors_of). The root is a unit like the others; a tenant that has not built a tree

@@ -516,7 +516,7 @@ Failed in:
                 "autoxide-address"
             ]
         );
-        assert_eq!(extra_features("autoxide-notifications"), ["testing"]);
+        assert!(extra_features("autoxide-notifications").is_empty());
         assert!(extra_features("autoxide-kernel").is_empty());
     }
 

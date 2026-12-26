@@ -104,7 +104,7 @@ pub(crate) use body_limit::is_too_large;
 pub use client::ClientInfo;
 pub(crate) use client::ClientIp;
 pub(crate) use client::ForwardedHost;
-pub(crate) use cors::OriginGrant;
+pub(crate) use cors::{CorsHeaders, OriginGrant, cors_header_problem};
 pub use deprecation::Deprecation;
 pub(crate) use detached::DetachedTasks;
 pub use disposition::Disposition;

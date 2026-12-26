@@ -72,7 +72,7 @@ impl Module for NotesModule {
 
 | Function | Holds |
 | --- | --- |
-| `manifest` | Plain data known before start, read without starting anything (migrations, `.env.example`, module selection, docs). One `Manifest` builder function per concept: `stability`, `essential`, `always_enabled`, `depends_on`, `migrations`, `upgrades`, `records`, `tenant_settings`, `org_settings`, `retained_tables`, `secret_columns`, `unexported_tables`, `retention`, `control_plane_tables`, `cross_tenant`, `features`, `limits`, `flags`, `importers`, `exporters`, `permissions`, `events`, `resource_events`, `schedules`, `deprecations`, `graphql`, `translation`, `error_docs`, `navigation`, `relocation`; experimental ones under `unstable(…)` (`sync_resources`) |
+| `manifest` | Plain data known before start, read without starting anything (migrations, `.env.example`, module selection, docs). One `Manifest` builder function per concept: `stability`, `essential`, `always_enabled`, `depends_on`, `migrations`, `upgrades`, `records`, `tenant_settings`, `org_settings`, `retained_tables`, `secret_columns`, `unexported_tables`, `retention`, `control_plane_tables`, `cross_tenant`, `features`, `limits`, `flags`, `importers`, `exporters`, `permissions`, `events`, `resource_events`, `schedules`, `deprecations`, `cors_request_headers`, `cors_response_headers`, `graphql`, `translation`, `error_docs`, `navigation`, `relocation`; experimental ones under `unstable(…)` (`sync_resources`) |
 | `configure` | Reads the module's settings (`ConfigReader`) |
 | `start` | Builds the services and registers on `StartContext` what needs them: `subscribe`, `routes`, `tools`, `job`, `task`, `check`, `prompt`, `mcp_resource`, `client_config`, `usage_counter`, `resource_type`, `badge_source`, `shareable`, `import_handler`, `export_handler`; `provide` / `require` traits between modules |
 | `dormant` | Personal-data duties of a module that is compiled in but turned off ([below](#personal-data)) |
@@ -232,7 +232,8 @@ of one unit carries `org_id`; permissions reach it with a scope: `own`, `unit`, 
 - **Write**: `principal.require_write_at(&transaction, &NOTES_WRITE, target)` inside the write transaction; it also
   refuses a unit that is pending, suspended or archived (`org_frozen`). Before the transaction (an upload) use
   `require_write_at_unlocked(&tenant.db().read(), …)`, never `require_at`. Jobs and event handlers call
-  `OrgTree::ensure_writable(&transaction, tenant.id(), org)`.
+  `OrgTree::ensure_writable(&transaction, tenant.id(), org)`. To show which of many units are closed, one call:
+  `OrgTree::frozen_among(&read, tenant.id(), &units)`.
 - **Create**: the caller names `org_id`, or `principal.default_unit(&tenant.db().read_latest(), &NOTES_WRITE).await?`
   picks their only unit (422 `org_required` when they have several; for a unit-bound API key only the part of each
   grant inside the key's unit counts, 403 `org_out_of_scope` when none does).
@@ -785,7 +786,7 @@ must come down, detaching is not enough: a public file stays open at its address
 `notify` from a job or an event receiver, never inside your write transaction. `Recipient::Holders` reaches everyone who
 holds a permission at a unit; `Recipient::HoldersAcross` sends one message per person about several units
 ([NOTIFICATIONS](NOTIFICATIONS.md#one-message-about-several-units)). Take `dyn Notifier` as used-if-present (above). Tests
-use `api::testing::FakeNotifier`: `autoxide-notifications` with `features = ["testing"]` in `[dev-dependencies]`.
+use `api::testing::FakeNotifier`, always available.
 
 ```rust
 const WAITING: NotificationKind = NotificationKind::new(
@@ -855,6 +856,11 @@ needed).
 
 - Implement `PersonalData` (the user's data as JSON, no secrets) and contribute it: it appears in
   `GET /api/v1/auth/me/export`.
+- Implement `PersonalData::people` too: the ids of the users whose data that handler deletes, one page (`page.read(find,
+  column)` per table, `page.merge([…])`). The person's account may be in another tenant (staff of the parent tenant), whose
+  deletion sends no event here: the nightly check of `privacy` finds them through this list
+  ([PRIVACY](PRIVACY.md#people-whose-account-is-gone)). List only user accounts, and only while something is left to
+  delete. Example: `modules/notes/src/service/privacy.rs`.
 - Subscribe to `privacy::USER_DELETED` and delete the user's rows (`privacy::deleted_user(event)`); it may arrive
   twice.
 - `Manifest::retention`: one `privacy::RetentionPolicy` per kind (`<module>.<kind>`, `DataCategory`,
@@ -1219,11 +1225,15 @@ let client = app.mcp("ada").await.unwrap();              // a real MCP client
   both until they return 0.
 - Personal data: `app.personal_data_modules()` / `app.subject_data_modules()` name the modules that registered
   `PersonalData` / `SubjectData`. Assert yours is there, also with `.module_turned_off(…)`.
+  `app.people_with_data(&tenant)` lists whom the modules say they hold data about (`PersonalData::people`): assert the
+  person is listed once they leave data, and no longer after `auth.user_deleted` was delivered.
 - Time: each test has its own clock, `test.clock()` / `app.clock()` (`TestClock`). `set(at)` stops it, `advance(d)`
   moves it; `Timestamp::now()` in services, handlers and jobs reads it, and `app.run_jobs()` runs a job once its
   `run_at` has passed by it. A schedule of the manifest is queued when the clock enters a new period of its `every`.
   Set a fixed instant first, so the test never compares against the real time. Other tests in the process are not
-  affected. Examples: `crates/testkit/tests/integration/module_probes.rs`,
+  affected. A rule about days or hours runs at every instant likely to break it: `TestDatabase::run_at(edge_instants(), …)`.
+  To find tests that depend on the moment they run, start the whole suite elsewhere:
+  `TEST_CLOCK_START=2031-12-31T23:59:30Z cargo test …`. Examples: `crates/testkit/tests/integration/module_probes.rs`,
   `crates/kernel/tests/integration/scheduled_work.rs`.
 - **Statement count** (catch N+1): `let (answer, statements) = test.statements(work).await;` returns every SQL
   statement `work` itself ran through a `Database` opened from `test` (`test.connect()` or a `TestApp` built on it),

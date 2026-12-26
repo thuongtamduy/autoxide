@@ -407,6 +407,7 @@ impl<'a> TestAppBuilder<'a> {
             )
             .idempotency(modules.api::<dyn IdempotencyStore>())
             .deprecations(modules.deprecations())
+            .cors_headers(modules.cors_headers())
             .experimental(modules.experimental())
             .tools(modules.tools().map_err(|e| fail("tools", e))?)
             .resources(modules.mcp_resources().map_err(|e| fail("resources", e))?)

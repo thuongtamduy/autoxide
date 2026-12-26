@@ -81,7 +81,11 @@ async fn redeem(
 
 impl Module for Probe {
     fn manifest(&self) -> Manifest {
-        Manifest::new("probe", "").cross_tenant([REDEEM])
+        Manifest::new("probe", "")
+            .cross_tenant([REDEEM])
+            // Tên lõi đã có (`etag`) khai lại thì không lặp.
+            .cors_request_headers(["x-probe-device"])
+            .cors_response_headers(["x-probe-took", "etag"])
     }
 
     fn start(
@@ -151,6 +155,15 @@ async fn ten_mien_da_xac_minh_duoc_cors_va_gan_voi_dung_khach() {
             response
         );
 
+        // Header riêng của module: trình duyệt được gửi và JavaScript được đọc.
+        let allowed = response.header(header::ACCESS_CONTROL_ALLOW_HEADERS).to_owned();
+        assert!(allowed.split(',').any(|name| name == "x-probe-device"), "{allowed}");
+        let answer = app.get("/api/v1/probe").host("shop-a.test");
+        let answer = answer.header("origin", "https://shop-a.test").send().await.unwrap();
+        let exposed = answer.header(header::ACCESS_CONTROL_EXPOSE_HEADERS).to_owned();
+        assert!(exposed.split(',').any(|name| name == "x-probe-took"), "{exposed}");
+        assert_eq!(exposed.split(',').filter(|name| *name == "etag").count(), 1, "{exposed}");
+
         // Request thật đúng khách (token, header, Host): 200 kèm header CORS.
         for request in [
             app.get("/api/v1/probe").host(API).token("user-a"),
@@ -196,6 +209,28 @@ async fn ten_mien_da_xac_minh_duoc_cors_va_gan_voi_dung_khach() {
         let answer = app.get("/api/v1/probe").host(API).token("user-b").send().await.unwrap();
         assert_eq!(answer.json()["data"]["tenant"], "b");
         assert!(allow_origin(&answer).is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+/// Module khai header sai dạng, hay `*` (nghĩa là mọi header, thay cho mọi module): không khởi động.
+#[tokio::test]
+async fn header_cors_khai_sai_thi_khong_khoi_dong() {
+    struct Wrong(&'static str);
+
+    impl Module for Wrong {
+        fn manifest(&self) -> Manifest {
+            Manifest::new("wrong", "").cors_request_headers([self.0])
+        }
+    }
+
+    TestDatabase::run(async |test| {
+        for name in ["*", "X-Device", "x device", ""] {
+            let built = TestApp::builder(test).module(Wrong(name)).build().await;
+            let error = built.err().expect("a wrong header must stop the start").to_string();
+            assert!(error.contains(&format!("CORS header `{name}`")), "{error}");
+        }
     })
     .await
     .unwrap();

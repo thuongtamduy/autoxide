@@ -12,9 +12,9 @@ use std::time::Duration;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::mail::{Mail, MailRecheck};
+use autoxide_kernel::module::LaterContributions;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::module::LaterContributions;
 use uuid::Uuid;
 
 /// Module trả lời có chừng này cho một thư (một lần đọc theo khoá).

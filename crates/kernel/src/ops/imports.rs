@@ -23,6 +23,7 @@ use crate::ops::bulk::{Declared, Found, Registry, problems_of};
 
 mod clean;
 pub(crate) mod csv;
+mod groups;
 mod handler;
 pub(crate) mod message;
 mod personal;
@@ -145,6 +146,7 @@ pub struct Importer {
     description: &'static str,
     permission: Permission,
     columns: &'static [ImportColumn],
+    group: Option<&'static str>,
 }
 
 impl Importer {
@@ -155,7 +157,14 @@ impl Importer {
         permission: Permission,
         columns: &'static [ImportColumn],
     ) -> Self {
-        Importer { key, description, permission, columns }
+        Importer { key, description, permission, columns, group: None }
+    }
+
+    /// Rows next to each other with the same value in the required column `column` belong together, e.g. the lines of one
+    /// document: they are written in one transaction or not at all, and an error in one refuses them all. The file must
+    /// keep the rows of a group together, at most 1000 of them; otherwise the run fails before it writes anything.
+    pub const fn grouped_by(self, column: &'static str) -> Self {
+        Importer { group: Some(column), ..self }
     }
 
     pub const fn key(&self) -> &'static str {
@@ -173,6 +182,11 @@ impl Importer {
     pub const fn columns(&self) -> &'static [ImportColumn] {
         self.columns
     }
+
+    /// The column whose value says which rows belong together ([`grouped_by`](Self::grouped_by)).
+    pub const fn group_column(&self) -> Option<&'static str> {
+        self.group
+    }
 }
 
 impl Declared for Importer {
@@ -185,7 +199,17 @@ impl Declared for Importer {
 
     fn problems(&self, module: &str) -> Vec<String> {
         let columns = self.columns.iter().map(|column| (column.name, column.description));
-        problems_of(Self::NAME, module, self.key, self.description, self.permission, columns)
+        let mut problems =
+            problems_of(Self::NAME, module, self.key, self.description, self.permission, columns);
+        if let Some(group) = self.group
+            && !self.columns.iter().any(|column| column.name == group && column.required)
+        {
+            problems.push(format!(
+                "importer `{}` groups its rows by `{group}`, which is not a required column of it",
+                self.key
+            ));
+        }
+        problems
     }
 }
 

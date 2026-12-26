@@ -205,6 +205,7 @@ pub async fn start(settings: Settings, migrations: Migrations) -> Result<Runtime
         .translations(modules.translations().clone())
         .permissions(modules.permissions().clone())
         .deprecations(modules.deprecations())
+        .cors_headers(modules.cors_headers())
         .experimental(modules.experimental())
         .entitlements(modules.entitlements())
         .sync(modules.sync_resources())

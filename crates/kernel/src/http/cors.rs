@@ -31,6 +31,41 @@ use super::{REQUEST_ID_HEADER, idempotency};
 use crate::config::CorsOrigins;
 use crate::tenancy::{DatabaseRegistry, TenancyMode, TenantId, normalize_domain};
 
+/// The headers modules declare for the CORS answers, besides those every endpoint shares.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct CorsHeaders {
+    /// A web page may send these.
+    pub request: Vec<&'static str>,
+    /// JavaScript of a web page may read these.
+    pub response: Vec<&'static str>,
+}
+
+/// What is wrong with header `name` that module `module` declares.
+//
+// `*` là tên header hợp lệ, nhưng trong câu trả lời CORS nó nghĩa là "mọi header": một module không được mở thay cho mọi module.
+pub(crate) fn cors_header_problem(module: &str, name: &str) -> Option<String> {
+    let valid = name != "*"
+        && HeaderName::from_bytes(name.as_bytes()).is_ok_and(|parsed| parsed.as_str() == name);
+    (!valid)
+        .then(|| format!("module `{module}`: CORS header `{name}` is not a lowercase header name"))
+}
+
+/// `shared` and the names in `declared`, each once.
+fn with_declared(
+    shared: impl IntoIterator<Item = HeaderName>,
+    declared: &[&'static str],
+) -> Vec<HeaderName> {
+    let mut all: Vec<HeaderName> = shared.into_iter().collect();
+    // Tên sai đã làm chương trình không khởi động (`cors_header_problem`).
+    for name in declared.iter().filter_map(|name| HeaderName::from_bytes(name.as_bytes()).ok()) {
+        if !all.contains(&name) {
+            all.push(name);
+        }
+    }
+    all
+}
+
 /// Why the request's `Origin` is allowed. Absent from the extensions: no `Origin`, or not allowed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum OriginGrant {
@@ -111,7 +146,7 @@ pub(crate) async fn classify(
 
 /// The CORS layer: allows the origins [`classify`] granted. `*` stays a literal `*` (no credentials are
 /// ever allowed, so a wildcard and an echoed origin give the same access).
-pub(crate) fn layer(policy: &CorsPolicy) -> CorsLayer {
+pub(crate) fn layer(policy: &CorsPolicy, declared: &CorsHeaders) -> CorsLayer {
     let layer = CorsLayer::new()
         .allow_methods([
             Method::GET,
@@ -121,41 +156,47 @@ pub(crate) fn layer(policy: &CorsPolicy) -> CorsLayer {
             Method::DELETE,
             Method::OPTIONS,
         ])
-        .allow_headers([
-            header::ACCEPT,
-            header::ACCEPT_LANGUAGE,
-            header::AUTHORIZATION,
-            header::CONTENT_TYPE,
-            header::IF_MATCH,
-            header::IF_NONE_MATCH,
-            header::IF_RANGE,
-            header::RANGE,
-            idempotency::IDEMPOTENCY_KEY,
-            HeaderName::from_static(REQUEST_ID_HEADER),
-            HeaderName::from_static(crate::tenancy::TENANT_HEADER),
-            // Header của giao thức MCP (endpoint `/mcp`).
-            HeaderName::from_static("mcp-protocol-version"),
-            HeaderName::from_static("mcp-session-id"),
-            HeaderName::from_static("last-event-id"),
-        ])
+        .allow_headers(with_declared(
+            [
+                header::ACCEPT,
+                header::ACCEPT_LANGUAGE,
+                header::AUTHORIZATION,
+                header::CONTENT_TYPE,
+                header::IF_MATCH,
+                header::IF_NONE_MATCH,
+                header::IF_RANGE,
+                header::RANGE,
+                idempotency::IDEMPOTENCY_KEY,
+                HeaderName::from_static(REQUEST_ID_HEADER),
+                HeaderName::from_static(crate::tenancy::TENANT_HEADER),
+                // Header của giao thức MCP (endpoint `/mcp`).
+                HeaderName::from_static("mcp-protocol-version"),
+                HeaderName::from_static("mcp-session-id"),
+                HeaderName::from_static("last-event-id"),
+            ],
+            &declared.request,
+        ))
         // Header trình duyệt mặc định giấu khỏi JavaScript mà client cần đọc.
-        .expose_headers([
-            header::ETAG,
-            header::LOCATION,
-            header::CONTENT_DISPOSITION,
-            header::CONTENT_RANGE,
-            header::ACCEPT_RANGES,
-            header::RETRY_AFTER,
-            super::rate_limit_headers::RATE_LIMIT,
-            super::rate_limit_headers::RATE_LIMIT_POLICY,
-            header::LINK,
-            HeaderName::from_static("deprecation"),
-            HeaderName::from_static("sunset"),
-            HeaderName::from_static(REQUEST_ID_HEADER),
-            idempotency::IDEMPOTENT_REPLAYED,
-            HeaderName::from_static("mcp-session-id"),
-            HeaderName::from_static(super::log::VIEW_AS_HEADER),
-        ])
+        .expose_headers(with_declared(
+            [
+                header::ETAG,
+                header::LOCATION,
+                header::CONTENT_DISPOSITION,
+                header::CONTENT_RANGE,
+                header::ACCEPT_RANGES,
+                header::RETRY_AFTER,
+                super::rate_limit_headers::RATE_LIMIT,
+                super::rate_limit_headers::RATE_LIMIT_POLICY,
+                header::LINK,
+                HeaderName::from_static("deprecation"),
+                HeaderName::from_static("sunset"),
+                HeaderName::from_static(REQUEST_ID_HEADER),
+                idempotency::IDEMPOTENT_REPLAYED,
+                HeaderName::from_static("mcp-session-id"),
+                HeaderName::from_static(super::log::VIEW_AS_HEADER),
+            ],
+            &declared.response,
+        ))
         .max_age(Duration::from_secs(3600));
     if matches!(policy.origins, CorsOrigins::Any) {
         return layer.allow_origin(AllowOrigin::any());
