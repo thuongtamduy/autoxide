@@ -8,6 +8,180 @@ release may contain breaking changes, which are always listed under **Changed** 
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-26
+
+### Upgrade notes
+
+- **Accounts locked out just before the upgrade**: this release voids consents inside the lock-out, no longer when the event is
+  delivered. An `auth.access_revoked` event with reason `locked_out` still waiting when the old servers stop voids nothing. Let
+  the old release deliver its events before stopping it (they normally wait a few seconds), or void the consents of those
+  accounts by hand: `privacy.consents.record` with `granted: false`.
+- **Audit reports and event subscribers that look for AI agents** (missing from the notes of 0.7.0): `actor_kind` tells the
+  credential, not the channel. A command sent through MCP with a person's own session keeps `actor_kind: "user"` and, since
+  0.7.0, carries `details.access.via: "mcp"` in the audit log (`Actor::via_mcp` on events). A filter on `actor_kind = agent`
+  alone misses these commands: also take the entries with `via: "mcp"`. Entries recorded before 0.7.0 have no mark.
+- **Modules in your own repository**: check these when you move to the new tag.
+  - `autoxide_kernel::unstable::version::{text, expected, require}` are now `autoxide_kernel::version::…`.
+  - Remove `features = ["testing"]` from `autoxide-address`: its `api::testing` is always there.
+  - `cargo autoxide check` now also compares your REST operations with your MCP tools (rule `mcp-parity`): add the missing tools,
+    or write the reason in `mcp-parity-allow.txt` next to the module's `Cargo.toml`.
+  - A subscriber of `privacy.consent_recorded` that reads the payload itself also reads `after.consent_remains`: while it is
+    `true`, the withdrawal of one party leaves the consent in force. `autoxide_privacy::api::withdrawal(&event)` does it for you.
+  - A subscriber of `auth.user_deleted` also gets the event in a tenant where the person had no account but left data (staff of
+    a parent tenant). Delete by the id in the event, as before; do not look the account up first.
+  - A module that keeps failing on `auth.user_deleted` now holds back the person's request to delete, and
+    `privacy_deletions_held_total` counts it.
+  - A module that provides accounts instead of `auth`, or a test with a stand-in for it, provides
+    `autoxide_kernel::unstable::accounts::AccountPresence`; without it `privacy` asks nobody whether an account is still there. A
+    `resource_type("auth.user")` is no longer enough.
+  - In a test with both `auth` and `privacy`, a principal without an account (`TestApp::builder(…).user(…)`) counts as deleted:
+    what it consented to and asked for is removed when the jobs run. Create the account with `autoxide_auth::api::Accounts`.
+  - The CSV of an export puts `'` before a part of a cell after `;`, a tab or a line break that a spreadsheet would run.
+- **PostgreSQL older than 19**: upgrade it to 19 first, with
+  [`pg_upgrade`](https://www.postgresql.org/docs/19/pgupgrade.html) or dump and restore.
+- **Docker image**: this release has none to pull. Build it from the tag (`docker build -t autoxide:<version>
+  https://github.com/thuongtamduy/autoxide.git#v<version>`), push it to your own registry if several machines use it, and
+  set `AUTOXIDE_IMAGE` to its name.
+- **Installed with `compose.quickstart.yml`**: the file now builds from a checkout of the tag; move your `.env` to
+  `deploy/.env` there. When your old directory was not named `autoxide`, pass
+  `-p <that directory's name>` to `docker compose`, or the server starts on new, empty volumes.
+
+### Added
+
+- The Rust `api` of module `address` (`AdministrativeUnits`, `Address`, `AddressInput`…) is part of the stable module contract.
+  `autoxide_address::api::testing::FakeAdministrativeUnits` is always available: remove `features = ["testing"]` from
+  `autoxide-address` (the feature is gone).
+- Module `privacy`: an entry of the consent history, and the event `privacy.consent_recorded`, name the AI agent that
+  recorded it, the approval request and the person who approved it (`agent`). A consent the person refused after the agent asked is
+  not recorded (`privacy.refused_since_asked`).
+- Kernel: `approval_unless(field = value)` on `#[endpoint]` (`x-approval-unless` in OpenAPI) and
+  `Tool::requires_approval_for_agent_unless` let the harmless inputs of a command run without approval;
+  `Principal::approval` names the approval a command runs with (feature `unstable`).
+- Event `privacy.consent_recorded`: `after.consent_remains` is `true` when only one party's answer was withdrawn and the consent
+  still counts; `autoxide_privacy::api::withdrawal` and `subject_withdrawal` then return `None`.
+- Content scanning (experimental): a verdict says how much was looked at (`Verdict::coverage`: `Partial` until the scanner
+  calls `Verdict::complete`), and `Verdict::is_clean` is true only when everything was looked at and nothing was found.
+- Content scanning (experimental, `autoxide_kernel::unstable::content`): a module declares which input fields a content
+  scanner may read, on this server only or also by an outside AI service, and which never; an undeclared field is never read.
+  A scanner module reads current content by id, walks through everything already saved, learns what changed from the existing
+  events, and returns its verdict to the module that owns the record. The server itself still calls no AI service. Guide:
+  `docs/guides/content-scanning.md`.
+- `GET /api/v1/kernel/modules` and the MCP tools `kernel.list_modules` / `kernel.get_module` show the declaration of each module
+  in `content`, with the reason for the inputs that are never read.
+- Test kit (feature `unstable`): `TestApp::undeclared_content` and `TestApp::unloaded_content` check the declaration of a module
+  against its OpenAPI document and its data; `TestApp::left_of_person` lists the columns where a module still keeps the id
+  of a person.
+- Bulk export takes filters: an exporter declares them (`Exporter::filters`, `ExportFilter`: text, id, choice, date, yes / no,
+  one value or a list), `GET /api/v1/kernel/exports/exporters` lists them, and `POST /api/v1/kernel/exports` and the MCP tool
+  `kernel.create_export` accept `filters`. An unknown filter or a wrong value answers 422 with every problem at once; a
+  handler reads the checked values with `ExportContext::filters`. The export shows the filters it was started with to
+  the person who started it.
+- `auth.members` can be exported by unit and role, `organizations.units` by branch, type and status, `notes.notes` by title.
+- `cargo autoxide check` compares the REST operations of your module with its MCP tools (`mcp-parity`, the rule of the core): a
+  tool for every operation, the same permissions, `version` where REST takes `If-Match`. It builds the server of your
+  workspace for that (`--no-build` skips it). Declare other names in `mcp-parity-pairs.txt` and deliberate gaps in
+  `mcp-parity-allow.txt`, next to the module's `Cargo.toml`.
+- Module `privacy`: a daily job (`privacy.forget_gone`) finds users a tenant holds consents, requests or a birth date for who no
+  longer have an account in any tenant (people who worked in it from a parent tenant, accounts deleted before this release) and has
+  every module of the tenant delete their data, as when an account of the tenant itself is deleted. Staff can
+  record requests and answers for a person whose account is in another tenant.
+- Experimental kernel contract `autoxide_kernel::unstable::accounts::AccountPresence`, provided by `auth`: whether a user still has
+  an account anywhere, whether they may enter a tenant, have every module delete the data of those who have none, and whether a
+  caller's session, API key or OAuth grant is still open. `unstable::event::finished_everywhere`: whether every subscriber is done with
+  an event.
+- Metric `privacy_deletions_held_total`: deletions that have waited for over a day.
+- Kernel: `JobRegistration::allowed_outside_plan`: jobs that finish the deletion of a person's data run also for a tenant whose
+  plan does not include the module, like the event itself. Experimental: `PersonalDataExport::export_latest` reads the last commit.
+- `Principal::from_actor(&event.actor, tenant)`: the caller for work that follows an event, with the person, the credential and
+  the MCP mark (`via_mcp`) of the event's actor, so what the work records keeps `details.access.via: "mcp"`. It holds no
+  permission and no role; work that needs them keeps using `Principal::snapshot` and `recheck`.
+
+### Changed
+
+- Modules `auth`, `privacy`: consents of an account locked out because someone else may have held it are voided in the same
+  transaction as the lock-out, not when the event is delivered. Experimental kernel contract
+  `autoxide_kernel::unstable::accounts::AccountLockOut`.
+- Module `privacy`: a consent an AI agent records (`granted: true`, for someone else or for its owner) waits for a person's
+  approval in REST and GraphQL; the MCP tools `set_my_consent`, `record_user_consent` and `record_subject_consent` record
+  only refusals and withdrawals (`privacy.consent_approval_required`, `approval_required`). A withdrawal never waits. People
+  using REST themselves see no change.
+- Module `privacy`: a withdrawal link opened by a person who never answered records their refusal once; before, nothing was kept.
+- Module `privacy`: when an account is deleted, the person's open requests to delete, restrict or object close only after every
+  module has handled the deletion, and `evidence.account_deleted` lists what the modules still keep (`checked_at`, `remaining`). A
+  restriction stays in force (`completed`) for what is kept. Staff cannot close such a request by hand
+  (`409 privacy.request_closing_itself`).
+- Module `privacy`: a consent sent with a session, API key or OAuth grant that a lock-out of the account just cut is refused
+  (`401`), even when the server had already let the request in.
+- Module `auth`: the personal data export of someone whose account is not in the tenant (staff of a parent tenant) answers
+  `auth: null` with the parts of the other modules, no longer `404`.
+- Module `idempotency`: the data export of a tenant no longer holds the stored answers of requests sent with an
+  `Idempotency-Key` (kept one day). They repeat data that is exported from the tables it belongs to.
+- PostgreSQL 19 is the only PostgreSQL major supported and tested; 16, 17 and 18 are no longer. `autoxide doctor` warns on
+  any other major; the server still starts.
+- Modules in their own repository build faster: `cargo clippy -p <module> --all-targets`, `cargo test -p <module>` and
+  `cargo autoxide check` now build the third-party libraries with the same features as a build of the whole workspace,
+  so they reuse them. `cargo autoxide check` still compiles the kernel once more, without the features of the test kit.
+- A release is now a git tag `vX.Y.Z` with its notes on the GitHub release page, and nothing else. Install and try
+  Autoxide by building a tag from source (`README.md`, `docs/DEPLOY.md`); the `Dockerfile`, `compose.yml`, the
+  quickstart and the Kubernetes example stay.
+- `deploy/compose.quickstart.yml` runs from a checkout of a tag and builds the image there. Its Compose project is always
+  `autoxide`, and its `.env` is `deploy/.env`.
+- `cargo xtask upgrade-test` builds the old release from its tag instead of pulling an image: `--binary <path>` replaces
+  `--image`, and `--print-tag` and `--build-only` are new.
+- `autoxide_kernel::version::{text, expected, require}` (the `version` field of an answer, the `version` parameter of a tool, the
+  check of a locked row) are part of the stable contract. They moved from `autoxide_kernel::unstable::version`, which keeps
+  only `Precondition`: change the path.
+- Module `privacy`: closing a request to withdraw consent as `completed` withdraws the consents recorded before the request and
+  keeps the ones given after it, also when the request names its purpose; the person's answer and their guardian's are looked at
+  apart.
+
+### Removed
+
+- Releases no longer publish a Docker image on `ghcr.io`, Linux, macOS and Windows binaries, SDK packages, SBOM files,
+  checksums, signatures or attestations, and `docs/VERIFYING.md` is gone. Images and files of releases up to 0.7.0 get no
+  updates.
+- `cargo xtask publish-check` and the rule `publish-ready` of `cargo xtask check`: no crate goes to crates.io, and the
+  crates are marked `publish = false`.
+
+### Fixed
+
+- Module `privacy`: a refusal recorded by another server whose clock runs up to 5 minutes behind still counts as made after an AI
+  agent asked. An agent that asks within 5 minutes after a withdrawal has to ask again later.
+- Module `privacy`: a consent an AI agent records is refused while a request of the person to restrict or object to the
+  processing holds, also one made before the agent asked (`privacy.restriction_in_force`). The person consents again
+  themselves, or staff record the consent or lift the request.
+- Module `privacy`: a consent and a request to restrict, object or withdraw of the same person take effect in the order the
+  database recorded them, whatever the clocks of the servers that recorded them say.
+- Test kit (feature `unstable`): `TestApp::undeclared_content` also reports a field declared to be read inside a nested type or
+  field named like a secret, a card, an identity paper or, for `outside`, the data of a person.
+- Module `privacy`: an answer to a consent recorded while the account of the person is being deleted is cleaned up with the
+  account, and staff get `404 privacy.subject_not_found`. Locking an account and changing its legal representative, or erasing a data
+  subject and closing their request to withdraw, at the same time no longer block each other on PostgreSQL.
+- `openapi`, `mcp-manifest`, `events-manifest` and `graphql-schema` (and `cargo autoxide check`, which runs them) no longer need a
+  value for the settings a module requires: a required setting that is not set reads as its `Setting::with_example`, a secret
+  without one as a random text. The server still refuses to start without them.
+- Bulk export: an API key limited to one unit no longer sees the filter values of the exports of its owner.
+- Bulk export: when the module fails an export that has filters, only its error code and its sentence with the values masked are
+  kept (`export_handler_failed` when they were built at run time), so no failure, job or log repeats a filter value.
+- Module `privacy`: staff cannot record a request, a birth date or a legal representative for a deleted account
+  (`404 privacy.subject_not_found`). What a person, staff or a withdrawal link records while the account is being deleted is
+  cleaned up by a job of the same transaction, so the caller never gets an error for something that was recorded.
+- Module `privacy`: the first use of a withdrawal link by a person whose account was just created is recorded also when the
+  database read replica is behind; staff can record the answer of such a person at once. `ResourceResolver::resolve` reads the
+  last commit (modules `auth` and `organizations` do).
+
+### Security
+
+- Bulk export, import error files and the audit log's CSV: a part of a cell after a `;`, a tab or a line break that a spreadsheet
+  would run as a formula also gets a leading `'`. Bulk import takes those marks off again. The audit log's CSV also covers
+  full-width formula characters.
+- Module `webhooks`: the payload of a delivery whose event carries personal data, and the receiver's answer, are shown only to
+  people who hold the event's `personal_permission` at its unit, as in the audit log (REST, MCP, GraphQL). Others get `null` and
+  `withheld` with the reason; status, times, HTTP status and event name stay. A delivery kept back in a sandbox's message
+  box holds only its id when its event carries personal data.
+- Module `webhooks`: a delivery resent by hand, or after its endpoint changed, is not sent when no running module declares its
+  event any more.
+
 ## [0.7.0] - 2026-12-25
 
 ### Upgrade notes
@@ -2776,7 +2950,8 @@ Not published: the release workflow failed at signing during an outage of the pu
 - Module `files`: `HEAD` on a file's content and on a download address answers with the headers only, without
   reading the content from storage.
 
-[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/thuongtamduy/autoxide/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/thuongtamduy/autoxide/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/thuongtamduy/autoxide/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/thuongtamduy/autoxide/compare/v0.4.0...v0.5.0
