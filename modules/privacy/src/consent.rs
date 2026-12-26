@@ -37,8 +37,8 @@ pub(crate) const STAFF_CHANNELS: [&str; 5] = ["paper", "call", "sms", "email", "
 pub(crate) const REQUEST_CHANNEL: &str = "request";
 /// Kênh của việc rút đồng ý qua link trong thư (`POST /privacy/withdrawals`).
 pub(crate) const LINK_CHANNEL: &str = "link";
-/// Hai máy chủ của cùng hệ thống được lệch giờ tới chừng này mà thứ tự "nói không" / "đồng ý" / "agent xin" vẫn không bị hiểu ngược: các mốc
-/// ấy do máy khác nhau ghi. Trong khoảng này thì coi như lời từ chối đến SAU — agent xin lại sau vài phút là được, còn ghi đè ý
+/// Hai máy chủ của cùng hệ thống được lệch giờ tới chừng này mà thứ tự "nói không" / "agent xin" vẫn không bị hiểu ngược: lúc xin do kernel
+/// ghi, module không xếp hàng được với nó. Trong khoảng này thì coi như lời từ chối đến SAU — agent xin lại sau vài phút là được, còn ghi đè ý
 /// chí của người ta thì không gỡ được. Rộng hơn nhiều so với lệch thường gặp của máy có NTP (dưới một giây).
 pub(crate) const CLOCK_SKEW: Duration = Duration::from_mins(5);
 /// Quan hệ của người đồng ý thay trẻ em: cha / mẹ, người giám hộ, người do Toà án chỉ định (Bộ luật Dân sự 2015 Điều
@@ -336,11 +336,9 @@ impl PrivacyService {
         if input.granted && agent.is_some() && approval.is_none() {
             return Err(approval_required());
         }
-        // Lần đồng ý agent ghi thay theo một lượt duyệt: người duyệt có thể không biết người đó đã nói không, nên kiểm thêm ở dưới.
-        let approved_grant = approval.as_ref().filter(|_| input.granted);
-        if approved_grant.is_some() {
+        if input.granted {
             // Xếp hàng với yêu cầu rút / hạn chế / phản đối đang ghi (`insert_request`): yêu cầu nào commit trước thì
-            // `Stops::of` thấy, yêu cầu ghi sau thì chờ lần đồng ý này xong.
+            // `Stops::of` thấy, yêu cầu ghi sau thì chờ lần đồng ý này xong. RÚT không cần: nó không gỡ yêu cầu nào.
             transaction.lock_key(&answer_key(subject_id)).await?;
         }
         let purpose = transaction
@@ -369,11 +367,12 @@ impl PrivacyService {
             }
         }
         // Phản đối còn hiệu lực hay không tính theo câu trả lời TRƯỚC lần ghi này: đọc trước upsert, khoá dòng.
-        let stops = match approved_grant {
-            Some(_) => Some(Stops::of(transaction, subject_id, &purpose, requires).await?),
-            None => None,
+        let stops = if input.granted {
+            Some(Stops::of(transaction, subject_id, &purpose, requires).await?)
+        } else {
+            None
         };
-        let at = Timestamp::now();
+        let at = stops.as_ref().map_or_else(Timestamp::now, Stops::next_answer);
         let tenant_key = TenantKey::new(tenant.id());
         let guardian_grant = input.granted && matches!(input.party, Party::Guardian(_));
         let own_grant = input.granted && !guardian_grant;
@@ -478,7 +477,7 @@ impl PrivacyService {
         // Người đó nói không trong lúc yêu cầu của agent chờ duyệt: người duyệt có thể chưa biết. Xét SAU upsert (dòng trạng thái
         // đã khoá, lần rút chen ngang đã commit thì thấy ở đây; đồng ý không đụng `refused_at`). Lỗi: transaction của người
         // gọi bỏ mọi thứ vừa ghi.
-        if let (Some(approval), Some(stops)) = (approved_grant, stops) {
+        if let (Some(approval), Some(stops)) = (&approval, stops) {
             let since = approval.requested_at - CLOCK_SKEW;
             if state.refused_at.is_some_and(|at| at >= since) || stops.said_since(since) {
                 return Err(refused_since_asked(&purpose));

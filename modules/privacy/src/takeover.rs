@@ -13,6 +13,7 @@
 //!
 //! Chỉ khi module bật: module tắt chỉ nghe `auth.user_deleted` (hợp đồng của chế độ nghỉ).
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use autoxide_kernel::db::{Queries as _, TenantKey};
@@ -61,17 +62,29 @@ impl PrivacyService {
         before: Timestamp,
     ) -> Result<(), Error> {
         let transaction = tenant.db().begin_write().await?;
+        // Xếp hàng với lần đồng ý đang ghi: chủ thể vừa đồng ý lại thì thấy ở sổ, không vô hiệu nhầm.
+        transaction.lock_key(&crate::consent::answer_key(user_id)).await?;
+        // Lúc đồng ý lấy ở sổ: mốc của dòng trạng thái có thể được dời về sau để giữ thứ tự (`Stops::next_answer`).
+        let kept: BTreeSet<Uuid> = transaction
+            .find::<Consent>()
+            .filter(Consent::USER_ID.eq(user_id))
+            .filter(Consent::GRANTED.eq(true))
+            .filter(Consent::PARTY.eq("subject".to_owned()))
+            .filter(Consent::RECORDED_AT.gt(before))
+            .all()
+            .await?
+            .into_iter()
+            .map(|record| record.purpose_id)
+            .collect();
         let states = transaction
             .find::<ConsentState>()
             .filter(ConsentState::USER_ID.eq(user_id))
             .filter(ConsentState::GRANTED.eq(true))
-            .filter(ConsentState::UPDATED_AT.lte(before))
             .all()
             .await?;
         let mut voided = 0usize;
-        for state in states {
+        for state in states.into_iter().filter(|state| !kept.contains(&state.purpose_id)) {
             let at = Timestamp::now();
-            // Điều kiện lặp lại trong câu `UPDATE`: lần ghi đồng thời (chủ thể vừa đồng ý lại) thắng thì không đè.
             let changed = transaction
                 .update::<ConsentState>()
                 .set(ConsentState::GRANTED, false)
@@ -80,7 +93,6 @@ impl PrivacyService {
                 .set(ConsentState::REFUSED_AT, Some(at))
                 .filter(ConsentState::ID.eq(state.id))
                 .filter(ConsentState::GRANTED.eq(true))
-                .filter(ConsentState::UPDATED_AT.lte(before))
                 .exec()
                 .await?;
             if changed == 0 {

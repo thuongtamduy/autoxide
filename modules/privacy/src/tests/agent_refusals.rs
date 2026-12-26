@@ -197,3 +197,22 @@ async fn dong_ho_lech_khong_lam_phan_doi_sau_thanh_cu() {
     .await
     .unwrap();
 }
+
+/// Người đó phản đối rồi tự đồng ý lại chỉ vài phút sau: phản đối đã hết hiệu lực, agent xin sau đó thì ghi được.
+#[tokio::test]
+async fn dong_y_lai_som_cung_go_phan_doi() {
+    TestDatabase::run(async |test| {
+        let app = agents(test).await;
+        let purpose = purpose(&app, "offers").await["id"].as_str().unwrap().to_owned();
+        ask(&app, "bob", json!({"kind": "object", "purpose_id": purpose})).await;
+        let own = format!("/me/consents/{purpose}");
+        let yes = json!({"granted": true, "notice_version": 1});
+        let (status, body) = rest(&app, "PUT", &own, "bob", Some(yes)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        test.clock().advance(autoxide_kernel::time::Duration::from_days(30));
+        let done = approved_grant(&app, BOB, &purpose).await;
+        assert_eq!(done.status_code(), StatusCode::OK, "{}", done.text());
+    })
+    .await
+    .unwrap();
+}

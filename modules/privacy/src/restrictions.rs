@@ -12,8 +12,9 @@
 //!   mới nhất thắng); rút đồng ý không gỡ.
 //! - So "trước / sau" bằng thời điểm GHI yêu cầu (thời gian trong ID UUIDv7), không bằng `received_at`: nhân sự có thể
 //!   ghi một yêu cầu nhận từ trước (`received_at` lùi về quá khứ) — so bằng nó thì yêu cầu ghi sau lần đồng ý lại bị
-//!   coi là cũ hơn, event báo dừng mà `has_consent` vẫn `true`. Trạng thái đồng ý cũng ghi bằng giờ máy chủ, nên hai
-//!   mốc so được với nhau.
+//!   coi là cũ hơn, event báo dừng mà `has_consent` vẫn `true`.
+//! - Hai mốc ấy xếp theo thứ tự GHI vào database, không theo đồng hồ của máy ghi: cả hai bên giữ `consent::answer_key` khi ghi,
+//!   nên bên ghi sau thấy bên kia và lấy mốc không sớm hơn ([`request_id`], [`Stops::next_answer`]). Đồng hồ chỉ quyết khi nó đã đúng thứ tự.
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Cond, Queries as _, TenantLatest, TenantTx};
@@ -95,16 +96,47 @@ impl Stops {
         open_then || restricts(&self.requests, self.purpose_id, Some(since))
     }
 
-    /// Yêu cầu hạn chế / phản đối đang chặn mục đích, ghi lúc nào cũng vậy: như `is_restricted`, thêm biên lệch giờ — một lần
-    /// đồng ý chỉ gỡ được phản đối khi chắc chắn đến sau nó.
+    /// Yêu cầu hạn chế / phản đối đang chặn mục đích, ghi lúc nào cũng vậy: đúng điều `is_restricted` trả lời.
     pub(crate) fn in_force(&self) -> bool {
         let held = |request: &&Request| {
             is_restricting(request) && RESTRICTING_STATUSES.contains(&request.status.as_str())
         };
         let held: Vec<Request> = self.requests.iter().filter(held).cloned().collect();
-        let consented_at = self.consented_at.map(|at| at - crate::consent::CLOCK_SKEW);
-        restricts(&held, self.purpose_id, consented_at)
+        restricts(&held, self.purpose_id, self.consented_at)
     }
+
+    /// Mốc của lần đồng ý đang ghi: giờ này, nhưng luôn sau mọi yêu cầu dừng đã ghi áp cho mục đích.
+    pub(crate) fn next_answer(&self) -> Timestamp {
+        let applies =
+            |request: &&Request| request.purpose_id.is_none_or(|id| id == self.purpose_id);
+        let last = self.requests.iter().filter(applies).map(recorded_millis).max();
+        let after = last.and_then(|last| Timestamp::from_unix_millis(last.saturating_add(1)));
+        after.map_or_else(Timestamp::now, |after| after.max(Timestamp::now()))
+    }
+}
+
+/// ID của yêu cầu dừng xử lý đang ghi cho `user_id`: UUIDv7 mang giờ này, nhưng không sớm hơn mọi câu trả lời đã ghi của người đó cho
+/// `purpose_id` (`None`: mọi mục đích; cùng mili giây thì yêu cầu tính là sau: [`restricts`]). Gọi trong `transaction` đã giữ `consent::answer_key`.
+pub(crate) async fn request_id(
+    transaction: &TenantTx,
+    user_id: Uuid,
+    purpose_id: Option<Uuid>,
+) -> Result<Uuid, Error> {
+    let states =
+        transaction.find::<ConsentState>().filter(ConsentState::USER_ID.eq(user_id)).all().await?;
+    let applies = |state: &&ConsentState| purpose_id.is_none_or(|id| id == state.purpose_id);
+    let answered = states
+        .iter()
+        .filter(applies)
+        .flat_map(|state| [Some(state.updated_at), state.guardian_updated_at]);
+    let last = answered.flatten().map(|at| at.as_unix_millis()).max().unwrap_or_default();
+    let id = Uuid::now_v7();
+    if millis_of(id).is_some_and(|now| now >= last) {
+        return Ok(id);
+    }
+    let last = u64::try_from(last).map_err(Error::internal)?;
+    let nanos = u32::try_from(last % 1000).map_err(Error::internal)? * 1_000_000;
+    Ok(Uuid::new_v7(uuid::Timestamp::from_unix(uuid::NoContext, last / 1000, nanos)))
 }
 
 /// Yêu cầu hạn chế / phản đối còn hiệu lực.
@@ -144,14 +176,12 @@ pub(crate) fn restricts(
 /// Lúc yêu cầu được ghi (mili giây Unix): thời gian trong ID UUIDv7 (sinh lúc ghi). ID không mang thời gian (không xảy
 /// ra với ID do module sinh) thì lấy `received_at`.
 pub(crate) fn recorded_millis(request: &Request) -> i64 {
-    request
-        .id
-        .get_timestamp()
-        .and_then(|stamp| {
-            let (seconds, nanos) = stamp.to_unix();
-            Some(i64::try_from(seconds).ok()? * 1000 + i64::from(nanos / 1_000_000))
-        })
-        .unwrap_or_else(|| request.received_at.as_unix_millis())
+    millis_of(request.id).unwrap_or_else(|| request.received_at.as_unix_millis())
+}
+
+fn millis_of(id: Uuid) -> Option<i64> {
+    let (seconds, nanos) = id.get_timestamp()?.to_unix();
+    Some(i64::try_from(seconds).ok()? * 1000 + i64::from(nanos / 1_000_000))
 }
 
 /// Ảnh của yêu cầu cho event: kèm khoá mục đích (module khác hỏi `has_consent` theo khoá).

@@ -4007,8 +4007,11 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   /privacy/requests/{id}/lift`, cần `privacy.requests.manage` ở nút gốc: trạng thái `lifted`, ghi `lifted_at` / `lifted_by` /
   `lift_reason`, event `processing_resumed`; gọi lại an toàn). Cột `subject_deleted_at` chặn gỡ yêu cầu của người đã xoá tài
   khoản (409 `privacy.request_subject_deleted`): dữ liệu tự do của họ đã dọn, không còn xử lý để tiếp tục. **Ý chí mới nhất thắng**: ĐỒNG Ý lại một
-  mục đích sau yêu cầu thì gỡ cho mục đích ấy; rút đồng ý không gỡ gì. "Sau" so lúc ghi yêu cầu (thời gian trong ID
-  UUIDv7) với lúc ghi đồng ý, ở đơn vị mili giây, cùng mili giây thì tính là còn hạn chế; không so `received_at` (nhân
+  mục đích sau yêu cầu thì gỡ cho mục đích ấy; rút đồng ý không gỡ gì. "Sau" là thứ tự ghi vào database (do AI chọn, 26/12/2026):
+  lần đồng ý và yêu cầu dừng của một người xếp hàng ở một khoá (`consent::answer_key`), bên ghi sau lấy mốc không sớm hơn bên kia, nên
+  không phụ thuộc đồng hồ của máy ghi. Mốc dời như vậy chỉ để xếp thứ tự: lúc ghi thật ở sổ đồng ý (`recorded_at`), và chỗ cần giờ
+  thật (vô hiệu đồng ý khi tài khoản bị khoá) đọc ở sổ. Mốc của yêu cầu là thời gian trong ID UUIDv7, so ở đơn vị mili giây, cùng mili giây thì tính là
+  còn hạn chế; không so `received_at` (nhân
   sự được ghi lùi ngày nhận, so bằng nó thì event báo dừng mà `has_consent` vẫn `true`). Suy từ `privacy_request`,
   không bảng riêng. Yêu cầu `restrict` / `object` đã hoàn tất trước khi nâng cấp cũng chặn tới khi người đó đồng ý lại.
   Căn cứ (do AI rà 12/12/2026; đối chiếu các điều đã đọc ở mục "Căn cứ của module", bản Công báo / bản ký số gốc đọc
