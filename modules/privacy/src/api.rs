@@ -66,7 +66,7 @@ pub fn withdrawal(event: &Delivered) -> Option<(Uuid, String)> {
     Some((user, purpose))
 }
 
-/// Lần rút mà sau nó đồng ý thôi tính. Event ghi trước khi có `consent_remains`: mọi lần rút đều vậy.
+// Lần rút mà sau nó đồng ý thôi tính. Event ghi trước khi có `consent_remains`: mọi lần rút đều vậy.
 fn withdraws(after: &serde_json::Value) -> Option<bool> {
     let remains = after.get("consent_remains").and_then(serde_json::Value::as_bool);
     Some(!after.get("granted")?.as_bool()? && !remains.unwrap_or(false))
