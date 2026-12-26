@@ -28,7 +28,8 @@ pub(crate) struct BookmarkId {
 
 pub(crate) fn all(service: &Arc<BookmarkService>) -> Vec<Tool> {
     // Each tool keeps its own `Arc` to the service (cloning an `Arc` only bumps a counter).
-    let (list, create, delete) = (service.clone(), service.clone(), service.clone());
+    let (list, get) = (service.clone(), service.clone());
+    let (create, delete) = (service.clone(), service.clone());
     vec![
         Tool::new(
             "list_bookmarks",
@@ -38,6 +39,19 @@ pub(crate) fn all(service: &Arc<BookmarkService>) -> Vec<Tool> {
                 async move {
                     let page = service.list(&tenant, &principal, &input.page()?).await?;
                     Ok::<Page<BookmarkResponse>, Error>(page.map(BookmarkResponse::from))
+                }
+            },
+        )
+        .requires(BOOKMARKS_READ)
+        .read_only(),
+        Tool::new(
+            "get_bookmark",
+            "Get one of your bookmarks.",
+            move |tenant: TenantContext, principal: Principal, input: BookmarkId| {
+                let service = get.clone();
+                async move {
+                    let bookmark = service.get(&tenant, &principal, input.id).await?;
+                    Ok::<_, Error>(BookmarkResponse::from(bookmark))
                 }
             },
         )

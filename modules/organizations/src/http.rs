@@ -116,7 +116,7 @@ impl From<UnitRow> for UnitResponse {
             address: crate::service::stored_address(row.address.as_deref()),
             created_at: row.created_at,
             updated_at: row.updated_at,
-            version: autoxide_kernel::unstable::version::text(row.updated_at),
+            version: autoxide_kernel::version::text(row.updated_at),
         }
     }
 }
@@ -145,7 +145,7 @@ impl From<UnitTypeRow> for UnitTypeResponse {
             description: row.description,
             created_at: row.created_at,
             updated_at: row.updated_at,
-            version: autoxide_kernel::unstable::version::text(row.updated_at),
+            version: autoxide_kernel::version::text(row.updated_at),
         }
     }
 }

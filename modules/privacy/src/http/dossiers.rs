@@ -155,7 +155,7 @@ impl TryFrom<Dossier> for DossierResponse {
             updated_at: dossier.updated_at,
             update_due_at: dossier.update_due_at,
             update_reason: dossier.update_reason,
-            etag: autoxide_kernel::unstable::version::text(dossier.updated_at),
+            etag: autoxide_kernel::version::text(dossier.updated_at),
         })
     }
 }

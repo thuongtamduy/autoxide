@@ -187,7 +187,7 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                         third_parties: input.third_parties,
                         responded: input.responded,
                     };
-                    let expected = autoxide_kernel::unstable::version::expected(input.version.as_deref())?;
+                    let expected = autoxide_kernel::version::expected(input.version.as_deref())?;
                     let request = service
                         .update_request(&tenant, &principal, input.id, changes, expected)
                         .await?;
@@ -203,7 +203,7 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: ExtendRequestInput| {
                 let service = extend.clone();
                 async move {
-                    let expected = autoxide_kernel::unstable::version::expected(input.version.as_deref())?;
+                    let expected = autoxide_kernel::version::expected(input.version.as_deref())?;
                     let (id, days, reason) = (input.id, input.days, input.reason);
                     let request = service
                         .extend_request(&tenant, &principal, id, days, reason, expected)
@@ -237,7 +237,7 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: LiftRequestInput| {
                 let service = lift.clone();
                 async move {
-                    let expected = autoxide_kernel::unstable::version::expected(input.version.as_deref())?;
+                    let expected = autoxide_kernel::version::expected(input.version.as_deref())?;
                     let request = service
                         .lift_restriction(&tenant, &principal, input.id, input.reason, expected)
                         .await?;
@@ -256,7 +256,7 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: ConfirmContactInput| {
                 let service = contact.clone();
                 async move {
-                    let expected = autoxide_kernel::unstable::version::expected(input.version.as_deref())?;
+                    let expected = autoxide_kernel::version::expected(input.version.as_deref())?;
                     let request = service
                         .confirm_contact_for(&tenant, &principal, input.id, input.reason, expected)
                         .await?;

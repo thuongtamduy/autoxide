@@ -336,6 +336,9 @@ autoxide_kernel::version::changed
 autoxide_kernel::version::changed_with
 autoxide_kernel::version::none_match
 autoxide_kernel::version::Masked
+autoxide_kernel::version::text
+autoxide_kernel::version::expected
+autoxide_kernel::version::require
 autoxide_kernel::time::Timestamp
 autoxide_kernel::time::Date
 autoxide_kernel::time::Duration

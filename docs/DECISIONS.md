@@ -63,7 +63,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `autoxide-testkit`, `autoxide`, `autoxide-files`, `autoxide-notifications` vào `/<tag>/api/` (feature mặc định, không dựng phần phụ thuộc);
   `latest/api/` theo bản mới nhất.
   Vì: người viết module ở repo riêng chỉ phụ thuộc các crate này (không đăng crates.io nên không có docs.rs).
-  Link doc hỏng (`rustdoc::broken_intra_doc_links`) làm đỏ lần dựng, kể cả trên PR chạm các crate đó.
+  Link doc hỏng (`rustdoc::broken_intra_doc_links`) làm đỏ lần dựng, cả trên PR lẫn lần đẩy `develop` chạm các crate đó.
   Giới hạn: module `unstable` bật bằng feature nên không hiện trong bản dựng mặc định (kernel `//!` nói rõ).
 - **Pháp lý do AI rà** (chủ dự án 03/12/2026): luật ở `CLAUDE.md`; nhãn cũ "cần đối chiếu văn bản gốc / người có
   chuyên môn pháp lý" còn trong tài liệu nghĩa là "do AI rà", không phải việc chờ người.
@@ -265,6 +265,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   subject_data_modules}` — module ở repo riêng không phải cài `OrgNodes` / `Entitlements` hay bật `unstable`.
   `domain_on` ghi thẳng nút vào dòng tên miền, không hỏi cây tổ chức (nút của test chỉ tạo được sau khi app dựng xong).
   `FakePlans` chỉ đổi đọc / ghi theo khách, không giới hạn hạn mức.
+- **`version::{text, expected, require}` là ổn định** (26/12/2026, do AI chọn, theo yêu cầu của module ở repo riêng); đường
+  `unstable::version` cũ của ba hàm đã gỡ, `Precondition` ở lại thử nghiệm (tool MCP chưa có cách nói "tôi thấy chưa có gì").
+  Vì: luật `mcp-parity` buộc tool của mọi lệnh sửa có `If-Match` nhận `version`, nên module nào cũng cần; sáu module của repo
+  đã dùng, chữ ký chỉ có `Timestamp`, `Error` và kiểu chuẩn.
 - **Gửi thư và link trong thư là ổn định** (22/12/2026, do AI chọn, theo yêu cầu của module ở repo riêng):
   `mail::{Mailer, Mail, MailPriority, MailRate, MailRecheck, MailTemplate, Rendered, DELIVERY_FAILED}`, `public_url::PublicUrl`,
   `tenancy::{link_token, split_link_token, OptionalTenant, TenantDirectory, LinkTenants, SiteLinks}`, `FakeMailer` của
@@ -1081,7 +1085,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   thì đánh open world. `idempotent`: tạo mới chỉ khi khoá chống trùng bắt buộc trong đầu vào; chuyển trạng thái khi gọi
   lại không làm gì thêm; không khi gọi lại vẫn ghi event, hay bỏ dở phần còn lại mà báo thành công.
 - **Dấu "qua MCP" (`Principal::via_mcp`)** đặt ở đúng một chỗ, lớp xác thực của `/mcp`, và đi theo `PrincipalSnapshot`
-  vào job; module không tự đặt được, client không khai hay bỏ được. Không đổi `actor_kind` thành `agent`: loại bên gọi
+  vào job; client không khai hay bỏ được; module là mã tin cậy, phải chuyển nguyên actor của event (mục dưới). Không đổi `actor_kind` thành `agent`: loại bên gọi
   nói về credential và quyết định duyệt lệnh, nhật ký; một người gọi tool bằng phiên của mình vẫn là người đó.
   Event mang dấu này riêng (`Actor::via_mcp`; cột `actor_via_mcp` của `<module>_events`, bước bảng phụ
   `h0004_events_via_mcp`, chỉ ghi khi có dấu), và nhật ký kiểm toán ghi `details.access.via = "mcp"`: người đọc nhật ký thấy
@@ -1092,6 +1096,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: các bước chạy nền của lượt dời / tách / gộp khách dựng lại người làm từ dòng lượt nên không có dấu (event mở lượt
   thì có); webhook và luồng SSE chỉ đưa loại người làm, chưa đưa dấu; lúc triển khai cuốn chiếu, tiến trình bản cũ giao event
   thì dòng nhật ký không có dấu.
+- **`Principal` của việc chạy theo event** (`Principal::from_actor(&event.actor, khách)`, hạng ổn định; do AI chọn, 26/12/2026):
+  giữ người, API key / grant OAuth, đường vào, loại và dấu MCP, để event ghi tiếp có cùng `Actor`; KHÔNG có permission hay
+  role nào, không phải phiên, không qua `require_fresh`; `None` khi sau actor không có tài khoản (hệ thống, khách vãng lai).
+  Vì: actor không ghi quyền, tra lại quyền hiện tại của người đó thì rộng hơn thứ họ đã dùng (API key hẹp, scope OAuth). Việc
+  nền cần quyền thì chụp `Principal::snapshot` vào job rồi `recheck`.
+  Giới hạn: chỉ dùng để nói ai làm. Actor không cho biết người dùng cuối, chỉ-đọc, rào của key, khách gốc của nhân sự nền tảng,
+  "xem như" (khi đó người làm là người xem) hay lối vào giấu khách, nên không được quyết theo các thuộc tính đó.
 - **`tools/list` chỉ hiện tool người gọi dùng được** (cùng điều kiện lời gọi, `Tool::listed_for`); tool khác như không
   tồn tại. Người gọi / khách / gói chỉ đọc không thấy tool ghi.
 - **API key chỉ mang permission mức đọc vẫn gọi được tool và endpoint chỉ cần `signed_in`** (việc của chính người dùng
@@ -1126,11 +1137,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (`mcp.rs`), vì tool không có chỗ nhận ngôn ngữ ở chữ ký. Ngoại lệ có chủ đích của "không `task_local!`" (mục Nền đa khách):
   khách vẫn là tham số tường minh. Module đọc nó bằng `autoxide_kernel::mcp::language()` (đường ổn định trong
   `xtask/stable-surface.txt`): tool trả câu chữ theo ngôn ngữ người gọi như REST cùng việc.
-- **Gate `mcp-parity`** (`xtask/src/mcp_parity.rs`, đọc `docs/openapi.json` và `docs/mcp-tools.json`): mỗi operation REST
+- **Gate `mcp-parity`** (`crates/cli/src/mcp_parity.rs`; `cargo xtask check` đọc `docs/openapi.json` và `docs/mcp-tools.json`): mỗi operation REST
   (không công khai, không phải SCIM của IdP) có tool cùng việc, và tool với operation nhận ĐÚNG cùng tập permission
   (`x-permissions` và `Tool::requires` + `or_requires` — `or_requires` gọi được nhiều lần, mỗi lần một permission thay thế — đều nghĩa "bất kỳ một"; `also_requires` không thuộc tập này). "Cùng việc" theo tên (`<module>_<tên>` ↔
   `<module>.<tên>`) hay cặp khai tay ở `xtask/mcp-parity-pairs.txt` khi tên khác nhau. Ngoại lệ ở
   `xtask/mcp-parity-allow.txt` (`rest-only`, `permission`), chỉ giảm. Tool được hẹp hơn REST, không bao giờ rộng hơn.
+  Module ở repo riêng: `cargo autoxide check` dựng máy chủ của repo đó, chạy `openapi` và `mcp-manifest` không cài đặt nào, so
+  phần của từng module; ngoại lệ và cặp tên ở `mcp-parity-allow.txt` / `mcp-parity-pairs.txt` cạnh `Cargo.toml` của module.
+  Vì: permission, đường dẫn và schema chỉ đủ khi chương trình đã dựng; bản dựng dùng lại cho `cargo build` của `check.sh`.
+  Giới hạn: module có cài đặt bắt buộc (không mặc định) thì máy chủ không in được tài liệu, luật đỏ và nói lý do.
 - **Tool cần nhiều permission cùng lúc khai `Tool::also_requires`:** người gọi cần một permission "bất kỳ một"
   (`requires` / `or_requires`) VÀ mọi permission `also_requires`; áp cả `tools/list` (`Tool::allows`) lẫn lúc gọi
   (`Tool::authorize`, từng cái qua `Principal::require` như service REST, kể cả xác nhận lại). Tách khỏi tập "bất kỳ
@@ -1187,7 +1202,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Chỉ endpoint khai header `If-None-Match`; handler nhận `unstable::version::Precondition` thay `IfMatch`.
   Giới hạn: tool MCP chỉ có `version`, chưa có cách nói "tôi thấy chưa có gì"; không gửi `version` là không kiểm.
   Handler nhận `IfMatch` gặp `If-None-Match: *` ở lệnh ghi thì 412, để khai nhầm kiểu không thành ghi đè lặng lẽ.
-- **Đọc và so tham số `version` của tool ở một chỗ:** `unstable::version::{text, expected, require}` (trường `version` của câu
+- **Đọc và so tham số `version` của tool ở một chỗ:** `version::{text, expected, require}` (trường `version` của câu
   trả lời, tham số `version` đọc như `If-Match`, 412 khi dòng đã khoá khác bản đã đọc). Module không tự chép.
 - **Phiên bản nằm trong thân (`version`) khi câu trả lời không phải đúng một bản ghi:** danh sách cài đặt khách, gói của khách
   (kèm lượng đang dùng). Vì: danh sách không có một `ETag`; `ETag` theo lần gán gói sẽ làm `If-None-Match` trả 304 với lượng

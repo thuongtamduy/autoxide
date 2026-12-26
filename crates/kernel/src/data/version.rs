@@ -12,6 +12,8 @@
 //! - A command that creates the record the first time and replaces it afterwards takes
 //!   [`Precondition`](crate::precondition::Precondition) instead: the caller who saw no record, so no `ETag`, sends
 //!   `If-None-Match: *`.
+//! - Where there is no header to carry the version (the `version` field of an answer, the `version` parameter of an MCP
+//!   tool): [`text`] writes it, [`expected`] reads it like `If-Match`, [`require`] checks a locked row against it.
 //! - Without `If-Match`, the edit works as before (overwrites), so old clients keep working, except endpoints
 //!   that call [`IfMatch::required`]: omitting it is 428 `precondition_required` (RFC 6585).
 //! - A compressed body is another representation (RFC 9110 §8.8.3): the HTTP layer appends `-gzip` / `-br` to its
@@ -29,6 +31,8 @@ use serde::Serialize;
 
 use crate::error::{Error, ErrorKind};
 use crate::response::Data;
+
+pub use super::tool_version::{expected, require, text};
 
 /// The `ETag` value of version `version`: `"<Unix microsecond number>"`.
 pub fn etag(version: Timestamp) -> String {

@@ -98,7 +98,7 @@ impl From<Controller> for ControllerResponse {
             updated_by: controller.updated_by,
             created_at: controller.created_at,
             updated_at: controller.updated_at,
-            version: autoxide_kernel::unstable::version::text(controller.updated_at),
+            version: autoxide_kernel::version::text(controller.updated_at),
         }
     }
 }

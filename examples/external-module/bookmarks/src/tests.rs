@@ -125,6 +125,8 @@ async fn rest_and_mcp_share_one_service() {
         assert_eq!(fields, ["url", "title"], "{problem}");
 
         let id = created["data"]["id"].as_str().unwrap();
+        let one = ada.call_tool(tool("bookmarks.get_bookmark", json!({"id": id}))).await.unwrap();
+        assert_eq!(one.structured_content.unwrap()["data"], created["data"]);
         let deleted = ada.call_tool(tool("bookmarks.delete_bookmark", json!({"id": id}))).await;
         assert_eq!(deleted.unwrap().is_error, Some(false));
         let gone = app.get(&format!("/api/v1/bookmarks/{id}")).token("ada").send().await.unwrap();

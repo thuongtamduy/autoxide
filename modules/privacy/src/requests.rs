@@ -344,7 +344,7 @@ impl PrivacyService {
         }
         let transaction = tenant.db().begin_write().await?;
         let before = open_request(&transaction, id).await?;
-        autoxide_kernel::unstable::version::require(before.updated_at, expected)?;
+        autoxide_kernel::version::require(before.updated_at, expected)?;
         let mut after = before.clone();
         let at = Timestamp::now();
         if let Some(assignee) = changes.assignee_id {
@@ -386,7 +386,7 @@ impl PrivacyService {
         invalid(problems)?;
         let transaction = tenant.db().begin_write().await?;
         let before = open_request(&transaction, id).await?;
-        autoxide_kernel::unstable::version::require(before.updated_at, expected)?;
+        autoxide_kernel::version::require(before.updated_at, expected)?;
         let rules = self.rules.at(before.received_at);
         let max = rule_of(rules, &before.kind)?.max_extension_days;
         if !(1..=max).contains(&i64::from(days)) {

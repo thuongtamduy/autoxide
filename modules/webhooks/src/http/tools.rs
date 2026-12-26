@@ -9,7 +9,7 @@ use autoxide_kernel::mcp::{Deleted, Tool};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::version::expected;
+use autoxide_kernel::version::expected;
 use serde::Deserialize;
 use uuid::Uuid;
 

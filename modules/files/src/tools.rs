@@ -292,7 +292,7 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
                 let service = rename.clone();
                 async move {
                     // Cùng kiểm phiên bản như `If-Match` của REST (`version` thiếu = không kiểm), cùng lỗi 412.
-                    let expected = autoxide_kernel::unstable::version::expected(input.version.as_deref())?;
+                    let expected = autoxide_kernel::version::expected(input.version.as_deref())?;
                     let file = service
                         .rename(&tenant, &principal, input.id, &input.name, expected)
                         .await?;
