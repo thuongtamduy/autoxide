@@ -406,6 +406,7 @@ async fn hop_thu_realtime_chi_toi_nguoi_nhan() {
 #[tokio::test]
 async fn viec_cho_xu_ly_toi_dung_nguoi_giu_quyen() {
     TestDatabase::run(async |test| {
+        super::usable::kit::on_a_friday(test);
         let app = app(test).await;
         let tenant = app.tenant("acme").await.unwrap();
         let admin = account(&app, &tenant, "admin@acme.example", true).await;
