@@ -27,7 +27,8 @@ examples use `notes.notes` of the sample module `notes`, which is a teaching exa
 - **Files:** CSV in UTF-8 (BOM optional), `,` or `;`, names in the first row; `.xlsx` first sheet, names in the first
   non-empty row. Empty rows skipped. Headers match columns case-insensitively; otherwise pass `mapping`
   (URL-encoded JSON `{"Your header":"column"}`; an unknown column answers `422`).
-- **Formulas:** one leading `'` before a formula character (`'=…`, `'+84…`, `'-5`) is taken off, in any file: it is the mark
+- **Formulas:** one leading `'` before a formula character (`'=…`, `'+84…`, `'-5`) is taken off, at the start of a cell and after a `;`, a tab or a
+  line break in it, in any file: it is the mark
   [bulk export](bulk-export.md) puts there, so an exported file imports with its old values, also saved again as `.xlsx`.
 - **Column types:** `text`, `integer` (money in the smallest unit), `boolean` (`true`/`false`, `1`/`0`, `yes`/`no`),
   `date` (`YYYY-MM-DD`, or an Excel date cell), `timestamp` (RFC 3339), `uuid`.

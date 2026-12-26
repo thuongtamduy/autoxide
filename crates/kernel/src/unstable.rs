@@ -112,6 +112,12 @@ pub mod imports {
     pub use crate::ops::imports::{UploadedFile, UploadedFiles};
 }
 
+/// CSV lines safe to open in a spreadsheet ([`csv::line`]), for a file [`crate::exports`] cannot make: one built in the
+/// answer to a request, e.g. the audit log's. A module with rows to export declares an exporter instead.
+pub mod csv {
+    pub use crate::ops::imports::csv::line;
+}
+
 /// The experimental part of time: a clock moved by hand, which [`crate::time::Timestamp::now`] reads in work run
 /// under it. Module tests use `autoxide_testkit::TestDatabase::clock`.
 pub mod time {

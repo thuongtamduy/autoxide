@@ -77,6 +77,17 @@ fn o_csv_boc_ngoac_va_chan_cong_thuc() {
         );
     }
     assert_eq!(line(["row", "=1"]), "row,'=1\r\n");
+    for (text, written) in [
+        ("a;=1", "\"a;'=1\""),
+        ("a; +84;b;@x", "\"a;' +84;b;'@x\""),
+        ("a;\"=1\"", "\"a;'\"\"=1\"\"\""),
+        ("- one\n- two\r\n- three", "\"'- one\n'- two\r\n'- three\""),
+        ("a\t=1", "\"a\t'=1\""),
+        ("a;b=1", "\"a;b=1\""),
+        ("a, =1", "\"a, =1\""),
+    ] {
+        assert_eq!(cell(text), written);
+    }
 }
 
 #[test]

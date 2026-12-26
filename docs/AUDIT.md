@@ -26,7 +26,7 @@ Endpoint details (filters, paging, errors): OpenAPI under `/api/v1/audit`; MCP t
   agent using a person's own session is `user` with `via: "mcp"`: to find everything agents did, take `actor_kind=agent` and
   the entries with that mark (no filter for it: read `details.access.via` of the list or the export).
 - Export: oldest first, same filters, reach and masking as the list; CSV cells that a spreadsheet would read as a
-  formula (`=`, `+`, `-`, `@`) get a `'` prefix. At most 20000 entries and 32 MB of before / after / details, else
+  formula get a `'` prefix, as in [bulk export](guides/bulk-export.md). At most 20000 entries and 32 MB of before / after / details, else
   `422 audit.export_too_large`: split the period.
 
 ### Who sees what

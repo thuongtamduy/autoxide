@@ -176,9 +176,10 @@ impl ImportRow {
         let mut values = BTreeMap::new();
         let mut problems = Vec::new();
         for (column, value) in columns.iter().zip(raw) {
-            // Gỡ dấu `'` mà khung xuất đặt trước công thức, để nhập lại file đã xuất ra đúng giá trị cũ.
+            // Gỡ dấu `'` mà khung xuất đặt trước công thức, để nhập lại file đã xuất ra đúng giá trị cũ. Gỡ trước khi cắt khoảng trắng
+            // cuối: ô chỉ có một tab cũng được đặt dấu.
             let value = value
-                .map(|value| super::csv::unguarded(value.trim()).trim().to_owned())
+                .map(|value| super::csv::unguarded(value.trim_start()).trim().to_owned())
                 .filter(|value| !value.is_empty());
             let Some(value) = value else {
                 if column.is_required() {
