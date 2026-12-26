@@ -3,13 +3,27 @@
 # Hai job: `build` (chỉ quyền đọc; cài và chạy công cụ bên thứ ba) → artifact → `publish` (quyền ghi; chỉ chạy script của repo,
 # không cài gì). Bật GitHub Pages (Settings → Pages → nguồn: nhánh gh-pages) là việc của chủ dự án. Chạy tay
 # (workflow_dispatch) với `tag` để đăng lại một tag; không `tag` thì chỉ dựng thử (không đăng gì lên gh-pages).
-# Bộ dựng gồm cả rustdoc của kernel / testkit / `autoxide` / `autoxide-files` / `autoxide-notifications` vào /<tag>/api/ (link doc hỏng làm đỏ); pull request chạm các crate
-# đó hay chính bộ dựng cũng chạy lần dựng thử này, nên link hỏng lộ ra trước khi phát hành.
+# Bộ dựng gồm cả rustdoc của kernel / testkit / `autoxide` / `autoxide-files` / `autoxide-notifications` vào /<tag>/api/ (link doc hỏng làm đỏ); lần đẩy lên `develop` và pull
+# request chạm các crate đó hay chính bộ dựng cũng chạy lần dựng thử này, nên link hỏng lộ ra ngay, không đợi tới lúc phát hành.
 name: Docs site
 
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+    # Chỉ dựng thử (job `publish` đòi tag). Lọc `paths` không áp cho lần đẩy tag. Danh sách giống `pull_request` bên dưới.
+    branches: [develop]
+    paths:
+      - ".github/workflows/docs-site.yml"
+      - "scripts/build-docs-site.py"
+      - "crates/kernel/**"
+      - "crates/testkit/**"
+      - "crates/app/src/lib.rs"
+      - "crates/macros/**"
+      - "modules/files/src/api.rs"
+      - "modules/files/src/lib.rs"
+      - "modules/notifications/src/api.rs"
+      - "modules/notifications/src/api/**"
+      - "modules/notifications/src/lib.rs"
   workflow_dispatch:
     inputs:
       tag:
