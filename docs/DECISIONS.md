@@ -60,7 +60,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Ngôn ngữ tài liệu** (chủ dự án, 11/12/2026): luật ở `CLAUDE.md`; thêm: `README.vi.md` giữ cùng khung tiêu đề với
   `README.md`, website tài liệu chỉ dựng bản `en`, vì hai bản gấp đôi việc sửa và hay lệch nhau.
 - **Tra cứu API Rust trên website tài liệu.** `scripts/build-docs-site.py --api` dựng rustdoc của `autoxide-kernel`,
-  `autoxide-testkit`, `autoxide`, `autoxide-files`, `autoxide-notifications` vào `/<tag>/api/` (feature mặc định, không dựng phần phụ thuộc);
+  `autoxide-testkit`, `autoxide`, `autoxide-files`, `autoxide-notifications`, `autoxide-address` vào `/<tag>/api/` (feature mặc định, không dựng phần phụ thuộc);
   `latest/api/` theo bản mới nhất.
   Vì: người viết module ở repo riêng chỉ phụ thuộc các crate này (không đăng crates.io nên không có docs.rs).
   Link doc hỏng (`rustdoc::broken_intra_doc_links`) làm đỏ lần dựng, cả trên PR lẫn lần đẩy `develop` chạm các crate đó.
@@ -320,7 +320,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   có `pub` theo điều kiện và chép đôi thân hàm thì dễ lệch.
 - **`api` Rust của module** (kể cả core / official) không thuộc SemVer: người ngoài dùng REST / MCP / event; hạng module
   chỉ áp cho giao thức ngoài và dữ liệu. Không có gate `module-api-tier`, `semver` không kiểm crate module trừ
-  hai ngoại lệ dưới (chủ dự án 05/12). **Ngoại lệ** (chủ dự án, 21/12/2026): `autoxide_files::api` và
+  ba ngoại lệ dưới (chủ dự án 05/12). **Ngoại lệ** (chủ dự án, 21/12/2026): `autoxide_files::api` và
   `autoxide_files::module` là hợp đồng ổn định, vì module nghiệp vụ ở repo riêng cần đọc file, gắn file và lấy địa chỉ
   công khai qua Rust; `stable-signatures` và `semver` kiểm crate `autoxide-files`, mọi mục `pub` của nó (cả `Scanner`) ở
   `xtask/stable-surface.txt`. Vì `Files::open`, `Attachments::open`, `Scanner::scan` nhận / trả luồng byte, `ByteStream`
@@ -328,7 +328,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `unstable::storage`). **Ngoại lệ thứ hai** (chủ dự án, 24/12/2026): `autoxide_notifications::api` và
   `autoxide_notifications::module`, vì "báo đúng người có quyền" là việc mọi module phải làm và đây là đường duy nhất. Kiểm
   như `files`, thêm feature `testing` để bản giả `FakeNotifier` cũng là hợp đồng. `Variable` lên ổn định ở
-  `autoxide_kernel::template`; bộ dựng mẫu vẫn ở `unstable::template`. Giới hạn (cả hai crate): chính chúng bật feature
+  `autoxide_kernel::template`; bộ dựng mẫu vẫn ở `unstable::template`. **Ngoại lệ thứ ba** (26/12/2026, theo yêu cầu
+  của module ở repo riêng): `autoxide_address::api` và `autoxide_address::module`, vì địa chỉ theo danh mục hành chính là thứ mọi module
+  có địa chỉ phải kiểm như nhau. Bản giả `api::testing::FakeAdministrativeUnits` có ở bản dựng mặc định, không sau feature: nó chỉ là dữ liệu
+  trong bộ nhớ. Giới hạn (cả ba crate): chính chúng bật feature
   `unstable` của kernel nên bản dựng nào có chúng cũng bật theo; mã của module ngoài vẫn bị luật `unstable-feature` chặn.
   Muốn hết hẳn phải tách `api` thành crate riêng, chưa đáng: thêm hai crate phát hành mà module ngoài không được lợi gì.
 - **Tìm chữ, gửi file dạng luồng lên ổn định** (24/12/2026, do AI chọn, theo yêu cầu của module ở repo riêng):
@@ -1048,8 +1051,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   file của người đó (lỗi xoá file thì event giao lại).
   Giới hạn: file người khác đã xuất vẫn chứa dòng về người vừa bị xoá tới khi hết hạn; vì vậy hạn ngắn.
 - **Tách / gộp khách xoá mọi lượt xuất của khách nguồn** (`ops/exports/relocation.rs`): file cũ có thể chứa dòng nay thuộc khách kia.
-- **Chặn công thức là phép đi về đủ cặp** (`ops/imports/csv.rs`): chữ mà bỏ các dấu `'` ở đầu đi là công thức thì thêm một dấu khi
-  ghi, gỡ đúng một dấu khi nhập — mọi chuỗi, kể cả chữ vốn có sẵn `'=`, nhập lại ra đúng nó. Chỉ áp cho cột chữ: số âm vẫn là số. Nhập gỡ dấu ở
+- **Chặn công thức là phép đi về đủ cặp** (`ops/imports/csv.rs`): chữ mà bỏ các dấu `'`, `"`, khoảng trắng ở đầu đi là công thức thì
+  thêm một dấu khi ghi, gỡ đúng một dấu khi nhập; làm vậy ở đầu ô và ở mỗi phần đứng sau `;`, tab hay xuống dòng (bảng tính đặt tách ở `;`
+  không hiểu ngoặc kép của ta, cắt ô ở đó thành ô mới) — mọi chuỗi, kể cả chữ vốn có sẵn `'=`, nhập lại ra đúng nó. Chỉ áp cho cột chữ: số âm vẫn là số. Nhập gỡ dấu ở
   mọi file, cả `.xlsx`: người dùng hay mở file xuất bằng Excel rồi lưu lại dạng đó.
 
 ### GraphQL
@@ -3916,9 +3920,11 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   Người không có tài khoản và người gửi thay được báo qua địa chỉ để lại cùng yêu cầu (mục "Địa chỉ nhận tin của yêu
   cầu", phần `notifications`), ngoài trang trạng thái theo link. Yêu cầu đóng vì tài khoản / chủ thể đã xoá không phát
   event: không còn ai để báo (địa chỉ đã xoá cùng chủ thể).
-- **Rút đồng ý không nêu mục đích** đóng `completed` thì rút mọi đồng ý còn giữ của người đó mà đã có TRƯỚC lúc ghi
-  yêu cầu, cùng transaction — đóng "đã làm" mà không rút gì là sai với điều họ xin; đồng ý đưa ra sau yêu cầu là ý chí
-  mới hơn, giữ.
+- **Đóng `completed` yêu cầu rút đồng ý** thì rút lời đồng ý đã có TRƯỚC yêu cầu, cùng transaction: của mục đích nêu trong đó, hay của mọi
+  mục đích khi không nêu — đóng "đã làm" mà không rút gì là sai với điều họ xin. Đồng ý đưa ra sau yêu cầu là câu trả lời mới hơn, giữ, dù
+  có nêu mục đích hay không (do AI chọn, 26/12/2026). Lời của chính người đó và lời của cha mẹ / người giám hộ xét riêng: một bên trả lời
+  lại sau yêu cầu không giữ hộ lời cũ của bên kia. Trước / sau là thứ tự database ghi (ID của yêu cầu), không phải `received_at` nhân sự khai.
+  Nêu mục đích mà người đó chưa trả lời thì vẫn ghi một lần từ chối, làm bằng chứng.
 - **Giao yêu cầu cho ai** ghi thêm event `privacy.request_assigned` (ID yêu cầu, loại, người mới, người cũ, các hạn; không nội
   dung) khi `assignee_id` đổi sang một người: `notifications` nghe đúng event này, không so trước / sau của
   `privacy.request_updated`. Sự cố vừa
@@ -3945,9 +3951,11 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   người dùng credential của mình qua MCP không ghi đồng ý bằng tool được, phải qua REST; module khác ghi qua
   `SubjectConsents` thì tự khai `approval` ở endpoint của nó (kernel không biết ai gọi).
 - **Khoá hay xoá tài khoản xếp hàng với câu trả lời đồng ý** (do AI chọn, 26/12/2026): vô hiệu khi tài khoản bị khoá, dọn khi tài khoản bị
-  xoá, xoá chủ thể, đổi người đại diện, đóng yêu cầu rút, và mọi lần ghi câu trả lời đều giữ `consent::answer_key` trước mọi khoá dòng. Nhân sự ghi và link rút hỏi lại tài khoản
-  sau khi commit (`PrivacyService::settle_answer`); không còn thì dọn câu trả lời vừa ghi. Hỏi sau commit, không hỏi trong transaction
-  ghi: giữ một kết nối mà chờ kết nối nữa thì lúc tải nặng cùng kẹt.
+  xoá, xoá chủ thể, đổi người đại diện, đóng yêu cầu rút, và mọi lần ghi câu trả lời đều giữ `consent::answer_key` trước mọi khoá dòng. Nhân sự ghi câu trả lời hay yêu cầu, và link rút, xếp job
+  `privacy.settle_account` trong chính transaction ghi: job hỏi lại tài khoản, không còn thì dọn thứ vừa ghi. Là job, không phải một bước sau
+  commit: tiến trình chết hay module tài khoản lỗi thì job chạy lại, còn người gọi không nhận lỗi cho việc đã ghi. Không hỏi trong
+  transaction ghi: giữ một kết nối mà chờ kết nối nữa thì lúc tải nặng cùng kẹt. Tài khoản đã xoá từ trước thì nhân sự nhận
+  `404 privacy.subject_not_found`, cả khi tạo yêu cầu.
 - **Hỏi đồng ý theo lô** (`Consents::has_consent_many`): cùng quy tắc, bốn câu mỗi 1000 người; hàm mặc định của trait
   hỏi từng người (bản giả của module khác trong test không phải sửa).
 - **Người thành niên có người đại diện theo pháp luật**: nhân sự (`privacy.consents.record`) ghi căn cứ
@@ -4126,10 +4134,13 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   mình; chuyển sẽ đụng chỉ mục duy nhất).
 - **Quyền**: mọi `privacy.*` của nhân sự không `scoped`, grant ở nút gốc — dữ liệu này của cả khách. Không gia hạn khi
   đã quá hạn, không ghi lùi lần báo, không bỏ `special_data` khi hạn báo chủ thể đã qua mà chưa báo — chặn đường lách hạn.
-- **Khoá tài khoản vì người lạ có thể đã giữ (`auth.access_revoked` lý do `locked_out`) vô hiệu các đồng ý đang có hiệu lực
+- **Khoá tài khoản vì người lạ có thể đã giữ (lý do `locked_out` của `auth.access_revoked`) vô hiệu các đồng ý đang có hiệu lực
   ghi từ trước lúc khoá**: sổ đồng ý thêm dòng rút kênh `voided` (người ghi: hệ thống), không xoá dòng nào; đồng ý ghi sau
   lúc khoá giữ nguyên. Vì: đồng ý chỉ có giá trị khi chính chủ thể đưa ra, biết rõ nội dung (Luật 91/2025/QH15 Điều 9
   khoản 1, 2, đã có ở mục căn cứ); lý do khác (`disabled`, `sessions_revoked`…) không phải dấu hiệu người lạ.
+  Làm trong chính transaction khoá tài khoản (`unstable::accounts::AccountLockOut`, `privacy` công bố, `auth` gọi), không qua event: event chỉ
+  mang giờ của máy ghi nó, so với giờ của máy khác thì có thể ngược thứ tự ghi. Ngoại lệ này cho luật "việc phụ đi qua event" chỉ dùng khi
+  thứ tự so với lần khoá quyết định kết quả. Đồng ý của cha mẹ / người giám hộ không đi qua tài khoản nên giữ.
 
 ### Quyền theo trường
 - **Che ở service.** Trường dữ liệu cá nhân mang `x-data-class` (`personal`, `sensitive`, `financial`) trong OpenAPI;
@@ -4306,7 +4317,7 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   Đúng nhờ luật `rust-free-paths`: danh sách không chứa đầu vào của fmt / api-diff / deny (`SKIPPED_STEP_INPUTS`), file
   Rust đọc lúc chạy khai ở `READERS` (`xtask/src/affected/readers.rs`).
 - **Bỏ `stable-signatures`** (chỉ gate nhanh; gate đầy đủ, `--pr`, CI luôn chạy) khi chỉ chạm crate ngoài cây phụ thuộc
-  của kernel / testkit / `autoxide` / `autoxide-files` / `autoxide-notifications` / xtask (phần ổn định không được nhắc kiểu của module khác), hay
+  của kernel / testkit / `autoxide` / `autoxide-files` / `autoxide-notifications` / `autoxide-address` / xtask (phần ổn định không được nhắc kiểu của module khác), hay
   khi file `.rs` thường của kernel / testkit / `autoxide` / host chỉ đổi thân hàm / comment: "khung" (token trừ
   comment, thân `fn`) ở mốc và hiện tại bằng nhau (`xtask/src/stable_signatures/skeleton.rs`) (chủ dự án chấp nhận,
   14/12/2026; phạm vi thêm `autoxide-files` 21/12/2026).
@@ -4472,7 +4483,7 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   khi bộ đọc cũ không đọc được nữa; bố cục là hợp đồng, bảng / cột bên trong thì không. Mỗi định dạng có file mẫu
   (`crates/app/fixtures/backup-v<N>/`, `crates/kernel/fixtures/tenant-export-v<N>.jsonl`) đọc lại trên cả hai database; từ
   `1.x` không sửa file mẫu. Khi `0.x`, `backup-v1` được làm lại khi migration chưa phát hành đổi tên (test `backup_format`).
-- **`semver`** (`cargo-semver-checks`) chỉ cho kernel, testkit, `autoxide`, `autoxide-files`, `autoxide-notifications`; `0.x` cảnh báo, `1.x` chặn.
+- **`semver`** (`cargo-semver-checks`) chỉ cho kernel, testkit, `autoxide`, `autoxide-files`, `autoxide-notifications`, `autoxide-address`; `0.x` cảnh báo, `1.x` chặn.
 - **`stable-signatures`:** chữ ký mục trong `xtask/stable-surface.txt` không lộ kiểu thư viện bọc
   (`crates/cli/wrapped-libraries.txt`) hay kiểu chỉ có qua `unstable::`; đường công khai ngoài danh sách là vi phạm
   (không baseline).

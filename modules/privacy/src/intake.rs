@@ -13,6 +13,8 @@ pub(crate) struct Submitter {
     pub user_id: Option<Uuid>,
     /// Số yêu cầu còn mở tối đa của chủ thể trên cùng kênh (đếm trong transaction); `None`: không giới hạn.
     pub open_cap: Option<i64>,
+    /// Nhân sự ghi thay: hỏi lại tài khoản sau khi ghi (`settle.rs`).
+    pub settle: bool,
 }
 
 /// Loại yêu cầu chỉ làm DỪNG xử lý: nhận cả khi trẻ em tự gửi (hướng an toàn cho chủ thể, như rút đồng ý qua link).

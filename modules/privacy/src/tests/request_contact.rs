@@ -196,7 +196,7 @@ async fn chi_giu_dia_chi_khi_co_nguoi_can_no_va_xoa_khi_chu_the_bi_xoa() {
         assert_eq!(stored(kid).await.as_deref(), Some(ADDRESS));
         // Người dùng gửi thay trẻ: địa chỉ cũng phải xác nhận.
         assert!(recipients.outcome_recipient(&tenant, kid).await.unwrap().is_none());
-        crate::forget::forget_user(None, &tenant, ada, Uuid::now_v7()).await.unwrap();
+        crate::forget::forget_user(None, &tenant, ada, Some(Uuid::now_v7())).await.unwrap();
         assert_eq!(stored(kid).await, None);
     })
     .await

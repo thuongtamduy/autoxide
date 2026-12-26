@@ -36,6 +36,7 @@ mod forget;
 mod http;
 mod intake;
 mod migration;
+mod one_side;
 mod permissions;
 mod purposes;
 mod reminders;
@@ -47,6 +48,7 @@ mod requests;
 mod restrictions;
 mod rules;
 mod service;
+mod settle;
 mod subject_data;
 mod subject_requests;
 mod subjects;
@@ -164,7 +166,7 @@ impl Module for PrivacyModule {
                     "privacy_request_link",
                     "privacy_throttle",
                 ])
-                .ephemeral_jobs(&[request_links::SEND_REQUEST_LINK]),
+                .ephemeral_jobs(&[request_links::SEND_REQUEST_LINK, settle::SETTLE]),
         )
         // Lần xin link: dòng khớp chủ thể có `subject_id`, dòng không khớp thì không — bản xuất dữ liệu khách chụp lúc đó
         // là lộ địa chỉ có trong sổ. Không xuất.
@@ -241,6 +243,11 @@ impl Module for PrivacyModule {
             Arc::new(request_links::RequestLinkSender(service.clone())),
         );
         context.job(send_link.allowed_while_read_only())?;
+        let settle = autoxide_kernel::job::JobRegistration::new(
+            settle::SETTLE,
+            Arc::new(settle::Settler(service.clone())),
+        );
+        context.job(settle.allowed_while_read_only())?;
         context.contribute::<dyn PersonalData>(service.clone())?;
         context.contribute::<dyn autoxide_kernel::figures::FigureSource>(Arc::new(
             figures::OpenRequests,
@@ -262,11 +269,8 @@ impl Module for PrivacyModule {
         ))?;
         // Tài khoản bị khoá vì người lạ có thể đã giữ nó: đồng ý ghi trước đó không phải ý chí của chủ thể
         // (`takeover.rs`).
-        let access_revoked = Subscription::new(
-            autoxide_kernel::unstable::accounts::ACCESS_REVOKED,
-            Arc::new(takeover::AccessRevokedListener(service.clone())),
-        );
-        context.subscribe(access_revoked.allowed_while_read_only())?;
+        context
+            .provide::<dyn autoxide_kernel::unstable::accounts::AccountLockOut>(service.clone())?;
         context.routes(http::routes(service.clone(), context.kernel()?))?;
         // Lệnh sinh dữ liệu đo: chỉ có khi bật cargo feature `bench-seed`.
         #[cfg(feature = "bench-seed")]

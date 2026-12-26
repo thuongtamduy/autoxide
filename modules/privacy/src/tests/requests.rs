@@ -432,7 +432,7 @@ async fn xoa_tai_khoan_huy_yeu_cau_khac() {
             },
         );
         service
-            .forget_user(&app.default_tenant(), Uuid::from_u128(ADA), Uuid::now_v7())
+            .forget_user(&app.default_tenant(), Uuid::from_u128(ADA), Some(Uuid::now_v7()))
             .await
             .unwrap();
         let (_, listed) = rest(&app, "GET", "/requests?status=cancelled", "dpo", None).await;

@@ -10,7 +10,8 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantContext;
 use uuid::Uuid;
 
-use crate::entity::{ConsentState, Purpose, Request, Subject};
+use crate::entity::{ConsentState, Purpose, Subject};
+use crate::restrictions::Stop;
 use crate::service::PrivacyService;
 
 /// Số ID mỗi câu `IN`: dưới trần tham số của SQLite (32 766) và Postgres (65 535) rất xa.
@@ -66,7 +67,7 @@ impl PrivacyService {
                     .collect();
             }
             // Hạn chế / phản đối đọc SAU trạng thái.
-            let mut restrictions: HashMap<Uuid, Vec<Request>> = HashMap::new();
+            let mut restrictions: HashMap<Uuid, Vec<Stop>> = HashMap::new();
             for request in crate::restrictions::restrictions_of(&read, ids).await? {
                 restrictions.entry(request.user_id).or_default().push(request);
             }

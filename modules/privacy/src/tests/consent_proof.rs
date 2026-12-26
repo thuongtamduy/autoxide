@@ -263,7 +263,8 @@ async fn ban_xuat_du_truong_khong_lo_nguoi_khac() {
         assert_eq!(row["guardian_name"], "Mother of A", "{row}");
         assert_eq!(row["left_out"], json!(["contact_email", "contact_confirm_reason"]), "{row}");
         let text = found.to_string();
-        for secret in ["mother@example.com", "0123", "ID card seen"] {
+        // Chỉ tìm chữ mà UUID hay thời điểm trong bản xuất không thể tình cờ chứa: vài chữ số thì có.
+        for secret in ["mother@example.com", "ID card"] {
             assert!(!text.contains(secret), "{secret}: {text}");
         }
     })

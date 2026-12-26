@@ -1,16 +1,13 @@
 //! Gỡ hạn chế / phản đối đã hoàn tất (REST và tool MCP cùng service), và vô hiệu đồng ý ghi trước khi tài khoản bị
-//! khoá vì người lạ có thể đã giữ nó (`auth.access_revoked` lý do `locked_out`). Cả SQLite và Postgres.
+//! khoá vì người lạ có thể đã giữ nó (`AccountLockOut`). Cả SQLite và Postgres.
 
-use std::sync::Arc;
-
-use autoxide_kernel::event::{Delivered, EventHandler as _, Outbox};
-use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::event::Outbox;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, tool};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{ADA, DPO, app, events, purpose, rest};
+use super::{ADA, DPO, app, events, lock_out, purpose, rest};
 use crate::api::Consents;
 
 async fn grant(app: &TestApp, purpose_id: &str) {
@@ -152,7 +149,7 @@ async fn go_han_che_qua_mcp() {
 }
 
 /// Tài khoản bị khoá vì người lạ có thể đã giữ (`locked_out`): mọi đồng ý ghi trước lúc đó bị vô hiệu — sổ thêm dòng
-/// `voided`, không mất dòng nào, có event; lý do khác không đổi gì; đồng ý lại sau đó giữ nguyên dù event tới lại.
+/// `voided`, không mất dòng nào, có event; khoá lần nữa khi không còn gì thì không ghi thêm; đồng ý lại sau đó giữ nguyên.
 #[tokio::test]
 async fn khoa_tai_khoan_vo_hieu_dong_y_ghi_truoc() {
     TestDatabase::run(async |test| {
@@ -163,28 +160,14 @@ async fn khoa_tai_khoan_vo_hieu_dong_y_ghi_truoc() {
         grant(&app, &sms).await;
         let consents = app.api::<dyn Consents>().unwrap();
         let (tenant, ada) = (app.default_tenant(), Uuid::from_u128(ADA));
-        let listener = crate::takeover::AccessRevokedListener(Arc::new(service(&app)));
-        let revoked = |reason: &str, at: Timestamp| {
-            let mut event = Delivered::new(
-                tenant.clone(),
-                "auth",
-                autoxide_kernel::unstable::accounts::ACCESS_REVOKED.to_owned(),
-                json!({"after": {"user_id": ada, "reason": reason}}),
-            );
-            event.occurred_at = at;
-            event
-        };
         let history = async || {
             let (_, page) = rest(&app, "GET", "/me/consents/history?limit=100", "ada", None).await;
             page["data"].as_array().unwrap().clone()
         };
 
-        listener.handle(&revoked("disabled", Timestamp::now())).await.unwrap();
         assert!(consents.has_consent(&tenant, ada, "newsletter").await.unwrap());
-
-        let locked = revoked("locked_out", Timestamp::now());
-        listener.handle(&locked).await.unwrap();
-        listener.handle(&locked).await.unwrap();
+        lock_out(&app, &tenant, ada).await;
+        lock_out(&app, &tenant, ada).await;
         assert!(!consents.has_consent(&tenant, ada, "newsletter").await.unwrap());
         assert!(!consents.has_consent(&tenant, ada, "marketing.sms").await.unwrap());
         let rows = history().await;
@@ -195,12 +178,8 @@ async fn khoa_tai_khoan_vo_hieu_dong_y_ghi_truoc() {
         let recorded = events(app.database()).await;
         assert_eq!(recorded.iter().filter(|name| *name == "privacy.consent_recorded").count(), 4);
 
-        // Chủ thể đồng ý lại sau khi nhận tài khoản; event cũ tới lại không đè.
+        // Chủ thể đồng ý lại sau khi nhận tài khoản.
         grant(&app, &newsletter).await;
-        listener
-            .handle(&revoked("locked_out", Timestamp::now() - Duration::from_hours(1)))
-            .await
-            .unwrap();
         assert!(consents.has_consent(&tenant, ada, "newsletter").await.unwrap());
         assert_eq!(history().await.len(), 5);
     })
@@ -241,7 +220,7 @@ async fn khong_go_han_che_cua_nguoi_da_xoa_tai_khoan() {
             completed(&app, json!({"kind": "object", "details": "Stop the newsletter."})).await;
         let before = events(app.database()).await.len();
         service(&app)
-            .forget_user(&app.default_tenant(), Uuid::from_u128(ADA), Uuid::now_v7())
+            .forget_user(&app.default_tenant(), Uuid::from_u128(ADA), Some(Uuid::now_v7()))
             .await
             .unwrap();
         let (status, refused) = lift(&app, "dpo", &id, "Asked by the subject.").await;
@@ -289,7 +268,7 @@ async fn vo_hieu_dong_y_chi_cham_dung_nguoi_dung_khach() {
         }
         let (one, two) = (app.tenant("one").await.unwrap(), app.tenant("two").await.unwrap());
         let (ada, bob) = (Uuid::from_u128(ADA), Uuid::from_u128(super::BOB));
-        service(&app).void_consents_before(&one, ada, Timestamp::now()).await.unwrap();
+        lock_out(&app, &one, ada).await;
 
         let consents = app.api::<dyn Consents>().unwrap();
         assert!(!consents.has_consent(&one, ada, "newsletter").await.unwrap());

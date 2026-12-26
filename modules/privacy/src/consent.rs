@@ -29,6 +29,8 @@ use crate::purposes::purpose_not_found;
 use crate::restrictions::Stops;
 use crate::service::{PrivacyService, invalid, one_of, staff, text};
 
+/// Loại đối tượng "tài khoản người dùng" trong sổ đối tượng của kernel.
+pub(crate) const ACCOUNT: &str = "auth.user";
 /// Kênh chính chủ tự ghi qua API.
 pub(crate) const SELF_CHANNELS: [&str; 3] = ["web", "app", "api"];
 /// Kênh nhân sự ghi thay (Nghị định 356/2025 Điều 6 khoản 1: văn bản, cuộc gọi ghi âm, tin nhắn, thư điện tử…).
@@ -101,7 +103,7 @@ pub(crate) enum Recorder<'a> {
 }
 
 impl<'a> Recorder<'a> {
-    fn actor(self) -> Actor {
+    pub(crate) fn actor(self) -> Actor {
         match self {
             Recorder::Principal(principal) => Actor::from(principal),
             Recorder::Module => Actor::system(),
@@ -121,7 +123,7 @@ impl<'a> Recorder<'a> {
         }
     }
 
-    fn user_id(self) -> Option<Uuid> {
+    pub(crate) fn user_id(self) -> Option<Uuid> {
         match self {
             Recorder::Principal(principal) => Some(principal.user_id()),
             Recorder::Module | Recorder::Public => None,
@@ -261,12 +263,9 @@ impl PrivacyService {
         let state = self
             .append(&transaction, tenant, Recorder::Principal(principal), subject_id, input)
             .await?;
+        self.settle_later(&transaction, tenant, subject_id).await?;
         transaction.commit().await?;
-        if self.settle_answer(tenant, subject_id).await? {
-            Ok(state)
-        } else {
-            Err(crate::subjects::subject_not_found(subject_id))
-        }
+        Ok(state)
     }
 
     /// `subject_id` là chủ thể không tài khoản đã đăng ký, hay một tài khoản còn đó. Tài khoản đã xoá thì 404: ghi thêm cho ID ấy là lưu tên
@@ -290,7 +289,6 @@ impl PrivacyService {
         tenant: &TenantContext,
         subject_id: Uuid,
     ) -> Result<bool, Error> {
-        const ACCOUNT: &str = "auth.user";
         if !self.resources.knows(ACCOUNT) {
             return Ok(true);
         }

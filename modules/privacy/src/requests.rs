@@ -100,7 +100,8 @@ impl PrivacyService {
         require_person(principal)?;
         let at = Timestamp::now();
         let actor = Actor::from(principal);
-        let by = Submitter { actor, user_id: Some(principal.user_id()), open_cap: None };
+        let by =
+            Submitter { actor, user_id: Some(principal.user_id()), open_cap: None, settle: false };
         self.insert_request(tenant, by, principal.user_id(), input, SELF_CHANNEL, at, Vec::new())
             .await
     }
@@ -121,7 +122,10 @@ impl PrivacyService {
             actor: Actor::from(principal),
             user_id: Some(principal.user_id()),
             open_cap: None,
+            settle: true,
         };
+        // Tài khoản đã xoá: nội dung tự do ghi thêm cho ID ấy không event nào dọn nữa.
+        self.require_someone(tenant, input.user_id).await?;
         self.insert_request(
             tenant,
             by,
@@ -293,6 +297,9 @@ impl PrivacyService {
         // Hạn chế / phản đối có hiệu lực ngay: báo module đang xử lý định kỳ dừng lại.
         crate::restrictions::record_restricted(&self.outbox, &transaction, tenant, actor, &request)
             .await?;
+        if by.settle {
+            self.settle_later(&transaction, tenant, user_id).await?;
+        }
         if request.contact_confirm_by.is_some() {
             crate::request_contact::record_contact_added(
                 self,
@@ -567,12 +574,12 @@ impl PrivacyService {
         self.outbox.record(transaction, tenant, actor, subject, &event).await
     }
 
-    /// Tài khoản `user_id` đã bị xoá (event `event_id`): xem [`crate::forget::forget_user`].
+    /// Tài khoản `user_id` đã bị xoá: xem [`crate::forget::forget_user`].
     pub(crate) async fn forget_user(
         &self,
         tenant: &TenantContext,
         user_id: Uuid,
-        event_id: Uuid,
+        event_id: Option<Uuid>,
     ) -> Result<(), Error> {
         crate::forget::forget_user(Some(&self.outbox), tenant, user_id, event_id).await
     }

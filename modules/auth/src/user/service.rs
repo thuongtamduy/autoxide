@@ -3,6 +3,7 @@
 
 use autoxide_kernel::access::Realm;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::accounts::AccountLockOut;
 use std::collections::HashMap;
 
 use autoxide_kernel::db::{Expr, Queries as _, TenantKey, TenantTx, is_unique_violation};
@@ -124,11 +125,28 @@ pub(crate) struct UserService {
     /// `auth.require_mfa` của khách: bắt mọi nhân sự bật MFA.
     mfa_policy: crate::mfa::MfaPolicy,
     shares: Option<std::sync::Arc<autoxide_kernel::unstable::access::Shares>>,
+    /// Việc của module khác trong chính transaction khoá tài khoản (`privacy` vô hiệu đồng ý ghi tới lúc đó).
+    lock_out: Option<autoxide_kernel::module::Later<dyn AccountLockOut>>,
 }
 
 impl UserService {
     pub(crate) fn new(passwords: Passwords, outbox: Outbox) -> Self {
-        UserService { passwords, outbox, mfa_policy: Default::default(), shares: None }
+        UserService {
+            passwords,
+            outbox,
+            mfa_policy: Default::default(),
+            shares: None,
+            lock_out: None,
+        }
+    }
+
+    /// Module `lock_out` làm phần của nó trong transaction khoá tài khoản (mặc định: không module nào).
+    pub(crate) fn with_lock_out(
+        mut self,
+        lock_out: autoxide_kernel::module::Later<dyn AccountLockOut>,
+    ) -> Self {
+        self.lock_out = Some(lock_out);
+        self
     }
 
     /// Đọc `auth.require_mfa` của khách qua `policy` (mặc định: luôn tắt).

@@ -90145,7 +90145,7 @@
                 }
               }
             },
-            "description": "No purpose with this `purpose_id` (`privacy.purpose_not_found`), or `user_id` names an erased subject (`privacy.subject_not_found`)."
+            "description": "No purpose with this `purpose_id` (`privacy.purpose_not_found`), or `user_id` names an erased subject or a deleted account (`privacy.subject_not_found`)."
           },
           "409": {
             "content": {
@@ -90458,7 +90458,7 @@
     },
     "/api/v1/privacy/requests/{id}/close": {
       "post": {
-        "description": "Closing a completed `withdraw_consent` request also records the withdrawal in the consent history: for its\n`purpose_id`, or, without one, for every purpose the person still consents to. A `delete` request is carried out by\ndeleting the account (`DELETE /api/v1/auth/users/{id}` for staff, `DELETE /api/v1/auth/end-users/{id}` for an end\nuser) or, for a person without one, erasing the subject (`POST /api/v1/privacy/subjects/{id}/erase`); each closes the\nperson's open requests by itself. Closing it here as `completed` is for a deletion done in part. A closed request\ncannot be reopened. Requires\n`privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).",
+        "description": "Closing a completed `withdraw_consent` request also withdraws the consents recorded before it, for its `purpose_id` or,\nwithout one, for every purpose; a consent given after the request is the newer answer and stays. A `delete` request is carried out by\ndeleting the account (`DELETE /api/v1/auth/users/{id}` for staff, `DELETE /api/v1/auth/end-users/{id}` for an end\nuser) or, for a person without one, erasing the subject (`POST /api/v1/privacy/subjects/{id}/erase`); each closes the\nperson's open requests by itself. Closing it here as `completed` is for a deletion done in part. A closed request\ncannot be reopened. Requires\n`privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).",
         "operationId": "privacy_close_privacy_request",
         "parameters": [
           {

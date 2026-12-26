@@ -74,12 +74,13 @@ texts. A request or breach keeps the version in force on the day it was received
    processing without consent (Article 19, clause 2: procedures, risk review, periodic checks, a channel for
    complaints) is the tenant's own organisation; the processing impact dossier is prefilled with each purpose's basis.
 7. Consent must come freely from the person themselves (Law 91/2025, Article 9, clauses 1–2). When the account is
-   locked out because someone else may have held it (`auth.access_revoked` with reason `locked_out`: the mailbox owner
+   locked out because someone else may have held it (reason `locked_out` of `auth.access_revoked`: the mailbox owner
    claimed an account a stranger registered with their address, reported "this was not me", or SCIM changed the
-   email), every consent in force that was recorded before that moment is **voided**: the history gains a withdrawal
+   email), every consent of the person in force at that moment is **voided** in the same transaction: the history gains a withdrawal
    with `channel: "voided"` (recorded by the system, `evidence` naming the event), the current answer becomes `false`
-   and `privacy.consent_recorded` is emitted. No history entry is removed. Consents recorded after the lock-out stay,
-   even when the event arrives late. Runs while the module is on (a turned-off module only handles account deletion).
+   and `privacy.consent_recorded` is emitted. No history entry is removed. Consents recorded after the lock-out stay, and so
+   does what a guardian answered, which never went through the account. Runs while the module is on (a turned-off module only
+   handles account deletion).
 
 ## People without an account
 
@@ -261,8 +262,9 @@ Two deadlines per request (Decree 356/2025, Article 5):
 Working days skip Saturday and Sunday (Vietnam time); public holidays are unknown, so a computed deadline can only be
 earlier than the real one. With `privacy.requests.manage`, staff record the first answer, assignee or third-party
 involvement (`PATCH /requests/{id}`; a new assignee also records `privacy.request_assigned`), extend once with a reason before the deadline (`POST /requests/{id}/extend`) and
-close as `completed` / `rejected` (`POST /requests/{id}/close`; a completed `withdraw_consent` records the withdrawal
-for its purpose, or for every purpose the person still consents to when it names none). Refusing a `delete`,
+close as `completed` / `rejected` (`POST /requests/{id}/close`; a completed `withdraw_consent` withdraws
+the consents recorded before the request, for its purpose or for every purpose when it names none; a consent given after the
+request is the newer answer and stays, looked at apart for the person and for their guardian). Refusing a `delete`,
 `withdraw_consent`, `restrict` or `object` request needs a `refusal_basis`: one of `legal_bases` whose `refuses` lists
 the kind (the cases of Article 19; for `delete` also `others_rights`: carrying it out would harm others' rights,
 Article 4, clause 3) — the law allows refusing those only then (Law 91/2025, Article 10, clause 1; Article 14, clause

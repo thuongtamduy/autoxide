@@ -121,6 +121,12 @@ impl UserService {
             |_| true,
         )
         .await?;
+        // Sau cùng: bên kia giữ khoá của nó tới lúc commit, nên giữ càng ngắn càng tốt.
+        if let Some(lock_out) =
+            self.lock_out.as_ref().map(|later| later.get()).transpose()?.flatten()
+        {
+            lock_out.locked_out(transaction, tenant, id).await?;
+        }
         Ok(())
     }
 }

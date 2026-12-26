@@ -6,12 +6,36 @@
 //! revoked with a password change, was disabled, or was deleted. Something the account set up to act on its behalf
 //! later (an automation rule, a token) must stop until a person checks it.
 //!
+//! [`AccountLockOut`]: what another module does in the very transaction that locks an account out, when the order against
+//! its own writes matters.
+//!
 //! [`API_KEY_REVOKED`] and [`OAUTH_REVOKED`]: one credential that acts for an account was revoked; what it set up
 //! (an automation rule saved with an API key) must stop. [`revoked_credential`] reads its id.
 
 use uuid::Uuid;
 
+use crate::db::TenantTx;
+use crate::error::Error;
 use crate::event::Delivered;
+use crate::tenancy::TenantContext;
+
+/// Called by the module that owns accounts inside the transaction that locks an account out because a stranger may have
+/// had it (an [`ACCESS_REVOKED`] event with reason `locked_out` follows). For what must be undone up to exactly that
+/// point: a write committed before the lock-out is seen here, one committed after it is not. One module publishes it
+/// (`privacy`: consents recorded until then are void); anything else reacts to the event.
+//
+// Trong transaction chứ không qua event: event chỉ mang giờ của máy đã ghi nó, so với giờ của máy khác thì có thể ngược thứ tự.
+#[async_trait::async_trait]
+pub trait AccountLockOut: Send + Sync {
+    /// Account `user_id` of `tenant` is being locked out in `transaction`. An error undoes the lock-out: only write to
+    /// the module's own tables here, call nothing outside the database.
+    async fn locked_out(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        user_id: Uuid,
+    ) -> Result<(), Error>;
+}
 
 /// Name of the event emitted when every way into a user account was cut. `payload.after.user_id` is the
 /// account's id and `payload.after.reason` says why (`locked_out`, `recovered`, `sessions_revoked`, `disabled`,
