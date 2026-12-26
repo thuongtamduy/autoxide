@@ -1,7 +1,6 @@
 //! `cargo xtask stable-signatures`: chữ ký của phần ổn
 //! định trong các crate của [`CRATES`] (kernel, testkit, `autoxide`, và các crate module có `api` là hợp đồng:
-//! [`CONTRACT_MODULES`]), đọc từ rustdoc JSON với **feature mặc định** (cộng `testing` của crate module có bản giả là
-//! hợp đồng).
+//! [`CONTRACT_MODULES`]), đọc từ rustdoc JSON với **feature mặc định**.
 //!
 //! Hai loại vi phạm, cùng tên luật `stable-signatures`:
 //!
@@ -45,17 +44,17 @@ pub mod command;
 pub mod modules;
 mod skeleton;
 
-/// Crate có phần ổn định được kiểm: (tên package, tên crate trong JSON, feature bật thêm).
-const CRATES: [(&str, &str, &[&str]); 6] = [
-    ("autoxide-kernel", "autoxide_kernel", &[]),
-    ("autoxide-testkit", "autoxide_testkit", &[]),
+/// Crate có phần ổn định được kiểm: (tên package, tên crate trong JSON).
+const CRATES: [(&str, &str); 6] = [
+    ("autoxide-kernel", "autoxide_kernel"),
+    ("autoxide-testkit", "autoxide_testkit"),
     // Phần công khai của crate `autoxide` chỉ có `Autoxide`; kiểm để mục `pub` mới không lọt vào im lặng.
-    ("autoxide", "autoxide", &[]),
+    ("autoxide", "autoxide"),
     // Module có `api` Rust là hợp đồng (module nghiệp vụ ở repo khác dùng `Files`, `Attachments`, `Notifier`): kiểm như
     // kernel, nên `pub` mới ở đây cũng phải vào `xtask/stable-surface.txt`.
-    ("autoxide-files", "autoxide_files", &[]),
-    ("autoxide-notifications", "autoxide_notifications", &[]),
-    ("autoxide-address", "autoxide_address", &[]),
+    ("autoxide-files", "autoxide_files"),
+    ("autoxide-notifications", "autoxide_notifications"),
+    ("autoxide-address", "autoxide_address"),
 ];
 
 /// Crate module có `api` Rust thuộc hợp đồng.
@@ -81,10 +80,9 @@ pub fn run(workspace: &Workspace) -> Result<Vec<Violation>, String> {
     );
     let target_dir = root.join("target").join("rustdoc-json");
     let mut violations = Vec::new();
-    for (package, krate, features) in CRATES {
+    for (package, krate) in CRATES {
         let status = Command::new("cargo")
             .args(["rustdoc", "-q", "--locked", "-p", package, "--lib"])
-            .args(features.iter().flat_map(|feature| ["--features", feature]))
             .arg("--")
             .args(["-Z", "unstable-options", "--output-format", "json"])
             .current_dir(root)

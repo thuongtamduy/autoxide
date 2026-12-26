@@ -4056,6 +4056,10 @@ class Importer(TypedDict):
 
     description: str
 
+    #: Rows next to each other with the same value in this column are written together or not at all (the lines of one
+    #: document); the file must keep them together. `null`: each row on its own.
+    grouped_by: NotRequired[str | None]
+
     #: `<module>.<kind>`.
     key: str
 

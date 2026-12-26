@@ -859,8 +859,8 @@ needed).
 - Implement `PersonalData::people` too: the ids of the users whose data that handler deletes, one page (`page.read(find,
   column)` per table, `page.merge([…])`). The person's account may be in another tenant (staff of the parent tenant), whose
   deletion sends no event here: the nightly check of `privacy` finds them through this list
-  ([PRIVACY](PRIVACY.md#people-whose-account-is-gone)). List only user accounts, and only while something is left to
-  delete. Example: `modules/notes/src/service/privacy.rs`.
+  ([PRIVACY](PRIVACY.md#people-whose-account-is-gone)). List only ids known to be user accounts (never one a caller typed
+  and nobody checked), and only while something is left to delete. Example: `modules/notes/src/service/privacy.rs`.
 - Subscribe to `privacy::USER_DELETED` and delete the user's rows (`privacy::deleted_user(event)`); it may arrive
   twice.
 - `Manifest::retention`: one `privacy::RetentionPolicy` per kind (`<module>.<kind>`, `DataCategory`,

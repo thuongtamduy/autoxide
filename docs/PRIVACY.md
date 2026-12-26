@@ -323,10 +323,17 @@ part. The job:
 | `notifications` | has an inbox message, a preference, a device or browser, a delivery setting, or a delivery log entry with an address or values |
 | `mail` | is linked to a mail log entry, a bounce record or a waiting private mail |
 | `privacy` | has a current consent, a request, a birth date, or consent evidence without an end date |
-| the kernel | has interface flags, received or made a share, started an import or an export, or whose agent's command waits for approval |
+| the kernel | has interface flags, made a share, started an import or an export, or whose agent's command waits for approval |
 
-Not listed: `audit` keeps who did what for its legal retention, and clears what it holds about a person when another module
-leads to them; `auth` keeps data only under accounts of the tenant itself. A person another module finds is erased from these too.
+Only ids known to be accounts are listed, because everything kept under a listed id without an account is deleted. So these
+alone do not lead to a person, though they are erased or cleared once something else does: being the receiver of a share, a
+file attached to a record that carries their id (`hr.employee:<id>`), a mention in somebody else's agent command, and the
+audit log, which keeps who did what for its legal retention. `auth` does not take part: when a member of staff from another
+tenant recorded an identity verification here, their id stays in that record.
+
+**After restoring only the main database from an older backup** ([OPERATIONS](OPERATIONS.md#backups-and-recovery)), accounts
+made since that backup are gone while the data of their owners in tenants with a database of their own is not. Leave the
+module out (`AUTOXIDE_MODULES=official,-privacy`) until those accounts are back, or their data is deleted the next night.
 
 A deletion
 held for over a day, by a move or by a module that cannot finish its part, logs a warning and counts in the metric

@@ -19,10 +19,11 @@ use std::sync::Arc;
 
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::job::{JobContext, JobHandler, Schedule};
+use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, Schedule};
 use autoxide_kernel::privacy::PeoplePage;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::entity::{Consent, ConsentState, Request, Subject};
@@ -37,8 +38,11 @@ const BATCH: u64 = 500;
 /// Tài khoản vừa tạo thì chưa hỏi: module khác có thể ghi trước khi transaction tạo tài khoản commit. ID người dùng là UUIDv7, tự nêu lúc nó
 /// được tạo, nên không cần module nào cho biết giờ của dòng.
 const SETTLED: Duration = Duration::from_hours(24);
-/// Lượt đi qua mọi người của khách, nên lâu hơn trần thường của một job.
-pub(crate) const TIME_LIMIT: std::time::Duration = std::time::Duration::from_secs(3600);
+/// Số trang mỗi job; còn thì job kế đi tiếp từ đó. Khách có hàng trăm nghìn người thì không job nào chạy quá lâu, và một job hỏng không làm
+/// lại từ đầu: người có ID lớn (tài khoản mới nhất) vẫn tới lượt.
+const PAGES: usize = if cfg!(test) { 2 } else { 200 };
+/// Trang đầu của mỗi job đọc qua các bảng lớn, nên cho lâu hơn trần thường của một job.
+pub(crate) const TIME_LIMIT: std::time::Duration = std::time::Duration::from_secs(1800);
 
 /// Ban đêm giờ Việt Nam, rải ra cho nhiều khách.
 pub(crate) fn schedule() -> Schedule {
@@ -70,6 +74,17 @@ fn just_created(id: Uuid, since: Timestamp) -> bool {
     })
 }
 
+/// Phần còn lại của một lượt quét. Lịch hằng đêm xếp job không có `after`: từ đầu.
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct Sweep {
+    #[serde(default)]
+    after: Option<Uuid>,
+}
+
+impl Job for Sweep {
+    const KIND: &'static str = FORGET_GONE;
+}
+
 /// Chạy job [`FORGET_GONE`].
 pub(crate) struct ForgetGone(pub(crate) Arc<PrivacyService>);
 
@@ -80,10 +95,14 @@ impl JobHandler for ForgetGone {
             .tenant
             .as_ref()
             .ok_or_else(|| Error::internal("privacy.forget_gone needs a tenant"))?;
+        let sweep: Sweep = serde_json::from_value(job.payload.clone()).unwrap_or_default();
+        if let Some(after) = sweep.after {
+            return self.find_gone(tenant, after).await;
+        }
         // Trước, và không tuỳ phần sau: đóng yêu cầu của người đã xoá không cần biết ai còn tài khoản, nên khách đang dời hay module tài
         // khoản lỗi không được giữ nó lại.
         let queued = self.0.finish_all_later(tenant).await;
-        let found = self.find_gone(tenant).await;
+        let found = self.find_gone(tenant, Uuid::nil()).await;
         if let Err(error) = &queued {
             // Chỉ trả được một lỗi: lỗi hoãn của phần sau quyết lúc chạy lại.
             tracing::error!(%error, "requests of deleted users cannot be queued to finish");
@@ -93,20 +112,24 @@ impl JobHandler for ForgetGone {
 }
 
 impl ForgetGone {
-    /// Tìm người không còn tài khoản mà khách còn giữ dữ liệu, báo mọi module xoá.
-    async fn find_gone(&self, tenant: &TenantContext) -> Result<(), Error> {
+    /// Tìm người không còn tài khoản mà khách còn giữ dữ liệu, có ID sau `after`, báo mọi module xoá. Sau [`PAGES`] trang thì xếp job đi tiếp.
+    async fn find_gone(&self, tenant: &TenantContext, after: Uuid) -> Result<(), Error> {
         if self.0.accounts()?.is_none() {
             return Ok(());
         }
         let (mut forgotten, mut failed) = (0, BTreeSet::new());
-        let mut after = Uuid::nil();
-        loop {
+        let mut page = PeoplePage::new(after, BATCH);
+        for turn in 0.. {
+            if turn == PAGES {
+                self.go_on_later(tenant, page.after()).await?;
+                break;
+            }
             // Mọi module, kể cả module đang tắt và module này: mỗi người hỏi một lần dù bao nhiêu module giữ dữ liệu của họ.
-            let found = self.0.export.people(tenant, &PeoplePage::new(after, BATCH)).await?;
+            let found = self.0.export.people(tenant, &page).await?;
             failed.extend(found.failed);
             let mut people = found.ids;
-            let Some(last) = people.last().copied() else { break };
-            after = last;
+            let Some(last) = people.last() else { break };
+            page = page.next(*last);
             let since = Timestamp::now() - SETTLED;
             people.retain(|id| !just_created(*id, since));
             forgotten += self.0.forget_gone_once(tenant, &people).await.map_err(put_off)?.len();
@@ -125,5 +148,14 @@ impl ForgetGone {
         Err(Error::internal(format!(
             "these modules could not list the people they hold data about: {modules}"
         )))
+    }
+
+    /// Xếp job quét tiếp những người có ID sau `after`.
+    async fn go_on_later(&self, tenant: &TenantContext, after: Uuid) -> Result<(), Error> {
+        let options =
+            EnqueueOptions::default().unique_while_pending(format!("{FORGET_GONE}:after:{after}"));
+        let transaction = tenant.db().begin_write().await?;
+        self.0.jobs.enqueue(&transaction, tenant, &Sweep { after: Some(after) }, options).await?;
+        transaction.commit().await
     }
 }

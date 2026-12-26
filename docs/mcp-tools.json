@@ -27100,6 +27100,13 @@
               "description": {
                 "type": "string"
               },
+              "grouped_by": {
+                "description": "Rows next to each other with the same value in this column are written together or not at all (the lines of one\ndocument); the file must keep them together. `null`: each row on its own.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "key": {
                 "description": "`<module>.<kind>`.",
                 "example": "notes.notes",

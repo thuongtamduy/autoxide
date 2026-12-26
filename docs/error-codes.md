@@ -101,6 +101,10 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="import_cancelled"></a>`import_cancelled` | [409](#status-409) | Import `{id}` was cancelled while its file was uploading; nothing will be imported. |
 | <a id="import_duplicate_column"></a>`import_duplicate_column` | [409](#status-409) | Column `{column}` appears twice in the header of the file. |
 | <a id="import_empty_file"></a>`import_empty_file` | [409](#status-409) | The file has no header row: put the column names in the first row. |
+| <a id="import_group_missing"></a>`import_group_missing` | [409](#status-409) | Row {row} has no value in `{column}`, which says which rows belong together: nothing was imported. |
+| <a id="import_group_refused"></a>`import_group_refused` | [409](#status-409) | Not imported: row {row}, which belongs to the same group, has an error. |
+| <a id="import_group_split"></a>`import_group_split` | [409](#status-409) | Row {row} belongs to a group (the same value in `{column}`) whose other rows are further up, apart from it: sort the file by `{column}`. Nothing was imported. |
+| <a id="import_group_too_large"></a>`import_group_too_large` | [409](#status-409) | The group of rows that starts at row {row} (the same value in `{column}`) has more than {max} rows: nothing was imported. |
 | <a id="import_importer_not_found"></a>`import_importer_not_found` | [404](#status-404) | No installed module offers importer `{key}`; list them with `GET /api/v1/kernel/imports/importers`. |
 | <a id="import_job_failed"></a>`import_job_failed` | [503](#status-503) | The import stopped after repeated errors on the server; start it again. |
 | <a id="import_missing_columns"></a>`import_missing_columns` | [409](#status-409) | The header of the file has no column {columns}: name the columns in the first row, or map them with `mapping`. |

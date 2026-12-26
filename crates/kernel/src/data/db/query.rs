@@ -153,6 +153,11 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
         }
     }
 
+    // Câu đọc này viết ra thành chữ, để nhận ra cùng một câu (`privacy::PeoplePage`): cả giá trị trong điều kiện, và dòng nào của thùng rác.
+    pub(crate) fn fingerprint(&self) -> String {
+        format!("{:?} {:?}", self.statement, self.shown)
+    }
+
     // Điều kiện mang subquery của handle khác (khách khác, hay "mọi khách") thì từ chối khi chạy.
     pub(super) fn check(&mut self, subs: &[SubOrigin]) {
         if self.error.is_none() {

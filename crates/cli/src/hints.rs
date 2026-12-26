@@ -179,10 +179,6 @@ const FIXES: &[(&str, &str)] = &[
         "Make the advisory ids in osv-scanner.toml (`[[IgnoredVulns]]`) and the `ignore` list in deny.toml identical: add or remove the entry in both files.",
     ),
     (
-        "test-needle",
-        "Search for something a random id cannot contain: a letter outside a-f, a space, `=`, `:`, or a string of 12 characters or more (`ada@example.com`, `:4242`, not `ada` or `4242`).",
-    ),
-    (
         "outside-plan",
         "Drop `.allowed_outside_plan()`: a job of a module the tenant's plan leaves out waits. Only finishing the deletion of a person's data may run anyway; such a job kind is added to `ALLOWED` in xtask/src/outside_plan.rs, after an independent review. Name the kind by its constant and write `JobRegistration::new(KIND, …).allowed_outside_plan()`, or call it on a variable declared once as `let x = JobRegistration::new(KIND, …)`; one call for each kind.",
     ),
@@ -273,6 +269,10 @@ const FIXES: &[(&str, &str)] = &[
     (
         "test-binary",
         "Add the test file under tests/integration/ and a `mod <name>;` line in tests/integration/main.rs; do not create tests/<name>.rs.",
+    ),
+    (
+        "test-needle",
+        "Search for something a random id cannot contain: a letter outside a-f, a space, `=`, `:`, or a string of 12 characters or more (`ada@example.com`, `:4242`, not `ada` or `4242`).",
     ),
     (
         "testing-feature",

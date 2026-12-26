@@ -31,17 +31,16 @@ impl TestApp {
     pub async fn people_with_data(&self, tenant: &TenantContext) -> Result<Vec<Uuid>, Error> {
         let parts = self.modules.personal_data();
         let mut people: Vec<Uuid> = Vec::new();
+        // Trang nhỏ: một test vài người vẫn đi qua nhiều trang của mỗi module.
+        let mut page = PeoplePage::new(Uuid::nil(), 2);
         loop {
-            // Trang nhỏ: một test vài người vẫn đi qua nhiều trang của mỗi module.
-            let after = people.last().copied().unwrap_or_default();
-            let found = parts.people(tenant, &PeoplePage::new(after, 2)).await?;
+            let found = parts.people(tenant, &page).await?;
             if !found.failed.is_empty() {
                 let modules = found.failed.join(", ");
                 return Err(Error::internal(format!("`people` failed in: {modules}")));
             }
-            if found.ids.is_empty() {
-                return Ok(people);
-            }
+            let Some(last) = found.ids.last() else { return Ok(people) };
+            page = page.next(*last);
             people.extend(found.ids);
         }
     }

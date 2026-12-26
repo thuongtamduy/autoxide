@@ -5854,6 +5854,11 @@ export type ImportRowError = {
 export type Importer = {
   columns: ImporterColumn[];
   description: string;
+  /**
+   * Rows next to each other with the same value in this column are written together or not at all (the lines of one
+   * document); the file must keep them together. `null`: each row on its own.
+   */
+  grouped_by?: string | null;
   /** `<module>.<kind>`. */
   key: string;
   /** The module whose data it imports. */
@@ -8571,6 +8576,11 @@ export type Page_Importer = {
   data: {
     columns: ImporterColumn[];
     description: string;
+    /**
+     * Rows next to each other with the same value in this column are written together or not at all (the lines of one
+     * document); the file must keep them together. `null`: each row on its own.
+     */
+    grouped_by?: string | null;
     /** `<module>.<kind>`. */
     key: string;
     /** The module whose data it imports. */

@@ -3998,7 +3998,11 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   - **Ai còn dữ liệu ở đây: mỗi module tự nêu** (`PersonalData::people`, hàm có mặc định "không ai"; do AI chọn, 27/12/2026), theo trang
     ID; kernel gộp trang của mọi module (`PeoplePage::merge`) nên mỗi người bị hỏi một lần mỗi đêm. Module chỉ nêu tài khoản, và chỉ khi còn thứ
     mà bên nghe event xoá của chính nó sẽ xoá: nêu người đã dọn xong thì mỗi đêm một event thừa. `audit` không nêu ai: dòng "ai làm gì" phải giữ theo
-    hạn luật định, phần còn lại được dọn khi module khác tìm ra người đó.
+    hạn luật định, phần còn lại được dọn khi module khác tìm ra người đó. ID do người dùng gõ vào mà không ai kiểm là tài khoản (người nhận chia
+    sẻ, ID nằm trong khoá bản ghi hay nội dung lệnh) thì không nêu: mọi thứ giữ dưới một ID không có tài khoản sẽ bị xoá.
+  - Mỗi bảng đọc một lần cho cả lượt (`PeoplePage` nhớ phần đã đọc trước), và mỗi job chỉ đi 200 trang rồi xếp job kế: khách rất lớn không bao giờ
+    chạm trần thời gian rồi làm lại từ đầu.
+  - Giới hạn: khôi phục riêng database chính từ bản cũ thì tài khoản mới hơn bản đó coi như đã mất (`docs/PRIVACY.md`): tắt `privacy` tới khi có lại.
   - **Tài khoản tạo trong 24 giờ chưa xét**, đọc giờ từ chính ID (UUIDv7): module có thể ghi trước khi transaction tạo tài khoản commit. Không
     dựa vào giờ của dòng: như vậy mỗi module phải có cột giờ và nhớ lọc theo nó.
   - Người còn event xoá mà một module chưa xử lý xong thì không ghi thêm event (`unstable::event::unfinished_about`); module không nêu được

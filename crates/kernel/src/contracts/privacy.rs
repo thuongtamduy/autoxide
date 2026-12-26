@@ -66,8 +66,9 @@ pub trait PersonalData: Send + Sync {
     /// this, the data of a person whose account was in **another** tenant stays here until `privacy` or another module
     /// names them too.
     ///
-    /// - List **only** ids of user accounts: any other id (a contact, an organization, a fixed id the module made up) has
-    ///   no account, and what is kept under it would be deleted. The nil id is never listed.
+    /// - List **only** ids of user accounts the module knows to be one: the caller who acted, a recipient that was looked up.
+    ///   Any other id (a contact, an organization, one somebody typed in a request and nobody checked) has no account, and
+    ///   every module would delete what it keeps under it. The nil id is never listed.
     /// - List a person **only while** something is left that the module's handler of that event deletes or clears. A row
     ///   the handler leaves as it is (a log the law requires) does not count: the person would be listed, and the event
     ///   recorded again, every night.

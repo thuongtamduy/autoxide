@@ -291,15 +291,16 @@ impl PersonalData for UserFlags {
         Ok(json!({ "user_flags": flags }))
     }
 
-    /// Whoever has flags, and both sides of a share: the handler below drops the shares to a deleted user and the
-    /// granter's id of those they made.
+    /// Whoever has flags, and who made a share.
+    //
+    // Không nêu NGƯỜI NHẬN chia sẻ: ID đó do người chia gõ vào, không ai kiểm nó là một tài khoản, nên có thể là ID của một bản ghi hay một
+    // người khác loại. Nêu nó là để người gõ quyết định dữ liệu của ai bị xoá. Dòng chia sẻ tới người đã mất chỉ còn một ID, và được xoá khi
+    // thứ khác tìm ra người đó.
     async fn people(&self, tenant: &TenantContext, page: &PeoplePage) -> Result<Vec<Uuid>, Error> {
         use crate::access::share::ShareRow;
         let read = tenant.db().read_latest();
-        let to_users = read.find::<ShareRow>().filter(ShareRow::SUBJECT_KIND.eq("user".to_owned()));
         Ok(page.merge([
             page.read(read.find::<FlagRow>(), FlagRow::USER_ID).await?,
-            page.read(to_users, ShareRow::SUBJECT_ID).await?,
             page.read(read.find::<ShareRow>(), ShareRow::GRANTED_BY).await?,
         ]))
     }
@@ -570,7 +571,7 @@ mod tests {
             let exported = flags.export(&tenant.clone(), ada.user_id()).await.unwrap();
             assert_eq!(exported["user_flags"][0]["key"], "hint.views");
 
-            // Chia sẻ: người nhận và người chia đều được nêu; role nhận chia sẻ thì không phải người.
+            // Chia sẻ: chỉ người chia được nêu. ID người nhận do người chia gõ, không ai kiểm.
             let (reader, sharer, role) = (Uuid::now_v7(), ada.user_id(), Uuid::now_v7());
             let write = tenant.db().begin_write().await.unwrap();
             for (kind, subject) in [("user", reader), ("role", role)] {
@@ -595,7 +596,7 @@ mod tests {
                 let page = PeoplePage::new(Uuid::nil(), 10);
                 flags.people(&tenant, &page).await.unwrap()
             };
-            assert_eq!(listed().await, [sharer, bob.user_id(), reader]);
+            assert_eq!(listed().await, [sharer, bob.user_id()]);
 
             let event = Delivered::new(
                 tenant.clone(),
@@ -605,7 +606,7 @@ mod tests {
             );
             flags.handle(&event).await.unwrap();
             flags.handle(&event).await.unwrap();
-            assert_eq!(listed().await, [bob.user_id(), reader]);
+            assert_eq!(listed().await, [bob.user_id()]);
             assert!(flags.list(&tenant, &ada, None).await.unwrap().is_empty());
             assert_eq!(
                 flags.list(&tenant, &bob, None).await.unwrap().len(),

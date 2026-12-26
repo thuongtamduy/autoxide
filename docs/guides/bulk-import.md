@@ -27,7 +27,7 @@ examples use `notes.notes` of the sample module `notes`, which is a teaching exa
 - **Rows that belong together:** when the importer has `grouped_by` (a column, see `GET …/importers`), rows with the same
   value there are one group, e.g. the lines of one document: all are written in one transaction or none is. One bad row
   refuses its whole group: that row has its own error, the others `import_group_refused` naming it. Keep the rows of a
-  group next to each other, at most 1000. The whole file is checked before anything is written: a row without the value
+  group next to each other, at most 1000; values are compared as text (`1` and `01` are two groups). The whole file is checked before anything is written: a row without the value
   (`import_group_missing`), a group in two places (`import_group_split`) or too long (`import_group_too_large`) fails the
   import.
 - **Files:** CSV in UTF-8 (BOM optional), `,` or `;`, names in the first row; `.xlsx` first sheet, names in the first

@@ -333,7 +333,9 @@ other.
   with its own storage under `placements/<name>/`; `backup.json` of the main database is written last, so a failed
   placement means an incomplete directory (delete, rerun). To bring a placement back: restore main first if lost,
   create an empty database at the placement's address, stop the service, then `autoxide restore <dir> --placement
-  <name>` (same name and id; its tenants get 503 meanwhile). No command restores one tenant into a live database:
+  <name>` (same name and id; its tenants get 503 meanwhile). Main restored from an older backup than its placements lacks
+  the accounts made since: start with the module `privacy` left out until they are back
+  ([why](PRIVACY.md#people-whose-account-is-gone)). No command restores one tenant into a live database:
   [RUNBOOK](RUNBOOK.md#restoring-one-tenant-from-a-backup).
 - **Checking a backup.** `backup.json` records the SHA-256 of `database.sqlite` and of every file. `autoxide backup
   verify <dir>` checks them without a database or configuration (and every placement of an `--all` backup); it exits

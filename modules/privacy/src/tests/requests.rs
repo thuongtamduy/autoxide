@@ -343,6 +343,36 @@ async fn nhac_truoc_han_phan_hoi_khong_ngay_luc_nhan() {
     .unwrap();
 }
 
+/// Thôi có bên thứ ba làm hạn thực hiện lùi về trước, có khi đã qua: vẫn được nhắc.
+#[tokio::test]
+async fn han_bi_rut_ngan_ve_qua_khu_van_duoc_nhac() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let body = json!({"user_id": Uuid::from_u128(ADA), "kind": "delete", "channel": "paper", "details": "Please."});
+        let (_, created) = rest(&app, "POST", "/requests", "dpo", Some(body)).await;
+        let path = format!("/requests/{}", created["data"]["id"].as_str().unwrap());
+        let change = json!({"third_parties": true, "responded": true});
+        let (status, body) = rest(&app, "PATCH", &path, "dpo", Some(change)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let reminders = async || {
+            while app.run_jobs().await.unwrap() > 0 {}
+            events(app.database()).await.iter().filter(|name| *name == "privacy.request_deadline").count()
+        };
+        // Hạn 30 ngày; ngày 25 thành 20 ngày.
+        app.clock().advance(Duration::from_days(25));
+        assert_eq!(reminders().await, 0);
+        let (status, body) =
+            rest(&app, "PATCH", &path, "dpo", Some(json!({"third_parties": false}))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        app.clock().advance(Duration::from_hours(2));
+        assert_eq!(reminders().await, 1);
+        app.clock().advance(Duration::from_days(2));
+        assert_eq!(reminders().await, 1, "một lần");
+    })
+    .await
+    .unwrap();
+}
+
 /// Tool MCP của yêu cầu gọi cùng service; người thường không thấy tool của nhân sự.
 #[tokio::test]
 async fn tool_mcp_yeu_cau() {

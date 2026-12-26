@@ -116,6 +116,7 @@ mod org_exists;
 mod org_subtree;
 mod org_tree;
 mod pagination;
+mod people_walk;
 mod placement_migrations;
 mod placement_storage;
 mod placements;

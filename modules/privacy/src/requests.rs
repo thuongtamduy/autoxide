@@ -592,6 +592,7 @@ pub(crate) fn plan(
     now: Timestamp,
 ) -> Result<(), Error> {
     let rule = rule_of(rules, &request.kind)?;
+    let due_before = request.due_at;
     request.respond_by = add_working_days(request.received_at, rule.respond_working_days);
     let days = if request.third_parties { rule.third_party_days } else { rule.complete_days };
     request.due_at =
@@ -599,7 +600,14 @@ pub(crate) fn plan(
     request.remind_at = if request.closed_at.is_some() {
         None
     } else {
-        keep_due(request.remind_at, next_reminder(&pending(request, rules), now), now)
+        let deadlines = pending(request, rules);
+        // Hạn bị rút ngắn (thôi có bên thứ ba) có thể đã tới mốc nhắc hay đã qua: nhắc ngay, như việc ghi trễ.
+        let next = if request.due_at < due_before {
+            first_reminder(&deadlines, now)
+        } else {
+            next_reminder(&deadlines, now)
+        };
+        keep_due(request.remind_at, next, now)
     };
     Ok(())
 }

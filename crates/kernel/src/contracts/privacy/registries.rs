@@ -13,6 +13,9 @@ use super::{PeoplePage, PersonalData, RetentionPolicy, Subject, SubjectData};
 use crate::error::Error;
 use crate::tenancy::TenantContext;
 
+/// How long one module may take for one page of [`PersonalDataExport::people`].
+const PEOPLE_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
+
 /// Part of a module: (module name, the part, the module is turned off — dormant mode).
 type Part<T> = (&'static str, Arc<T>, bool);
 
@@ -144,8 +147,8 @@ impl PersonalDataExport {
     }
 
     /// The users any module holds data about in tenant `tenant` ([`PersonalData::people`]), one page: walk on with
-    /// [`PeoplePage::new`] after the last id until a page is empty. A module that fails is left out and named, so one broken
-    /// module does not hide the people of the others.
+    /// [`PeoplePage::next`] after the last id until a page is empty. A module that fails, or does not answer in two minutes, is
+    /// left out of the rest of the walk and named, so one broken module does not hide the people of the others.
     pub async fn people(
         &self,
         tenant: &TenantContext,
@@ -154,7 +157,12 @@ impl PersonalDataExport {
         let mut parts = Vec::new();
         let mut failed = Vec::new();
         for (module, part) in self.users.of(tenant).await? {
-            match part.people(tenant, page).await {
+            if page.has_failed(module) {
+                failed.push(module);
+                continue;
+            }
+            let answer = tokio::time::timeout(PEOPLE_LIMIT, part.people(tenant, page)).await;
+            match answer.unwrap_or_else(|_| Err(Error::internal("no answer in time"))) {
                 Ok(ids) => parts.push(ids),
                 Err(error) => {
                     // Như `failed` dưới đây: không ghi câu lỗi của module.
@@ -165,6 +173,7 @@ impl PersonalDataExport {
                         database_code,
                         "a module failed to list the people it holds data about"
                     );
+                    page.failed(module);
                     failed.push(module);
                 }
             }
