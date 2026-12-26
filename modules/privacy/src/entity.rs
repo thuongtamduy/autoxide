@@ -168,7 +168,7 @@ pub(crate) struct Request {
     /// Ngày hiệu lực của bảng thời hạn đã dùng (`rules/vn.json`).
     pub rule_version: String,
     pub updated_at: Timestamp,
-    /// Bằng chứng đã thực hiện yêu cầu xoá (JSON): `account_deleted` (event xoá tài khoản đã đóng nó) hay
+    /// Bằng chứng đã thực hiện yêu cầu xoá (JSON): `account_deleted` (event xoá tài khoản, phần các module còn giữ; chỉ có event thì yêu cầu đang chờ module dọn, cả loại hạn chế và phản đối) hay
     /// `confirmed` (nhân sự xác nhận, kèm module còn giữ dữ liệu lúc đóng). `None` với loại khác.
     pub evidence: Option<String>,
     /// Hạn chế / phản đối đã hoàn tất được gỡ (trạng thái `lifted`): lúc nào, ai, vì sao.

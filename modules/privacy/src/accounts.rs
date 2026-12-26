@@ -51,15 +51,16 @@ impl PrivacyService {
         Err(subject_not_found(subject_id))
     }
 
-    /// Những ai trong `ids` là người dùng không còn tài khoản ở khách nào.
-    pub(crate) async fn gone_among(
+    /// Module tài khoản báo cho mọi module của khách này, cả module này, xoá dữ liệu của những ai trong `ids` là người dùng không còn tài
+    /// khoản ở khách nào. Trả những người đó; việc xoá diễn ra khi event tới từng module.
+    pub(crate) async fn forget_gone(
         &self,
         tenant: &TenantContext,
-        ids: Vec<Uuid>,
+        ids: &[Uuid],
     ) -> Result<Vec<Uuid>, Error> {
         let Some(accounts) = self.accounts()? else { return Ok(Vec::new()) };
-        let users = users_among(tenant, ids).await?;
-        accounts.gone(tenant, &users).await
+        let users = users_among(tenant, ids.to_vec()).await?;
+        accounts.forget_gone(tenant, &users).await
     }
 }
 

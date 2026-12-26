@@ -579,9 +579,10 @@ impl PrivacyService {
         &self,
         tenant: &TenantContext,
         user_id: Uuid,
-        event_id: Option<Uuid>,
+        event_id: Uuid,
     ) -> Result<(), Error> {
-        crate::forget::forget_user(Some(&self.outbox), tenant, user_id, event_id).await
+        let (outbox, jobs) = (Some(&self.outbox), Some(&self.jobs));
+        crate::forget::forget_user(outbox, jobs, tenant, user_id, event_id).await
     }
 }
 
@@ -635,6 +636,15 @@ pub(crate) async fn open_request(transaction: &TenantTx, id: Uuid) -> Result<Req
         .ok_or_else(|| request_not_found(id))?;
     if request.closed_at.is_some() {
         return Err(request_closed(id));
+    }
+    // Chủ thể đã xoá tài khoản: hệ thống tự đóng, nhân sự không ghi thêm nội dung nào sau khi nội dung của họ đã xoá.
+    if request.subject_deleted_at.is_some() {
+        return Err(Error::conflict(
+            "privacy.request_closing_itself",
+            "The account of the subject of request `{id}` was deleted. The request closes by itself once every module has \
+             deleted what it kept about them.",
+        )
+        .with_param("id", id));
     }
     Ok(request)
 }

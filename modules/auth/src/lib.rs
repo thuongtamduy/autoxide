@@ -458,6 +458,7 @@ impl Module for AuthModule {
                 tenants: tenants.clone(),
                 delegations: delegations.clone(),
                 support: support.clone(),
+                outbox: outbox.clone(),
             },
         ))?;
         let guardrails = Arc::new(guardrail::GuardrailService::new(

@@ -315,6 +315,15 @@ impl PrivacyService {
         // Xếp hàng với yêu cầu rút / hạn chế / phản đối đang ghi (`insert_request`): yêu cầu nào commit trước thì `Stops::of` thấy, yêu
         // cầu ghi sau thì chờ lần này xong. Cả lần RÚT cũng giữ: để lệnh dọn người đã xoá (`forget.rs`) chờ và dọn cả nó.
         transaction.lock_key(&answer_key(subject_id)).await?;
+        // Đồng ý của chính chủ: tài khoản có thể đã bị khoá (`takeover.rs`) từ lúc request được cho vào. Lần khoá giữ cùng khoá này tới
+        // lúc commit, nên hỏi ở đây thì thấy nó; lần khoá tới sau thì thấy đồng ý này và vô hiệu nó. Rút thì không bao giờ chặn.
+        if input.granted
+            && let Recorder::Principal(principal) = by
+            && principal.user_id() == subject_id
+            && let Some(accounts) = self.accounts()?
+        {
+            accounts.still_signed_in(transaction, tenant, principal).await?;
+        }
         let purpose = transaction
             .find::<Purpose>()
             .filter(Purpose::ID.eq(input.purpose_id))

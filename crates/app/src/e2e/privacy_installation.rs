@@ -213,7 +213,11 @@ async fn doi_khach_giua_luc_hoi() {
             presence.gone(&child, &agents).await
         };
         let ((), (), asked) = tokio::join!(sweep, relocate, ask_now);
-        assert_eq!(asked.unwrap_err().code(), "kernel.tenants_moving");
+        let moving = asked.unwrap_err();
+        assert_eq!(moving.code(), "kernel.tenants_moving");
+        // Bên hoãn việc đọc được lúc bắt đầu, để báo khi chờ quá lâu.
+        let since = moving.params().find(|(name, _)| *name == "since").unwrap().1;
+        assert!(since.parse::<autoxide_kernel::time::Timestamp>().is_ok(), "{since}");
         let parent = fresh(&app, "zz").await;
         assert_eq!(
             n(parent.database(), "auth_user", "id", agent, "1=1").await,

@@ -33,8 +33,10 @@ mod entity;
 mod events;
 mod export;
 mod figures;
+mod finishing;
 mod forget;
 mod gone;
+mod held;
 mod http;
 mod intake;
 mod migration;
@@ -170,7 +172,7 @@ impl Module for PrivacyModule {
                 ])
                 .ephemeral_jobs(&[request_links::SEND_REQUEST_LINK])
                 // Sổ đồng ý, yêu cầu, chủ thể sang khách nhận: việc hỏi lại tài khoản của họ cũng vậy.
-                .stay_jobs(&[settle::SETTLE, gone::FORGET_GONE]),
+                .stay_jobs(&[settle::SETTLE, gone::FORGET_GONE, finishing::FINISH]),
         )
         // Lần xin link: dòng khớp chủ thể có `subject_id`, dòng không khớp thì không — bản xuất dữ liệu khách chụp lúc đó
         // là lộ địa chỉ có trong sổ. Không xuất.
@@ -251,6 +253,11 @@ impl Module for PrivacyModule {
             Arc::new(settle::Settler(service.clone())),
         );
         context.job(settle.allowed_while_read_only())?;
+        let finish = autoxide_kernel::job::JobRegistration::new(
+            finishing::FINISH,
+            Arc::new(finishing::Finisher(service.clone())),
+        );
+        context.job(finish.allowed_while_read_only())?;
         let forget_gone = autoxide_kernel::job::JobRegistration::new(
             gone::FORGET_GONE,
             Arc::new(gone::ForgetGone(service.clone())),

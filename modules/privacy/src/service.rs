@@ -232,7 +232,7 @@ impl EventHandler for DormantPrivacy {
         let Some(user_id) = deleted_user(event) else {
             return Ok(());
         };
-        crate::forget::forget_user(None, &event.tenant, user_id, Some(event.id)).await?;
+        crate::forget::forget_user(None, None, &event.tenant, user_id, event.id).await?;
         crate::subjects::forget_user(&event.tenant, user_id).await
     }
 }
@@ -248,8 +248,8 @@ async fn export_part(tenant: &TenantContext, user_id: Uuid) -> Result<Value, Err
     serde_json::to_value(part).map_err(Error::internal)
 }
 
-/// Tài khoản bị xoá (`auth.user_deleted`): đóng các yêu cầu còn mở của người đó (yêu cầu xoá đã được thực hiện qua
-/// đúng đường xoá tài khoản), xoá nội dung tự do của yêu cầu, bỏ trạng thái đồng ý hiện tại. Sổ đồng ý giữ:
+/// Tài khoản bị xoá (`auth.user_deleted`): đóng các yêu cầu còn mở của người đó (yêu cầu xoá, hạn chế, phản đối: khi mọi module dọn
+/// xong, `finishing.rs`), xoá nội dung tự do của yêu cầu, bỏ trạng thái đồng ý hiện tại. Sổ đồng ý giữ:
 /// bằng chứng bên kiểm soát phải giữ (Nghị định 356/2025 Điều 6 khoản 2), tên người giám hộ và `evidence` có hạn
 /// (`consent_proof.rs`). Nhận lại event không sao: lần sau không còn
 /// gì để đổi.
@@ -259,7 +259,7 @@ impl EventHandler for PrivacyService {
         let Some(user_id) = deleted_user(event) else {
             return Ok(());
         };
-        self.forget_user(&event.tenant, user_id, Some(event.id)).await?;
+        self.forget_user(&event.tenant, user_id, event.id).await?;
         crate::subjects::forget_user(&event.tenant, user_id).await
     }
 }

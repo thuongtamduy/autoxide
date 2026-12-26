@@ -7612,8 +7612,9 @@ class RequestResponse(TypedDict):
     #: Deadline to carry out the request, extension included.
     due_at: str
 
-    #: Proof kept when a `delete` request closed; `null` otherwise. `{"account_deleted": {"event_id"}}`: closed by the
-    #: account deletion (the `auth.user_deleted` event). `{"confirmed": {"by", "checked_at", "remaining"}}`: closed as
+    #: Proof kept when a `delete` request closed, or a `restrict` / `object` request of a deleted account; `null` otherwise. `{"account_deleted": {"event_id", "checked_at", "remaining"}}`: closed
+    #: after the account was deleted (the `auth.user_deleted` event) and every module had handled it; `remaining`: how many entries
+    #: each module still keeps. While the request waits for the modules it is open and has `event_id` only. `{"confirmed": {"by", "checked_at", "remaining"}}`: closed as
     #: `completed` by staff — who, when, and how many entries each module still held in the person's export then
     #: (`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{"subject_erased": {"by", "modules"}}`: a subject without an account was erased —
     #: who, and the modules that erased what they held (`null`: left out with `skip_modules`).

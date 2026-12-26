@@ -3,6 +3,7 @@
 //! Trả mã trạng thái và thân JSON của lần hoàn tất (`data.id` là id của file), hay của bước đầu tiên hỏng.
 
 use autoxide_testkit::TestApp;
+use autoxide_testkit::http::Method;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 
@@ -17,13 +18,32 @@ pub(crate) async fn upload(
     content_type: &str,
     content: &[u8],
 ) -> (u16, Value) {
+    upload_in(app, None, token, name, content_type, content).await
+}
+
+/// Như [`upload`], ở khách `tenant`; `None`: không nêu khách, tức khách của `token`.
+pub(crate) async fn upload_in(
+    app: &TestApp,
+    tenant: Option<&str>,
+    token: &str,
+    name: &str,
+    content_type: &str,
+    content: &[u8],
+) -> (u16, Value) {
     let start = json!({"name": name, "content_type": content_type, "size": content.len()});
-    let answer = app.post("/api/v1/files/uploads").token(token).json(start).send().await.unwrap();
+    let request = |method: Method, path: &str| {
+        let request = app.request(method, path).token(token);
+        match tenant {
+            Some(tenant) => request.header("autoxide-tenant", tenant),
+            None => request,
+        }
+    };
+    let answer = request(Method::POST, "/api/v1/files/uploads").json(start).send().await.unwrap();
     if answer.status_code().as_u16() != 201 {
         return (answer.status_code().as_u16(), answer.json());
     }
     let id = answer.json()["data"]["id"].as_str().unwrap().to_owned();
-    let parts = app.get(&format!("/api/v1/files/uploads/{id}/parts?limit=200")).token(token);
+    let parts = request(Method::GET, &format!("/api/v1/files/uploads/{id}/parts?limit=200"));
     let parts = parts.send().await.unwrap().json();
     let mut start = 0;
     for part in parts["data"].as_array().unwrap() {
@@ -35,7 +55,7 @@ pub(crate) async fn upload(
         }
         start = end;
     }
-    let answer = app.post(&format!("/api/v1/files/uploads/{id}/complete")).token(token);
+    let answer = request(Method::POST, &format!("/api/v1/files/uploads/{id}/complete"));
     let answer = answer.send().await.unwrap();
     (answer.status_code().as_u16(), answer.json())
 }

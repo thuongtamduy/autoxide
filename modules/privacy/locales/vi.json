@@ -59,6 +59,7 @@
   "privacy.purpose_key_taken": "Đã có mục đích mang khoá `{key}`. Hãy chọn khoá khác.",
   "privacy.purpose_not_found": "Không có mục đích `{id}`.",
   "privacy.request_already_extended": "Yêu cầu `{id}` đã được gia hạn một lần; luật chỉ cho gia hạn một lần.",
+  "privacy.request_closing_itself": "Tài khoản của chủ thể yêu cầu `{id}` đã bị xoá. Yêu cầu tự đóng khi mọi module đã xoá xong dữ liệu về họ.",
   "privacy.request_closed": "Yêu cầu `{id}` đã đóng, không đổi được nữa.",
   "privacy.request_kind_mismatch": "Yêu cầu `{id}` không phải yêu cầu xem hay nhận dữ liệu; chỉ những yêu cầu đó được trả lời bằng bản xuất.",
   "privacy.request_not_completed": "Yêu cầu `{id}` đang ở trạng thái `{status}`. Chỉ gỡ được hạn chế hay phản đối đã hoàn tất; yêu cầu còn mở thì đóng với kết quả `rejected`.",

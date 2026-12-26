@@ -175,17 +175,20 @@ async fn scan_database(database: &Database, markers: &[String]) -> Result<Uses, 
 /// to compare after a scan (one that started and ended during the scan may have carried a value from a database not
 /// scanned yet to one already scanned).
 pub(super) async fn refuse_while_moving(control: &Database) -> Result<MoveMark, Error> {
-    let (busy, recorded) = moves(control).await?;
+    let now = moves(control).await?;
+    // Lượt dời đã bỏ cuộc cũng tính: bản dở ở nơi kia còn giá trị niêm phong bằng khoá cũ, và lượt đó còn chạy tiếp được.
+    let busy = now.running + now.given_up();
     if busy > 0 {
         return Err(busy_error(busy));
     }
-    Ok(recorded)
+    Ok(now.mark)
 }
 
 /// Like [`refuse_while_moving`], after a scan that started at `mark`: also refused when a move was recorded since.
 pub(super) async fn refuse_if_moved_since(control: &Database, mark: MoveMark) -> Result<(), Error> {
-    let (busy, recorded) = moves(control).await?;
-    if busy > 0 || recorded != mark {
+    let now = moves(control).await?;
+    let busy = now.running + now.given_up();
+    if busy > 0 || now.mark != mark {
         return Err(busy_error(Ord::max(busy, 1)));
     }
     Ok(())

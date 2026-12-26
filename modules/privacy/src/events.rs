@@ -172,7 +172,8 @@ pub(crate) struct RequestSnapshot {
     pub responded_at: Option<Timestamp>,
     pub closed_at: Option<Timestamp>,
     /// Proof that a request to delete was carried out, set when it closes: `account_deleted` (`event_id` of the
-    /// account deletion that closed it) or `confirmed` (`by` the staff member who closed it, `checked_at`, and
+    /// account deletion, `checked_at` and `remaining`: what each module still kept once all had handled it; `event_id` alone while the
+    /// open request waits for them) or `confirmed` (`by` the staff member who closed it, `checked_at`, and
     /// `remaining`: the modules whose part of the person's data export still held entries then, with their count; `null`:
     /// not checked, the subject has no account), or `subject_erased` (`by`, and `modules`: those that erased what they held
     /// about a subject without an account, `null` when left out).

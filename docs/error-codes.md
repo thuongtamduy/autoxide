@@ -180,7 +180,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="kernel.stream_unknown_event"></a>`kernel.stream_unknown_event` | [422](#status-422) | Event `{name}` does not exist or cannot be streamed. The module catalog (`GET /api/v1/kernel/modules`) lists each event with its `stream_permission`. |
 | <a id="kernel.subject_data_failed"></a>`kernel.subject_data_failed` | [503](#status-503) | These modules could not finish with the data they hold about this person: {modules}. Send the request again; modules already done are not affected. |
 | <a id="kernel.tenant_key_not_initialized"></a>`kernel.tenant_key_not_initialized` | [500](#status-500) | Tenant {tenant} has no key yet. Run `{program} keys init`. |
-| <a id="kernel.tenants_moving"></a>`kernel.tenants_moving` | [503](#status-503) | A tenant is being moved, split or merged: where people have an account cannot be told until it finishes or is aborted. Try again then. |
+| <a id="kernel.tenants_moving"></a>`kernel.tenants_moving` | [503](#status-503) | A tenant is being moved, split or merged (since {since}): where people have an account cannot be told until it finishes or is aborted. Try again then. |
 | <a id="kernel.version_changed"></a>`kernel.version_changed` | [412](#status-412) | The record changed since you read it. Read it again, reapply your change, and pass the new `version`. |
 | <a id="length_required"></a>`length_required` | [411](#status-411) | _Varies with the cause._ The request has a body but no `Content-Length`. |
 | <a id="limit_exceeded"></a>`limit_exceeded` | [403](#status-403) | The limit `{limit}` is used up ({used}/{max}). Upgrade the plan or free some up. |
@@ -660,6 +660,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="privacy.refused_since_asked"></a>`privacy.refused_since_asked` | [409](#status-409) | The person withdrew consent to `{key}`, or asked to stop the processing, after this was asked, less than {minutes} minutes before, or in a request that was open at that time. Nothing was recorded; ask the person again before asking for a new approval. |
 | <a id="privacy.request_already_extended"></a>`privacy.request_already_extended` | [409](#status-409) | Request `{id}` was already extended once; the law allows one extension. |
 | <a id="privacy.request_closed"></a>`privacy.request_closed` | [409](#status-409) | Request `{id}` is closed and cannot change. |
+| <a id="privacy.request_closing_itself"></a>`privacy.request_closing_itself` | [409](#status-409) | The account of the subject of request `{id}` was deleted. The request closes by itself once every module has deleted what it kept about them. |
 | <a id="privacy.request_contact_missing"></a>`privacy.request_contact_missing` | [409](#status-409) | Request `{id}` has no email address waiting for confirmation: none was left with it, it was removed, or its time to confirm ran out. Record the request again with the address to send the news there. |
 | <a id="privacy.request_kind_mismatch"></a>`privacy.request_kind_mismatch` | [409](#status-409) | Request `{id}` is not a request to see or receive data; only those are answered with an export. |
 | <a id="privacy.request_link_busy"></a>`privacy.request_link_busy` | [429](#status-429) | Too many requests for a link for this organization in the last hour. Wait {seconds} seconds, then try again. |
@@ -675,6 +676,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="privacy.subject_is_user"></a>`privacy.subject_is_user` | [409](#status-409) | Data subject `{id}` is a user account: export or delete its data through the account (`GET /api/v1/auth/me/export`, account deletion). |
 | <a id="privacy.subject_not_found"></a>`privacy.subject_not_found` | [404](#status-404) | There is no data subject `{id}`. Find or register it with `POST /api/v1/privacy/subjects/resolve`. |
 | <a id="privacy.subject_without_account"></a>`privacy.subject_without_account` | [409](#status-409) | The subject `{id}` of this request has no account. Export their data with `POST /api/v1/privacy/subjects/{id}/export`. |
+| <a id="privacy.test_signed_out"></a>`privacy.test_signed_out` | [401](#status-401) | Signed out. |
 | <a id="privacy.too_many_open_requests"></a>`privacy.too_many_open_requests` | [429](#status-429) | You already have {max} open requests. Wait for an answer to them before making another. |
 
 ## Module `webhooks`

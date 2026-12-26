@@ -23,7 +23,7 @@ use crate::mfa::MfaService;
 use crate::passkey::PasskeyService;
 use crate::role::RoleService;
 use crate::session::SessionService;
-use crate::user::{UserService, user_not_found};
+use crate::user::UserService;
 
 pub(crate) struct AuthPersonalData {
     pub users: Arc<UserService>,
@@ -37,7 +37,11 @@ pub(crate) struct AuthPersonalData {
 #[autoxide_kernel::async_trait]
 impl PersonalData for AuthPersonalData {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
-        let user = self.users.get(tenant, user_id).await?.ok_or_else(|| user_not_found(user_id))?;
+        // Người vào khách này bằng tài khoản của khách khác (uỷ quyền, hỗ trợ), hay tài khoản đã xoá: `auth` không giữ gì về họ ở đây, còn
+        // các module khác thì có thể — không làm hỏng cả bản xuất.
+        let Some(user) = self.users.get(tenant, user_id).await? else {
+            return Ok(Value::Null);
+        };
         let roles = self.roles.user_roles(tenant, user_id).await?;
         let sessions = all_pages(|page| {
             let (sessions, tenant) = (self.sessions.clone(), tenant.clone());

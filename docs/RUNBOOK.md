@@ -50,6 +50,11 @@ notifications. Fix: read the `error` in the log (wrong or rotated URL, database 
 the placement database or its URL, then run `autoxide migrate up --all` if tables are missing. No restart is needed.
 Errors of the control (`main`) database are not counted here; they stop the worker round as usual.
 
+`privacy_deletions_held_total` (`reason`): deleting the data of someone whose account is gone has waited for over a day; it counts
+once per retry (hourly). `modules`: a module keeps failing on the `auth.user_deleted` event — read `last_error` of its delivery in
+the log or in `kernel_event_deliveries`, and fix that module. `tenants_moving`: a tenant move, split or merge has not finished —
+finish or abort it. Alert when `increase(privacy_deletions_held_total[3h]) > 0`: the law sets a deadline for a request to delete.
+
 ## Server down or no worker
 
 Two alerts watch for silence, which the other rules cannot see: a server that is down exports nothing.

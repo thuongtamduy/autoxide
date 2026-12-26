@@ -44651,7 +44651,7 @@
                 "type": "string"
               },
               "evidence": {
-                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
+                "description": "Proof kept when a `delete` request closed, or a `restrict` / `object` request of a deleted account; `null` otherwise. `{\"account_deleted\": {\"event_id\", \"checked_at\", \"remaining\"}}`: closed\nafter the account was deleted (the `auth.user_deleted` event) and every module had handled it; `remaining`: how many entries\neach module still keeps. While the request waits for the modules it is open and has `event_id` only. `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
                 "type": [
                   "object",
                   "null"
@@ -44928,7 +44928,7 @@
                 "type": "string"
               },
               "evidence": {
-                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
+                "description": "Proof kept when a `delete` request closed, or a `restrict` / `object` request of a deleted account; `null` otherwise. `{\"account_deleted\": {\"event_id\", \"checked_at\", \"remaining\"}}`: closed\nafter the account was deleted (the `auth.user_deleted` event) and every module had handled it; `remaining`: how many entries\neach module still keeps. While the request waits for the modules it is open and has `event_id` only. `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
                 "type": [
                   "object",
                   "null"
@@ -46239,7 +46239,7 @@
                 "type": "string"
               },
               "evidence": {
-                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
+                "description": "Proof kept when a `delete` request closed, or a `restrict` / `object` request of a deleted account; `null` otherwise. `{\"account_deleted\": {\"event_id\", \"checked_at\", \"remaining\"}}`: closed\nafter the account was deleted (the `auth.user_deleted` event) and every module had handled it; `remaining`: how many entries\neach module still keeps. While the request waits for the modules it is open and has `event_id` only. `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
                 "type": [
                   "object",
                   "null"
@@ -47141,7 +47141,7 @@
                 "type": "string"
               },
               "evidence": {
-                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
+                "description": "Proof kept when a `delete` request closed, or a `restrict` / `object` request of a deleted account; `null` otherwise. `{\"account_deleted\": {\"event_id\", \"checked_at\", \"remaining\"}}`: closed\nafter the account was deleted (the `auth.user_deleted` event) and every module had handled it; `remaining`: how many entries\neach module still keeps. While the request waits for the modules it is open and has `event_id` only. `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
                 "type": [
                   "object",
                   "null"
@@ -47404,7 +47404,7 @@
                 "type": "string"
               },
               "evidence": {
-                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
+                "description": "Proof kept when a `delete` request closed, or a `restrict` / `object` request of a deleted account; `null` otherwise. `{\"account_deleted\": {\"event_id\", \"checked_at\", \"remaining\"}}`: closed\nafter the account was deleted (the `auth.user_deleted` event) and every module had handled it; `remaining`: how many entries\neach module still keeps. While the request waits for the modules it is open and has `event_id` only. `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
                 "type": [
                   "object",
                   "null"
@@ -48191,7 +48191,7 @@
                 "type": "string"
               },
               "evidence": {
-                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
+                "description": "Proof kept when a `delete` request closed, or a `restrict` / `object` request of a deleted account; `null` otherwise. `{\"account_deleted\": {\"event_id\", \"checked_at\", \"remaining\"}}`: closed\nafter the account was deleted (the `auth.user_deleted` event) and every module had handled it; `remaining`: how many entries\neach module still keeps. While the request waits for the modules it is open and has `event_id` only. `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
                 "type": [
                   "object",
                   "null"
@@ -49496,7 +49496,7 @@
                 "type": "string"
               },
               "evidence": {
-                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
+                "description": "Proof kept when a `delete` request closed, or a `restrict` / `object` request of a deleted account; `null` otherwise. `{\"account_deleted\": {\"event_id\", \"checked_at\", \"remaining\"}}`: closed\nafter the account was deleted (the `auth.user_deleted` event) and every module had handled it; `remaining`: how many entries\neach module still keeps. While the request waits for the modules it is open and has `event_id` only. `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
                 "type": [
                   "object",
                   "null"
@@ -50796,7 +50796,7 @@
                 "type": "string"
               },
               "evidence": {
-                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
+                "description": "Proof kept when a `delete` request closed, or a `restrict` / `object` request of a deleted account; `null` otherwise. `{\"account_deleted\": {\"event_id\", \"checked_at\", \"remaining\"}}`: closed\nafter the account was deleted (the `auth.user_deleted` event) and every module had handled it; `remaining`: how many entries\neach module still keeps. While the request waits for the modules it is open and has `event_id` only. `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
                 "type": [
                   "object",
                   "null"
@@ -52937,7 +52937,7 @@
                 "type": "string"
               },
               "evidence": {
-                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
+                "description": "Proof kept when a `delete` request closed, or a `restrict` / `object` request of a deleted account; `null` otherwise. `{\"account_deleted\": {\"event_id\", \"checked_at\", \"remaining\"}}`: closed\nafter the account was deleted (the `auth.user_deleted` event) and every module had handled it; `remaining`: how many entries\neach module still keeps. While the request waits for the modules it is open and has `event_id` only. `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
                 "type": [
                   "object",
                   "null"
@@ -54376,7 +54376,7 @@
                 "type": "string"
               },
               "evidence": {
-                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
+                "description": "Proof kept when a `delete` request closed, or a `restrict` / `object` request of a deleted account; `null` otherwise. `{\"account_deleted\": {\"event_id\", \"checked_at\", \"remaining\"}}`: closed\nafter the account was deleted (the `auth.user_deleted` event) and every module had handled it; `remaining`: how many entries\neach module still keeps. While the request waits for the modules it is open and has `event_id` only. `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
                 "type": [
                   "object",
                   "null"
@@ -55168,7 +55168,7 @@
                 "type": "string"
               },
               "evidence": {
-                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
+                "description": "Proof kept when a `delete` request closed, or a `restrict` / `object` request of a deleted account; `null` otherwise. `{\"account_deleted\": {\"event_id\", \"checked_at\", \"remaining\"}}`: closed\nafter the account was deleted (the `auth.user_deleted` event) and every module had handled it; `remaining`: how many entries\neach module still keeps. While the request waits for the modules it is open and has `event_id` only. `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
                 "type": [
                   "object",
                   "null"

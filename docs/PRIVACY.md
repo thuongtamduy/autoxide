@@ -80,8 +80,9 @@ texts. A request or breach keeps the version in force on the day it was received
    email), every consent of the person in force at that moment is **voided** in the same transaction: the history gains a withdrawal
    with `channel: "voided"` (recorded by the system, `evidence` naming the event), the current answer becomes `false`
    and `privacy.consent_recorded` is emitted. No history entry is removed. Consents recorded after the lock-out stay, and so
-   does what a guardian answered, which never went through the account. A request the server had already let in when the
-   lock-out committed can still record its answer just after it. Runs while the module is on (a turned-off module only
+   does what a guardian answered, which never went through the account. A consent sent with a session, API key or OAuth grant
+   that the lock-out cut is refused (`401`), even when the server had already let the request in; a withdrawal is always
+   recorded. Locking out an account of another tenant (staff of a parent tenant) voids nothing here. Runs while the module is on (a turned-off module only
    handles account deletion).
 
 ## People without an account
@@ -286,10 +287,13 @@ account, `POST /subjects/{id}/export` (the request endpoint answers `409 privacy
 
 `delete` is carried out by deleting the account (`DELETE /api/v1/auth/end-users/{id}` for an end user,
 `DELETE /api/v1/auth/users/{id}` for staff, or the person's own `DELETE /api/v1/auth/me`): the
-`auth.user_deleted` event closes the person's open requests (`delete` → `completed`, others → `cancelled`), erases
-their free text (every request's `resolution` becomes "The account and its data were deleted." and
-`subject_deleted_at` is set) and drops their current consents. The consent history stays as
-[proof](#consent-history-after-an-erasure). Other
+`auth.user_deleted` event erases the free text of the person's requests (every `resolution` becomes "The account was
+deleted." and `subject_deleted_at` is set), drops their current consents and cancels their open requests — except `delete`,
+`restrict` and `object`, which stay open until every module has handled the event (job `privacy.finish_deletion`; staff cannot
+close them: `409 privacy.request_closing_itself`). Then what the person's export still holds outside `privacy` is counted and
+they close: `delete` → `completed`, with the count in its evidence; `restrict` / `object` → `cancelled` when nothing is left,
+otherwise `completed`, so the restriction stays in force for what a module must keep (the audit log, for instance). The consent
+history stays as [proof](#consent-history-after-an-erasure). Other
 modules erase their own part on the same event; `mail`, for instance, deletes the mail log entries and bounce records
 linked to the account (a sender links them with `Mail::to_user`), keeping only an address's spam complaint or manual
 suppression — the person's own refusal of mail — unlinked from the account. The event carries the id only, so no email
@@ -298,17 +302,19 @@ address lingers in event payloads, webhook deliveries or the audit log.
 ### People whose account is gone
 
 The `auth.user_deleted` event cleans up at once, in the tenant that had the account. The daily job `privacy.forget_gone` (each
-tenant, at night Vietnam time) does the same for every user id this tenant holds data under that has no account in any tenant
+tenant, at night Vietnam time) looks for user ids under which `privacy` holds data here and that have no account in any tenant
 any more: people who worked here from another tenant (their account was deleted there), and rows recorded for an account
-deleted before. It leaves rows younger than a day for the next night, never touches a person without an account
+deleted before. For each it has the accounts module record the same event in this tenant, so **every** module here (notes,
+files, …) erases its part, not only `privacy`. A person `privacy` holds nothing about here is not found this way. It leaves rows younger than a day for the next night, never touches a person without an account
 (`email`, `phone`, `contact`), and changes nothing while it cannot be sure: the database of a
-tenant does not answer, or a tenant is being moved, split or merged (an unfinished move holds the job until it is finished or
-aborted). Meanwhile a withdrawal through a link and what staff record for a person this tenant already holds data under are
+tenant does not answer, or a tenant is being moved, split or merged (a move whose job gave up holds nothing back). A deletion
+held for over a day, by a move or by a module that cannot finish its part, logs a warning and counts in the metric
+`privacy_deletions_held_total` (`reason`: `tenants_moving`, `modules`). Meanwhile a withdrawal through a link and what staff record for a person this tenant already holds data under are
 accepted, and checked again once the answer is known.
 
 Closing a `delete` request stores **evidence** on it (in the `privacy.request_updated` event and the person's export):
-closed by the account deletion → `{"account_deleted": {"event_id": …}}` (the `auth.user_deleted` event, kept in the
-audit log; `null` when the event did not reach this tenant, see [below](#people-whose-account-is-gone)); closed by staff as `completed` → `{"confirmed": {"by", "checked_at", "remaining": {module: entries}}}`,
+closed by the account deletion → `{"account_deleted": {"event_id", "checked_at", "remaining": {module: entries}}}` (the
+`auth.user_deleted` event, kept in the audit log; while the request waits, only `event_id`); closed by staff as `completed` → `{"confirmed": {"by", "checked_at", "remaining": {module: entries}}}`,
 what the person's export still held then outside `privacy` (a partial deletion is allowed; the remainder is on record).
 A `delete` request of a subject without an account is carried out with `POST /subjects/{id}/erase`, which closes it.
 Closing it by hand as `completed`, for a deletion done in part, records `remaining: null`: what is left was not checked.

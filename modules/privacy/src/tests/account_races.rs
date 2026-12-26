@@ -206,7 +206,7 @@ async fn delete_account_during(
         gate.gone.store(true, Ordering::SeqCst);
         // Cùng thứ tự với bên nghe `auth.user_deleted`.
         let tenant = app.default_tenant();
-        service(&app).forget_user(&tenant, ada(), Some(Uuid::now_v7())).await.unwrap();
+        service(&app).forget_user(&tenant, ada(), Uuid::now_v7()).await.unwrap();
         crate::subjects::forget_user(&tenant, ada()).await.unwrap();
         gate.go.notify_one();
     });
@@ -336,7 +336,7 @@ async fn don_nguoi_da_xoa_cho_cau_tra_loi_dang_ghi() {
             let transaction = tenant.db().begin_write().await.unwrap();
             service.append(&transaction, &tenant, Recorder::Module, ada(), input).await.unwrap();
             let (forgotten, ()) =
-                tokio::join!(service.forget_user(&tenant, ada(), Some(Uuid::now_v7())), async {
+                tokio::join!(service.forget_user(&tenant, ada(), Uuid::now_v7()), async {
                     tokio::time::sleep(LATER).await;
                     transaction.commit().await.unwrap();
                 });
@@ -353,7 +353,7 @@ async fn don_nguoi_da_xoa_cho_cau_tra_loi_dang_ghi() {
 /// Chạy hết job, kể cả lần chạy lại đang hẹn giờ.
 async fn settle(app: &TestApp) {
     for _ in 0..3 {
-        while app.run_jobs().await.unwrap() > 0 {}
+        while app.run_jobs().await.unwrap() > 0 || app.deliver_events().await.unwrap() > 0 {}
         app.clock().advance(autoxide_kernel::time::Duration::from_hours(2));
     }
 }
@@ -361,7 +361,7 @@ async fn settle(app: &TestApp) {
 async fn app_with(test: &TestDatabase, gate: &Arc<Gate>) -> TestApp {
     TestApp::builder(test)
         .user("dpo", DPO, &ALL)
-        .module(Accounts(gate.clone()))
+        .module(Accounts::new(gate.clone()))
         .module(crate::module())
         .build()
         .await
@@ -380,7 +380,7 @@ async fn giua_hai_phan_don_thi_khong_ghi_duoc() {
         assert_eq!(status, StatusCode::OK, "{body}");
         gate.gone.store(true, Ordering::SeqCst);
         let tenant = app.default_tenant();
-        service(&app).forget_user(&tenant, ada(), Some(Uuid::now_v7())).await.unwrap();
+        service(&app).forget_user(&tenant, ada(), Uuid::now_v7()).await.unwrap();
         let body =
             json!({"granted": true, "notice_version": 1, "channel": "paper", "evidence": "form"});
         let uri = format!("/users/{}/consents/{purpose}", ada());
@@ -436,6 +436,40 @@ async fn chu_the_khong_tai_khoan_ghi_dong_va_xoa() {
         );
         assert!(!closed.0.is_server_error(), "{}", closed.1);
         assert!(erased.0.is_success(), "{}", erased.1);
+    })
+    .await
+    .unwrap();
+}
+
+/// Phiên bị cắt giữa lúc request được cho vào và lúc ghi: đồng ý không ghi, lỗi của module tài khoản tới người gọi; rút thì vẫn ghi.
+#[tokio::test]
+async fn phien_da_bi_cat_thi_khong_ghi_dong_y() {
+    TestDatabase::run(async |test| {
+        let gate = Arc::new(Gate::default());
+        let app = TestApp::builder(test)
+            .user("ada", ADA, &[])
+            .user("dpo", DPO, &ALL)
+            .module(Accounts::new(gate.clone()))
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let purpose = purpose_id(&app, "offers").await;
+        let uri = format!("/me/consents/{purpose}");
+        gate.signed_out.lock().unwrap().insert(ada());
+        let grant = json!({"granted": true, "notice_version": 1});
+        let (status, body) = rest(&app, "PUT", &uri, "ada", Some(grant)).await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+        assert!(states(&app).await.is_empty() && ledger(&app).await.is_empty());
+        let refuse = json!({"granted": false, "notice_version": 1});
+        let (status, body) = rest(&app, "PUT", &uri, "ada", Some(refuse)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        // Nhân sự ghi thay không đi qua phiên của người đó.
+        let body =
+            json!({"granted": true, "notice_version": 1, "channel": "paper", "evidence": "form"});
+        let uri = format!("/users/{}/consents/{purpose}", ada());
+        let (status, body) = rest(&app, "PUT", &uri, "dpo", Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
     })
     .await
     .unwrap();

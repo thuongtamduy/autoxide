@@ -3,14 +3,13 @@
 //! `requests.rs`.
 
 use autoxide_kernel::time::Timestamp;
-use std::collections::BTreeMap;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::TenantContext;
-use serde_json::{Value, json};
+use serde_json::json;
 use uuid::Uuid;
 
 use crate::consent::{ConsentInput, Party, REQUEST_CHANNEL, Recorder};
@@ -236,14 +235,7 @@ impl PrivacyService {
         let remaining = if self.without_account(tenant, &request).await? {
             None
         } else {
-            let data = self.export.export(tenant, request.user_id).await?;
-            let remaining: BTreeMap<&str, usize> = data
-                .iter()
-                .filter(|(module, _)| **module != "privacy")
-                .map(|(module, part)| (*module, entries(part)))
-                .filter(|(_, count)| *count > 0)
-                .collect();
-            Some(remaining)
+            Some(self.remaining_elsewhere(tenant, request.user_id).await?)
         };
         let evidence = json!({"confirmed": {
             "by": principal.user_id(),
@@ -251,16 +243,5 @@ impl PrivacyService {
             "remaining": remaining,
         }});
         Ok(Some(evidence.to_string()))
-    }
-}
-
-/// Số mục trong phần dữ liệu của một module: phần tử của danh sách, trường có giá trị của đối tượng (đếm sâu); `null`
-/// không tính.
-fn entries(part: &Value) -> usize {
-    match part {
-        Value::Null => 0,
-        Value::Array(items) => items.len(),
-        Value::Object(fields) => fields.values().map(entries).sum(),
-        _ => 1,
     }
 }

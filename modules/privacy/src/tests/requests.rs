@@ -219,7 +219,7 @@ async fn rut_dong_y_qua_yeu_cau_va_han_yeu_cau_xoa() {
     .unwrap();
 }
 
-/// Tài khoản bị xoá (qua đúng đường xoá tài khoản): yêu cầu còn mở của người đó đóng lại, nội dung tự do bị xoá,
+/// Tài khoản bị xoá (qua đúng đường xoá tài khoản): nội dung tự do bị xoá ngay, yêu cầu xoá đóng lại khi mọi module dọn xong,
 /// trạng thái đồng ý bỏ đi; sổ đồng ý giữ. Nhận lại event cũng không sao. Người khác không bị đụng.
 #[tokio::test]
 async fn xoa_tai_khoan_dong_yeu_cau() {
@@ -260,9 +260,14 @@ async fn xoa_tai_khoan_dong_yeu_cau() {
         let request = &requests["data"][0];
         assert_eq!(
             (request["status"].as_str(), request["details"].as_str()),
-            (Some("completed"), Some(""))
+            (Some("received"), Some("")),
+            "các module khác chưa chắc đã dọn"
         );
-        assert!(request["closed_at"].is_string());
+        while app.run_jobs().await.unwrap() > 0 {}
+        let (_, requests) =
+            rest(&app, "GET", &format!("/requests?user_id={ada}"), "dpo", None).await;
+        assert_eq!(requests["data"][0]["status"], "completed", "{requests}");
+        assert!(requests["data"][0]["closed_at"].is_string());
         let (_, states) = rest(&app, "GET", &format!("/users/{ada}/consents"), "dpo", None).await;
         assert_eq!(states["data"], json!([]));
         let (_, history) =
@@ -432,7 +437,7 @@ async fn xoa_tai_khoan_huy_yeu_cau_khac() {
             },
         );
         service
-            .forget_user(&app.default_tenant(), Uuid::from_u128(ADA), Some(Uuid::now_v7()))
+            .forget_user(&app.default_tenant(), Uuid::from_u128(ADA), Uuid::now_v7())
             .await
             .unwrap();
         let (_, listed) = rest(&app, "GET", "/requests?status=cancelled", "dpo", None).await;

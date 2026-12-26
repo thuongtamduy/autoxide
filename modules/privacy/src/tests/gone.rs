@@ -23,7 +23,7 @@ async fn app_with(test: &TestDatabase) -> (TestApp, Arc<Gate>) {
         .user("ada", ADA, &[])
         .user("bob", BOB, &[])
         .user("dpo", DPO, &ALL)
-        .module(Accounts(gate.clone()))
+        .module(Accounts::new(gate.clone()))
         .module(crate::module())
         .build()
         .await
@@ -35,7 +35,7 @@ async fn app_with(test: &TestDatabase) -> (TestApp, Arc<Gate>) {
 async fn a_day_later(app: &TestApp) {
     for _ in 0..5 {
         app.clock().advance(Duration::from_hours(6));
-        while app.run_jobs().await.unwrap() > 0 {}
+        while app.run_jobs().await.unwrap() > 0 || app.deliver_events().await.unwrap() > 0 {}
     }
 }
 
@@ -107,7 +107,7 @@ async fn don_dong_mo_coi_cua_ban_cu() {
         let person = Person::Email("guest@example.com".to_owned());
         let consents = app.api::<dyn SubjectConsents>().unwrap();
         consents.record_subject_consent(&tenant, &person, grant).await.unwrap();
-        while app.run_jobs().await.unwrap() > 0 {}
+        while app.run_jobs().await.unwrap() > 0 || app.deliver_events().await.unwrap() > 0 {}
 
         // Sổ của người xoá tài khoản từ trước khi giấy tờ có hạn: chỉ còn dòng sổ, một lần đồng ý và một lần rút.
         let paper = Uuid::from_u128(0xbabe);
@@ -176,7 +176,7 @@ async fn khong_don_khi_chua_chac() {
         consents.record_subject_consent(&tenant, &Person::User(ada), grant).await.unwrap();
         for _ in 0..5 {
             app.clock().advance(Duration::from_hours(1));
-            while app.run_jobs().await.unwrap() > 0 {}
+            while app.run_jobs().await.unwrap() > 0 || app.deliver_events().await.unwrap() > 0 {}
         }
         assert_eq!(kept(&app, ada).await.0, 1, "dòng mới ghi");
         gate.broken.store(true, Ordering::SeqCst);

@@ -175,6 +175,7 @@ pub mod migration {
 /// them, and the live stream hub (SSE) — the binary runs the last two.
 pub mod event {
     pub use crate::event::catalog::{EventCatalog, PayloadReaders};
+    pub use crate::event::deliveries::finished_everywhere;
     pub use crate::event::dispatcher::{Dispatcher, MAX_ATTEMPTS};
     pub use crate::event::stream::StreamHub;
 }

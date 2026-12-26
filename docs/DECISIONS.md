@@ -3967,7 +3967,19 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   dời, tách, gộp chạy trong lúc hỏi thì `503 kernel.tenants_moving` (dòng có thể sang database đã hỏi xong), job hoãn lại; không xét chế độ
   một / nhiều khách; không đoán khách nhà theo cây khách; không dùng `every_database` (chỉ gồm database máy này chạy job). Chỉ dòng của khách
   đang đặt ở đúng database đó mới tính (bản sao `keep_source` thì không), và placement không có khách nào không bị hỏi. `belongs`: có tài khoản ở khách, hay đang có quyền vào.
-- **Lần quét `privacy.forget_gone`** mỗi khách một lần mỗi ngày dọn người không còn tài khoản ở đâu: event `auth.user_deleted` chỉ tới khách có tài
+  Lượt dời đã bỏ cuộc (`gave_up`) không chặn: không ai chạy nó nên không dòng nào đang di chuyển, và sổ khách nói nơi nào giữ bản đủ; tách /
+  gộp dở dang thì vẫn chặn. Việc xoá khoá gốc (`secret/retire.rs`) thì vẫn tính lượt bỏ cuộc: bản dở còn giá trị niêm phong bằng khoá cũ.
+- **Người không còn tài khoản thì MỌI module của khách dọn** (`AccountPresence::forget_gone`; do AI chọn, 26/12/2026): module tài khoản ghi đúng event
+  `auth.user_deleted` ở khách giữ dữ liệu, không thêm hợp đồng xoá thứ hai cho module. Tìm người qua dữ liệu của `privacy`; người chỉ để lại dữ liệu ở
+  module khác thì chưa tìm được. Không phát event ở mọi khách con khi xoá một tài khoản khách cha: phần lớn chưa từng vào, khách con sẽ biết
+  ID nhân sự của khách cha.
+- **Yêu cầu xoá, hạn chế, phản đối chỉ đóng khi mọi module đã nhận xong event xoá** (`finishing.rs`, `unstable::event::finished_everywhere`): đóng sớm là
+  ghi "đã xoá" hay cho xử lý tiếp trong khi dữ liệu còn. "Xong" hỏi theo sổ giao event, không theo bản xuất rỗng: có thứ module phải giữ (audit
+  log), nên phần còn lại chỉ được đếm và ghi vào bằng chứng. Còn phần giữ lại thì hạn chế ở lại hiệu lực (`completed`), không phát `processing_resumed`.
+- **Đồng ý của chính chủ kiểm lại phiên trong transaction ghi** (`AccountPresence::still_signed_in`), sau khi giữ `consent::answer_key` — khoá mà lần khoá
+  tài khoản cũng giữ tới lúc commit. Trong transaction đó vì hỏi bằng kết nối khác thì tải nặng cùng kẹt. Người vào từ khách khác không kiểm được: phiên
+  của họ ở database khác.
+- **Lần quét `privacy.forget_gone`** mỗi khách một lần mỗi ngày tìm người không còn tài khoản ở đâu: event `auth.user_deleted` chỉ tới khách có tài
   khoản. Một cơ chế cho cả người vào từ khách khác lẫn dòng mồ côi của bản cũ, nên không có migration dữ liệu riêng (migration cũng không
   hỏi được module khác). Dòng mới trong 24 giờ chưa xét: module khác có thể ghi trước khi tài khoản được tạo xong. Sổ đồng ý chỉ
   đọc dòng còn kèm giấy tờ chưa có hạn giữ, qua index một phần (`m0020`), không quét cả sổ mỗi đêm.
@@ -4064,7 +4076,7 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   chế / phản đối); Điều 9 khoản 4 điểm c (đồng ý có hiệu lực tới khi chủ thể thay đổi — nên lần nói sau cùng của họ là
   ý chí đang có hiệu lực).
 - **Đóng yêu cầu xoá kèm bằng chứng** (cột `evidence`, trong event `privacy.request_updated` và bản xuất của chủ thể):
-  xoá tài khoản đóng → ID event `auth.user_deleted` (audit log giữ event); nhân sự đóng `completed` → người xác nhận,
+  xoá tài khoản đóng → ID event `auth.user_deleted` (audit log giữ event), lúc kiểm và phần các module còn giữ; nhân sự đóng `completed` → người xác nhận,
   lúc kiểm, và số mục bản xuất của người đó còn giữ ở từng module (trừ `privacy`: sổ đồng ý và yêu cầu là bằng chứng
   phải giữ). Không chặn khi còn dữ liệu: người đó có thể chỉ xin xoá một phần; phần còn lại được ghi rõ.
   Căn cứ (do AI rà 12/12/2026; như mục trên): Luật 91/2025 Điều 4 khoản 1 (quyền xoá), khoản 5 (thực hiện trong thời

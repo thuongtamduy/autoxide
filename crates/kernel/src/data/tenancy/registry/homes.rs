@@ -3,53 +3,92 @@
 
 use super::*;
 use crate::data::tenancy::directory::DatabaseSweep;
+use crate::time::Timestamp;
 
 /// What [`moves`] saw of the moves, splits and merges ever recorded: per table, the rows and the rows past their
-/// request. Equal before and after a scan means none started (or ran start to end) during it.
-pub(crate) type MoveMark = [(u64, u64); 2];
+/// request; and the given-up moves with the time they last changed. Equal before and after a scan means none started (or
+/// ran start to end) during it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct MoveMark {
+    counts: [(u64, u64); 2],
+    given_up: Vec<(Uuid, Timestamp)>,
+}
 
-/// On the control database: tenant moves not finished (`finished_at` empty) plus splits / merges between planning and
-/// their end (they copy rows between databases; one only requested moves nothing), and the [`MoveMark`].
-pub(crate) async fn moves(control: &Database) -> Result<(u64, MoveMark), Error> {
-    let mut busy = 0;
-    let mut mark = MoveMark::default();
+/// The moves, splits and merges now under way.
+pub(crate) struct Moves {
+    /// Tenant moves a server runs or will run again, plus splits / merges between planning and their end (they copy rows
+    /// between databases; one only requested moves nothing).
+    pub(crate) running: u64,
+    /// When the oldest of `running` was started.
+    pub(crate) since: Option<Timestamp>,
+    pub(crate) mark: MoveMark,
+}
+
+impl Moves {
+    /// Tenant moves whose background job gave up: nothing copies rows until somebody resumes them, but the tenant may
+    /// have rows on both placements.
+    pub(crate) fn given_up(&self) -> u64 {
+        self.mark.given_up.len() as u64
+    }
+}
+
+/// Reads [`Moves`] on the control database.
+pub(crate) async fn moves(control: &Database) -> Result<Moves, Error> {
+    let mut counts = <[(u64, u64); 2]>::default();
     let relocating = crate::tenancy::relocate::UNFINISHED_STATES;
+    let column = |name: &str| Expr::col(Alias::new(name));
     // Đếm cả dòng "đã qua bước yêu cầu": một yêu cầu tách / gộp có sẵn từ trước được chạy bằng cách sửa chính dòng đó
     // (không thêm dòng), nên chỉ đếm số dòng thì lượt chạy trọn trong lúc quét lọt qua.
     let tables = [
-        (
-            "kernel_tenant_moves",
-            Expr::col(Alias::new("finished_at")).is_null(),
-            Expr::col(Alias::new("finished_at")).is_not_null(),
-        ),
-        (
-            "kernel_relocations",
-            Expr::col(Alias::new("state")).is_in(relocating),
-            Expr::col(Alias::new("state")).ne(crate::tenancy::relocate::REQUESTED_STATE),
-        ),
+        ("kernel_tenant_moves", column("finished_at").is_not_null()),
+        ("kernel_relocations", column("state").ne(crate::tenancy::relocate::REQUESTED_STATE)),
     ];
-    for ((table, unfinished, started), slot) in tables.into_iter().zip(mark.iter_mut()) {
+    // Đếm TRƯỚC, đọc lượt đang dở SAU: lượt vừa xong giữa hai câu đã nằm trong số đếm.
+    for ((table, started), slot) in tables.into_iter().zip(counts.iter_mut()) {
         // tenant-scope: đếm lượt của mọi khách.
         let select = Query::select()
             .expr_as(Expr::cust("COUNT(*)"), Alias::new("rows"))
-            .expr_as(Expr::case(unfinished, 1).finally(0).sum(), Alias::new("busy"))
             .expr_as(Expr::case(started, 1).finally(0).sum(), Alias::new("started"))
             .from(Alias::new(table))
             .to_owned();
-        let (rows, unfinished, started): (i64, Option<i64>, Option<i64>) =
-            match control.write().query_one(&select).await? {
-                Some(row) => (
-                    row.try_get("", "rows")?,
-                    row.try_get("", "busy")?,
-                    row.try_get("", "started")?,
-                ),
-                None => (0, None, None),
-            };
-        let count = |value: Option<i64>| u64::try_from(value.unwrap_or(0)).unwrap_or(0);
-        *slot = (count(Some(rows)), count(started));
-        busy += count(unfinished);
+        let (rows, started): (i64, Option<i64>) = match control.write().query_one(&select).await? {
+            Some(row) => (row.try_get("", "rows")?, row.try_get("", "started")?),
+            None => (0, None),
+        };
+        let count = |value: i64| u64::try_from(value).unwrap_or(0);
+        *slot = (count(rows), count(started.unwrap_or(0)));
     }
-    Ok((busy, mark))
+    let mut started_at: Vec<Timestamp> = Vec::new();
+    let mut given_up = Vec::new();
+    // tenant-scope: lượt dời của mọi khách.
+    let unfinished = Query::select()
+        .columns(["id", "gave_up", "created_at", "updated_at"].map(Alias::new))
+        .from(Alias::new("kernel_tenant_moves"))
+        .and_where(column("finished_at").is_null())
+        .order_by(Alias::new("id"), sea_orm::sea_query::Order::Asc)
+        .to_owned();
+    for row in control.write().query_all(&unfinished).await? {
+        // Bên nào giành lượt dời cũng xoá `gave_up` trước khi chạy (`moves/steps.rs`, `acquire`).
+        if row.try_get::<bool>("", "gave_up")? {
+            given_up.push((row.try_get("", "id")?, row.try_get("", "updated_at")?));
+        } else {
+            started_at.push(row.try_get("", "created_at")?);
+        }
+    }
+    // tenant-scope: lượt tách / gộp của mọi khách.
+    let unfinished = Query::select()
+        .column(Alias::new("created_at"))
+        .from(Alias::new("kernel_relocations"))
+        .and_where(column("state").is_in(relocating))
+        .to_owned();
+    for row in control.write().query_all(&unfinished).await? {
+        started_at.push(row.try_get("", "created_at")?);
+    }
+    Ok(Moves {
+        running: started_at.len() as u64,
+        since: started_at.into_iter().min(),
+        mark: MoveMark { counts, given_up },
+    })
 }
 
 /// Every place a tenant with data lives, one database at a time, for a question whose answer "nowhere" leads to
@@ -62,7 +101,9 @@ pub(crate) async fn moves(control: &Database) -> Result<(u64, MoveMark), Error> 
 /// - a database that cannot be opened is an error, also one this server runs no jobs for; a placement no living tenant uses
 ///   is not asked;
 /// - while a tenant is moved, split or merged (or when that started meanwhile) the answer is `503 kernel.tenants_moving`: rows
-///   travel between a database already asked and one not asked yet.
+///   travel between a database already asked and one not asked yet. Its `since` parameter tells when the oldest of them
+///   started. A move whose job gave up holds nothing back: no row travels until somebody resumes it, and the tenant's
+///   placement says which copy is the whole one.
 #[must_use = "what was not found is only certain after `finish`"]
 pub struct TenantHomes {
     registry: DatabaseRegistry,
@@ -87,9 +128,9 @@ impl TenantHomes {
         module: &'static str,
         reason: crate::tenancy::CrossTenant,
     ) -> Result<Self, Error> {
-        let (busy, mark) = moves(registry.control()).await?;
-        if busy > 0 {
-            return Err(moving());
+        let Moves { running, since, mark } = moves(registry.control()).await?;
+        if running > 0 {
+            return Err(moving(since));
         }
         // Không xét chế độ một khách / nhiều khách: một tiến trình quên `AUTOXIDE_TENANCY_MODE` vẫn phải thấy mọi khách của bản cài.
         // Đọc từ sổ khách, không từ sổ placement: khách trỏ tới một placement không có trong sổ thì mở nó là lỗi, không phải bị bỏ qua.
@@ -153,15 +194,18 @@ impl TenantHomes {
         if self.left.len() > 0 {
             return Err(Error::internal("tenant homes: not every database was asked"));
         }
-        let (busy, mark) = moves(self.registry.control()).await?;
-        if busy > 0 || mark != self.mark { Err(moving()) } else { Ok(()) }
+        let Moves { running, since, mark } = moves(self.registry.control()).await?;
+        if running > 0 || mark != self.mark { Err(moving(since)) } else { Ok(()) }
     }
 }
 
-fn moving() -> Error {
+/// `since`: when the oldest one under way started; `None`: it ended meanwhile, so just now.
+fn moving(since: Option<Timestamp>) -> Error {
     Error::unavailable(
         "kernel.tenants_moving",
-        "A tenant is being moved, split or merged: where people have an account cannot be told until it finishes or is \
-         aborted. Try again then.",
+        "A tenant is being moved, split or merged (since {since}): where people have an account cannot be told until it \
+         finishes or is aborted. Try again then.",
     )
+    // RFC 3339, không phải dạng `Display`: bên hoãn việc đọc lại mốc này để biết đã chờ bao lâu.
+    .with_param("since", since.unwrap_or_else(Timestamp::now).to_json_string())
 }

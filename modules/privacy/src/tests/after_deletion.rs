@@ -58,7 +58,7 @@ async fn gated(test: &TestDatabase) -> (TestApp, Arc<Gate>) {
     let app = TestApp::builder(test)
         .user("ada", ADA, &[])
         .user("dpo", DPO, &ALL)
-        .module(Accounts(gate.clone()))
+        .module(Accounts::new(gate.clone()))
         .module(crate::module())
         .build()
         .await
@@ -68,12 +68,12 @@ async fn gated(test: &TestDatabase) -> (TestApp, Arc<Gate>) {
 async fn deleted(app: &TestApp, gate: &Gate) {
     gate.gone.store(true, Ordering::SeqCst);
     let t = app.default_tenant();
-    service(app).forget_user(&t, ada(), Some(Uuid::now_v7())).await.unwrap();
+    service(app).forget_user(&t, ada(), Uuid::now_v7()).await.unwrap();
     crate::subjects::forget_user(&t, ada()).await.unwrap();
 }
 async fn drain(app: &TestApp) {
     for _ in 0..4 {
-        while app.run_jobs().await.unwrap() > 0 {}
+        while app.run_jobs().await.unwrap() > 0 || app.deliver_events().await.unwrap() > 0 {}
         app.clock().advance(Duration::from_hours(2));
     }
 }
@@ -362,9 +362,10 @@ async fn tu_ghi_sau_khi_don_thi_duoc_don() {
     .unwrap();
 }
 
-/// yêu cầu xoá đang mở; job hỏi lại chạy sau khi tài khoản mất, trước khi event xoá tới.
+/// Job hỏi lại chạy sau khi tài khoản mất, trước khi event xoá tới: nó phát event xoá cho mọi module, bằng chứng nêu event đó. Event gốc tới
+/// sau không đổi gì thêm.
 #[tokio::test]
-async fn bang_chung_xoa_co_id_event_toi_sau() {
+async fn bang_chung_xoa_neu_event_da_dong_yeu_cau() {
     TestDatabase::run(async |test| {
         let (app, gate) = gated(test).await;
         let p = pid(&app, "offers").await;
@@ -376,22 +377,20 @@ async fn bang_chung_xoa_co_id_event_toi_sau() {
             StatusCode::OK
         );
         gate.gone.store(true, Ordering::SeqCst);
-        while app.run_jobs().await.unwrap() > 0 {}
-        // Event `auth.user_deleted` tới sau.
-        let event = Uuid::now_v7();
+        while app.run_jobs().await.unwrap() > 0 || app.deliver_events().await.unwrap() > 0 {}
         let t = app.default_tenant();
-        service(&app).forget_user(&t, ada(), Some(event)).await.unwrap();
-        crate::subjects::forget_user(&t, ada()).await.unwrap();
-        let r = t.db().read_latest().find::<Request>().one().await.unwrap().unwrap();
-        assert_eq!(
-            r.evidence.unwrap(),
-            json!({"account_deleted": {"event_id": event}}).to_string()
-        );
-        let sql =
-            "SELECT payload FROM privacy_events WHERE name = 'privacy.request_updated' ORDER BY id";
+        let closed = async || t.db().read_latest().find::<Request>().one().await.unwrap().unwrap();
+        let before = closed().await;
+        assert_eq!(before.status, "completed");
+        let evidence: Value = serde_json::from_str(before.evidence.as_deref().unwrap()).unwrap();
+        let named = evidence["account_deleted"]["event_id"].as_str().unwrap().to_owned();
         let read = autoxide_testkit::all_tenants(app.database());
-        let told: Vec<(String,)> = read.read().sql(sql).all().await.unwrap();
-        assert!(told.last().unwrap().0.contains(&event.to_string()), "event nói cả bằng chứng đủ");
+        let sql = "SELECT id FROM auth_events WHERE name = 'auth.user_deleted' ORDER BY id";
+        let sent: Vec<(Uuid,)> = read.read().sql(sql).all().await.unwrap();
+        assert!(sent.iter().any(|(id,)| id.to_string() == named), "{sent:?} {named}");
+        service(&app).forget_user(&t, ada(), Uuid::now_v7()).await.unwrap();
+        while app.run_jobs().await.unwrap() > 0 || app.deliver_events().await.unwrap() > 0 {}
+        assert_eq!(closed().await.evidence, before.evidence);
     })
     .await
     .unwrap();
@@ -412,7 +411,7 @@ async fn nguoi_cua_khach_khac_tu_ghi_khong_bi_don() {
             .user("dpo", DPO, &ALL)
             .principal("ada", delegated)
             .principal("bob", supported)
-            .module(Accounts(gate))
+            .module(Accounts::new(gate))
             .module(crate::module())
             .build()
             .await

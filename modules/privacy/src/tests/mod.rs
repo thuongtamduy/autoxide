@@ -22,6 +22,7 @@ mod dossier_updates;
 mod dossiers;
 mod export;
 mod figures;
+mod finishing;
 mod gone;
 mod key_rotation;
 mod legal_basis;

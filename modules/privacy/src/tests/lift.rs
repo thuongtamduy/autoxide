@@ -220,7 +220,7 @@ async fn khong_go_han_che_cua_nguoi_da_xoa_tai_khoan() {
             completed(&app, json!({"kind": "object", "details": "Stop the newsletter."})).await;
         let before = events(app.database()).await.len();
         service(&app)
-            .forget_user(&app.default_tenant(), Uuid::from_u128(ADA), Some(Uuid::now_v7()))
+            .forget_user(&app.default_tenant(), Uuid::from_u128(ADA), Uuid::now_v7())
             .await
             .unwrap();
         let (status, refused) = lift(&app, "dpo", &id, "Asked by the subject.").await;

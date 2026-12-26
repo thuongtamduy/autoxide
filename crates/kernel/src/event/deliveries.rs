@@ -46,6 +46,43 @@ pub(crate) struct DeliveryRow {
     pub created_at: Timestamp,
 }
 
+/// Whether every subscriber has finished with event `event_id` that module `emitter` recorded for `tenant`: its fan-out
+/// ended and no subscriber still has to retry it. A finished event is deleted after a while, so one that is no longer
+/// there is finished. For work that must come after what the other modules did with the event (tell a person that their
+/// data is gone everywhere). Reads the last commit.
+pub async fn finished_everywhere(
+    tenant: &crate::tenancy::TenantContext,
+    emitter: &str,
+    event_id: Uuid,
+) -> Result<bool, Error> {
+    use crate::db::Queries as _;
+    // Module phát chưa từng có bảng ở database này: không event nào của nó còn phải giao.
+    if !crate::module::installed(emitter, tenant).await? {
+        return Ok(true);
+    }
+    let fanning_out = Query::select()
+        .column(Alias::new("id"))
+        .from(Alias::new(super::table_name(emitter)))
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+        .and_where(Expr::col(Alias::new("id")).eq(event_id))
+        .and_where(Expr::col(Alias::new("delivered_at")).is_null())
+        .to_owned();
+    if tenant.database().write().query_one(&fanning_out).await?.is_some() {
+        return Ok(false);
+    }
+    // Đọc sau: dòng thử lại được ghi cùng transaction với `delivered_at`.
+    let waiting = tenant
+        .db()
+        .read_latest()
+        .find::<DeliveryRow>()
+        .filter(DeliveryRow::MODULE.eq(emitter.to_owned()))
+        .filter(DeliveryRow::EVENT_ID.eq(event_id))
+        .filter(DeliveryRow::DELIVERED_AT.is_null())
+        .exists()
+        .await?;
+    Ok(!waiting)
+}
+
 /// Why a subscriber still has to receive an event.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Missed {

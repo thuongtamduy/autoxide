@@ -2,8 +2,8 @@
 //!
 //! Tài khoản được hỏi "còn không" (hay được xác thực) TRƯỚC transaction ghi. Nó bị xoá, và phần của module này đã dọn xong
 //! (`forget.rs`), đúng giữa lúc hỏi và lúc ghi thì không event nào tới dọn thứ vừa ghi nữa. Vì thế transaction ghi xếp kèm job
-//! [`SETTLE`]: job hỏi lại, không còn tài khoản thì dọn như khi event tới. Tài khoản bị xoá sau lần hỏi của job thì event của nó
-//! tới sau và dọn như thường.
+//! [`SETTLE`]: job hỏi lại, không còn tài khoản thì module tài khoản phát lại event xoá ở khách này, và mọi module dọn như thường. Tài khoản
+//! bị xoá sau lần hỏi của job thì event của nó tới sau và dọn như thường.
 //!
 //! Module khác ghi thay thì không hỏi: nó có thể ghi trước khi transaction tạo tài khoản commit, job chạy lúc đó sẽ dọn nhầm. Thứ nó để lại
 //! cho người không có tài khoản, và thứ của người có tài khoản ở khách khác (event xoá tài khoản tới khách đó, không tới đây), do lần quét hằng
@@ -19,10 +19,10 @@ use autoxide_kernel::db::TenantTx;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::job::Deferred;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::held::put_off;
 use crate::service::PrivacyService;
 
 /// Loại job.
@@ -54,27 +54,6 @@ impl PrivacyService {
     }
 }
 
-impl PrivacyService {
-    /// Dọn mọi thứ của `user_id`, người không còn tài khoản ở khách nào, như khi event xoá tài khoản tới.
-    pub(crate) async fn forget_gone(
-        &self,
-        tenant: &TenantContext,
-        user_id: Uuid,
-    ) -> Result<(), Error> {
-        self.forget_user(tenant, user_id, None).await?;
-        crate::subjects::forget_user(tenant, user_id).await
-    }
-}
-
-/// Đang có khách được dời, tách hay gộp thì chưa biết được ai còn tài khoản: hoãn job, không tính là một lần hỏng.
-pub(crate) fn put_off(error: Error) -> Error {
-    if error.code() == crate::accounts::TENANTS_MOVING {
-        Deferred::by(std::time::Duration::from_secs(600)).into()
-    } else {
-        error
-    }
-}
-
 /// Chạy job [`SETTLE`].
 pub(crate) struct Settler(pub(crate) Arc<PrivacyService>);
 
@@ -87,9 +66,6 @@ impl JobHandler for Settler {
             .tenant
             .as_ref()
             .ok_or_else(|| Error::internal("privacy: a settle job without a tenant"))?;
-        if self.0.gone_among(tenant, vec![user_id]).await.map_err(put_off)?.is_empty() {
-            return Ok(());
-        }
-        self.0.forget_gone(tenant, user_id).await
+        self.0.forget_gone(tenant, &[user_id]).await.map_err(put_off).map(|_| ())
     }
 }

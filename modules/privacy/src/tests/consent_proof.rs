@@ -280,7 +280,7 @@ async fn khong_ghi_cho_tai_khoan_da_xoa() {
         gate.deleted.lock().unwrap().insert(Uuid::from_u128(BOB));
         let app = TestApp::builder(test)
             .user("dpo", super::DPO, &super::ALL)
-            .module(super::accounts::Accounts(gate))
+            .module(super::accounts::Accounts::new(gate))
             .module(crate::module())
             .build()
             .await

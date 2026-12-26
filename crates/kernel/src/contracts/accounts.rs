@@ -9,13 +9,15 @@
 //! [`AccountLockOut`]: what another module does in the very transaction that locks an account out, when the order against
 //! its own writes matters.
 //!
-//! [`AccountPresence`]: whether a person still has an account, here or in another tenant.
+//! [`AccountPresence`]: whether a person still has an account, here or in another tenant, and whether a caller's way in is
+//! still open.
 //!
 //! [`API_KEY_REVOKED`] and [`OAUTH_REVOKED`]: one credential that acts for an account was revoked; what it set up
 //! (an automation rule saved with an API key) must stop. [`revoked_credential`] reads its id.
 
 use uuid::Uuid;
 
+use crate::access::Principal;
 use crate::db::TenantTx;
 use crate::error::Error;
 use crate::event::Delivered;
@@ -50,6 +52,30 @@ pub trait AccountPresence: Send + Sync {
     /// meanwhile (`503 kernel.tenants_moving`: ask again later). Ask in batches (up to about a thousand), outside a
     /// transaction.
     async fn gone(&self, tenant: &TenantContext, user_ids: &[Uuid]) -> Result<Vec<Uuid>, Error>;
+
+    /// Has every module of `tenant` delete what it keeps about those of `user_ids` who have no account in any tenant any
+    /// more, and returns them: records [`USER_DELETED`](crate::privacy::USER_DELETED) in `tenant` for each, exactly as
+    /// when an account of `tenant` itself is deleted. That event reaches only the tenant that had the account; this is for
+    /// the other tenants the person worked in. The modules delete when the event reaches them, after this returns
+    /// (`unstable::event::finished_everywhere` tells when all are done). Fails like [`gone`](Self::gone), then nothing is
+    /// recorded.
+    async fn forget_gone(
+        &self,
+        tenant: &TenantContext,
+        user_ids: &[Uuid],
+    ) -> Result<Vec<Uuid>, Error>;
+
+    /// Fails (401) when the way in `principal` came by (its session, API key or OAuth grant) was cut since the request
+    /// was let in. Read inside `transaction`, the caller's write: after taking the lock that
+    /// [`AccountLockOut::locked_out`] takes too, a lock-out that committed before is always seen, and one that commits
+    /// later sees what the caller wrote. A caller whose account is in another tenant is not checked: a lock-out there
+    /// takes no lock here.
+    async fn still_signed_in(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        principal: &Principal,
+    ) -> Result<(), Error>;
 
     /// Whether `user_id` belongs in `tenant` now: they have an account in it, or may enter it with an account of another
     /// tenant (a delegation or a support grant in force).
