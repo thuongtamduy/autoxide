@@ -39,8 +39,9 @@ struct Shelf {
     keeps_one: bool,
     /// Bản xuất của những người này lỗi.
     unreadable: Mutex<HashSet<Uuid>>,
-    /// Bản xuất của những người này không bao giờ trả lời.
+    /// Bản xuất của những người này chưa trả lời, cho tới khi `answers` báo.
     hanging: Mutex<HashSet<Uuid>>,
+    answers: tokio::sync::Notify,
 }
 
 #[autoxide_kernel::async_trait]
@@ -49,8 +50,11 @@ impl PersonalData for Shelf {
         if self.unreadable.lock().unwrap().contains(&user_id) {
             return Err(Error::internal("the shelf cannot be read"));
         }
-        if self.hanging.lock().unwrap().contains(&user_id) {
-            std::future::pending::<()>().await;
+        // Đăng ký nhận tin trước khi xem: tin báo giữa hai bước không bị lỡ.
+        let answered = self.answers.notified();
+        let hanging = self.hanging.lock().unwrap().contains(&user_id);
+        if hanging {
+            answered.await;
         }
         let count = self.items.lock().unwrap().get(&user_id).copied().unwrap_or_default();
         Ok(json!(vec!["item"; count]))
@@ -183,6 +187,15 @@ fn is(kind: &str, status: &str, remaining: Value) -> (String, String, Value) {
     (kind.to_owned(), status.to_owned(), remaining)
 }
 
+/// Số job đóng yêu cầu còn trong hàng đợi.
+async fn waiting_jobs(app: &TestApp) -> usize {
+    let read = autoxide_testkit::all_tenants(app.database());
+    let sql = "SELECT id FROM privacy_jobs WHERE kind = 'privacy.finish_deletion' \
+               AND completed_at IS NULL AND failed_at IS NULL";
+    let rows: Vec<(Uuid,)> = read.read().sql(sql).all().await.unwrap();
+    rows.len()
+}
+
 async fn resumed(app: &TestApp) -> usize {
     let names = events(app.database()).await;
     names.iter().filter(|name| *name == "privacy.processing_resumed").count()
@@ -312,48 +325,71 @@ async fn khong_hoi_duoc_tai_khoan_van_dong_yeu_cau() {
     }
 }
 
-/// Bản xuất của một người treo: hết trần thì người sau vẫn được đóng, và lượt quét vẫn đi tìm người không còn tài khoản.
+/// Nhiều người chờ mà bản xuất của ai cũng rất chậm: lượt quét không đợi ai, xếp cho mỗi người một job, và vẫn đi tìm người không còn tài
+/// khoản. Bản xuất trả lời được thì yêu cầu của mọi người đóng, dù nó chậm tới đâu.
 #[tokio::test]
-async fn ban_xuat_treo_khong_chan_luot_quet() {
+async fn ban_xuat_cham_khong_giu_luot_quet() {
     TestDatabase::run(async |test| {
         let (app, shelf, gate) = start(test, Shelf::default()).await;
         let tenant = app.tenant("acme").await.unwrap();
-        for (_, id) in PEOPLE {
-            let (user, event) = (Uuid::from_u128(id), Uuid::now_v7());
-            crate::forget::forget_user(None, None, &tenant, user, event).await.unwrap();
+        let mut people: Vec<u128> = PEOPLE.map(|(_, id)| id).to_vec();
+        for id in 0x5100..0x5108_u128 {
+            let body = json!({"user_id": Uuid::from_u128(id), "kind": "delete", "channel": "paper", "details": "Old."});
+            let (status, body) = rest(&app, "POST", "/requests", "dpo", Some(body)).await;
+            assert_eq!(status, StatusCode::CREATED, "{body}");
+            people.push(id);
         }
-        // Một người nữa còn dòng cũ và không còn tài khoản.
-        let ghost = Uuid::from_u128(0x6057);
-        let body =
-            json!({"user_id": ghost, "kind": "access", "channel": "paper", "details": "Old."});
-        let (status, body) = rest(&app, "POST", "/requests", "dpo", Some(body)).await;
+        // Như module đang tắt lúc event tới: dọn mà không xếp job.
+        for id in &people {
+            let (user, event) = (Uuid::from_u128(*id), Uuid::now_v7());
+            crate::forget::forget_user(None, None, &tenant, user, event).await.unwrap();
+            shelf.hanging.lock().unwrap().insert(user);
+        }
+        // Một người nữa còn dòng cũ, để lượt quét có người mà hỏi.
+        let ghost = json!({"user_id": Uuid::from_u128(0x6057), "kind": "access", "channel": "paper", "details": "Old."});
+        let (status, body) = rest(&app, "POST", "/requests", "dpo", Some(ghost)).await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
-        gate.deleted.lock().unwrap().insert(ghost);
         app.clock().advance(Duration::from_hours(25));
 
-        let first = std::cmp::min(ADA, BOB);
-        let limits = |person: u64, all: u64| crate::gone::Limits {
-            all: std::time::Duration::from_millis(all),
-            person: std::time::Duration::from_millis(person),
-        };
-        shelf.hanging.lock().unwrap().insert(Uuid::from_u128(first));
-        let sweep = async |limits| {
-            let mut service = service(&app);
-            service.accounts = Some(Later::ready(app.api::<dyn AccountPresence>()));
-            let sweeper = crate::gone::ForgetGone(Arc::new(service), limits);
-            let kind = crate::gone::FORGET_GONE;
-            let job = JobContext::for_tenant(tenant.clone(), kind, json!({}), 1);
-            sweeper.run(&job).await
-        };
+        let mut service = service(&app);
+        service.accounts = Some(Later::ready(app.api::<dyn AccountPresence>()));
+        let sweeper = crate::gone::ForgetGone(Arc::new(service));
+        let job = JobContext::for_tenant(tenant, crate::gone::FORGET_GONE, json!({}), 1);
         let asked = gate.questions.load(Ordering::SeqCst);
-        assert!(sweep(limits(60_000, 500)).await.is_err(), "hết trần của cả phần");
+        let limit = std::time::Duration::from_secs(15);
+        tokio::time::timeout(limit, sweeper.run(&job)).await.expect("không đợi ai").unwrap();
         assert!(gate.questions.load(Ordering::SeqCst) > asked, "vẫn đi tìm người");
-        assert!(
-            sweep(limits(2_000, 60_000)).await.is_err(),
-            "một người hết trần thì lượt báo hỏng"
+        assert_eq!(waiting_jobs(&app).await, people.len(), "người đứng sau cũng có job");
+
+        // Mọi bản xuất đang được đợi, rồi trả lời.
+        let ((), ()) = tokio::join!(
+            async { while app.run_jobs().await.unwrap() > 0 {} },
+            async {
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                shelf.hanging.lock().unwrap().clear();
+                shelf.answers.notify_waiters();
+            }
         );
-        assert_eq!(requests(&app, first).await[0].1, "received");
-        assert_eq!(requests(&app, std::cmp::max(ADA, BOB)).await[0].1, "completed");
+        for id in people {
+            assert_eq!(requests(&app, id).await[0].1, "completed", "{id:x}");
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Lần xoá thứ hai tới khi job của lần đầu còn trong hàng đợi: có job riêng, không bị coi là trùng. Cùng một event tới lại thì không thêm job.
+#[tokio::test]
+async fn moi_lan_xoa_mot_job() {
+    TestDatabase::run(async |test| {
+        let (app, _, _) = start(test, Shelf::default()).await;
+        let (tenant, ada) = (app.tenant("acme").await.unwrap(), Uuid::from_u128(ADA));
+        let service = service(&app);
+        let (first, second) = (Uuid::now_v7(), Uuid::now_v7());
+        for (event, jobs) in [(first, 1), (first, 1), (second, 2)] {
+            service.forget_user(&tenant, ada, event).await.unwrap();
+            assert_eq!(waiting_jobs(&app).await, jobs);
+        }
     })
     .await
     .unwrap();
@@ -365,24 +401,20 @@ async fn luot_quet_xep_lai_mot_job_cho() {
     TestDatabase::run(async |test| {
         let (app, shelf, _) = start(test, Shelf::default()).await;
         *shelf.stuck.lock().unwrap() = true;
-        let waiting = async || {
-            let read = autoxide_testkit::all_tenants(app.database());
-            let sql = "SELECT id FROM privacy_jobs WHERE kind = 'privacy.finish_deletion' \
-                       AND completed_at IS NULL AND failed_at IS NULL";
-            let rows: Vec<(Uuid,)> = read.read().sql(sql).all().await.unwrap();
-            rows.len()
-        };
         hours(&app, 48).await;
-        assert_eq!(waiting().await, 2);
+        assert_eq!(waiting_jobs(&app).await, 2);
         let clear = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
         let sql = "DELETE FROM privacy_jobs WHERE kind = 'privacy.finish_deletion'";
         clear.sql(sql).execute().await.unwrap();
         clear.commit().await.unwrap();
         hours(&app, 24 * 3).await;
-        assert_eq!(waiting().await, 2);
+        assert_eq!(waiting_jobs(&app).await, 2);
         *shelf.stuck.lock().unwrap() = false;
         hours(&app, 6).await;
-        assert_eq!((waiting().await, requests(&app, ADA).await[0].1.as_str()), (0, "completed"));
+        assert_eq!(
+            (waiting_jobs(&app).await, requests(&app, ADA).await[0].1.as_str()),
+            (0, "completed")
+        );
     })
     .await
     .unwrap();

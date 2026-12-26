@@ -180,7 +180,7 @@ const FIXES: &[(&str, &str)] = &[
     ),
     (
         "outside-plan",
-        "Drop `.allowed_outside_plan()`: a job of a module the tenant's plan leaves out waits. Only finishing the deletion of a person's data may run anyway; such a job kind is added to `ALLOWED` in xtask/src/outside_plan.rs, after an independent review. Name the kind by its constant in `JobRegistration::new(…)`.",
+        "Drop `.allowed_outside_plan()`: a job of a module the tenant's plan leaves out waits. Only finishing the deletion of a person's data may run anyway; such a job kind is added to `ALLOWED` in xtask/src/outside_plan.rs, after an independent review. Name the kind by its constant and write `JobRegistration::new(KIND, …).allowed_outside_plan()`, or call it on a variable declared once as `let x = JobRegistration::new(KIND, …)`; one call for each kind.",
     ),
     (
         "permission-first",

@@ -3977,7 +3977,8 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   ghi "đã xoá" hay cho xử lý tiếp trong khi dữ liệu còn. "Xong" hỏi theo sổ giao event, không theo bản xuất rỗng: có thứ module phải giữ (audit
   log), nên phần còn lại chỉ được đếm (từ bản vừa commit, không từ bản sao trễ) và ghi vào bằng chứng. Còn phần giữ lại thì hạn chế ở lại hiệu lực (`completed`), không phát `processing_resumed`.
   Các job của việc này không bị gói của khách giữ lại (`JobRegistration::allowed_outside_plan`), như chính event xoá: danh sách loại job
-  được phép nằm ở `xtask/src/outside_plan.rs` (luật `outside-plan`, đóng). Lượt quét đóng yêu cầu trước khi tìm người, có trần thời gian.
+  được phép nằm ở `xtask/src/outside_plan.rs` (luật `outside-plan`, đóng). Mỗi người một job đóng; lượt quét chỉ xếp lại
+  job đang thiếu, trước khi tìm người.
 - **Đồng ý của chính chủ kiểm lại phiên trong transaction ghi** (`AccountPresence::still_signed_in`), sau khi giữ `consent::answer_key` — khoá mà lần khoá
   tài khoản cũng giữ tới lúc commit. Trong transaction đó vì hỏi bằng kết nối khác thì tải nặng cùng kẹt. Người vào từ khách khác không kiểm được: phiên
   của họ ở database khác.

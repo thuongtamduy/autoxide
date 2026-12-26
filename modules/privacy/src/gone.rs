@@ -10,8 +10,8 @@
 //! Hỏi theo lô; chạy lại, hay hai máy cùng chạy, không đổi gì thêm. Module tài khoản không trả lời chắc chắn được (một
 //! database không mở được, một khách đang dời) thì không dọn ai; lượt sau quét lại.
 //!
-//! Đầu lượt, làm nốt yêu cầu của người đã xoá tài khoản mà còn mở (`finishing.rs`: module tắt lúc event tới, job hỏng). Một người lỗi thì
-//! ghi lại, làm tiếp người sau, và báo lượt này hỏng khi xong.
+//! Đầu lượt, xếp lại job cho yêu cầu của người đã xoá tài khoản mà còn mở (`finishing.rs`: module tắt lúc event tới, job hỏng hẳn). Mỗi người
+//! một job riêng, nên một người lỗi hay chậm không chặn người sau.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -24,7 +24,6 @@ use autoxide_kernel::time::{Duration, Timestamp};
 use uuid::Uuid;
 
 use crate::entity::{Consent, ConsentState, Request, Subject};
-use crate::finishing::Finished;
 use crate::held::put_off;
 use crate::service::PrivacyService;
 
@@ -111,26 +110,8 @@ impl Source {
     }
 }
 
-/// Trần thời gian của phần đóng yêu cầu ([`ForgetGone::finish_all`]): bản xuất của một module có thể treo.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Limits {
-    /// Cả phần đó. Phần tìm người chạy sau vẫn còn đủ thời gian của job.
-    pub all: std::time::Duration,
-    /// Một người: người treo không chiếm hết phần của người sau.
-    pub person: std::time::Duration,
-}
-
-impl Default for Limits {
-    fn default() -> Self {
-        Limits {
-            all: std::time::Duration::from_secs(90),
-            person: std::time::Duration::from_secs(20),
-        }
-    }
-}
-
 /// Chạy job [`FORGET_GONE`].
-pub(crate) struct ForgetGone(pub(crate) Arc<PrivacyService>, pub(crate) Limits);
+pub(crate) struct ForgetGone(pub(crate) Arc<PrivacyService>);
 
 #[autoxide_kernel::async_trait]
 impl JobHandler for ForgetGone {
@@ -141,16 +122,13 @@ impl JobHandler for ForgetGone {
             .ok_or_else(|| Error::internal("privacy.forget_gone needs a tenant"))?;
         // Trước, và không tuỳ phần sau: đóng yêu cầu của người đã xoá không cần biết ai còn tài khoản, nên khách đang dời hay module tài
         // khoản lỗi không được giữ nó lại.
-        let finished = tokio::time::timeout(self.1.all, self.finish_all(tenant)).await;
-        let finished = finished.unwrap_or_else(|_| {
-            Err(Error::internal("requests of deleted users took too long to finish"))
-        });
+        let queued = self.0.finish_all_later(tenant).await;
         let found = self.find_gone(tenant).await;
-        if let Err(error) = &finished {
+        if let Err(error) = &queued {
             // Chỉ trả được một lỗi: lỗi hoãn của phần sau quyết lúc chạy lại.
-            tracing::error!(%error, "requests of deleted users cannot be finished");
+            tracing::error!(%error, "requests of deleted users cannot be queued to finish");
         }
-        found.and(finished)
+        found.and(queued)
     }
 }
 
@@ -175,49 +153,6 @@ impl ForgetGone {
         if !forgotten.is_empty() {
             let people = forgotten.len();
             tracing::info!(people, "data of people without an account any more is being removed");
-        }
-        Ok(())
-    }
-
-    /// Làm nốt mọi yêu cầu còn chờ của người đã xoá tài khoản.
-    async fn finish_all(&self, tenant: &TenantContext) -> Result<(), Error> {
-        let mut failed = 0_u64;
-        let mut after = Uuid::nil();
-        loop {
-            let people: Vec<(Uuid,)> = tenant
-                .db()
-                .read_latest()
-                .find::<Request>()
-                .filter(Request::USER_ID.gt(after))
-                .filter(Request::SUBJECT_DELETED_AT.is_not_null())
-                .filter(Request::CLOSED_AT.is_null())
-                .select((Request::USER_ID,))
-                .group_by(Request::USER_ID)
-                .order_asc(Request::USER_ID)
-                .limit(BATCH)
-                .all()
-                .await?;
-            let Some((last,)) = people.last().copied() else { break };
-            after = last;
-            for (user_id,) in people {
-                let work = async {
-                    match self.0.finish_deletion(tenant, user_id).await? {
-                        Finished::Yes => Ok(()),
-                        Finished::NotYet(_) => self.0.finish_again(tenant, user_id).await,
-                    }
-                };
-                let done = tokio::time::timeout(self.1.person, work).await;
-                let done = done.unwrap_or_else(|_| Err(Error::internal("it took too long")));
-                if let Err(error) = done {
-                    tracing::error!(%user_id, %error, "a request of a deleted user cannot be finished");
-                    failed += 1;
-                }
-            }
-        }
-        if failed > 0 {
-            return Err(Error::internal(format!(
-                "the requests of {failed} deleted user(s) could not be finished; see the log"
-            )));
         }
         Ok(())
     }

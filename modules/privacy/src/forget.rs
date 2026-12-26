@@ -48,7 +48,7 @@ pub(crate) async fn forget_user(
     if waiting > 0
         && let Some(jobs) = jobs
     {
-        crate::finishing::finish_later(jobs, &transaction, tenant, user_id).await?;
+        crate::finishing::finish_later(jobs, &transaction, tenant, user_id, Some(event_id)).await?;
     }
     transaction.commit().await?;
     tracing::info!(user_id = %user_id, closed, waiting, "privacy data of a deleted user handled");

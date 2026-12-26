@@ -29,6 +29,9 @@ use crate::service::PrivacyService;
 /// Loại job.
 pub(crate) const FINISH: &str = "privacy.finish_deletion";
 
+/// Số dòng mỗi lô khi xếp lại job.
+const PEOPLE: u64 = 500;
+
 const NOTHING_LEFT: &str = "The account and its data were deleted.";
 const SOME_KEPT: &str = "The account was deleted. `evidence` lists what the modules still keep.";
 const STILL_RESTRICTED: &str =
@@ -43,16 +46,21 @@ impl Job for FinishDeletion {
     const KIND: &'static str = FINISH;
 }
 
-/// Xếp job đóng yêu cầu của `user_id` trong `transaction` dọn phần của người đó.
+/// Xếp job đóng yêu cầu của `user_id`, đang chờ event xoá `event_id`, trong `transaction`.
+///
+/// Mỗi người, mỗi event một job chờ: lượt quét hằng ngày xếp lại mà không thêm job thứ hai. Có event trong khoá vì một lần xoá nữa có thể tới
+/// đúng lúc job của lần trước đã đóng xong mà hàng đợi chưa ghi nó xong; chung khoá thì job của lần sau bị bỏ.
 pub(crate) async fn finish_later(
     jobs: &JobQueue,
     transaction: &TenantTx,
     tenant: &TenantContext,
     user_id: Uuid,
+    event_id: Option<Uuid>,
 ) -> Result<(), Error> {
     let job = FinishDeletion { user_id };
-    // Mỗi người một job chờ: lượt quét hằng ngày xếp lại mà không thêm job thứ hai, nên việc chờ lâu cũng chỉ được báo một lần mỗi giờ.
-    let options = EnqueueOptions::default().unique_while_pending(format!("{FINISH}:{user_id}"));
+    let event = event_id.unwrap_or_default();
+    let options =
+        EnqueueOptions::default().unique_while_pending(format!("{FINISH}:{user_id}:{event}"));
     jobs.enqueue(transaction, tenant, &job, options).await?;
     Ok(())
 }
@@ -67,15 +75,32 @@ pub(crate) enum Finished {
 }
 
 impl PrivacyService {
-    /// Người này còn module chưa dọn xong mà job của họ có thể đã hỏng hay chưa từng có: xếp lại, để nó chờ và báo khi chờ quá lâu.
-    pub(crate) async fn finish_again(
-        &self,
-        tenant: &TenantContext,
-        user_id: Uuid,
-    ) -> Result<(), Error> {
-        let transaction = tenant.db().begin_write().await?;
-        finish_later(&self.jobs, &transaction, tenant, user_id).await?;
-        transaction.commit().await
+    /// Xếp lại job cho mọi người còn yêu cầu chờ mà không còn job nào: module tắt lúc event tới, job đã hỏng hẳn. Không đóng tại chỗ: đếm phần
+    /// còn lại của một người có thể lâu, và job của từng người có thời hạn, lịch thử lại riêng, không ai chặn ai.
+    pub(crate) async fn finish_all_later(&self, tenant: &TenantContext) -> Result<(), Error> {
+        let mut after = Uuid::nil();
+        loop {
+            let waiting: Vec<(Uuid, Option<String>)> = tenant
+                .db()
+                .read_latest()
+                .find::<Request>()
+                .filter(Request::USER_ID.gt(after))
+                .filter(is_waiting())
+                .select((Request::USER_ID, Request::EVIDENCE))
+                .order_asc(Request::USER_ID)
+                .limit(PEOPLE)
+                .all()
+                .await?;
+            let Some((last, _)) = waiting.last() else { return Ok(()) };
+            after = *last;
+            let transaction = tenant.db().begin_write().await?;
+            // Mọi yêu cầu còn chờ của một người nêu cùng một event (`forget.rs`): hàng đợi bỏ lần xếp trùng.
+            for (user_id, evidence) in &waiting {
+                let event_id = awaited_event(evidence.as_deref());
+                finish_later(&self.jobs, &transaction, tenant, *user_id, event_id).await?;
+            }
+            transaction.commit().await?;
+        }
     }
 
     /// Đóng các yêu cầu còn chờ của `user_id`, người đã xoá tài khoản. Gọi lại không đổi gì thêm.
@@ -89,7 +114,10 @@ impl PrivacyService {
         if waiting.is_empty() {
             return Ok(Finished::Yes);
         }
-        let events: BTreeSet<Uuid> = waiting.iter().filter_map(awaited_event).collect();
+        let events: BTreeSet<Uuid> = waiting
+            .iter()
+            .filter_map(|request| awaited_event(request.evidence.as_deref()))
+            .collect();
         for event_id in &events {
             if !is_finished(tenant, *event_id).await? {
                 let since = waiting.iter().filter_map(|request| request.subject_deleted_at).min();
@@ -110,8 +138,8 @@ impl PrivacyService {
             .await?;
         let mut newer = false;
         for request in &open {
-            let event_id = awaited_event(request);
-            // Một lần xoá khác vừa tới giữa hai lần đọc: chưa hỏi event đó, và nó không xếp được job mới khi job này còn chạy. Làm lại.
+            let event_id = awaited_event(request.evidence.as_deref());
+            // Một lần xoá khác vừa tới giữa hai lần đọc: chưa hỏi event đó. Làm lại.
             if event_id.is_some_and(|id| !events.contains(&id)) {
                 newer = true;
                 continue;
@@ -153,15 +181,16 @@ impl PrivacyService {
 
 /// Yêu cầu còn chờ của `user_id`: còn mở mà chủ thể đã xoá tài khoản.
 fn waiting_of(user_id: Uuid) -> Cond<Request> {
-    Cond::all()
-        .with(Request::USER_ID.eq(user_id))
-        .with(Request::CLOSED_AT.is_null())
-        .with(Request::SUBJECT_DELETED_AT.is_not_null())
+    is_waiting().with(Request::USER_ID.eq(user_id))
 }
 
-/// ID event xoá tài khoản mà `request` chờ (`forget.rs` ghi vào bằng chứng).
-fn awaited_event(request: &Request) -> Option<Uuid> {
-    let evidence: Value = serde_json::from_str(request.evidence.as_deref()?).ok()?;
+fn is_waiting() -> Cond<Request> {
+    Cond::all().with(Request::CLOSED_AT.is_null()).with(Request::SUBJECT_DELETED_AT.is_not_null())
+}
+
+/// ID event xoá tài khoản mà một yêu cầu chờ, đọc từ bằng chứng của nó (`forget.rs` ghi).
+fn awaited_event(evidence: Option<&str>) -> Option<Uuid> {
+    let evidence: Value = serde_json::from_str(evidence?).ok()?;
     evidence["account_deleted"]["event_id"].as_str()?.parse().ok()
 }
 
