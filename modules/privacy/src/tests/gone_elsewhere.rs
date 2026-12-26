@@ -53,7 +53,9 @@ async fn nguoi_chi_co_du_lieu_o_module_khac() {
         let (app, shelf, gate) = app_with(test).await;
         let people: Vec<Uuid> = (0..1100).map(|n| Uuid::from_u128(0x1_0000 + n)).collect();
         shelf.items.lock().unwrap().extend(people.iter().map(|id| (*id, 1)));
-        let gone: BTreeSet<Uuid> = people.iter().copied().step_by(100).collect();
+        // Cả người có ID lớn nhất: job đầu chỉ đi hai trang (test), job kế phải đi nốt.
+        let last = people.last().copied();
+        let gone: BTreeSet<Uuid> = people.iter().copied().step_by(100).chain(last).collect();
         gate.deleted.lock().unwrap().extend(gone.iter().copied());
         let tenant = app.default_tenant();
         let read = tenant.db().read_latest();
