@@ -221,8 +221,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   - Quét chạy sau khi lưu, từ event có sẵn: bộ quét hỏng không chặn ai. Module chủ muốn hỏi trước khi lưu thì tự gọi
     `ContentChecker` và tự quyết lỗi nghĩa là gì. Kết luận trả về module chủ kèm dấu băm của nội dung đã đọc; nội dung đã đổi
     thì bỏ, tránh ẩn nhầm bài người ta vừa sửa.
+  - Kết luận nói đã xem tới đâu (`Verdict::coverage`; 26/12/2026, do AI chọn): "chưa kiểm hết" là mặc định, bộ quét phải tự nói `complete()`.
+    Vì: quá dài, hết giờ, bỏ ảnh mà không nói thì bên nhận thấy "không có gì" và hiểu là sạch. Bên nhận hỏi `is_clean()`; kernel hạ
+    về "chưa hết" khi bộ quét chỉ nạp chữ của bản ghi có ảnh.
   - Tên trường kiểu mật khẩu, mã OTP, khoá, thẻ, giấy tờ tuỳ thân: khai đọc là không khởi động được; email, điện thoại, địa chỉ:
-    không khai gửi ra ngoài được. Chỉ xét được tên, nên người viết và người xem lại vẫn phải tự thấy.
+    không khai gửi ra ngoài được. Lúc khởi động chỉ có tên đã khai (`<kiểu>.<trường>`); tên của trường và kiểu bao ngoài (`card` trong
+    `payment.card.holder`) do testkit xét trên tài liệu OpenAPI (`undeclared_content`). Chỉ xét được tên, nên người viết và người xem lại vẫn phải tự thấy.
   - Dấu băm gồm cả trạng thái công khai, và kết luận rỗng kèm `not_sent` không gỡ kết luận cũ: bài vừa bị ẩn thì không gửi ra
     ngoài nữa nên lượt sau luôn rỗng; tự hiện lại theo nó là ẩn / hiện lặp mãi.
   - Xoá tài khoản: bên quét tự nghe `USER_DELETED` và bỏ dòng theo `owner_id`. Module chủ xoá dữ liệu người đó không ghi event
@@ -1020,7 +1024,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   không còn nhận bộ lọc của nó thì hỏng (`export_filters_changed`).
   Bộ lọc không quyết quyền: phạm vi vẫn do hàm danh sách của module áp; kernel không biết cột nào là đơn vị nên không kiểm thay được.
   Giá trị lọc coi như dữ liệu cá nhân: chỉ ở dòng của lượt (`kernel_exports.filters`), mất cùng dòng; không ra event, job, log;
-  chỉ người xuất còn quyền của exporter thấy, còn lại (quản lý lượt xuất, người "xem như") thấy `null`; bản xuất dữ liệu khách bỏ cột này; bản xuất dữ liệu cá nhân chỉ nêu tên bộ lọc (giá trị có thể nói về người khác).
+  chỉ người xuất còn quyền của exporter thấy, còn lại (quản lý lượt xuất, người "xem như", API key chỉ vài bản ghi hay chỉ một đơn vị,
+  kể cả lượt chính key đó tạo: dòng của lượt không ghi nó lọc trong phạm vi nào) thấy `null`; bản xuất dữ liệu khách bỏ cột này; bản xuất dữ liệu cá nhân chỉ nêu tên bộ lọc (giá trị có thể nói về người khác).
+  Lỗi handler trả ở lượt có bộ lọc chỉ giữ phần viết sẵn trong chương trình (mã, câu mẫu), giá trị thành `•••`, bỏ nguyên nhân gốc
+  (`Error::without_values`): câu lỗi có thể chép giá trị lọc mà người quản lý và người vận hành đọc được. Đổi lại người vận hành phải
+  xuất lại không bộ lọc để đọc nguyên nhân.
   Giới hạn: tên người đã xoá gõ trong bộ lọc của người khác còn tới khi lượt hết hạn, như trong file; câu trả lời lưu theo
   `Idempotency-Key` chép bộ lọc tới 24 giờ, cả khi lượt bị xoá sớm hơn (bảng đó không vào bản xuất dữ liệu khách); hai bản
   chạy chung quá khoảng nửa giờ thì bản cũ có thể dùng hết lượt thử của lượt có bộ lọc: lượt đứng ở `queued` tới khi hết hạn hay
@@ -3924,12 +3932,22 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   kèm lượt duyệt thì từ chối. `/me/consents` cũng vậy (agent không phải là chủ của nó; chính chủ duyệt). Sổ đồng ý ghi credential
   của agent, yêu cầu duyệt, người duyệt; chủ thể chỉ thấy là có agent ghi. Người đó rút, phản đối, hay gửi yêu cầu rút sau lúc
   agent xin (yêu cầu rút lúc xin còn mở cũng tính, dù sau đó đã đóng) thì lượt duyệt không ghi được (`privacy.refused_since_asked`): ý chí mới
-  nhất thắng. Vì thế bấm link rút khi chưa từng trả lời ghi một lần từ chối; đã rút rồi thì chỉ làm mới `refused_at`.
+  nhất thắng. Yêu cầu hạn chế / phản đối còn hiệu lực thì chặn dù ghi TRƯỚC lúc agent xin (`privacy.restriction_in_force`; do AI chọn,
+  26/12/2026): người duyệt có thể không biết có nó, và một chương trình không gỡ được lời phản đối; chính người đó đồng ý lại, hay nhân
+  sự ghi / gỡ. Lần rút đã xong từ trước lúc xin thì không chặn: rút là một câu trả lời, câu trả lời sau thay được nó.
+  Vì thế bấm link rút khi chưa từng trả lời ghi một lần từ chối; đã rút rồi thì chỉ làm mới `refused_at`.
   Căn cứ: Luật 91/2025/QH15 Điều 9 khoản 1, 2 (đồng ý là của chính chủ thể, tự nguyện, biết rõ), Điều 10 (rút đồng ý); NĐ 356/2025
   Điều 6 khoản 1–2 (kiểm chứng được ai đồng ý) — nguồn ở mục căn cứ.
-  Giới hạn: "sau lúc xin" so đồng hồ của các máy chủ, không có biên lệch giờ; đóng `completed` một yêu cầu rút vẫn cần duyệt như mọi lần agent đóng yêu cầu (ghi rút thẳng vào sổ thì không);
+  Khi xét một lượt duyệt, "sau lúc xin" so giờ do các máy chủ khác nhau ghi, nên có biên 5 phút nghiêng về lời từ chối (`consent::CLOCK_SKEW`; do AI chọn,
+  26/12/2026). Vì: lúc xin nằm ở bảng của kernel, lời từ chối ở bảng của module, không có số thứ tự chung để so; ghi đè ý chí của người ta
+  thì không gỡ được, còn agent xin lại sau vài phút là được.
+  Giới hạn: máy lệch quá 5 phút thì vẫn có thể hiểu ngược; đóng `completed` một yêu cầu rút vẫn cần duyệt như mọi lần agent đóng yêu cầu (ghi rút thẳng vào sổ thì không);
   người dùng credential của mình qua MCP không ghi đồng ý bằng tool được, phải qua REST; module khác ghi qua
   `SubjectConsents` thì tự khai `approval` ở endpoint của nó (kernel không biết ai gọi).
+- **Khoá hay xoá tài khoản xếp hàng với câu trả lời đồng ý** (do AI chọn, 26/12/2026): vô hiệu khi tài khoản bị khoá, dọn khi tài khoản bị
+  xoá, xoá chủ thể, đổi người đại diện, đóng yêu cầu rút, và mọi lần ghi câu trả lời đều giữ `consent::answer_key` trước mọi khoá dòng. Nhân sự ghi và link rút hỏi lại tài khoản
+  sau khi commit (`PrivacyService::settle_answer`); không còn thì dọn câu trả lời vừa ghi. Hỏi sau commit, không hỏi trong transaction
+  ghi: giữ một kết nối mà chờ kết nối nữa thì lúc tải nặng cùng kẹt.
 - **Hỏi đồng ý theo lô** (`Consents::has_consent_many`): cùng quy tắc, bốn câu mỗi 1000 người; hàm mặc định của trait
   hỏi từng người (bản giả của module khác trong test không phải sửa).
 - **Người thành niên có người đại diện theo pháp luật**: nhân sự (`privacy.consents.record`) ghi căn cứ
@@ -4008,8 +4026,11 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   /privacy/requests/{id}/lift`, cần `privacy.requests.manage` ở nút gốc: trạng thái `lifted`, ghi `lifted_at` / `lifted_by` /
   `lift_reason`, event `processing_resumed`; gọi lại an toàn). Cột `subject_deleted_at` chặn gỡ yêu cầu của người đã xoá tài
   khoản (409 `privacy.request_subject_deleted`): dữ liệu tự do của họ đã dọn, không còn xử lý để tiếp tục. **Ý chí mới nhất thắng**: ĐỒNG Ý lại một
-  mục đích sau yêu cầu thì gỡ cho mục đích ấy; rút đồng ý không gỡ gì. "Sau" so lúc ghi yêu cầu (thời gian trong ID
-  UUIDv7) với lúc ghi đồng ý, ở đơn vị mili giây, cùng mili giây thì tính là còn hạn chế; không so `received_at` (nhân
+  mục đích sau yêu cầu thì gỡ cho mục đích ấy; rút đồng ý không gỡ gì. "Sau" là thứ tự ghi vào database (do AI chọn, 26/12/2026):
+  lần đồng ý và yêu cầu dừng của một người xếp hàng ở một khoá (`consent::answer_key`), bên ghi sau lấy mốc không sớm hơn bên kia, nên
+  không phụ thuộc đồng hồ của máy ghi. Mốc dời như vậy chỉ để xếp thứ tự: lúc ghi thật ở sổ đồng ý (`recorded_at`), và chỗ cần giờ
+  thật (vô hiệu đồng ý khi tài khoản bị khoá) đọc ở sổ. Mốc của yêu cầu là thời gian trong ID UUIDv7, so ở đơn vị mili giây, cùng mili giây thì tính là
+  còn hạn chế; không so `received_at` (nhân
   sự được ghi lùi ngày nhận, so bằng nó thì event báo dừng mà `has_consent` vẫn `true`). Suy từ `privacy_request`,
   không bảng riêng. Yêu cầu `restrict` / `object` đã hoàn tất trước khi nâng cấp cũng chặn tới khi người đó đồng ý lại.
   Căn cứ (do AI rà 12/12/2026; đối chiếu các điều đã đọc ở mục "Căn cứ của module", bản Công báo / bản ký số gốc đọc

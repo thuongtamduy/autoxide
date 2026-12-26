@@ -27,8 +27,9 @@ and `auth.users.read`, which cover every unit of the tenant). The examples use `
   filter out not to filter by it: `null`, blank text (accent marks alone included) and an empty list are refused. An unknown filter or a wrong value answers
   `422 validation_failed` with every problem at once, on `filters.<name>`. A filter only narrows the file: a unit you may
   not see gives no row, not an error. The export keeps its `filters` until it is deleted and shows them to the person who
-  started it while they have its permission (`null` otherwise, and always for an API key limited to chosen records); no event, log or tenant
-  data export has them. An export still waiting when an upgrade changes the filters of its exporter fails with `export_filters_changed`.
+  started it while they have its permission (`null` otherwise, and always for an API key limited to chosen records or to one unit); no
+  event, log or tenant data export has them. For the same reason an export with filters keeps only the `code` of what its module
+  refused, and the sentence with every value masked (`•••`). An export still waiting when an upgrade changes the filters of its exporter fails with `export_filters_changed`.
 - **Format:** CSV in UTF-8 with a BOM, `,`, CRLF, column names in the first row; money in the smallest unit, dates
   `YYYY-MM-DD`, moments RFC 3339 in UTC.
 - **Formulas:** a text cell a spreadsheet would run as a formula (`=`, `+`, `-`, `@`, their full-width forms, tab or carriage
@@ -117,7 +118,9 @@ and registered with `context.export_handler(…)` in `start` (`modules/notes/src
     second condition. A filter that includes sub-categories or sub-units is resolved there too.
   - An unknown id gives no row. Do not answer that it exists or not: the person may not see it.
   - Say in the description what the filter means: whether the unit's branch counts, whether the last day counts, the time zone.
-  - Never log the values: they may be personal data. Test each filter: a page with rows
+  - Never log the values: they may be personal data. An error of `page` may name one: in a run with filters the core keeps its
+    code and its sentence with the values masked, no field and no cause. Write both in the program and fill the sentence with
+    `with_param`; one built with `format!` is replaced (`export_handler_failed`). Test each filter: a page with rows
     fails the export when a filter that was given was not read, but the core cannot see one that was read and not applied.
 
   ```rust

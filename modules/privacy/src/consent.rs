@@ -17,7 +17,7 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::time::{Duration, Timestamp};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -26,6 +26,7 @@ use crate::entity::{Consent, ConsentState, Purpose};
 use crate::events::{self, ConsentSnapshot};
 use crate::permissions::{CONSENTS_READ, CONSENTS_RECORD};
 use crate::purposes::purpose_not_found;
+use crate::restrictions::Stops;
 use crate::service::{PrivacyService, invalid, one_of, staff, text};
 
 /// Kênh chính chủ tự ghi qua API.
@@ -36,6 +37,10 @@ pub(crate) const STAFF_CHANNELS: [&str; 5] = ["paper", "call", "sms", "email", "
 pub(crate) const REQUEST_CHANNEL: &str = "request";
 /// Kênh của việc rút đồng ý qua link trong thư (`POST /privacy/withdrawals`).
 pub(crate) const LINK_CHANNEL: &str = "link";
+/// Hai máy chủ của cùng hệ thống được lệch giờ tới chừng này mà thứ tự "nói không" / "agent xin" vẫn không bị hiểu ngược: lúc xin do kernel
+/// ghi, module không xếp hàng được với nó. Trong khoảng này thì coi như lời từ chối đến SAU — agent xin lại sau vài phút là được, còn ghi đè ý
+/// chí của người ta thì không gỡ được. Rộng hơn nhiều so với lệch thường gặp của máy có NTP (dưới một giây).
+pub(crate) const CLOCK_SKEW: Duration = Duration::from_mins(5);
 /// Quan hệ của người đồng ý thay trẻ em: cha / mẹ, người giám hộ, người do Toà án chỉ định (Bộ luật Dân sự 2015 Điều
 /// 136 khoản 1–3).
 pub(crate) const GUARDIAN_RELATIONS: [&str; 3] = ["parent", "guardian", "court_appointed"];
@@ -257,33 +262,48 @@ impl PrivacyService {
             .append(&transaction, tenant, Recorder::Principal(principal), subject_id, input)
             .await?;
         transaction.commit().await?;
-        Ok(state)
+        if self.settle_answer(tenant, subject_id).await? {
+            Ok(state)
+        } else {
+            Err(crate::subjects::subject_not_found(subject_id))
+        }
     }
 
-    /// `subject_id` là chủ thể đã đăng ký, hay một tài khoản còn đó. Tài khoản đã xoá thì 404: ghi thêm cho ID ấy là lưu tên
+    /// `subject_id` là chủ thể không tài khoản đã đăng ký, hay một tài khoản còn đó. Tài khoản đã xoá thì 404: ghi thêm cho ID ấy là lưu tên
     /// và giấy tờ không có hạn (`consent_proof.rs` đã chạy xong lúc xoá). App không có module tài khoản thì không hỏi được.
-    /// Chỉ hỏi cho nhân sự: module khác hay ghi đồng ý ngay sau khi tạo tài khoản, bản sao đọc trễ sẽ báo nhầm.
+    /// Đọc bản vừa commit ở cả hai chỗ (`ResourceResolver::resolve`). Không hỏi khi module khác ghi: nó tự biết nó ghi cho ai.
     pub(crate) async fn require_someone(
         &self,
         tenant: &TenantContext,
         subject_id: Uuid,
     ) -> Result<(), Error> {
-        const ACCOUNT: &str = "auth.user";
-        if !self.resources.knows(ACCOUNT) {
+        if self.account_exists(tenant, subject_id).await? {
             return Ok(());
         }
-        let registered = tenant
+        Err(crate::subjects::subject_not_found(subject_id))
+    }
+
+    /// `subject_id` không phải một tài khoản đã xoá: là chủ thể không tài khoản, hay tài khoản còn đó. Người dùng có dòng chủ thể (ngày
+    /// sinh) vẫn phải hỏi tài khoản: dòng ấy dọn sau câu trả lời của họ (`forget.rs`).
+    pub(crate) async fn account_exists(
+        &self,
+        tenant: &TenantContext,
+        subject_id: Uuid,
+    ) -> Result<bool, Error> {
+        const ACCOUNT: &str = "auth.user";
+        if !self.resources.knows(ACCOUNT) {
+            return Ok(true);
+        }
+        let without_account = tenant
             .db()
             .read_latest()
             .find::<crate::entity::Subject>()
             .filter(crate::entity::Subject::SUBJECT_ID.eq(subject_id))
+            .filter(crate::entity::Subject::KIND.ne(crate::subjects::USER.to_owned()))
             .exists()
             .await?;
         let id = subject_id.to_string();
-        if registered || self.resources.resolve(tenant, ACCOUNT, &id).await?.is_some() {
-            return Ok(());
-        }
-        Err(crate::subjects::subject_not_found(subject_id))
+        Ok(without_account || self.resources.resolve(tenant, ACCOUNT, &id).await?.is_some())
     }
 
     /// Module khác ghi thay (`SubjectConsents::record_subject_consent` của kernel): kênh rộng hơn nhân sự (form web của
@@ -331,11 +351,9 @@ impl PrivacyService {
         if input.granted && agent.is_some() && approval.is_none() {
             return Err(approval_required());
         }
-        if input.granted && approval.is_some() {
-            // Xếp hàng với yêu cầu rút / hạn chế / phản đối đang ghi (`insert_request`): yêu cầu nào commit trước thì
-            // `refused_since` thấy, yêu cầu ghi sau thì mới hơn lần đồng ý này.
-            transaction.lock_key(&answer_key(subject_id)).await?;
-        }
+        // Xếp hàng với yêu cầu rút / hạn chế / phản đối đang ghi (`insert_request`): yêu cầu nào commit trước thì `Stops::of` thấy, yêu
+        // cầu ghi sau thì chờ lần này xong. Cả lần RÚT cũng giữ: để lệnh dọn người đã xoá (`forget.rs`) chờ và dọn cả nó.
+        transaction.lock_key(&answer_key(subject_id)).await?;
         let purpose = transaction
             .find::<Purpose>()
             .filter(Purpose::ID.eq(input.purpose_id))
@@ -361,7 +379,13 @@ impl PrivacyService {
                 return Err(crate::intake::not_a_child(subject_id));
             }
         }
-        let at = Timestamp::now();
+        // Phản đối còn hiệu lực hay không tính theo câu trả lời TRƯỚC lần ghi này: đọc trước upsert, khoá dòng.
+        let stops = if input.granted {
+            Some(Stops::of(transaction, subject_id, &purpose, requires).await?)
+        } else {
+            None
+        };
+        let at = stops.as_ref().map_or_else(Timestamp::now, Stops::next_answer);
         let tenant_key = TenantKey::new(tenant.id());
         let guardian_grant = input.granted && matches!(input.party, Party::Guardian(_));
         let own_grant = input.granted && !guardian_grant;
@@ -466,13 +490,14 @@ impl PrivacyService {
         // Người đó nói không trong lúc yêu cầu của agent chờ duyệt: người duyệt có thể chưa biết. Xét SAU upsert (dòng trạng thái
         // đã khoá, lần rút chen ngang đã commit thì thấy ở đây; đồng ý không đụng `refused_at`). Lỗi: transaction của người
         // gọi bỏ mọi thứ vừa ghi.
-        if input.granted
-            && let Some(since) = approval.as_ref().map(|approval| approval.requested_at)
-            && (state.refused_at.is_some_and(|at| at >= since)
-                || crate::restrictions::stops_since(transaction, subject_id, purpose.id, since)
-                    .await?)
-        {
-            return Err(refused_since_asked(&purpose));
+        if let (Some(approval), Some(stops)) = (&approval, stops) {
+            let since = approval.requested_at - CLOCK_SKEW;
+            if state.refused_at.is_some_and(|at| at >= since) || stops.said_since(since) {
+                return Err(refused_since_asked(&purpose));
+            }
+            if stops.in_force() {
+                return Err(restriction_in_force(&purpose));
+            }
         }
         // `purpose` khoá chia sẻ tới cuối transaction: không lệnh nào đổi nó giữa chừng, nên câu trả lời đúng lúc commit.
         Ok(CurrentConsent::of(state, &purpose, requires))
@@ -576,13 +601,27 @@ fn approval_required() -> Error {
     )
 }
 
-/// Người đó đã nói không sau lúc agent xin (hay lúc đó còn một yêu cầu rút đang mở): người duyệt có thể chưa biết, ý chí mới hơn
+/// Người đó đã nói không sau lúc agent xin, trước đó dưới [`CLOCK_SKEW`] (hay lúc đó còn một yêu cầu rút đang mở): người duyệt có thể chưa biết, ý chí mới hơn
 /// của chính họ thắng.
 fn refused_since_asked(purpose: &Purpose) -> Error {
     Error::conflict(
         "privacy.refused_since_asked",
-        "The person withdrew consent to `{key}`, or asked to stop the processing, after this was asked or in a request \
-         that was open at that time. Nothing was recorded; ask the person again before asking for a new approval.",
+        "The person withdrew consent to `{key}`, or asked to stop the processing, after this was asked, less than \
+         {minutes} minutes before, or in a request that was open at that time. Nothing was recorded; ask the person again \
+         before asking for a new approval.",
+    )
+    .with_param("key", &purpose.key)
+    .with_param("minutes", CLOCK_SKEW.as_mins())
+}
+
+/// Yêu cầu hạn chế / phản đối của người đó còn hiệu lực, dù ghi trước lúc agent xin: chỉ chính họ, hay nhân sự biết rõ họ đã đổi ý,
+/// ghi đồng ý lên trên nó.
+fn restriction_in_force(purpose: &Purpose) -> Error {
+    Error::conflict(
+        "privacy.restriction_in_force",
+        "The person asked to restrict, or objected to, the processing for `{key}`, and that request still holds: a \
+         consent recorded by an AI agent does not end it. Nothing was recorded. The person consents again themselves, or \
+         staff record their consent or lift the request.",
     )
     .with_param("key", &purpose.key)
 }

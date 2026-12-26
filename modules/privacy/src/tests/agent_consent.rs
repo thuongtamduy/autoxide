@@ -376,7 +376,8 @@ async fn dong_yeu_cau_rut_sau_luc_xin_van_chan() {
         assert_eq!(late.json()["code"], "privacy.refused_since_asked", "{}", late.text());
         assert!(history(&app, BOB).await.is_empty());
 
-        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        // Quá biên lệch giờ (`consent::CLOCK_SKEW`): lời rút chắc chắn là trước lúc xin.
+        test.clock().advance(autoxide_kernel::time::Duration::from_mins(6));
         let key = Uuid::now_v7().to_string();
         let waiting = put(&app, "robot", &path, &paper(true), &key, None).await;
         let approval = waiting.json()["data"]["id"].as_str().unwrap().to_owned();
@@ -443,6 +444,7 @@ async fn bam_link_rut_sau_luc_xin_thi_khong_ghi() {
         let token = json!({"token": token["data"]["token"]});
         let path = format!("/users/{bob}/consents/{purpose}");
         for round in ["chưa từng trả lời", "đã rút"] {
+            test.clock().advance(autoxide_kernel::time::Duration::from_mins(6));
             let key = Uuid::now_v7().to_string();
             let waiting = put(&app, "robot", &path, &paper(true), &key, None).await;
             let approval = waiting.json()["data"]["id"].as_str().unwrap().to_owned();

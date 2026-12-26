@@ -30,4 +30,4 @@ pub use declared::{ContentField, ContentKind, EVERY_OTHER_INPUT, Reading};
 pub use record::{ContentPicture, ContentRecord, ContentText, Want};
 pub use registry::{ContentChange, Contents};
 pub use source::{ContentChecker, ContentSource, MAX_IDS};
-pub use verdict::{Finding, OutsideUse, Place, Verdict};
+pub use verdict::{Coverage, Finding, OutsideUse, Place, Verdict};

@@ -232,6 +232,14 @@ impl ContentField {
     const fn is_read(&self) -> bool {
         !matches!(self.reading, Reading::Never(_))
     }
+
+    /// What is wrong with reading an input at `path`, the names of every part of the body around it included
+    /// (`ItemRequest.payment.card.holder`). The server checks only the declared names when it starts; an input in a
+    /// nested type is named after that type, so the test kit asks this for every path of the OpenAPI document that
+    /// leads to it.
+    pub fn path_problem(&self, path: &str) -> Option<String> {
+        self.is_read().then(|| name_problem(path, self.reading)).flatten()
+    }
 }
 
 /// The declaration of one module (`UnstableManifest::content`).
@@ -571,6 +579,20 @@ mod tests {
         ];
         assert_eq!(problems(&[ITEM], FIELDS), "");
         assert_eq!(problems(&[], &[ContentField::never_the_rest("Nothing is typed here.")]), "");
+    }
+
+    #[test]
+    fn duong_dan_day_du_xet_ca_ten_cha() {
+        let field = ContentField::outside("shop.item", "note", &["Holder.name"]);
+        let of = |path| field.path_problem(path).unwrap_or_default();
+        assert!(of("ItemRequest.card.name").contains("can never be read"));
+        assert!(of("ItemRequest.bank.account").contains("bank account"));
+        assert!(of("ItemRequest.shipping_address.line").contains("never leaves this server"));
+        assert_eq!(of("ItemRequest.maker.name"), "");
+        let here = ContentField::here("shop.item", "note", &["Holder.name"]);
+        assert_eq!(here.path_problem("ItemRequest.shipping_address.line"), None);
+        let never = ContentField::never("A code people never write.", &["Holder.name"]);
+        assert_eq!(never.path_problem("ItemRequest.card.name"), None);
     }
 
     #[test]

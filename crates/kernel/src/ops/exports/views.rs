@@ -127,7 +127,7 @@ pub(crate) struct ExportView {
     pub status: String,
     pub created_by: Uuid,
     /// The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still
-    /// have the permission of its exporter, and always for an API key limited to chosen records.
+    /// have the permission of its exporter, and always for an API key limited to chosen records or to one unit.
     pub filters: Option<BTreeMap<String, Value>>,
     /// Rows in the file so far.
     pub rows_written: i64,

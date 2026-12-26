@@ -171,6 +171,7 @@
   "export_expired": "File của lượt xuất `{id}` không còn được giữ. Hãy xuất lại.",
   "export_exporter_not_found": "Không module nào đang cài có exporter `{key}`; xem danh sách ở `GET /api/v1/kernel/exports/exporters`.",
   "export_filters_changed": "Exporter không còn nhận các bộ lọc của lượt xuất này. Hãy xuất lại với những bộ lọc exporter đang có.",
+  "export_handler_failed": "Module ghi file xuất này đã dừng lượt. Lý do không hiện ở đây vì có thể chép lại bộ lọc của lượt; muốn đọc thì xuất lại không kèm bộ lọc.",
   "export_job_failed": "Lượt xuất dừng sau nhiều lần máy chủ gặp lỗi; hãy bắt đầu lại.",
   "export_not_found": "Không có lượt xuất `{id}` mà bạn được xem.",
   "export_not_ready": "Lượt xuất `{id}` chưa có file (`{status}`): chờ tới khi `succeeded`, hoặc bắt đầu lại nếu đã hỏng.",

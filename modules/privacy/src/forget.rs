@@ -13,6 +13,7 @@ use uuid::Uuid;
 use crate::entity::{ConsentState, Request};
 use crate::events::{self, RequestSnapshot};
 use crate::requests::{CANCELLED, COMPLETED};
+use crate::service::PrivacyService;
 
 /// Câu kết quả của mọi yêu cầu của người đã xoá tài khoản (thay kết quả tự do bị xoá), cho người đọc; logic dựa vào cột
 /// `subject_deleted_at`.
@@ -30,6 +31,8 @@ pub(crate) async fn forget_user(
     event_id: Uuid,
 ) -> Result<(), Error> {
     let transaction = tenant.db().begin_write().await?;
+    // Chờ lần trả lời đang ghi của người đó, để dọn cả nó.
+    transaction.lock_key(&crate::consent::answer_key(user_id)).await?;
     let gone = Gone {
         actor: Actor::system(),
         resolution: ACCOUNT_DELETED,
@@ -37,11 +40,39 @@ pub(crate) async fn forget_user(
         evidence: json!({"account_deleted": {"event_id": event_id}}),
     };
     let closed = close_gone(&transaction, outbox, tenant, user_id, &gone).await?;
-    transaction.delete::<ConsentState>().filter(ConsentState::USER_ID.eq(user_id)).exec().await?;
-    crate::consent_proof::limit(&transaction, user_id).await?;
+    forget_answers(&transaction, user_id).await?;
     transaction.commit().await?;
     tracing::info!(user_id = %user_id, closed, "privacy data of a deleted user handled");
     Ok(())
+}
+
+/// Bỏ trạng thái đồng ý của `user_id`, đặt hạn cho phần kèm trong sổ. Gọi lại không đổi gì thêm.
+async fn forget_answers(transaction: &TenantTx, user_id: Uuid) -> Result<(), Error> {
+    transaction.delete::<ConsentState>().filter(ConsentState::USER_ID.eq(user_id)).exec().await?;
+    crate::consent_proof::limit(transaction, user_id).await
+}
+
+impl PrivacyService {
+    /// Sau khi ghi một câu trả lời cho `subject_id`: tài khoản bị xoá, và đã dọn xong, giữa lúc hỏi "còn người này không" và lúc
+    /// ghi thì không event nào dọn câu trả lời ấy nữa — dọn luôn ở đây. Trả `false` khi người đó không còn.
+    //
+    // Hỏi SAU khi commit, không hỏi trong transaction ghi: module tài khoản đọc bằng kết nối khác, giữ một kết nối ghi mà chờ kết nối
+    // nữa thì lúc tải nặng cả hai cùng kẹt. Tài khoản bị xoá sau lần hỏi này thì event của nó tới sau và dọn như thường (`forget_user`).
+    // Giới hạn: tiến trình chết đúng giữa hai bước thì câu trả lời ở lại.
+    pub(crate) async fn settle_answer(
+        &self,
+        tenant: &TenantContext,
+        subject_id: Uuid,
+    ) -> Result<bool, Error> {
+        if self.account_exists(tenant, subject_id).await? {
+            return Ok(true);
+        }
+        let transaction = tenant.db().begin_write().await?;
+        transaction.lock_key(&crate::consent::answer_key(subject_id)).await?;
+        forget_answers(&transaction, subject_id).await?;
+        transaction.commit().await?;
+        Ok(false)
+    }
 }
 
 /// Nhân sự đã xoá một chủ thể không tài khoản, và các module khác đã xoá phần của mình (`None`: không hỏi module nào).

@@ -147,6 +147,10 @@ impl PrivacyService {
         };
         let state = self.append(&transaction, tenant, Recorder::Public, subject_id, input).await?;
         transaction.commit().await?;
+        // Chưa từng trả lời: chỉ dựa vào lần hỏi tài khoản ở trên, nên hỏi lại. Đã từng thì việc xoá tài khoản thấy dòng trạng thái.
+        if known {
+            self.settle_answer(tenant, subject_id).await?;
+        }
         Ok((purpose, state.state.updated_at))
     }
 

@@ -41,16 +41,16 @@ impl PrivacyService {
     ) -> Result<Request, Error> {
         staff(principal, &REQUESTS_MANAGE)?;
         let Closing { outcome, resolution, refusal_basis } = closing;
-        // Loại yêu cầu không bao giờ đổi: đọc trước để kiểm căn cứ từ chối cùng các trường khác, báo mọi lỗi một lần.
-        let kind = tenant
+        // Loại và chủ thể của yêu cầu không bao giờ đổi: đọc trước để kiểm căn cứ từ chối cùng các trường khác, báo mọi lỗi một lần.
+        let Request { kind, user_id, .. } = tenant
             .db()
             .read_latest()
             .find::<Request>()
             .filter(Request::ID.eq(id))
             .one()
             .await?
-            .ok_or_else(|| request_not_found(id))?
-            .kind;
+            .ok_or_else(|| request_not_found(id))?;
+        let withdrawn = outcome == COMPLETED && kind == "withdraw_consent";
         let mut problems = Vec::new();
         one_of(&mut problems, "outcome", &outcome, &[COMPLETED, REJECTED]);
         let resolution = text(&mut problems, "resolution", &resolution, 1, 5000);
@@ -64,6 +64,10 @@ impl PrivacyService {
             None
         };
         let transaction = tenant.db().begin_write().await?;
+        if withdrawn {
+            // Trước mọi khoá dòng: lần đồng ý đang ghi xong đã, để danh sách đồng ý đọc ở dưới không cũ đi trước lúc rút.
+            transaction.lock_key(&crate::consent::answer_key(user_id)).await?;
+        }
         let before = open_request(&transaction, id).await?;
         autoxide_kernel::version::require(before.updated_at, expected)?;
         let at = Timestamp::now();

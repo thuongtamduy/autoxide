@@ -56,6 +56,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="export_expired"></a>`export_expired` | [410](#status-410) | The file of export `{id}` is no longer kept. Start the export again. |
 | <a id="export_exporter_not_found"></a>`export_exporter_not_found` | [404](#status-404) | No installed module offers exporter `{key}`; list them with `GET /api/v1/kernel/exports/exporters`. |
 | <a id="export_filters_changed"></a>`export_filters_changed` | [409](#status-409) | The exporter no longer takes the filters this export was started with. Start it again with the filters the exporter has now. |
+| <a id="export_handler_failed"></a>`export_handler_failed` | [409](#status-409) | The module that writes this export stopped it. Its reason is left out, as it may repeat the filters of the export; start the export again without filters to read it. |
 | <a id="export_job_failed"></a>`export_job_failed` | [503](#status-503) | The export stopped after repeated errors on the server; start it again. |
 | <a id="export_not_found"></a>`export_not_found` | [404](#status-404) | There is no export `{id}` you may see. |
 | <a id="export_not_ready"></a>`export_not_ready` | [409](#status-409) | Export `{id}` has no file (`{status}`): wait until it is `succeeded`, or start it again if it failed. |
@@ -655,7 +656,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="privacy.purpose_inactive"></a>`privacy.purpose_inactive` | [409](#status-409) | The purpose `{key}` is turned off and takes no new consent. |
 | <a id="privacy.purpose_key_taken"></a>`privacy.purpose_key_taken` | [409](#status-409) | A purpose with key `{key}` already exists. Choose another key. |
 | <a id="privacy.purpose_not_found"></a>`privacy.purpose_not_found` | [404](#status-404) | There is no purpose `{id}`. |
-| <a id="privacy.refused_since_asked"></a>`privacy.refused_since_asked` | [409](#status-409) | The person withdrew consent to `{key}`, or asked to stop the processing, after this was asked or in a request that was open at that time. Nothing was recorded; ask the person again before asking for a new approval. |
+| <a id="privacy.refused_since_asked"></a>`privacy.refused_since_asked` | [409](#status-409) | The person withdrew consent to `{key}`, or asked to stop the processing, after this was asked, less than {minutes} minutes before, or in a request that was open at that time. Nothing was recorded; ask the person again before asking for a new approval. |
 | <a id="privacy.request_already_extended"></a>`privacy.request_already_extended` | [409](#status-409) | Request `{id}` was already extended once; the law allows one extension. |
 | <a id="privacy.request_closed"></a>`privacy.request_closed` | [409](#status-409) | Request `{id}` is closed and cannot change. |
 | <a id="privacy.request_contact_missing"></a>`privacy.request_contact_missing` | [409](#status-409) | Request `{id}` has no email address waiting for confirmation: none was left with it, it was removed, or its time to confirm ran out. Record the request again with the address to send the news there. |
@@ -668,6 +669,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="privacy.request_overdue"></a>`privacy.request_overdue` | [409](#status-409) | Request `{id}` is past its deadline; its deadline can no longer be moved later. |
 | <a id="privacy.request_subject_deleted"></a>`privacy.request_subject_deleted` | [409](#status-409) | The account of the subject of request `{id}` was deleted; there is no processing to resume. |
 | <a id="privacy.request_token_expired"></a>`privacy.request_token_expired` | [400](#status-400) | This request link has expired. Ask the sender for a new link, or contact them to make your request. |
+| <a id="privacy.restriction_in_force"></a>`privacy.restriction_in_force` | [409](#status-409) | The person asked to restrict, or objected to, the processing for `{key}`, and that request still holds: a consent recorded by an AI agent does not end it. Nothing was recorded. The person consents again themselves, or staff record their consent or lift the request. |
 | <a id="privacy.subject_id_taken"></a>`privacy.subject_id_taken` | [409](#status-409) | Id `{id}` already names another data subject of this tenant, or an erased one. |
 | <a id="privacy.subject_is_user"></a>`privacy.subject_is_user` | [409](#status-409) | Data subject `{id}` is a user account: export or delete its data through the account (`GET /api/v1/auth/me/export`, account deletion). |
 | <a id="privacy.subject_not_found"></a>`privacy.subject_not_found` | [404](#status-404) | There is no data subject `{id}`. Find or register it with `POST /api/v1/privacy/subjects/resolve`. |

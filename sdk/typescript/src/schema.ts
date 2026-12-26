@@ -2370,7 +2370,7 @@ export type Data_Export = {
     file_size?: number | null;
     /**
      * The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still
-     * have the permission of its exporter, and always for an API key limited to chosen records.
+     * have the permission of its exporter, and always for an API key limited to chosen records or to one unit.
      */
     filters?: {
       [key: string]: unknown;
@@ -5343,7 +5343,7 @@ export type Export = {
   file_size?: number | null;
   /**
    * The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still
-   * have the permission of its exporter, and always for an API key limited to chosen records.
+   * have the permission of its exporter, and always for an API key limited to chosen records or to one unit.
    */
   filters?: {
     [key: string]: unknown;
@@ -8283,7 +8283,7 @@ export type Page_Export = {
     file_size?: number | null;
     /**
      * The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still
-     * have the permission of its exporter, and always for an API key limited to chosen records.
+     * have the permission of its exporter, and always for an API key limited to chosen records or to one unit.
      */
     filters?: {
       [key: string]: unknown;

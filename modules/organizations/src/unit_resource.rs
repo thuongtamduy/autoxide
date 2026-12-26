@@ -22,7 +22,12 @@ pub(crate) struct UnitResolver;
 #[autoxide_kernel::async_trait]
 impl ResourceResolver for UnitResolver {
     async fn resolve(&self, tenant: &TenantContext, id: &str) -> Result<Option<Resource>, Error> {
-        Ok(self.resolve_many(tenant, &[id.to_owned()], None).await?.remove(id))
+        // Bản vừa commit, như hợp đồng `ResourceResolver::resolve` đòi: bên hỏi MỘT đối tượng thường quyết theo câu trả lời.
+        let Ok(unit) = id.parse::<Uuid>() else { return Ok(None) };
+        let read = tenant.db().read_latest();
+        let found = read.find::<Unit>().filter(Unit::ID.eq(unit));
+        let mut names: Vec<(String,)> = found.select((Unit::NAME,)).all().await?;
+        Ok(names.pop().map(|(name,)| Resource::new(name)))
     }
 
     /// Một câu truy vấn cho mọi id; id không phải UUID hay không có nút thì vắng.

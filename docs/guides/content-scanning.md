@@ -41,7 +41,9 @@ context.contribute::<dyn ContentSource>(Arc::new(ItemContent))?;
 - An undeclared field is never read; a source that loads one gets an error.
 - The server does not start when a name declared to be read says password, one-time code, secret, key, card, bank account
   or identity paper; when an `outside` name says email, phone, address, birth date or another word for personal data; or
-  when one input is declared two ways. Only names are checked: a badly named field is yours to notice.
+  when one input is declared two ways. The names of the fields and types around a nested input
+  (`card` in `payment.card.holder`) count too: the test below checks them. Only names are checked: a badly named field is yours
+  to notice.
 - The events of a kind have the subject `<kind>:<id>`. Moves to and from the trash are changes. So is every change of
   `ContentRecord::public`, a planned publication included: without its event a published draft is never sent to a service
   outside.
@@ -62,17 +64,18 @@ context.contribute::<dyn ContentSource>(Arc::new(ItemContent))?;
   published record. What is not public never goes outside.
 
 `concluded(tenant, kind, record, verdict)` is optional: the module receives what the scanner found in the content as it
-is now, and decides (hide it, open a task, nothing). Do not show a hidden record again by itself because a verdict is empty:
-what is hidden is no longer sent outside, so the next verdict is empty although nothing changed (`verdict.outside` is then
-`NotSent`, not `Used`). An empty verdict with `Used` is no proof either: the scanner may have read the words and not the
-pictures. Compare the version of the record inside your write transaction before you hide it: it may have just changed.
+is now, and decides (hide it, open a task, nothing). Empty `findings` do not mean clean: `verdict.is_clean()` does, when
+nothing was found, everything was looked at (`verdict.coverage` is `Complete`, not `Partial`: too long, out of time, a picture
+nobody read), and the outside service, if turned on, answered. Do not show a hidden record again by itself because a verdict
+is empty: what is hidden is no longer sent outside, so the next verdict is empty although nothing changed
+(`verdict.outside` is then `NotSent`, not `Used`). Compare the version of the record inside your write transaction before you hide it: it may have just changed.
 
 ## Ask before saving
 
 Scanning runs after the save, from events, so a broken scanner never stops anyone from saving. To ask first, keep
 `context.later::<dyn ContentChecker>()` from `start`. While serving: check the caller's write permission, build a
-`ContentRecord::draft`, and call `check` with your own time limit, before the write transaction. You decide what an error, a finding
-or a missing scanner means.
+`ContentRecord::draft`, and call `check` with your own time limit, before the write transaction. You decide what an error, a
+finding, a verdict that is neither clean nor has findings, or a missing scanner means.
 
 ## Write a scanner
 
@@ -88,7 +91,8 @@ start order.
 5. Before showing a person a title or an excerpt, load the record again and ask `contents.may_read(…)`, on top of the
    scanner's own permission. Pass on its 401 (`step_up_required`).
 6. `contents.conclude(tenant, kind, id, &stamp, &verdict)` tells the owning module. `false`: the content changed since it
-   was read; its event brings you back.
+   was read; its event brings you back. A verdict says `Partial` until you call `Verdict::complete()`: only when every text
+   and picture was read to the end, by every means the tenant turned on.
 
 The scanner also answers for what it keeps about people. Store `record.owner_id` with each row; on `USER_DELETED`, also
 while the module is dormant, delete the rows of that person: the owning module may delete records without an event of

@@ -178,8 +178,9 @@ impl PrivacyService {
         };
         let rules = self.rules.at(received_at);
         let transaction = tenant.db().begin_write().await?;
-        // Yêu cầu dừng xử lý xếp hàng với lần đồng ý agent ghi thay (`PrivacyService::append`), trước khi sinh ID của nó.
-        if crate::intake::STOP_KINDS.contains(&input.kind.as_str()) {
+        // Yêu cầu dừng xử lý xếp hàng với mọi lần đồng ý (`PrivacyService::append`), trước khi sinh ID của nó.
+        let stops = crate::intake::STOP_KINDS.contains(&input.kind.as_str());
+        if stops {
             transaction.lock_key(&crate::consent::answer_key(user_id)).await?;
         }
         // Khoá dòng chủ thể: lệnh xoá chủ thể chạy cùng lúc chờ lần ghi này xong rồi đóng luôn yêu cầu mới. Có trần số
@@ -224,8 +225,13 @@ impl PrivacyService {
             found.ok_or_else(|| purpose_not_found(purpose))?;
         }
         let has_guardian = input.guardian.is_some();
+        let id = if stops {
+            crate::restrictions::request_id(&transaction, user_id, input.purpose_id).await?
+        } else {
+            Uuid::now_v7()
+        };
         let mut request = Request {
-            id: Uuid::now_v7(),
+            id,
             tenant_id: TenantKey::new(tenant.id()),
             user_id,
             kind: input.kind,

@@ -37,7 +37,10 @@ texts. A request or breach keeps the version in force on the day it was received
    the event) names the agent's credential, the approval and who approved it; the person sees that an agent recorded it,
    not which. If the person withdrew (also through a mail link), or asked to restrict, object or withdraw, after the
    agent asked, or a request of theirs to withdraw was open when the agent asked, the approved consent is refused
-   (`409 privacy.refused_since_asked`). **A withdrawal never waits**, whoever records it. A module that records a
+   (`409 privacy.refused_since_asked`); so is one asked for within 5 minutes after the refusal, as the clocks of two servers may
+   differ. A request to restrict or object that still holds, however old, refuses it too
+   (`409 privacy.restriction_in_force`): the person consents again themselves, or staff record it or lift the request.
+   **A withdrawal never waits**, whoever records it. A module that records a
    consent through `SubjectConsents` because an agent called it puts `approval = "agent"` on its own endpoint.
 5. Other modules ask before processing:
 
