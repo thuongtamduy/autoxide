@@ -23,6 +23,8 @@ pub(crate) struct Gate {
     pub elsewhere: Mutex<HashSet<Uuid>>,
     /// Module tài khoản đang lỗi.
     pub broken: AtomicBool,
+    /// Có khách đang dời: chưa biết ai còn tài khoản ở khách khác.
+    pub moving: AtomicBool,
     pub armed: AtomicBool,
     pub asked: Notify,
     pub go: Notify,
@@ -50,6 +52,12 @@ impl Gate {
 #[autoxide_kernel::async_trait]
 impl AccountPresence for Accounts {
     async fn gone(&self, _: &TenantContext, ids: &[Uuid]) -> Result<Vec<Uuid>, Error> {
+        if self.0.moving.load(Ordering::SeqCst) {
+            return Err(Error::unavailable(
+                crate::accounts::TENANTS_MOVING,
+                "A tenant is being moved.",
+            ));
+        }
         let gone = ids.iter().copied().filter(|id| self.0.is_gone(*id)).collect();
         self.0.answered().await?;
         Ok(gone)

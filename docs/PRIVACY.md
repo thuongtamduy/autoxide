@@ -303,7 +303,8 @@ any more: people who worked here from another tenant (their account was deleted 
 deleted before. It leaves rows younger than a day for the next night, never touches a person without an account
 (`email`, `phone`, `contact`), and changes nothing while it cannot be sure: the database of a
 tenant does not answer, or a tenant is being moved, split or merged (an unfinished move holds the job until it is finished or
-aborted).
+aborted). Meanwhile a withdrawal through a link and what staff record for a person this tenant already holds data under are
+accepted, and checked again once the answer is known.
 
 Closing a `delete` request stores **evidence** on it (in the `privacy.request_updated` event and the person's export):
 closed by the account deletion → `{"account_deleted": {"event_id": …}}` (the `auth.user_deleted` event, kept in the

@@ -68,7 +68,7 @@ impl PrivacyService {
 
 /// Đang có khách được dời, tách hay gộp thì chưa biết được ai còn tài khoản: hoãn job, không tính là một lần hỏng.
 pub(crate) fn put_off(error: Error) -> Error {
-    if error.code() == "kernel.tenants_moving" {
+    if error.code() == crate::accounts::TENANTS_MOVING {
         Deferred::by(std::time::Duration::from_secs(600)).into()
     } else {
         error

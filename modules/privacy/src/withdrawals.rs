@@ -101,7 +101,12 @@ impl PrivacyService {
             && match self.require_someone(tenant, subject_id).await {
                 Ok(()) => true,
                 Err(error) if error.code() == "privacy.subject_not_found" => false,
-                Err(error) => return Err(error),
+                // Chưa hỏi được (module tài khoản hay một database lỗi): rút thì luôn ghi, không bắt người đó thử lại. Job ở dưới hỏi lại
+                // và dọn nếu tài khoản không còn.
+                Err(error) => {
+                    tracing::warn!(%error, "a withdrawal is recorded before the account could be checked");
+                    true
+                }
             };
         let transaction = tenant.db().begin_write().await?;
         // Chưa có dòng trạng thái thì không có gì để khoá: nhiều lần bấm đầu tiên cùng lúc xếp hàng ở đây.

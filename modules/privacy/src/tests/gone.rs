@@ -269,3 +269,51 @@ async fn nhan_su_ghi_thay_nguoi_cua_khach_khac() {
     .await
     .unwrap();
 }
+
+/// Có khách đang dời hay module tài khoản lỗi: lần rút qua link vẫn được ghi, nhân sự vẫn ghi thay được; hỏi lại được thì người còn tài khoản giữ
+/// nguyên, người đã mất được dọn.
+#[tokio::test]
+async fn chua_hoi_duoc_thi_van_ghi_roi_hoi_lai() {
+    TestDatabase::run(async |test| {
+        let (app, gate) = app_with(test).await;
+        let purpose = purpose(&app, "offers").await["id"].as_str().unwrap().to_owned();
+        let tenant = app.default_tenant();
+        let people = [Uuid::from_u128(ADA), Uuid::from_u128(BOB)];
+        let mut links = Vec::new();
+        for user in people {
+            // Khách này chỉ giữ ngày sinh của họ; họ chưa trả lời mục đích nào.
+            let subjects = app.api::<dyn Subjects>().unwrap();
+            let born = Date::new(1990, 2, 3).unwrap();
+            subjects.record_birth_date(&tenant, &Person::User(user), born).await.unwrap();
+            let uri = format!("/subjects/{user}/withdrawal-token?purpose_id={purpose}");
+            let (status, token) = rest(&app, "GET", &uri, "dpo", None).await;
+            assert_eq!(status, StatusCode::OK, "{token}");
+            links.push(json!({"token": token["data"]["token"]}));
+        }
+        gate.elsewhere.lock().unwrap().extend(people);
+        gate.moving.store(true, Ordering::SeqCst);
+        let (status, body) = rest(&app, "POST", "/withdrawals", "dpo", Some(links[0].clone())).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        gate.broken.store(true, Ordering::SeqCst);
+        let (status, body) = rest(&app, "POST", "/withdrawals", "dpo", Some(links[1].clone())).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        gate.broken.store(false, Ordering::SeqCst);
+        for user in people {
+            let body = json!({"user_id": user, "kind": "access", "channel": "paper", "details": "Called."});
+            let (status, body) = rest(&app, "POST", "/requests", "dpo", Some(body)).await;
+            assert_eq!(status, StatusCode::CREATED, "{body}");
+        }
+        a_day_later(&app).await;
+        for user in people {
+            assert_eq!(kept(&app, user).await, (1, vec!["Called.".to_owned()], true, 0));
+        }
+        gate.deleted.lock().unwrap().insert(people[1]);
+        gate.moving.store(false, Ordering::SeqCst);
+        a_day_later(&app).await;
+        a_day_later(&app).await;
+        assert_eq!(kept(&app, people[0]).await, (1, vec!["Called.".to_owned()], true, 0));
+        assert_eq!(kept(&app, people[1]).await, (0, vec![String::new()], false, 0));
+    })
+    .await
+    .unwrap();
+}

@@ -17,6 +17,9 @@ use crate::subjects::{USER, subject_not_found};
 /// Module tài khoản, có thể khởi động sau module này. `None`: test dựng service bằng tay.
 pub(crate) type Accounts = Option<Later<dyn AccountPresence>>;
 
+/// `AccountPresence::gone` chưa trả lời được vì có khách đang dời, tách hay gộp.
+pub(crate) const TENANTS_MOVING: &str = "kernel.tenants_moving";
+
 impl PrivacyService {
     pub(crate) fn accounts(&self) -> Result<Option<Arc<dyn AccountPresence>>, Error> {
         Ok(self.accounts.as_ref().map(Later::get).transpose()?.flatten())
@@ -31,14 +34,21 @@ impl PrivacyService {
         subject_id: Uuid,
     ) -> Result<(), Error> {
         let Some(accounts) = self.accounts()? else { return Ok(()) };
-        if !users_among(tenant, vec![subject_id]).await?.is_empty()
-            && !accounts.belongs(tenant, subject_id).await?
-            && !(holds_data(tenant, subject_id).await?
-                && accounts.gone(tenant, &[subject_id]).await?.is_empty())
+        if users_among(tenant, vec![subject_id]).await?.is_empty()
+            || accounts.belongs(tenant, subject_id).await?
         {
-            return Err(subject_not_found(subject_id));
+            return Ok(());
         }
-        Ok(())
+        if holds_data(tenant, subject_id).await? {
+            match accounts.gone(tenant, &[subject_id]).await {
+                Ok(gone) if gone.is_empty() => return Ok(()),
+                Ok(_) => {}
+                // Một khách nào đó đang dời nên chưa biết: ghi. Mọi đường gọi hàm này đều xếp `settle_later`, job hỏi lại khi dời xong.
+                Err(error) if error.code() == TENANTS_MOVING => return Ok(()),
+                Err(error) => return Err(error),
+            }
+        }
+        Err(subject_not_found(subject_id))
     }
 
     /// Những ai trong `ids` là người dùng không còn tài khoản ở khách nào.
