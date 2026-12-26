@@ -146,6 +146,18 @@ pub fn cargo() -> String {
     std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned())
 }
 
+/// Lệnh cargo mà ta đọc chữ nó in ra: luôn không màu. CI đặt `CARGO_TERM_COLOR=always`, khi đó cargo chèn mã màu vào
+/// giữa dòng kể cả khi in ra pipe; cờ `--color` thắng biến môi trường, bỏ biến để tiến trình con (rustc) cũng không màu.
+pub fn cargo_plain() -> Command {
+    let mut command = Command::new(cargo());
+    command
+        .args(["--color", "never"])
+        .env_remove("CARGO_TERM_COLOR")
+        .env_remove("CLICOLOR_FORCE")
+        .env_remove("FORCE_COLOR");
+    command
+}
+
 fn metadata(extra: &[&std::ffi::OsStr]) -> Result<Workspace, String> {
     let cargo = cargo();
     let output = Command::new(&cargo)

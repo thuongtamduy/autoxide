@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
 
 use autoxide_cli::boundaries::Violation;
-use autoxide_cli::workspace::{Role, Workspace, cargo};
+use autoxide_cli::workspace::{Role, Workspace, cargo_plain};
 
 const RULE: &str = "feature-set";
 const MANIFEST: &str = "crates/features/Cargo.toml";
@@ -79,11 +79,17 @@ pub fn check(workspace: &Workspace) -> Result<Vec<Violation>, String> {
     Ok(violations)
 }
 
-fn load(selection: &[&str], edges: &str) -> Result<Tree, String> {
-    let output = Command::new(cargo())
+fn tree_command(selection: &[&str], edges: &str) -> Command {
+    let mut command = cargo_plain();
+    command
         .args(["tree", "--quiet", "--locked", "--charset", "ascii", "--target", TARGET])
         .args(["-f", "{p}|{f}", "-e", edges])
-        .args(selection)
+        .args(selection);
+    command
+}
+
+fn load(selection: &[&str], edges: &str) -> Result<Tree, String> {
+    let output = tree_command(selection, edges)
         .output()
         .map_err(|error| format!("cannot run cargo tree: {error}"))?;
     if !output.status.success() {
@@ -235,6 +241,19 @@ cli v1.0.0 (/repo/crates/cli)|
         assert!(tree.features.contains_key(&key("proptest v1.0.0", false)));
         assert_eq!(tree.parents["proptest v1.0.0"], ["app".to_owned()].into());
         assert_eq!(tree.parents["cc v1.0.0"], ["kernel".to_owned()].into());
+    }
+
+    // CI đặt `CARGO_TERM_COLOR=always`: cargo chèn mã màu cả vào phần thụt lề. Lệnh thật phải in chữ trơn dù có biến đó.
+    #[test]
+    fn doc_duoc_khi_moi_truong_bat_mau() {
+        assert!(parse("app v1.0.0|\n\u{1b}[2m|--\u{1b}[0m syn v3.0.10|full\n").is_err());
+        let output = tree_command(&["-p", "autoxide-macros"], WITH_DEV)
+            .env("CARGO_TERM_COLOR", "always")
+            .output()
+            .unwrap();
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(output.status.success() && !text.contains('\u{1b}'), "{text:?}");
+        assert!(parse(&text).unwrap().features.keys().any(|key| key.name() == "syn"), "{text}");
     }
 
     #[test]
