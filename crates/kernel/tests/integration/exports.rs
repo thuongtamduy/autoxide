@@ -19,7 +19,7 @@ use autoxide_kernel::imports::{
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::privacy::USER_DELETED;
-use autoxide_kernel::tenancy::root_of;
+use autoxide_kernel::tenancy::{OrgId, root_of};
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_kernel::unstable::storage::Storage;
@@ -39,7 +39,7 @@ const EXPORT_COLUMNS: [ExportColumn; 3] = [
     ExportColumn::new("qty", ColumnKind::Integer, "How many."),
     ExportColumn::new("cost", ColumnKind::Integer, "What it costs."),
 ];
-const EXPORT_FILTERS: [ExportFilter; 4] = [
+const EXPORT_FILTERS: [ExportFilter; 5] = [
     ExportFilter::text("name", "Only items with one of these names.").many(),
     ExportFilter::choice("stock", &["some", "none"], "Only items with or without a quantity."),
     // `LabItems` cố ý quên đọc.
@@ -223,6 +223,13 @@ async fn bench(test: &TestDatabase) -> Bench {
             person(ADA, &["lab.read"])
                 .via_api_key(Uuid::from_u128(11))
                 .with_record_fence(["notes.read".to_owned()]),
+        )
+        .principal_in(
+            "acme",
+            "ada-unit",
+            person(ADA, &["lab.read"])
+                .via_api_key(Uuid::from_u128(12))
+                .with_fence(OrgId::from_uuid(Uuid::from_u128(0x0a1))),
         )
         .principal_in(
             "acme",
@@ -598,7 +605,7 @@ async fn quyen_hep_di_sau_khi_xong_thi_khong_tai_duoc() {
         users.set(
             "ada",
             Principal::with_grants(Uuid::from_u128(ADA), grants)
-                .with_fence(autoxide_kernel::tenancy::OrgId::from_uuid(Uuid::now_v7())),
+                .with_fence(OrgId::from_uuid(Uuid::now_v7())),
         );
         assert_eq!(bench.refused("ada", id).await, narrowed);
     })

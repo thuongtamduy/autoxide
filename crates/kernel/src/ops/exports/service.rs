@@ -400,11 +400,13 @@ impl ExportService {
     }
 
     fn view(&self, row: ExportRunRow, viewer: &Principal, language: Language) -> ExportView {
-        // Giá trị lọc đi cùng luật với file: chính người xuất, không phải người đang "xem như" họ, và còn quyền của exporter (một
-        // API key hẹp của họ thì không).
+        // Giá trị lọc đi cùng luật với file: chính người xuất, không phải người đang "xem như" họ, và còn quyền của exporter. API key
+        // chỉ vài bản ghi hay chỉ một đơn vị của họ thì không: dòng của lượt không nói lượt đó lọc trong phạm vi nào, mà giá trị có thể
+        // nói về đơn vị khác.
         let owner = row.created_by == viewer.user_id()
             && viewer.viewer().is_none()
-            && !viewer.has_record_fence();
+            && !viewer.has_record_fence()
+            && viewer.fence().is_none();
         let allowed = owner
             && self
                 .exporters

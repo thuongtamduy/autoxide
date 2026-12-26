@@ -1019,7 +1019,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   không còn nhận bộ lọc của nó thì hỏng (`export_filters_changed`).
   Bộ lọc không quyết quyền: phạm vi vẫn do hàm danh sách của module áp; kernel không biết cột nào là đơn vị nên không kiểm thay được.
   Giá trị lọc coi như dữ liệu cá nhân: chỉ ở dòng của lượt (`kernel_exports.filters`), mất cùng dòng; không ra event, job, log;
-  chỉ người xuất còn quyền của exporter thấy, còn lại (quản lý lượt xuất, người "xem như") thấy `null`; bản xuất dữ liệu khách bỏ cột này; bản xuất dữ liệu cá nhân chỉ nêu tên bộ lọc (giá trị có thể nói về người khác).
+  chỉ người xuất còn quyền của exporter thấy, còn lại (quản lý lượt xuất, người "xem như", API key chỉ vài bản ghi hay chỉ một đơn vị,
+  kể cả lượt chính key đó tạo: dòng của lượt không ghi nó lọc trong phạm vi nào) thấy `null`; bản xuất dữ liệu khách bỏ cột này; bản xuất dữ liệu cá nhân chỉ nêu tên bộ lọc (giá trị có thể nói về người khác).
   Giới hạn: tên người đã xoá gõ trong bộ lọc của người khác còn tới khi lượt hết hạn, như trong file; câu trả lời lưu theo
   `Idempotency-Key` chép bộ lọc tới 24 giờ, cả khi lượt bị xoá sớm hơn (bảng đó không vào bản xuất dữ liệu khách); hai bản
   chạy chung quá khoảng nửa giờ thì bản cũ có thể dùng hết lượt thử của lượt có bộ lọc: lượt đứng ở `queued` tới khi hết hạn hay

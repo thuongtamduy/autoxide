@@ -3003,7 +3003,7 @@ type Export {
 	file_size: Int64
 	"""
 	The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still
-	have the permission of its exporter, and always for an API key limited to chosen records.
+	have the permission of its exporter, and always for an API key limited to chosen records or to one unit.
 	"""
 	filters: JSON
 	finished_at: String

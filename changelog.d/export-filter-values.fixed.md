@@ -1,0 +1,1 @@
+- Bulk export: an API key limited to one unit no longer sees the filter values of the exports of its owner.
