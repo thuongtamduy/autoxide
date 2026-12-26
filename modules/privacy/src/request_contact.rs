@@ -410,7 +410,7 @@ impl PrivacyService {
             Some(deadline) if kept && deadline > Timestamp::now() => {}
             _ => return Err(contact_missing(id)),
         }
-        autoxide_kernel::unstable::version::require(before.updated_at, expected)?;
+        autoxide_kernel::version::require(before.updated_at, expected)?;
         let after = self
             .mark_confirmed(
                 &transaction,

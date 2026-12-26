@@ -145,7 +145,7 @@ pub(crate) fn all(service: &Arc<OrgService>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: SetSettingInput| {
                 let service = set.clone();
                 async move {
-                    let expected = autoxide_kernel::unstable::version::expected(input.version.as_deref())?;
+                    let expected = autoxide_kernel::version::expected(input.version.as_deref())?;
                     let (id, key, value) = (input.id, &input.key, Some(input.value));
                     let found =
                         service.set_setting(&tenant, &principal, id, key, value, expected).await?;
@@ -162,7 +162,7 @@ pub(crate) fn all(service: &Arc<OrgService>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: ClearSettingInput| {
                 let service = clear.clone();
                 async move {
-                    let expected = autoxide_kernel::unstable::version::expected(input.version.as_deref())?;
+                    let expected = autoxide_kernel::version::expected(input.version.as_deref())?;
                     let (id, key) = (input.id, &input.key);
                     let found =
                         service.set_setting(&tenant, &principal, id, key, None, expected).await?;

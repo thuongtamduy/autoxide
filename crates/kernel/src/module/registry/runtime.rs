@@ -241,6 +241,7 @@ impl Modules {
         let mut handlers: HashMap<&'static str, Arc<dyn JobHandler>> = HashMap::new();
         let mut timeouts: HashMap<&'static str, std::time::Duration> = HashMap::new();
         let mut while_read_only = std::collections::HashSet::new();
+        let mut outside_plan = std::collections::HashSet::new();
         let mut modules = Vec::new();
         let mut schedules = Vec::new();
         let mut problems = Vec::new();
@@ -268,6 +269,9 @@ impl Modules {
                 }
                 if registration.runs_while_read_only() {
                     while_read_only.insert(kind);
+                }
+                if registration.runs_outside_plan() {
+                    outside_plan.insert(kind);
                 }
                 if handlers.insert(kind, registration.handler()).is_some() {
                     problems.push(format!("job kind `{kind}` has two handlers"));
@@ -373,6 +377,7 @@ impl Modules {
             entitlements: self.entitlements.clone(),
             delay: None,
             while_read_only: Arc::new(while_read_only),
+            outside_plan: Arc::new(outside_plan),
             dormant: Arc::new(dormant.iter().map(|(name, _)| *name).collect()),
         };
         for (module, kind) in catch_ups {

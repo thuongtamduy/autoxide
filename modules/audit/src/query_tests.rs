@@ -263,7 +263,8 @@ async fn xuat_ndjson_va_csv() {
         let now = Timestamp::now();
         let actor = Uuid::now_v7();
         let first =
-            record(&app, actor, None, now, json!({"after": {"name": "=HYPERLINK(\"x\")"}})).await;
+            record(&app, actor, None, now, json!({"after": {"name": "=HYPERLINK(\"x\");=1"}}))
+                .await;
         let second = record(&app, actor, None, now, json!({"after": {"name": "Ấm, trà"}})).await;
 
         let answer = app.get("/api/v1/audit/export").token("auditor").send().await.unwrap();
@@ -295,8 +296,8 @@ async fn xuat_ndjson_va_csv() {
         assert_eq!(rows.len(), 3, "{csv}");
         assert!(rows[0].starts_with("id,occurred_at,recorded_at,module,action"), "{csv}");
         assert!(rows[1].starts_with(&first.to_string()), "{csv}");
-        // JSON của `after` bắt đầu bằng `{`, không phải công thức; giá trị có dấu phẩy, ngoặc kép bọc đúng.
-        assert!(rows[1].contains(r#""{""name"":""=HYPERLINK(\""x\"")""}""#), "{csv}");
+        // JSON của `after` bắt đầu bằng `{`, không phải công thức; phần đứng sau `;` thì có thể bị cắt thành ô riêng: chặn.
+        assert!(rows[1].contains(r#""{""name"":""=HYPERLINK(\""x\"");'=1""}""#), "{csv}");
 
         let uri = format!(
             "/api/v1/audit/export?to={}",

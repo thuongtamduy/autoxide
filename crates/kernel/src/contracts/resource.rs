@@ -182,12 +182,14 @@ impl ResourceRef {
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
 #[async_trait::async_trait]
 pub trait ResourceResolver: Send + Sync {
-    /// Object `id` of tenant `tenant`; `None` when it does not exist.
+    /// Object `id` of tenant `tenant`; `None` when it does not exist. Read the last commit (`tenant.db().read_latest()`):
+    /// the asker often decides whether to write by the answer, and a read replica may not have an object created a moment
+    /// ago.
     async fn resolve(&self, tenant: &TenantContext, id: &str) -> Result<Option<Resource>, Error>;
 
     /// Many objects at once, with titles and paths in language `locale` when the kind has translations (when
-    /// a translation is missing the resolver picks its own default language). Objects that do not exist are
-    /// absent from the result. The default calls [`resolve`](Self::resolve) one by one and ignores `locale`;
+    /// a translation is missing the resolver picks its own default language). For display: `tenant.db().read()` is
+    /// enough. Objects that do not exist are absent from the result. The default calls [`resolve`](Self::resolve) one by one and ignores `locale`;
     /// kinds that are often resolved in batches (e.g. menu items) should implement it with a single query.
     async fn resolve_many(
         &self,
@@ -457,6 +459,66 @@ fn poisoned() -> Error {
     Error::internal("the resource directory is unusable after a panic")
 }
 
+/// One history row of a record: an event recorded about that record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct HistoryLine {
+    pub id: Uuid,
+    pub at: Timestamp,
+    /// Event name, e.g. `notes.note_created`.
+    pub action: String,
+    pub actor_user_id: Option<Uuid>,
+    /// Name of the actor, if known.
+    pub actor_name: Option<String>,
+    /// Human-readable sentence of the event (`EventInfo::activity`), translated; `None` when the event has none.
+    pub sentence: Option<String>,
+}
+
+impl HistoryLine {
+    pub fn new(id: Uuid, at: Timestamp, action: impl Into<String>) -> Self {
+        HistoryLine {
+            id,
+            at,
+            action: action.into(),
+            actor_user_id: None,
+            actor_name: None,
+            sentence: None,
+        }
+    }
+
+    pub fn actor(mut self, user_id: Option<Uuid>, name: Option<String>) -> Self {
+        self.actor_user_id = user_id;
+        self.actor_name = name;
+        self
+    }
+
+    pub fn sentence(mut self, sentence: Option<String>) -> Self {
+        self.sentence = sentence;
+        self
+    }
+}
+
+/// History by record, published by the module that keeps the log (`audit`) with
+/// `context.provide::<dyn RecordHistory>(...)`: the one store of what happened to a record. The kernel has already
+/// checked that the caller can read the record before asking.
+//
+// `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
+#[async_trait::async_trait]
+pub trait RecordHistory: Send + Sync {
+    /// One page of the events with subject `subject` (`<kind>:<id>`), ordered by event ID (UUIDv7, so the order
+    /// they were recorded): newest first unless `page` asks `asc`; the cursor is the ID of the last line. A keyset
+    /// page in the provider's database. `principal` is the caller: data it may not see (personal data of the record
+    /// without the module's personal permission) stays out of the sentences.
+    async fn history_page(
+        &self,
+        tenant: &TenantContext,
+        principal: &crate::access::Principal,
+        subject: &str,
+        page: &crate::pagination::PageRequest,
+        language: crate::i18n::Language,
+    ) -> Result<crate::pagination::Page<HistoryLine>, Error>;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -702,64 +764,4 @@ mod tests {
         assert_eq!(event.id_in("notes.notex:abc"), None);
         assert_eq!(event.id_in("media.item:abc"), None);
     }
-}
-
-/// One history row of a record: an event recorded about that record.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct HistoryLine {
-    pub id: Uuid,
-    pub at: Timestamp,
-    /// Event name, e.g. `notes.note_created`.
-    pub action: String,
-    pub actor_user_id: Option<Uuid>,
-    /// Name of the actor, if known.
-    pub actor_name: Option<String>,
-    /// Human-readable sentence of the event (`EventInfo::activity`), translated; `None` when the event has none.
-    pub sentence: Option<String>,
-}
-
-impl HistoryLine {
-    pub fn new(id: Uuid, at: Timestamp, action: impl Into<String>) -> Self {
-        HistoryLine {
-            id,
-            at,
-            action: action.into(),
-            actor_user_id: None,
-            actor_name: None,
-            sentence: None,
-        }
-    }
-
-    pub fn actor(mut self, user_id: Option<Uuid>, name: Option<String>) -> Self {
-        self.actor_user_id = user_id;
-        self.actor_name = name;
-        self
-    }
-
-    pub fn sentence(mut self, sentence: Option<String>) -> Self {
-        self.sentence = sentence;
-        self
-    }
-}
-
-/// History by record, published by the module that keeps the log (`audit`) with
-/// `context.provide::<dyn RecordHistory>(...)`: the one store of what happened to a record. The kernel has already
-/// checked that the caller can read the record before asking.
-//
-// `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
-#[async_trait::async_trait]
-pub trait RecordHistory: Send + Sync {
-    /// One page of the events with subject `subject` (`<kind>:<id>`), ordered by event ID (UUIDv7, so the order
-    /// they were recorded): newest first unless `page` asks `asc`; the cursor is the ID of the last line. A keyset
-    /// page in the provider's database. `principal` is the caller: data it may not see (personal data of the record
-    /// without the module's personal permission) stays out of the sentences.
-    async fn history_page(
-        &self,
-        tenant: &TenantContext,
-        principal: &crate::access::Principal,
-        subject: &str,
-        page: &crate::pagination::PageRequest,
-        language: crate::i18n::Language,
-    ) -> Result<crate::pagination::Page<HistoryLine>, Error>;
 }

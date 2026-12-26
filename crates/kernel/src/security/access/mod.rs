@@ -34,6 +34,7 @@ mod bound;
 mod branch;
 pub(crate) mod catalog;
 pub(crate) mod decision;
+mod from_actor;
 pub(crate) mod holders;
 mod identity;
 mod limits;
@@ -111,8 +112,8 @@ pub struct Principal {
     view_session: Option<Uuid>,
     /// The OAuth grant when the request arrived with an OAuth access token.
     oauth: Option<Arc<OAuthAccess>>,
-    /// Rebuilt from a [`PrincipalSnapshot`] (a job or an approved command running later): the credential is
-    /// [`Credential::Job`](oauth::Credential::Job), never the person's session.
+    /// Rebuilt from a [`PrincipalSnapshot`] (a job or an approved command running later) or from an event's actor: the
+    /// credential is [`Credential::Job`](oauth::Credential::Job), never the person's session.
     restored: bool,
     /// Rebuilt from a snapshot taken when the person had NOT confirmed it was them recently (their session was stale
     /// under the tenant's re-confirmation): [`Principal::require_fresh`] refuses in the job, as it would have then.
@@ -568,7 +569,8 @@ impl Principal {
     }
 
     /// Marks that the call came through the MCP endpoint (its authentication layer).
-    // Chỉ `pub(crate)`: module không tự đặt, client không có header hay tham số nào chạm tới; không có hàm bỏ dấu.
+    // Chỉ `pub(crate)`: client không có header hay tham số nào chạm tới. Module (mã tin cậy) chỉ có `from_actor`, và phải đưa
+    // nguyên actor của event.
     #[must_use]
     pub(crate) fn through_mcp(mut self) -> Self {
         self.via_mcp = true;
@@ -576,7 +578,8 @@ impl Principal {
     }
 
     /// Whether the call came through the MCP endpoint: a tool of any module (the kernel's `create_import` included),
-    /// a resource or a prompt, or work running later from the snapshot of such a call. An AI agent or an MCP client
+    /// a resource or a prompt, or work running later from the snapshot of such a call or from the actor of its event
+    /// ([`from_actor`](Self::from_actor)). An AI agent or an MCP client
     /// made it, whatever the credential: a person's own session calling a tool is [`ActorKind::Human`] here and
     /// `via_mcp`. Set by the kernel; a client can neither claim nor drop it. `false` for REST and GraphQL, so an
     /// agent calling those is told by [`actor_kind`](Self::actor_kind): ask both to know that a person acted

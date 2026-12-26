@@ -1,4 +1,4 @@
-# Ngoại lệ của luật `mcp-parity` (xtask/src/mcp_parity.rs). Dòng: `rest-only <METHOD> <đường dẫn> # lý do` (operation REST
+# Ngoại lệ của luật `mcp-parity` (crates/cli/src/mcp_parity.rs). Dòng: `rest-only <METHOD> <đường dẫn> # lý do` (operation REST
 # chưa có tool MCP) hay `permission <tool> # lý do` (tool và REST cùng việc nhưng đòi permission khác nhau). Lý do bắt buộc.
 # Chỉ giảm: có tool / khớp permission rồi thì gate nhắc xoá dòng.
 

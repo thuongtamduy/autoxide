@@ -31,7 +31,9 @@ pub struct Setting {
     /// For a secret: also read from the file named by `<NAME>_FILE` (Docker / Kubernetes secrets). `true` by default;
     /// [`Setting::without_file`] turns it off for a setting that declares its own `_FILE` variable.
     pub file: bool,
-    /// Illustrative value for `.env.example` when there is no default.
+    /// Illustrative value for `.env.example` when there is no default. It must be a value the setting accepts:
+    /// commands that only print what the program declares (`autoxide openapi`, `autoxide mcp-manifest`…) read it when a
+    /// required setting is not set. The server never does.
     pub example: Option<&'static str>,
     /// Names this variable had before it was renamed, newest first. Each is still read when the current name is
     /// not set, with a warning naming the current one ([`SettingValue::rename_warning`](super::SettingValue::rename_warning)),

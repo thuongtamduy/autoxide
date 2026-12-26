@@ -2,18 +2,14 @@
 //! được, nhân sự ghi thay, xử lý, đóng yêu cầu và xoá dữ liệu được; CHO đồng ý và việc khác thì bị chặn như thường —
 //! trên database gate đang chọn.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::access::{Grant, Principal, Scope};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::{Actor, Event, EventInfo, Outbox};
-use autoxide_kernel::migration::{HelperTable, drop_helper_tables, helper_tables};
-use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{Subject, SubjectConsents};
 use autoxide_kernel::tenancy::{OrgId, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
-use autoxide_kernel::unstable::accounts::ACCESS_REVOKED;
 use autoxide_kernel::unstable::entitlement::{
     Entitlements, Limit, TenantAccess, TenantEntitlements,
 };
@@ -24,7 +20,7 @@ use uuid::Uuid;
 
 use super::breaches::breach;
 use super::subject_data::{Holder, Store};
-use super::{ADA, ALL, DPO, events, purpose, rest};
+use super::{ADA, ALL, DPO, events, lock_out, purpose, rest};
 use crate::api::{Consents, ContactConfirmations, Subjects};
 
 const EMAIL: &str = "walk.in@example.com";
@@ -68,39 +64,6 @@ async fn public(app: &TestApp, path: &str, body: Value) -> (StatusCode, Value) {
     (answer.status_code(), body)
 }
 
-#[derive(serde::Serialize)]
-struct Revoked {
-    after: Value,
-}
-
-impl Event for Revoked {
-    const NAME: &'static str = ACCESS_REVOKED;
-}
-
-/// Phát `auth.access_revoked` như module tài khoản.
-struct Accounts(Arc<Mutex<Option<Outbox>>>);
-
-impl Module for Accounts {
-    fn manifest(&self) -> Manifest {
-        Manifest::new("auth", "")
-            .always_enabled()
-            .migrations(|| {
-                vec![autoxide_testkit::migration(
-                    "m0001_create_events",
-                    |plan| helper_tables(plan, "auth", &[HelperTable::Events]),
-                    |plan| drop_helper_tables(plan, "auth", &[HelperTable::Events]),
-                )]
-            })
-            // Mô tả chép một câu đã có bản dịch: module giả không cần câu riêng.
-            .events([EventInfo::new(ACCESS_REVOKED, "A data subject request was received.")])
-    }
-
-    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        *self.0.lock().unwrap() = Some(context.kernel()?);
-        Ok(())
-    }
-}
-
 /// Sổ sự cố ghi được qua REST và MCP; tool ghi khác của module thì không.
 async fn breach_register(app: &TestApp) {
     let (status, body) = rest(app, "POST", "/breaches", "dpo", Some(breach(false))).await;
@@ -134,7 +97,6 @@ async fn breach_register(app: &TestApp) {
 async fn check(by_plan: bool) {
     TestDatabase::run(async |test| {
         let plan = Arc::new(Plan::default());
-        let outbox = Arc::new(Mutex::new(None));
         // Module giữ dữ liệu về người không tài khoản, gói của khách không có nó: vẫn phải được hỏi.
         let forms = Arc::new(Store::default());
         // Đủ mọi quyền nhưng chỉ ở một nhánh, không ở gốc của khách.
@@ -150,7 +112,6 @@ async fn check(by_plan: bool) {
             .user_in("acme", "dpo", DPO, &ALL)
             .principal_in("acme", "branch", branch)
             .provide::<dyn Entitlements>(entitlements)
-            .module(Accounts(outbox.clone()))
             .module(Holder("forms", forms.clone()))
             .module(crate::module())
             .build()
@@ -205,12 +166,7 @@ async fn check(by_plan: bool) {
         let users = app.api::<dyn Consents>().unwrap();
         let ada = Uuid::from_u128(ADA);
         assert!(users.has_consent(&tenant, ada, "newsletter").await.unwrap());
-        let sender = outbox.lock().unwrap().clone().unwrap();
-        let transaction = tenant.db().begin_write().await.unwrap();
-        let event = Revoked { after: json!({"user_id": ada, "reason": "locked_out"}) };
-        sender.record(&transaction, &tenant, Actor::system(), None, &event).await.unwrap();
-        transaction.commit().await.unwrap();
-        app.modules().dispatcher().unwrap().run_once().await.unwrap();
+        lock_out(&app, &tenant, ada).await;
         assert!(!users.has_consent(&tenant, ada, "newsletter").await.unwrap());
 
         // Rút đồng ý được, cho đồng ý thì không — cùng một route.

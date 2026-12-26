@@ -123,6 +123,15 @@ async fn role_loi_moi_cho_lam_viec_va_dang_nhap_bang_link() {
             expect(app, "POST", "/api/v1/auth/login/link/confirm", ANONYMOUS, Some(json!({"token": token})), 200).await;
         let lan_token = signed_in["data"]["access_token"].as_str().unwrap().to_owned();
 
+        // Lan đồng ý một mục đích.
+        let purpose = json!({
+            "key": "offers", "name": "Offers", "notice": "We send offers. You may withdraw at any time.",
+            "data_kinds": ["email"],
+        });
+        let purpose = id(&expect(app, "POST", "/api/v1/privacy/purposes", admin, Some(purpose), 201).await);
+        let yes = json!({"granted": true, "notice_version": 1});
+        expect(app, "PUT", &format!("/api/v1/privacy/me/consents/{purpose}"), &lan_token, Some(yes), 200).await;
+
         // Lan đổi email; địa chỉ cũ nhận thư "không phải tôi" và báo lại.
         let change = json!({"current_password": password, "new_email": "lan.new@example.com"});
         expect(app, "POST", "/api/v1/auth/me/email", &lan_token, Some(change), 202).await;
@@ -130,6 +139,10 @@ async fn role_loi_moi_cho_lam_viec_va_dang_nhap_bang_link() {
         expect(app, "POST", "/api/v1/auth/email-verification/confirm", &lan_token, Some(json!({"token": token})), 200).await;
         let token = token_mailed(app, &real.mail_dir, "lan@example.com").await;
         expect(app, "POST", "/api/v1/auth/email-change/report", ANONYMOUS, Some(json!({"token": token})), 204).await;
+        // Tài khoản bị khoá vì người lạ có thể đã giữ: đồng ý ghi trước đó hết hiệu lực ngay, không chờ event nào.
+        let states = expect(app, "GET", &format!("/api/v1/privacy/users/{lan}/consents"), admin, None, 200).await;
+        assert_eq!(states["data"][0]["granted"], false, "{states}");
+        assert_eq!(states["data"][0]["channel"], "voided", "{states}");
     })
     .await
     .unwrap();

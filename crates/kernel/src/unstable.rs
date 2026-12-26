@@ -112,6 +112,12 @@ pub mod imports {
     pub use crate::ops::imports::{UploadedFile, UploadedFiles};
 }
 
+/// CSV lines safe to open in a spreadsheet ([`csv::line`]), for a file [`crate::exports`] cannot make: one built in the
+/// answer to a request, e.g. the audit log's. A module with rows to export declares an exporter instead.
+pub mod csv {
+    pub use crate::ops::imports::csv::line;
+}
+
 /// The experimental part of time: a clock moved by hand, which [`crate::time::Timestamp::now`] reads in work run
 /// under it. Module tests use `autoxide_testkit::TestDatabase::clock`.
 pub mod time {
@@ -169,6 +175,7 @@ pub mod migration {
 /// them, and the live stream hub (SSE) — the binary runs the last two.
 pub mod event {
     pub use crate::event::catalog::{EventCatalog, PayloadReaders};
+    pub use crate::event::deliveries::finished_everywhere;
     pub use crate::event::dispatcher::{Dispatcher, MAX_ATTEMPTS};
     pub use crate::event::stream::StreamHub;
 }
@@ -298,6 +305,7 @@ pub mod tenancy {
         OrgSetting, OrgSettingCatalog, OrgSettingConvert,
     };
     pub use crate::data::tenancy::org_tree::{OrgNodes, nearest, root_immutable};
+    pub use crate::data::tenancy::registry::homes::TenantHomes;
     pub use crate::data::tenancy::registry::{
         ChildTenant, DatabaseRegistry, FileStore, PLACEMENT_URL,
     };
@@ -335,11 +343,9 @@ pub mod tenancy {
 }
 
 /// The precondition of a command that creates a record the first time and replaces it afterwards (`If-Match` or
-/// `If-None-Match: *`; commands that only change an existing record use [`crate::version::IfMatch`]), and the version of
-/// a record as the `version` field of an answer and the `version` parameter of an MCP tool.
+/// `If-None-Match: *`; commands that only change an existing record use [`crate::version::IfMatch`]).
 pub mod version {
     pub use crate::data::precondition::Precondition;
-    pub use crate::data::tool_version::{expected, require, text};
 }
 
 /// Keys for data at rest: the key provider contract (KMS / Vault connectors) and the data keys of each tenant.

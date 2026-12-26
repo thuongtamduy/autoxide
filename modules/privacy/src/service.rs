@@ -40,8 +40,8 @@ pub(crate) struct PrivacyService {
     pub(crate) jobs: autoxide_kernel::job::JobQueue,
     /// Link trong thư theo khách.
     pub(crate) links: autoxide_kernel::tenancy::SiteLinks,
-    /// Hỏi một ID còn là tài khoản không, mà không phụ thuộc module tài khoản.
-    pub(crate) resources: autoxide_kernel::unstable::resource::ResourceDirectory,
+    /// Hỏi một người dùng còn tài khoản không (`accounts.rs`).
+    pub(crate) accounts: crate::accounts::Accounts,
 }
 
 /// Công cụ kernel service cần (sổ bên xử lý, hạn lưu, bản xuất dữ liệu cá nhân).
@@ -52,12 +52,12 @@ pub(crate) struct KernelParts {
     pub secrets: Arc<SecretKey>,
     pub jobs: autoxide_kernel::job::JobQueue,
     pub links: autoxide_kernel::tenancy::SiteLinks,
-    pub resources: autoxide_kernel::unstable::resource::ResourceDirectory,
+    pub accounts: crate::accounts::Accounts,
 }
 
 impl PrivacyService {
     pub(crate) fn new(outbox: Outbox, rules: Rules, parts: KernelParts) -> Self {
-        let KernelParts { export, processors, retention, secrets, jobs, links, resources } = parts;
+        let KernelParts { export, processors, retention, secrets, jobs, links, accounts } = parts;
         PrivacyService {
             outbox,
             rules,
@@ -67,7 +67,7 @@ impl PrivacyService {
             secrets,
             jobs,
             links,
-            resources,
+            accounts,
         }
     }
 }
@@ -232,7 +232,7 @@ impl EventHandler for DormantPrivacy {
         let Some(user_id) = deleted_user(event) else {
             return Ok(());
         };
-        crate::forget::forget_user(None, &event.tenant, user_id, event.id).await?;
+        crate::forget::forget_user(None, None, &event.tenant, user_id, event.id).await?;
         crate::subjects::forget_user(&event.tenant, user_id).await
     }
 }
@@ -248,8 +248,8 @@ async fn export_part(tenant: &TenantContext, user_id: Uuid) -> Result<Value, Err
     serde_json::to_value(part).map_err(Error::internal)
 }
 
-/// Tài khoản bị xoá (`auth.user_deleted`): đóng các yêu cầu còn mở của người đó (yêu cầu xoá đã được thực hiện qua
-/// đúng đường xoá tài khoản), xoá nội dung tự do của yêu cầu, bỏ trạng thái đồng ý hiện tại. Sổ đồng ý giữ:
+/// Tài khoản bị xoá (`auth.user_deleted`): đóng các yêu cầu còn mở của người đó (yêu cầu xoá, hạn chế, phản đối: khi mọi module dọn
+/// xong, `finishing.rs`), xoá nội dung tự do của yêu cầu, bỏ trạng thái đồng ý hiện tại. Sổ đồng ý giữ:
 /// bằng chứng bên kiểm soát phải giữ (Nghị định 356/2025 Điều 6 khoản 2), tên người giám hộ và `evidence` có hạn
 /// (`consent_proof.rs`). Nhận lại event không sao: lần sau không còn
 /// gì để đổi.

@@ -40,6 +40,7 @@ use crate::secret::SecretKey;
 use crate::storage::{Storage, StorageLocation, StorageOpener, UnavailableStorage};
 
 mod chain;
+pub(crate) mod homes;
 mod outages;
 mod storage;
 pub use chain::ChildTenant;

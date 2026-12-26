@@ -136,7 +136,7 @@ pub(crate) fn all(service: &Arc<NoteService>) -> Vec<Tool> {
                 async move {
                     let changes = NoteChanges { title: input.title, body: input.body };
                     // Cùng kiểm phiên bản như `If-Match` của REST (`version` thiếu = không kiểm), cùng lỗi 412.
-                    let expected = autoxide_kernel::unstable::version::expected(input.version.as_deref())?;
+                    let expected = autoxide_kernel::version::expected(input.version.as_deref())?;
                     let viewed =
                         service.update(&tenant, &principal, input.id, changes, expected).await?;
                     Ok::<_, Error>(NoteResponse::from(viewed.note))

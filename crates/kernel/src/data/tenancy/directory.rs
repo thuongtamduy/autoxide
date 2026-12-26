@@ -11,6 +11,7 @@
 
 use std::sync::Arc;
 
+use super::registry::homes::TenantHomes;
 use super::registry::{ChildTenant, FileStore};
 use super::{DatabaseRegistry, PlacementId, TenancyMode, TenantContext, TenantId};
 use crate::database::Database;
@@ -285,14 +286,18 @@ impl TenantDirectory {
             .databases()
             .await?
             .into_iter()
-            .map(|(placement, name, database)| DatabaseSweep {
-                placement,
-                name,
-                database,
-                module: self.module,
-                reason: *reason,
+            .map(|(placement, name, database)| {
+                DatabaseSweep::new(placement, name, database, self.module, *reason)
             })
             .collect())
+    }
+
+    /// Every place a tenant with data lives, also on databases this server runs no jobs for: to look someone up in the
+    /// whole installation when "nowhere" must be right. See [`TenantHomes`] for how to read it.
+    #[autoxide_macros::unstable_pub]
+    pub async fn tenant_homes(&self, reason: &CrossTenant) -> Result<TenantHomes, Error> {
+        self.admit(reason, Kind::EveryDatabase)?;
+        TenantHomes::open(self.registry.clone(), self.module, *reason).await
     }
 
     /// Handles across every tenant on the database of `tenant` (a tenant this module already opened): for work that
@@ -373,6 +378,16 @@ impl std::fmt::Debug for DatabaseSweep {
 }
 
 impl DatabaseSweep {
+    pub(crate) fn new(
+        placement: PlacementId,
+        name: String,
+        database: Database,
+        module: &'static str,
+        reason: CrossTenant,
+    ) -> Self {
+        DatabaseSweep { placement, name, database, module, reason }
+    }
+
     /// The placement of the database (`MAIN_PLACEMENT` for the control database).
     pub fn placement(&self) -> PlacementId {
         self.placement
@@ -426,6 +441,7 @@ mod tests {
         // Lý do đã khai: được (sổ một khách trả khách mặc định, không chạm database).
         assert!(directory.platform_tenant(&GOOD).unwrap().is_platform());
         assert!(directory.every_database(&other).await.is_err());
+        assert!(directory.tenant_homes(&other).await.is_err());
         let platform = directory.platform_tenant(&GOOD).unwrap();
         assert!(directory.sweep_database_of(&platform, &other).is_err());
         assert!(directory.sweep_database_of(&platform, &GOOD).is_ok());

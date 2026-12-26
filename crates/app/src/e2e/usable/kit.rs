@@ -455,3 +455,19 @@ pub(crate) fn mail_param(mail: &str, name: &str) -> String {
         .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '~'))
         .collect()
 }
+
+/// Đưa đồng hồ của `test` tới sáng thứ Sáu (giờ Việt Nam) sắp tới. Gọi trước khi dựng app.
+///
+/// Yêu cầu về dữ liệu cá nhân phải phản hồi trong hai ngày làm việc và được nhắc trước 48 giờ: ghi từ Chủ nhật tới thứ Tư thì được nhắc ngay,
+/// ghi thứ Sáu thì chưa. Test đếm thông báo không được phụ thuộc ngày máy chạy nó.
+pub(crate) fn on_a_friday(test: &autoxide_testkit::TestDatabase) {
+    use autoxide_kernel::time::{Duration, Timestamp, Weekday};
+    let friday_morning = || {
+        let vietnam = Timestamp::now() + Duration::from_hours(7);
+        let hour = vietnam.as_unix_seconds().rem_euclid(86_400) / 3600;
+        vietnam.date_utc().day_of_week() == Weekday::Friday && (8..11).contains(&hour)
+    };
+    while !friday_morning() {
+        test.clock().advance(Duration::from_hours(1));
+    }
+}

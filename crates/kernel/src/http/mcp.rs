@@ -359,7 +359,7 @@ impl McpServer {
         // trong tham số `version`.
         if let Some((record, version)) = error.current() {
             body["current"] = record.clone();
-            body["version"] = Value::from(crate::data::tool_version::text(*version));
+            body["version"] = Value::from(crate::version::text(*version));
         }
         if !error.fields().is_empty() {
             // Cùng hình dạng với `errors` của Problem trong REST.

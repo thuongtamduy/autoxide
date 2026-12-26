@@ -37,7 +37,10 @@ texts. A request or breach keeps the version in force on the day it was received
    the event) names the agent's credential, the approval and who approved it; the person sees that an agent recorded it,
    not which. If the person withdrew (also through a mail link), or asked to restrict, object or withdraw, after the
    agent asked, or a request of theirs to withdraw was open when the agent asked, the approved consent is refused
-   (`409 privacy.refused_since_asked`). **A withdrawal never waits**, whoever records it. A module that records a
+   (`409 privacy.refused_since_asked`); so is one asked for within 5 minutes after the refusal, as the clocks of two servers may
+   differ. A request to restrict or object that still holds, however old, refuses it too
+   (`409 privacy.restriction_in_force`): the person consents again themselves, or staff record it or lift the request.
+   **A withdrawal never waits**, whoever records it. A module that records a
    consent through `SubjectConsents` because an agent called it puts `approval = "agent"` on its own endpoint.
 5. Other modules ask before processing:
 
@@ -54,7 +57,8 @@ texts. A request or breach keeps the version in force on the day it was received
    on consent asks `is_restricted(&tenant, user_id, key)` instead.
 
    Ongoing processing subscribes to `privacy.consent_recorded` and stops when
-   `autoxide_privacy::api::withdrawal(&event)` returns the person and purpose; it also subscribes to
+   `autoxide_privacy::api::withdrawal(&event)` returns the person and purpose (not when only one party's answer was withdrawn
+   and the consent still counts, `after.consent_remains`); it also subscribes to
    `privacy.processing_restricted` / `privacy.processing_resumed` (`autoxide_privacy::api::restriction(&event)`).
    Mark the subscriptions that stop processing with
    [`allowed_while_read_only()`](MODULE_GUIDE.md#work-that-must-run-while-a-tenant-is-read-only), or they are skipped
@@ -71,12 +75,15 @@ texts. A request or breach keeps the version in force on the day it was received
    processing without consent (Article 19, clause 2: procedures, risk review, periodic checks, a channel for
    complaints) is the tenant's own organisation; the processing impact dossier is prefilled with each purpose's basis.
 7. Consent must come freely from the person themselves (Law 91/2025, Article 9, clauses 1–2). When the account is
-   locked out because someone else may have held it (`auth.access_revoked` with reason `locked_out`: the mailbox owner
+   locked out because someone else may have held it (reason `locked_out` of `auth.access_revoked`: the mailbox owner
    claimed an account a stranger registered with their address, reported "this was not me", or SCIM changed the
-   email), every consent in force that was recorded before that moment is **voided**: the history gains a withdrawal
+   email), every consent of the person in force at that moment is **voided** in the same transaction: the history gains a withdrawal
    with `channel: "voided"` (recorded by the system, `evidence` naming the event), the current answer becomes `false`
-   and `privacy.consent_recorded` is emitted. No history entry is removed. Consents recorded after the lock-out stay,
-   even when the event arrives late. Runs while the module is on (a turned-off module only handles account deletion).
+   and `privacy.consent_recorded` is emitted. No history entry is removed. Consents recorded after the lock-out stay, and so
+   does what a guardian answered, which never went through the account. A consent sent with a session, API key or OAuth grant
+   that the lock-out cut is refused (`401`), even when the server had already let the request in; a withdrawal is always
+   recorded. Locking out an account of another tenant (staff of a parent tenant) voids nothing here. Runs while the module is on (a turned-off module only
+   handles account deletion).
 
 ## People without an account
 
@@ -258,8 +265,9 @@ Two deadlines per request (Decree 356/2025, Article 5):
 Working days skip Saturday and Sunday (Vietnam time); public holidays are unknown, so a computed deadline can only be
 earlier than the real one. With `privacy.requests.manage`, staff record the first answer, assignee or third-party
 involvement (`PATCH /requests/{id}`; a new assignee also records `privacy.request_assigned`), extend once with a reason before the deadline (`POST /requests/{id}/extend`) and
-close as `completed` / `rejected` (`POST /requests/{id}/close`; a completed `withdraw_consent` records the withdrawal
-for its purpose, or for every purpose the person still consents to when it names none). Refusing a `delete`,
+close as `completed` / `rejected` (`POST /requests/{id}/close`; a completed `withdraw_consent` withdraws
+the consents recorded before the request, for its purpose or for every purpose when it names none; a consent given after the
+request is the newer answer and stays, looked at apart for the person and for their guardian). Refusing a `delete`,
 `withdraw_consent`, `restrict` or `object` request needs a `refusal_basis`: one of `legal_bases` whose `refuses` lists
 the kind (the cases of Article 19; for `delete` also `others_rights`: carrying it out would harm others' rights,
 Article 4, clause 3) — the law allows refusing those only then (Law 91/2025, Article 10, clause 1; Article 14, clause
@@ -279,18 +287,34 @@ account, `POST /subjects/{id}/export` (the request endpoint answers `409 privacy
 
 `delete` is carried out by deleting the account (`DELETE /api/v1/auth/end-users/{id}` for an end user,
 `DELETE /api/v1/auth/users/{id}` for staff, or the person's own `DELETE /api/v1/auth/me`): the
-`auth.user_deleted` event closes the person's open requests (`delete` → `completed`, others → `cancelled`), erases
-their free text (every request's `resolution` becomes "The account and its data were deleted." and
-`subject_deleted_at` is set) and drops their current consents. The consent history stays as
-[proof](#consent-history-after-an-erasure). Other
+`auth.user_deleted` event erases the free text of the person's requests (every `resolution` becomes "The account was
+deleted." and `subject_deleted_at` is set), drops their current consents and cancels their open requests — except `delete`,
+`restrict` and `object`, which stay open until every module has handled the event (job `privacy.finish_deletion`; staff cannot
+close them: `409 privacy.request_closing_itself`). Then what the person's export still holds outside `privacy` is counted and
+they close: `delete` → `completed`, with the count in its evidence; `restrict` / `object` → `cancelled` when nothing is left,
+otherwise `completed`, so the restriction stays in force for what a module must keep (the audit log, for instance). The consent
+history stays as [proof](#consent-history-after-an-erasure). Other
 modules erase their own part on the same event; `mail`, for instance, deletes the mail log entries and bounce records
 linked to the account (a sender links them with `Mail::to_user`), keeping only an address's spam complaint or manual
 suppression — the person's own refusal of mail — unlinked from the account. The event carries the id only, so no email
 address lingers in event payloads, webhook deliveries or the audit log.
 
+### People whose account is gone
+
+The `auth.user_deleted` event cleans up at once, in the tenant that had the account. The daily job `privacy.forget_gone` (each
+tenant, at night Vietnam time) looks for user ids under which `privacy` holds data here and that have no account in any tenant
+any more: people who worked here from another tenant (their account was deleted there), and rows recorded for an account
+deleted before. For each it has the accounts module record the same event in this tenant, so **every** module here (notes,
+files, …) erases its part, not only `privacy`. A person `privacy` holds nothing about here is not found this way. It leaves rows younger than a day for the next night, never touches a person without an account
+(`email`, `phone`, `contact`), and changes nothing while it cannot be sure: the database of a
+tenant does not answer, or a tenant is being moved, split or merged (a move whose job gave up holds nothing back). A deletion
+held for over a day, by a move or by a module that cannot finish its part, logs a warning and counts in the metric
+`privacy_deletions_held_total` (`reason`: `tenants_moving`, `modules`). Meanwhile a withdrawal through a link and what staff record for a person this tenant already holds data under are
+accepted, and checked again once the answer is known.
+
 Closing a `delete` request stores **evidence** on it (in the `privacy.request_updated` event and the person's export):
-closed by the account deletion → `{"account_deleted": {"event_id": …}}` (the `auth.user_deleted` event, kept in the
-audit log); closed by staff as `completed` → `{"confirmed": {"by", "checked_at", "remaining": {module: entries}}}`,
+closed by the account deletion → `{"account_deleted": {"event_id", "checked_at", "remaining": {module: entries}}}` (the
+`auth.user_deleted` event, kept in the audit log; while the request waits, only `event_id`); closed by staff as `completed` → `{"confirmed": {"by", "checked_at", "remaining": {module: entries}}}`,
 what the person's export still held then outside `privacy` (a partial deletion is allowed; the remainder is on record).
 A `delete` request of a subject without an account is carried out with `POST /subjects/{id}/erase`, which closes it.
 Closing it by hand as `completed`, for a deletion done in part, records `remaining: null`: what is left was not checked.
@@ -311,9 +335,12 @@ No law names the period: 3 years is the general time limit for civil claims (Civ
 **Tell the person**: whoever asks to be erased must be told what could not be erased and why (Law 91/2025, Article 14,
 clause 5). For example, in the `resolution` of the request or your account deletion page: "We keep the record of the
 consents given, with the proof of who gave them, for 3 years in case of a dispute." For people erased before
-the upgrade the 3 years count from the upgrade; an account deleted before it that never sent a request is not known to this
-module, so its proof has no end date. Staff cannot record an answer for a deleted account (`404
-privacy.subject_not_found`); another module that does so keeps its `evidence` with no end date.
+the period existed the 3 years count from the upgrade that brought it, or from the night the daily job finds their account
+[gone](#people-whose-account-is-gone). Staff cannot record an answer, a request, a birth date or a representative for a
+user id that no longer has an account (`404 privacy.subject_not_found`). Someone whose account is in another tenant (staff of
+the parent tenant working here through a delegation, platform staff with a support grant) can be recorded while they may
+enter this tenant, and afterwards as long as this tenant holds data about them. What another module records for
+a deleted account is found by the daily job.
 
 ### Restriction and objection
 

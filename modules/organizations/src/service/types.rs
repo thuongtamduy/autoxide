@@ -16,7 +16,7 @@ use super::{
 use crate::entity::UnitType;
 use crate::events::{self, UnitTypeSnapshot};
 use crate::permissions::{TYPES_MANAGE, UNITS_READ};
-use autoxide_kernel::unstable::version;
+use autoxide_kernel::version;
 
 const TYPE_NAME_MAX: usize = 100;
 const DESCRIPTION_MAX: usize = 1000;

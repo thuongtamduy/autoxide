@@ -9,7 +9,7 @@ use crate::settings::{self, Settings};
 
 pub fn run() -> ExitCode {
     // Hợp đồng đầy đủ: mọi module, kể cả module bản cài này đang tắt (như `autoxide openapi`).
-    let settings = match settings::load_everything() {
+    let settings = match settings::load_for_documents() {
         Ok(settings) => settings,
         Err(errors) => return report_invalid_configuration(&errors),
     };

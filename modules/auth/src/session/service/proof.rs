@@ -179,3 +179,19 @@ pub(super) async fn lock_user(transaction: &TenantTx, user_id: Uuid) -> Result<(
 pub(super) async fn lock_active_user(transaction: &TenantTx, user_id: Uuid) -> Result<bool, Error> {
     lock_user_row(transaction, user_id, true).await
 }
+
+/// Như [`session_not_ended`], trong `transaction` của bên gọi.
+pub(crate) async fn session_not_ended_in(
+    transaction: &TenantTx,
+    user_id: Uuid,
+    session: Uuid,
+) -> Result<bool, Error> {
+    transaction
+        .find::<RefreshTokenRow>()
+        .filter(RefreshTokenRow::USER_ID.eq(user_id))
+        .filter(RefreshTokenRow::FAMILY_ID.eq(session))
+        .filter(RefreshTokenRow::USED_AT.is_null())
+        .filter(RefreshTokenRow::REVOKED_AT.is_null())
+        .exists()
+        .await
+}

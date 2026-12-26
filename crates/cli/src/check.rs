@@ -7,7 +7,8 @@
 //! địa chỉ, kiểm quyền trước khi đọc trang, permission theo nút, độ dài file, thư viện database gọi thẳng. Luật nào áp
 //! được và luật nào không (kèm lý do): bảng trong `docs/MODULE_GUIDE.md`. Luật về bố cục workspace (license chung, vị trí
 //! crate, một chương trình test) là quy ước của repo core, không áp cho người ngoài. Luật nằm trong
-//! cấu trúc database (sở hữu bảng, foreign key, index) do test của testkit kiểm, không ở đây.
+//! cấu trúc database (sở hữu bảng, foreign key, index) do test của testkit kiểm, không ở đây. Luật so REST với MCP
+//! (`mcp-parity`) cần tài liệu của máy chủ đã dựng: `server_documents.rs`.
 //!
 //! Các luật đều tính đường dẫn từ `<gốc workspace>/modules/<tên>`. Thay vì sửa từng luật, lệnh này
 //! dựng một gốc tạm có đúng một symlink `modules/<tên>` trỏ tới crate cần kiểm, rồi đổi đường dẫn
@@ -149,7 +150,10 @@ pub fn compile_alone(dir: &Path) -> Result<Vec<Violation>, String> {
     let (package, workspace_root) = this_package(&dir)?;
     let cargo = crate::workspace::cargo();
     let mut command = crate::workspace::cargo_plain();
+    // Chạy ở gốc workspace: `.cargo/config.toml` của nó áp vào lần dựng (cờ SQLite…), nên thư viện C dùng lại được bản của
+    // `check.sh`, dù lệnh được gọi từ thư mục nào.
     command
+        .current_dir(&workspace_root)
         .args(["check", "--lib", "--quiet", "--message-format", "short", "-p", &package.name])
         .arg("--manifest-path")
         .arg(dir.join("Cargo.toml"));

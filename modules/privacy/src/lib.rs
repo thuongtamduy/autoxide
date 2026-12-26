@@ -16,6 +16,7 @@
 //!
 //! Không phụ thuộc module nào: xoá tài khoản nghe qua event `auth.user_deleted` của kernel.
 
+mod accounts;
 pub mod api;
 #[cfg(any(test, feature = "bench-seed"))]
 mod bench_seed;
@@ -32,10 +33,14 @@ mod entity;
 mod events;
 mod export;
 mod figures;
+mod finishing;
 mod forget;
+mod gone;
+mod held;
 mod http;
 mod intake;
 mod migration;
+mod one_side;
 mod permissions;
 mod purposes;
 mod reminders;
@@ -47,6 +52,7 @@ mod requests;
 mod restrictions;
 mod rules;
 mod service;
+mod settle;
 mod subject_data;
 mod subject_requests;
 mod subjects;
@@ -121,7 +127,7 @@ impl Module for PrivacyModule {
                 )],
             )
         })
-        .schedules([reminders::schedule()])
+        .schedules([reminders::schedule(), gone::schedule()])
         .tenant_settings([request_links::REQUEST_LINK_PAGE, request_contact::CONTACT_CONFIRM_PAGE])
         .cross_tenant([reminders::REMIND_REASON, BENCH_SEED])
         // Sổ sự cố có dữ liệu vị trí / sinh trắc học phải giữ tối thiểu 5 năm sau khi khắc phục xong (Nghị định
@@ -164,7 +170,9 @@ impl Module for PrivacyModule {
                     "privacy_request_link",
                     "privacy_throttle",
                 ])
-                .ephemeral_jobs(&[request_links::SEND_REQUEST_LINK]),
+                .ephemeral_jobs(&[request_links::SEND_REQUEST_LINK])
+                // Sổ đồng ý, yêu cầu, chủ thể sang khách nhận: việc hỏi lại tài khoản của họ cũng vậy.
+                .stay_jobs(&[settle::SETTLE, gone::FORGET_GONE, finishing::FINISH]),
         )
         // Lần xin link: dòng khớp chủ thể có `subject_id`, dòng không khớp thì không — bản xuất dữ liệu khách chụp lúc đó
         // là lộ địa chỉ có trong sổ. Không xuất.
@@ -226,8 +234,7 @@ impl Module for PrivacyModule {
                 .require::<autoxide_kernel::tenancy::SiteLinks>()
                 .map(|links| (*links).clone())
                 .unwrap_or_default(),
-            // Hỏi một ID còn là tài khoản không, không phụ thuộc module tài khoản.
-            resources: context.kernel()?,
+            accounts: Some(context.later()),
         };
         let service = Arc::new(PrivacyService::new(context.kernel()?, rules, parts));
         context.job(autoxide_kernel::job::JobRegistration::new(
@@ -241,6 +248,22 @@ impl Module for PrivacyModule {
             Arc::new(request_links::RequestLinkSender(service.clone())),
         );
         context.job(send_link.allowed_while_read_only())?;
+        let settle = autoxide_kernel::job::JobRegistration::new(
+            settle::SETTLE,
+            Arc::new(settle::Settler(service.clone())),
+        );
+        // Dọn dữ liệu của người đã xoá tài khoản: như event xoá, không gói nào của khách giữ lại được.
+        context.job(settle.allowed_outside_plan())?;
+        let finish = autoxide_kernel::job::JobRegistration::new(
+            finishing::FINISH,
+            Arc::new(finishing::Finisher(service.clone())),
+        );
+        context.job(finish.allowed_outside_plan())?;
+        let forget_gone = autoxide_kernel::job::JobRegistration::new(
+            gone::FORGET_GONE,
+            Arc::new(gone::ForgetGone(service.clone())),
+        );
+        context.job(forget_gone.allowed_outside_plan())?;
         context.contribute::<dyn PersonalData>(service.clone())?;
         context.contribute::<dyn autoxide_kernel::figures::FigureSource>(Arc::new(
             figures::OpenRequests,
@@ -262,11 +285,8 @@ impl Module for PrivacyModule {
         ))?;
         // Tài khoản bị khoá vì người lạ có thể đã giữ nó: đồng ý ghi trước đó không phải ý chí của chủ thể
         // (`takeover.rs`).
-        let access_revoked = Subscription::new(
-            autoxide_kernel::unstable::accounts::ACCESS_REVOKED,
-            Arc::new(takeover::AccessRevokedListener(service.clone())),
-        );
-        context.subscribe(access_revoked.allowed_while_read_only())?;
+        context
+            .provide::<dyn autoxide_kernel::unstable::accounts::AccountLockOut>(service.clone())?;
         context.routes(http::routes(service.clone(), context.kernel()?))?;
         // Lệnh sinh dữ liệu đo: chỉ có khi bật cargo feature `bench-seed`.
         #[cfg(feature = "bench-seed")]

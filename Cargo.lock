@@ -316,7 +316,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "autoxide"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "async-trait",
  "autoxide-address",
@@ -356,7 +356,7 @@ dependencies = [
 
 [[package]]
 name = "autoxide-address"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "autoxide-kernel",
  "autoxide-testkit",
@@ -369,7 +369,7 @@ dependencies = [
 
 [[package]]
 name = "autoxide-audit"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "autoxide-kernel",
  "autoxide-testkit",
@@ -382,10 +382,9 @@ dependencies = [
 
 [[package]]
 name = "autoxide-auth"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "argon2",
- "autoxide-address",
  "autoxide-kernel",
  "autoxide-organizations",
  "autoxide-testkit",
@@ -410,7 +409,7 @@ dependencies = [
 
 [[package]]
 name = "autoxide-cli"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "clap",
  "memchr",
@@ -424,7 +423,7 @@ dependencies = [
 
 [[package]]
 name = "autoxide-features"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "clap",
  "getrandom 0.2.17",
@@ -442,7 +441,7 @@ dependencies = [
 
 [[package]]
 name = "autoxide-files"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "autoxide-kernel",
  "autoxide-testkit",
@@ -466,7 +465,7 @@ dependencies = [
 
 [[package]]
 name = "autoxide-host"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "autoxide-kernel",
  "autoxide-testkit",
@@ -488,7 +487,7 @@ dependencies = [
 
 [[package]]
 name = "autoxide-idempotency"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "autoxide-kernel",
  "autoxide-testkit",
@@ -502,7 +501,7 @@ dependencies = [
 
 [[package]]
 name = "autoxide-kernel"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "async-graphql",
  "async-trait",
@@ -560,7 +559,7 @@ dependencies = [
 
 [[package]]
 name = "autoxide-macros"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -569,9 +568,8 @@ dependencies = [
 
 [[package]]
 name = "autoxide-mail"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
- "autoxide-address",
  "autoxide-auth",
  "autoxide-files",
  "autoxide-kernel",
@@ -591,7 +589,7 @@ dependencies = [
 
 [[package]]
 name = "autoxide-notes"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "autoxide-kernel",
  "autoxide-testkit",
@@ -604,9 +602,8 @@ dependencies = [
 
 [[package]]
 name = "autoxide-notifications"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
- "autoxide-address",
  "autoxide-auth",
  "autoxide-files",
  "autoxide-kernel",
@@ -626,7 +623,7 @@ dependencies = [
 
 [[package]]
 name = "autoxide-organizations"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "autoxide-address",
  "autoxide-kernel",
@@ -640,11 +637,12 @@ dependencies = [
 
 [[package]]
 name = "autoxide-privacy"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "autoxide-kernel",
  "autoxide-testkit",
  "futures-util",
+ "metrics",
  "serde",
  "serde_json",
  "tokio",
@@ -654,7 +652,7 @@ dependencies = [
 
 [[package]]
 name = "autoxide-testkit"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "async-trait",
  "autoxide-kernel",
@@ -674,7 +672,7 @@ dependencies = [
 
 [[package]]
 name = "autoxide-webhooks"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "autoxide-kernel",
  "autoxide-testkit",
@@ -1646,7 +1644,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3986,7 +3984,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4044,7 +4042,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5103,9 +5101,9 @@ checksum = "8df9b6e13f2d32c91b9bd719c00d1958837bc7dec474d94952798cc8e69eeec3"
 
 [[package]]
 name = "tracing"
-version = "0.1.44"
+version = "0.1.45"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "63e71662fa4b2a2c3a26f570f037eb95bb1f85397f3cd8076caed2f026a6d100"
+checksum = "9261c4c33832b1ab2d4467efefbcb48b616461db0bc85dbbb398ef8058d71e77"
 dependencies = [
  "log",
  "pin-project-lite",
@@ -5115,13 +5113,13 @@ dependencies = [
 
 [[package]]
 name = "tracing-attributes"
-version = "0.1.31"
+version = "0.1.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7490cfa5ec963746568740651ac6781f701c9c5ea257c58e057f3ba8cf69e8da"
+checksum = "a1bf18edb3c3149ac77584ae2b04ad490ff938f9acf35a61296cf105509fef64"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 2.0.119",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -5171,9 +5169,9 @@ dependencies = [
 
 [[package]]
 name = "tracing-subscriber"
-version = "0.3.23"
+version = "0.3.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb7f578e5945fb242538965c2d0b04418d38ec25c79d160cd279bf0731c8d319"
+checksum = "9e98ad6ef3fc67ef03a0d0907ced80cb96de58862a9bcca4cb7b97405178c213"
 dependencies = [
  "matchers",
  "nu-ansi-term",
@@ -5614,7 +5612,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5828,7 +5826,7 @@ checksum = "66fee0b777b0f5ac1c69bb06d361268faafa61cd4682ae064a171c16c433e9e4"
 
 [[package]]
 name = "xtask"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "autoxide-cli",
  "jiff",

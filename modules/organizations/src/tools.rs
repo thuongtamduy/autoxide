@@ -169,7 +169,7 @@ fn units(service: &Arc<OrgService>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: UpdateUnitInput| {
                 let service = update.clone();
                 async move {
-                    let expected = autoxide_kernel::unstable::version::expected(input.version.as_deref())?;
+                    let expected = autoxide_kernel::version::expected(input.version.as_deref())?;
                     let changes = UnitChanges {
                         name: input.name,
                         code: input

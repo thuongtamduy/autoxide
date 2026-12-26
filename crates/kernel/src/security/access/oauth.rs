@@ -132,7 +132,8 @@ pub enum Credential {
     /// An automation rule acting with its creator's permissions, in the run with this ID: not the person.
     Automation(Uuid),
     /// Work running later as the person who asked for it, rebuilt from a [`PrincipalSnapshot`](super::PrincipalSnapshot)
-    /// (a job, an approved command): the person is not there to confirm anything.
+    /// (a job, an approved command) or from the actor of an event ([`Principal::from_actor`]): the person is not there to
+    /// confirm anything.
     Job,
 }
 

@@ -1,7 +1,12 @@
 //! Test của module `privacy`, trên database gate đang chọn (chạy cả SQLite và Postgres). `TestApp` dựng module như
 //! binary dựng; gọi qua REST và qua client MCP thật.
 
+mod account_races;
+mod accounts;
+mod after_deletion;
 mod agent_consent;
+mod agent_refusals;
+mod answer_order;
 mod birth_date;
 mod breaches;
 mod children;
@@ -17,6 +22,8 @@ mod dossier_updates;
 mod dossiers;
 mod export;
 mod figures;
+mod finishing;
+mod gone;
 mod key_rotation;
 mod legal_basis;
 mod lift;
@@ -35,10 +42,12 @@ mod subject_data;
 mod subject_requests;
 mod subjects;
 mod versions;
+mod withdraw_closing;
 
 use autoxide_kernel::access::{Grant, Principal, Scope};
 use autoxide_kernel::database::Database;
-use autoxide_kernel::tenancy::{OrgId, root_of};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
+use autoxide_kernel::unstable::accounts::AccountLockOut;
 use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::{Method, StatusCode};
@@ -125,6 +134,14 @@ pub(crate) async fn erase_subject(
 ) -> (StatusCode, Value) {
     let body = serde_json::json!({"skip_modules": true});
     rest(app, "POST", &format!("/subjects/{id}/erase"), who, Some(body)).await
+}
+
+/// Tài khoản `user_id` bị khoá hết cửa vào, như module tài khoản: gọi trong transaction khoá rồi commit.
+pub(crate) async fn lock_out(app: &TestApp, tenant: &TenantContext, user_id: Uuid) {
+    let transaction = tenant.db().begin_write().await.unwrap();
+    let listener = app.api::<dyn AccountLockOut>().unwrap();
+    listener.locked_out(&transaction, tenant, user_id).await.unwrap();
+    transaction.commit().await.unwrap();
 }
 
 /// Tên các event module đã ghi, theo thứ tự.

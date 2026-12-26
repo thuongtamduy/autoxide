@@ -15,7 +15,8 @@
     "0.4.0",
     "0.5.0",
     "0.6.0",
-    "0.7.0"
+    "0.7.0",
+    "0.8.0"
   ],
   "introduced": {
     "address/h0001_jobs_dead_letter_idx": "0.0.9",
@@ -95,6 +96,7 @@
     "kernel/m0009_relocation_merges": "0.4.0",
     "kernel/m0010_import_error_params": "0.6.0",
     "kernel/m0011_row_exports": "0.6.0",
+    "kernel/m0012_row_export_filters": "0.8.0",
     "mail/h0001_jobs_dead_letter_idx": "0.0.5",
     "mail/h0002_events_request_origin": "0.0.9",
     "mail/h0003_jobs_hidden": "0.0.9",
@@ -147,6 +149,8 @@
     "privacy/m0016_request_contact": "0.0.9",
     "privacy/m0017_request_link_resolved": "0.0.9",
     "privacy/m0018_consent_proof": "0.7.0",
+    "privacy/m0019_consent_agent": "0.8.0",
+    "privacy/m0020_consent_proof_people": "0.8.0",
     "webhooks/h0001_jobs_dead_letter_idx": "0.0.5",
     "webhooks/h0002_events_request_origin": "0.0.9",
     "webhooks/h0003_jobs_hidden": "0.0.9",

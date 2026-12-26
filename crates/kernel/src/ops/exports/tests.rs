@@ -48,7 +48,21 @@ fn cot_khong_khai_hay_sai_kieu_la_loi_cua_module() {
 
 #[test]
 fn them_va_go_dau_chan_cong_thuc_la_hai_phep_nguoc_nhau() {
-    for text in [
+    // Mọi chuỗi tới 5 ký tự ghép từ các ký tự có vai trò: đọc lại (gỡ ngoặc kép như bộ đọc CSV) ra đúng nó, kể cả khi nhập cắt khoảng
+    // trắng hai đầu; và cắt file ở dấu nào thì không ô nào mở đầu bằng công thức.
+    let alphabet = ['a', '\'', '"', ' ', ';', '\t', '\n', '\r', '='];
+    let mut texts = vec![String::new()];
+    let mut from = 0;
+    for _ in 0..5 {
+        let to = texts.len();
+        for index in from..to {
+            for letter in alphabet {
+                texts.push(format!("{}{letter}", texts[index]));
+            }
+        }
+        from = to;
+    }
+    let more = [
         "plain",
         "",
         "'",
@@ -69,9 +83,22 @@ fn them_va_go_dau_chan_cong_thuc_la_hai_phep_nguoc_nhau() {
         "＝1",
         "'＋1",
         "' '=1",
-    ] {
+    ];
+    texts.extend(more.map(str::to_owned));
+    for text in &texts {
         let written = cell(text);
-        assert_eq!(unguarded(&written), text, "{text:?} → {written:?}");
+        let read = match written.strip_prefix('"').and_then(|rest| rest.strip_suffix('"')) {
+            Some(quoted) if text.contains([';', '"', '\t', '\n', '\r']) => {
+                quoted.replace("\"\"", "\"")
+            }
+            _ => written.clone(),
+        };
+        assert_eq!(&unguarded(&read), text, "{text:?} → {written:?}");
+        assert_eq!(unguarded(read.trim_start()).trim(), text.trim(), "{text:?} → {written:?}");
+        for part in written.split([';', '\t', '\n', '\r']) {
+            let part = part.trim_start_matches([' ', '"']);
+            assert!(!part.starts_with('='), "{text:?} → {written:?}");
+        }
     }
     assert_eq!(cell("'=1"), "''=1");
     assert_eq!(unguarded("'0901"), "'0901", "only a formula is unguarded");

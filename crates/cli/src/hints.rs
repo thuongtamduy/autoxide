@@ -151,7 +151,7 @@ const FIXES: &[(&str, &str)] = &[
     ),
     (
         "mcp-parity",
-        "Add the MCP tool for the REST operation with the same permissions (name `<module>.<name>`, or a line in xtask/mcp-parity-pairs.txt when the names differ), or make the permissions equal; a deliberate gap of these two goes in xtask/mcp-parity-allow.txt with a reason, and the file only shrinks. A tool missing `version` has no exception: add the input.",
+        "Add the MCP tool for the REST operation with the same permissions (name `<module>.<name>`, or a line in mcp-parity-pairs.txt when the names differ), or make the permissions equal; a deliberate gap of these two goes in mcp-parity-allow.txt with a reason, and the file only shrinks. Both files are in xtask/ of this repository, or next to the Cargo.toml of a module in its own repository. A tool missing `version` has no exception: add the input.",
     ),
     (
         "mcp-principal",
@@ -177,6 +177,10 @@ const FIXES: &[(&str, &str)] = &[
     (
         "osv-ignores",
         "Make the advisory ids in osv-scanner.toml (`[[IgnoredVulns]]`) and the `ignore` list in deny.toml identical: add or remove the entry in both files.",
+    ),
+    (
+        "outside-plan",
+        "Drop `.allowed_outside_plan()`: a job of a module the tenant's plan leaves out waits. Only finishing the deletion of a person's data may run anyway; such a job kind is added to `ALLOWED` in xtask/src/outside_plan.rs, after an independent review. Name the kind by its constant and write `JobRegistration::new(KIND, …).allowed_outside_plan()`, or call it on a variable declared once as `let x = JobRegistration::new(KIND, …)`; one call for each kind.",
     ),
     (
         "permission-first",

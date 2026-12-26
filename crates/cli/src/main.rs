@@ -4,7 +4,9 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use autoxide_cli::boundaries::Violation;
 use autoxide_cli::scaffold::{self, CoreSource};
+use autoxide_cli::server_documents;
 use autoxide_cli::template::Template;
 use clap::{Parser, Subcommand, ValueEnum};
 
@@ -29,8 +31,9 @@ enum Command {
         /// The repository made by `cargo autoxide new`, or the folder of one module crate.
         #[arg(default_value = ".")]
         dir: PathBuf,
-        /// Skip building each module on its own (`cargo check --lib`), which catches use of items only the test kit
-        /// or the server may use.
+        /// Read the source only. Skips building each module on its own (`cargo check --lib`), which catches use of items
+        /// only the test kit or the server may use, and building the server of the repository to compare the REST
+        /// operations of each module with its MCP tools.
         #[arg(long)]
         no_build: bool,
     },
@@ -187,22 +190,71 @@ fn env_example(database: Database) -> String {
 }
 
 fn check(dir: &Path, no_build: bool) -> Result<ExitCode, String> {
-    let mut total = 0;
+    let mut modules = Vec::new();
     for crate_dir in autoxide_cli::check::find_modules(dir)? {
         let (module, mut violations) = autoxide_cli::check::check(&crate_dir)?;
         if !no_build {
             violations.extend(autoxide_cli::check::compile_alone(&crate_dir)?);
         }
+        modules.push((crate_dir, module, violations));
+    }
+    if !no_build {
+        compare_rest_with_mcp(&mut modules)?;
+    }
+    let mut total = 0;
+    for (crate_dir, module, violations) in &modules {
         let shown = crate_dir.display();
         if violations.is_empty() {
             println!("module `{module}` ({shown}): no violations");
             continue;
         }
-        for violation in &violations {
+        for violation in violations {
             eprintln!("{shown}: {violation}");
         }
         eprintln!("module `{module}` ({shown}): {} violation(s)", violations.len());
         total += violations.len();
     }
     Ok(if total == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+}
+
+/// Luật `mcp-parity` trên máy chủ của repo, thêm vi phạm vào từng module. Phần nào không kiểm được thì nói ra.
+fn compare_rest_with_mcp(modules: &mut [(PathBuf, String, Vec<Violation>)]) -> Result<(), String> {
+    // Module chưa dựng được thì máy chủ cũng không: đã có vi phạm nói lý do, không báo thêm lần nữa.
+    let broken = |found: &Violation| matches!(found.rule, "compile-alone" | "cargo-lock");
+    if modules.iter().any(|(_, _, violations)| violations.iter().any(broken)) {
+        eprintln!("mcp-parity: not checked, a module does not build");
+        return Ok(());
+    }
+    let Some((first, _, violations)) = modules.first_mut() else { return Ok(()) };
+    let documents = match server_documents::load(first) {
+        Ok(Some(documents)) => documents,
+        Ok(None) => {
+            println!(
+                "mcp-parity: not checked, no package with a binary in this workspace depends on `autoxide` (the server)"
+            );
+            return Ok(());
+        }
+        Err(error) => {
+            violations.push(server_documents::unavailable(error));
+            return Ok(());
+        }
+    };
+    let server = &documents.server;
+    for (crate_dir, module, violations) in modules {
+        match server_documents::check(crate_dir, module, &documents)? {
+            Some(report) => {
+                for warning in &report.warnings {
+                    eprintln!("{warning}");
+                }
+                violations.extend(report.violations);
+                println!(
+                    "mcp-parity: compared REST with MCP for `{module}` in the server `{server}`"
+                );
+            }
+            None => println!(
+                "mcp-parity: not checked for `{module}`, the server `{server}` has no REST operation or MCP tool of it"
+            ),
+        }
+    }
+    Ok(())
 }

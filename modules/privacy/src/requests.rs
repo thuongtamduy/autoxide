@@ -100,7 +100,8 @@ impl PrivacyService {
         require_person(principal)?;
         let at = Timestamp::now();
         let actor = Actor::from(principal);
-        let by = Submitter { actor, user_id: Some(principal.user_id()), open_cap: None };
+        let by =
+            Submitter { actor, user_id: Some(principal.user_id()), open_cap: None, settle: true };
         self.insert_request(tenant, by, principal.user_id(), input, SELF_CHANNEL, at, Vec::new())
             .await
     }
@@ -121,7 +122,10 @@ impl PrivacyService {
             actor: Actor::from(principal),
             user_id: Some(principal.user_id()),
             open_cap: None,
+            settle: true,
         };
+        // Tài khoản đã xoá: nội dung tự do ghi thêm cho ID ấy không event nào dọn nữa.
+        self.require_someone(tenant, input.user_id).await?;
         self.insert_request(
             tenant,
             by,
@@ -178,8 +182,9 @@ impl PrivacyService {
         };
         let rules = self.rules.at(received_at);
         let transaction = tenant.db().begin_write().await?;
-        // Yêu cầu dừng xử lý xếp hàng với lần đồng ý agent ghi thay (`PrivacyService::append`), trước khi sinh ID của nó.
-        if crate::intake::STOP_KINDS.contains(&input.kind.as_str()) {
+        // Yêu cầu dừng xử lý xếp hàng với mọi lần đồng ý (`PrivacyService::append`), trước khi sinh ID của nó.
+        let stops = crate::intake::STOP_KINDS.contains(&input.kind.as_str());
+        if stops {
             transaction.lock_key(&crate::consent::answer_key(user_id)).await?;
         }
         // Khoá dòng chủ thể: lệnh xoá chủ thể chạy cùng lúc chờ lần ghi này xong rồi đóng luôn yêu cầu mới. Có trần số
@@ -224,8 +229,13 @@ impl PrivacyService {
             found.ok_or_else(|| purpose_not_found(purpose))?;
         }
         let has_guardian = input.guardian.is_some();
+        let id = if stops {
+            crate::restrictions::request_id(&transaction, user_id, input.purpose_id).await?
+        } else {
+            Uuid::now_v7()
+        };
         let mut request = Request {
-            id: Uuid::now_v7(),
+            id,
             tenant_id: TenantKey::new(tenant.id()),
             user_id,
             kind: input.kind,
@@ -287,6 +297,9 @@ impl PrivacyService {
         // Hạn chế / phản đối có hiệu lực ngay: báo module đang xử lý định kỳ dừng lại.
         crate::restrictions::record_restricted(&self.outbox, &transaction, tenant, actor, &request)
             .await?;
+        if by.settle {
+            self.settle_later(&transaction, tenant, user_id).await?;
+        }
         if request.contact_confirm_by.is_some() {
             crate::request_contact::record_contact_added(
                 self,
@@ -344,7 +357,7 @@ impl PrivacyService {
         }
         let transaction = tenant.db().begin_write().await?;
         let before = open_request(&transaction, id).await?;
-        autoxide_kernel::unstable::version::require(before.updated_at, expected)?;
+        autoxide_kernel::version::require(before.updated_at, expected)?;
         let mut after = before.clone();
         let at = Timestamp::now();
         if let Some(assignee) = changes.assignee_id {
@@ -386,7 +399,7 @@ impl PrivacyService {
         invalid(problems)?;
         let transaction = tenant.db().begin_write().await?;
         let before = open_request(&transaction, id).await?;
-        autoxide_kernel::unstable::version::require(before.updated_at, expected)?;
+        autoxide_kernel::version::require(before.updated_at, expected)?;
         let rules = self.rules.at(before.received_at);
         let max = rule_of(rules, &before.kind)?.max_extension_days;
         if !(1..=max).contains(&i64::from(days)) {
@@ -561,14 +574,15 @@ impl PrivacyService {
         self.outbox.record(transaction, tenant, actor, subject, &event).await
     }
 
-    /// Tài khoản `user_id` đã bị xoá (event `event_id`): xem [`crate::forget::forget_user`].
+    /// Tài khoản `user_id` đã bị xoá: xem [`crate::forget::forget_user`].
     pub(crate) async fn forget_user(
         &self,
         tenant: &TenantContext,
         user_id: Uuid,
         event_id: Uuid,
     ) -> Result<(), Error> {
-        crate::forget::forget_user(Some(&self.outbox), tenant, user_id, event_id).await
+        let (outbox, jobs) = (Some(&self.outbox), Some(&self.jobs));
+        crate::forget::forget_user(outbox, jobs, tenant, user_id, event_id).await
     }
 }
 
@@ -622,6 +636,15 @@ pub(crate) async fn open_request(transaction: &TenantTx, id: Uuid) -> Result<Req
         .ok_or_else(|| request_not_found(id))?;
     if request.closed_at.is_some() {
         return Err(request_closed(id));
+    }
+    // Chủ thể đã xoá tài khoản: hệ thống tự đóng, nhân sự không ghi thêm nội dung nào sau khi nội dung của họ đã xoá.
+    if request.subject_deleted_at.is_some() {
+        return Err(Error::conflict(
+            "privacy.request_closing_itself",
+            "The account of the subject of request `{id}` was deleted. The request closes by itself once every module has \
+             deleted what it kept about them.",
+        )
+        .with_param("id", id));
     }
     Ok(request)
 }

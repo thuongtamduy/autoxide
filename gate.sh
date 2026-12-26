@@ -69,7 +69,7 @@
 #                           (không `testing`, không `host`)
 #   3. ranh giới workspace  cargo xtask check
 #      chữ ký ổn định       cargo xtask stable-signatures: phần ổn định (`xtask/stable-surface.txt`) của kernel / testkit /
-#                           `autoxide` / `autoxide-files` / `autoxide-notifications` không lộ kiểu thử nghiệm (`unstable::`) hay kiểu của thư viện
+#                           `autoxide` / `autoxide-files` / `autoxide-notifications` / `autoxide-address` không lộ kiểu thử nghiệm (`unstable::`) hay kiểu của thư viện
 #                           bọc, và không có mục `pub` mới ngoài danh sách, không nhắc tới module khác; chạy sau clippy,
 #                           khi có Rust đổi (gate nhanh: bỏ khi chỉ module khác `files` đổi, hay khi file `.rs` thường
 #                           của kernel / testkit / `autoxide` / host / `files` chỉ đổi thân hàm hay comment — `cargo xtask stable-signatures
@@ -415,7 +415,10 @@ if runs example && example_needed; then
   cargo metadata -q --format-version 1 --manifest-path examples/external-module/Cargo.toml >/dev/null
   cargo build -q -p autoxide-cli
   cargo_autoxide="${CARGO_TARGET_DIR:-$PWD/target}/debug/cargo-autoxide"
-  "$cargo_autoxide" check examples/external-module
+  # Luật `mcp-parity` cần máy chủ của ví dụ đã dựng; bỏ qua lặng lẽ (không thấy máy chủ, module chưa đăng ký) là đỏ.
+  example_report="$("$cargo_autoxide" check examples/external-module)" || { echo "$example_report"; exit 1; }
+  echo "$example_report"
+  grep -qF 'mcp-parity: compared REST with MCP for `bookmarks`' <<<"$example_report"
   step "module outside the repository: examples/external-module/check.sh"
   POSTGRES_URL="${GATE_POSTGRES_URL:-}" ./examples/external-module/check.sh
   # Repo `cargo autoxide new` sinh ra (từ khuôn NHÚNG trong binary, không đọc examples/): sinh vào thư mục tạm, trỏ
@@ -430,8 +433,10 @@ if runs example && example_needed; then
     EXAMPLE_PROFILE=(--config 'profile.dev.package."*".opt-level=0')
   fi
   "$cargo_autoxide" new reading_lists --dir "$scaffold_dir/acme" --core-path . >/dev/null
-  "$cargo_autoxide" check "$scaffold_dir/acme"
+  # Lock và thư mục build của ví dụ: lệnh kiểm dựng module và máy chủ, dùng lại core đã dựng thay vì dựng lại từ đầu.
   cp Cargo.lock "$scaffold_dir/acme/Cargo.lock"
+  cargo metadata -q --format-version 1 --manifest-path "$scaffold_dir/acme/Cargo.toml" >/dev/null
+  CARGO_TARGET_DIR="$example_target" "$cargo_autoxide" check "$scaffold_dir/acme"
   (
     cd "$scaffold_dir/acme"
     export CARGO_TARGET_DIR="$example_target"
@@ -493,7 +498,7 @@ else
   skip "lint (cargo clippy, stable API signatures, generated files)"
 fi
 
-# Chữ ký và phạm vi của phần ổn định trong kernel, testkit, `autoxide`, `autoxide-files` và `autoxide-notifications`: dựng rustdoc JSON với feature mặc
+# Chữ ký và phạm vi của phần ổn định trong kernel, testkit, `autoxide`, `autoxide-files`, `autoxide-notifications` và `autoxide-address`: dựng rustdoc JSON với feature mặc
 # định ở target dir riêng (lần đầu ~2 phút, sau đó chỉ dựng lại khi kernel/testkit đổi). Trên CI là job riêng
 # `stable-signatures` (ci.yml), không nằm trong job lint.
 # Gate nhanh: bỏ khi thay đổi không thể đổi kết quả, xtask quyết và in lý do (`--needed-since`,

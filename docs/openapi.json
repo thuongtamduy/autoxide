@@ -6213,7 +6213,7 @@
               },
               "filters": {
                 "additionalProperties": {},
-                "description": "The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still\nhave the permission of its exporter, and always for an API key limited to chosen records.",
+                "description": "The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still\nhave the permission of its exporter, and always for an API key limited to chosen records or to one unit.",
                 "propertyNames": {
                   "type": "string"
                 },
@@ -9921,7 +9921,7 @@
                 "type": "string"
               },
               "evidence": {
-                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
+                "description": "Proof kept when a `delete` request closed, or a `restrict` / `object` request of a deleted account; `null` otherwise. `{\"account_deleted\": {\"event_id\", \"checked_at\", \"remaining\"}}`: closed\nafter the account was deleted (the `auth.user_deleted` event) and every module had handled it; `remaining`: how many entries\neach module still keeps. While the request waits for the modules it is open and has `event_id` only. `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
                 "type": [
                   "object",
                   "null"
@@ -14316,7 +14316,7 @@
           },
           "filters": {
             "additionalProperties": {},
-            "description": "The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still\nhave the permission of its exporter, and always for an API key limited to chosen records.",
+            "description": "The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still\nhave the permission of its exporter, and always for an API key limited to chosen records or to one unit.",
             "propertyNames": {
               "type": "string"
             },
@@ -22633,7 +22633,7 @@
                 },
                 "filters": {
                   "additionalProperties": {},
-                  "description": "The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still\nhave the permission of its exporter, and always for an API key limited to chosen records.",
+                  "description": "The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still\nhave the permission of its exporter, and always for an API key limited to chosen records or to one unit.",
                   "propertyNames": {
                     "type": "string"
                   },
@@ -26051,7 +26051,7 @@
                   "type": "string"
                 },
                 "evidence": {
-                  "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
+                  "description": "Proof kept when a `delete` request closed, or a `restrict` / `object` request of a deleted account; `null` otherwise. `{\"account_deleted\": {\"event_id\", \"checked_at\", \"remaining\"}}`: closed\nafter the account was deleted (the `auth.user_deleted` event) and every module had handled it; `remaining`: how many entries\neach module still keeps. While the request waits for the modules it is open and has `event_id` only. `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
                   "type": [
                     "object",
                     "null"
@@ -30977,7 +30977,7 @@
             "type": "string"
           },
           "evidence": {
-            "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
+            "description": "Proof kept when a `delete` request closed, or a `restrict` / `object` request of a deleted account; `null` otherwise. `{\"account_deleted\": {\"event_id\", \"checked_at\", \"remaining\"}}`: closed\nafter the account was deleted (the `auth.user_deleted` event) and every module had handled it; `remaining`: how many entries\neach module still keeps. While the request waits for the modules it is open and has `event_id` only. `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{\"subject_erased\": {\"by\", \"modules\"}}`: a subject without an account was erased —\nwho, and the modules that erased what they held (`null`: left out with `skip_modules`).",
             "type": [
               "object",
               "null"
@@ -36765,7 +36765,7 @@
       "name": "MIT OR Apache-2.0"
     },
     "title": "Autoxide API",
-    "version": "0.7.0"
+    "version": "0.8.0"
   },
   "openapi": "3.2.0",
   "paths": {
@@ -88344,7 +88344,7 @@
                 }
               }
             },
-            "description": "The notice changed since you read it (`privacy.notice_outdated`: read the new version), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), or its key changed since the notice was published (`privacy.notice_required`). For an approved AI agent: the person withdrew or objected after the agent asked (`privacy.refused_since_asked`), or the approval cannot be used (`kernel.approval_invalid`)."
+            "description": "The notice changed since you read it (`privacy.notice_outdated`: read the new version), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), or its key changed since the notice was published (`privacy.notice_required`). For an approved AI agent: the person withdrew or objected after the agent asked (`privacy.refused_since_asked`), a request of theirs to restrict or object still holds (`privacy.restriction_in_force`), or the approval cannot be used (`kernel.approval_invalid`)."
           },
           "422": {
             "content": {
@@ -90145,7 +90145,7 @@
                 }
               }
             },
-            "description": "No purpose with this `purpose_id` (`privacy.purpose_not_found`), or `user_id` names an erased subject (`privacy.subject_not_found`)."
+            "description": "No purpose with this `purpose_id` (`privacy.purpose_not_found`), or `user_id` names an erased subject or a deleted account (`privacy.subject_not_found`)."
           },
           "409": {
             "content": {
@@ -90458,7 +90458,7 @@
     },
     "/api/v1/privacy/requests/{id}/close": {
       "post": {
-        "description": "Closing a completed `withdraw_consent` request also records the withdrawal in the consent history: for its\n`purpose_id`, or, without one, for every purpose the person still consents to. A `delete` request is carried out by\ndeleting the account (`DELETE /api/v1/auth/users/{id}` for staff, `DELETE /api/v1/auth/end-users/{id}` for an end\nuser) or, for a person without one, erasing the subject (`POST /api/v1/privacy/subjects/{id}/erase`); each closes the\nperson's open requests by itself. Closing it here as `completed` is for a deletion done in part. A closed request\ncannot be reopened. Requires\n`privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).",
+        "description": "Closing a completed `withdraw_consent` request also withdraws the consents recorded before it, for its `purpose_id` or,\nwithout one, for every purpose; a consent given after the request is the newer answer and stays. A `delete` request is carried out by\ndeleting the account (`DELETE /api/v1/auth/users/{id}` for staff, `DELETE /api/v1/auth/end-users/{id}` for an end\nuser) or, for a person without one, erasing the subject (`POST /api/v1/privacy/subjects/{id}/erase`); each closes the\nperson's open requests by itself. Closing it here as `completed` is for a deletion done in part. A closed request\ncannot be reopened. Requires\n`privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).",
         "operationId": "privacy_close_privacy_request",
         "parameters": [
           {
@@ -92562,7 +92562,7 @@
                 }
               }
             },
-            "description": "The notice changed (`privacy.notice_outdated`), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), its key changed since the notice was published (`privacy.notice_required`), or a guardian consents for a person who is neither a child by the birth date recorded nor has a legal representative recorded (`privacy.not_a_child`). For an approved AI agent: the person withdrew or objected after the agent asked (`privacy.refused_since_asked`), or the approval cannot be used (`kernel.approval_invalid`)."
+            "description": "The notice changed (`privacy.notice_outdated`), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), its key changed since the notice was published (`privacy.notice_required`), or a guardian consents for a person who is neither a child by the birth date recorded nor has a legal representative recorded (`privacy.not_a_child`). For an approved AI agent: the person withdrew or objected after the agent asked (`privacy.refused_since_asked`), a request of theirs to restrict or object still holds (`privacy.restriction_in_force`), or the approval cannot be used (`kernel.approval_invalid`)."
           },
           "422": {
             "content": {
@@ -93659,7 +93659,7 @@
                 }
               }
             },
-            "description": "The notice changed (`privacy.notice_outdated`), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), or its key changed since the notice was published (`privacy.notice_required`). For an approved AI agent: the person withdrew or objected after the agent asked (`privacy.refused_since_asked`), or the approval cannot be used (`kernel.approval_invalid`)."
+            "description": "The notice changed (`privacy.notice_outdated`), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), or its key changed since the notice was published (`privacy.notice_required`). For an approved AI agent: the person withdrew or objected after the agent asked (`privacy.refused_since_asked`), a request of theirs to restrict or object still holds (`privacy.restriction_in_force`), or the approval cannot be used (`kernel.approval_invalid`)."
           },
           "422": {
             "content": {

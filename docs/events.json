@@ -13401,7 +13401,7 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A person, or the parent or guardian of a child, gave or withdrew consent to a purpose (`after.granted`, `after.party`). Stop processing for that purpose and subject (`after.subject_id`) when it is `false`.",
+      "description": "A person, or the parent or guardian of a child, gave or withdrew consent to a purpose (`after.granted`, `after.party`). Stop processing for that purpose and subject (`after.subject_id`) when it is `false`, unless `after.consent_remains` is `true`.",
       "hashed": [],
       "module": "privacy",
       "name": "privacy.consent_recorded",
@@ -13428,8 +13428,12 @@
                     "type": "string",
                     "x-autoxide-untrusted": true
                   },
+                  "consent_remains": {
+                    "description": "`true` on a withdrawal of the answer of `party` alone (closing a request to withdraw, or locking out an account)\nwhen the consent still counts without it: do not stop processing.",
+                    "type": "boolean"
+                  },
                   "granted": {
-                    "description": "`true`: consent given; `false`: withdrawn — by anyone, which ends the person's and the guardian's consent.",
+                    "description": "`true`: consent given; `false`: withdrawn, which ends the person's and the guardian's consent, but for\n`consent_remains`.",
                     "type": "boolean"
                   },
                   "id": {
@@ -13480,6 +13484,7 @@
                   "purpose_id",
                   "purpose_key",
                   "granted",
+                  "consent_remains",
                   "party",
                   "notice_version",
                   "channel"
@@ -13504,8 +13509,12 @@
                     "type": "string",
                     "x-autoxide-untrusted": true
                   },
+                  "consent_remains": {
+                    "description": "`true` on a withdrawal of the answer of `party` alone (closing a request to withdraw, or locking out an account)\nwhen the consent still counts without it: do not stop processing.",
+                    "type": "boolean"
+                  },
                   "granted": {
-                    "description": "`true`: consent given; `false`: withdrawn — by anyone, which ends the person's and the guardian's consent.",
+                    "description": "`true`: consent given; `false`: withdrawn, which ends the person's and the guardian's consent, but for\n`consent_remains`.",
                     "type": "boolean"
                   },
                   "id": {
@@ -13556,6 +13565,7 @@
                   "purpose_id",
                   "purpose_key",
                   "granted",
+                  "consent_remains",
                   "party",
                   "notice_version",
                   "channel"
@@ -14710,7 +14720,7 @@
                     "type": "string"
                   },
                   "evidence": {
-                    "description": "Proof that a request to delete was carried out, set when it closes: `account_deleted` (`event_id` of the\naccount deletion that closed it) or `confirmed` (`by` the staff member who closed it, `checked_at`, and\n`remaining`: the modules whose part of the person's data export still held entries then, with their count; `null`:\nnot checked, the subject has no account), or `subject_erased` (`by`, and `modules`: those that erased what they held\nabout a subject without an account, `null` when left out).",
+                    "description": "Proof that a request to delete was carried out, set when it closes: `account_deleted` (`event_id` of the\naccount deletion, `checked_at` and `remaining`: what each module still kept once all had handled it; `event_id` alone while the\nopen request waits for them) or `confirmed` (`by` the staff member who closed it, `checked_at`, and\n`remaining`: the modules whose part of the person's data export still held entries then, with their count; `null`:\nnot checked, the subject has no account), or `subject_erased` (`by`, and `modules`: those that erased what they held\nabout a subject without an account, `null` when left out).",
                     "type": [
                       "object",
                       "null"
@@ -14844,7 +14854,7 @@
                     "type": "string"
                   },
                   "evidence": {
-                    "description": "Proof that a request to delete was carried out, set when it closes: `account_deleted` (`event_id` of the\naccount deletion that closed it) or `confirmed` (`by` the staff member who closed it, `checked_at`, and\n`remaining`: the modules whose part of the person's data export still held entries then, with their count; `null`:\nnot checked, the subject has no account), or `subject_erased` (`by`, and `modules`: those that erased what they held\nabout a subject without an account, `null` when left out).",
+                    "description": "Proof that a request to delete was carried out, set when it closes: `account_deleted` (`event_id` of the\naccount deletion, `checked_at` and `remaining`: what each module still kept once all had handled it; `event_id` alone while the\nopen request waits for them) or `confirmed` (`by` the staff member who closed it, `checked_at`, and\n`remaining`: the modules whose part of the person's data export still held entries then, with their count; `null`:\nnot checked, the subject has no account), or `subject_erased` (`by`, and `modules`: those that erased what they held\nabout a subject without an account, `null` when left out).",
                     "type": [
                       "object",
                       "null"
@@ -15161,7 +15171,7 @@
                     "type": "string"
                   },
                   "evidence": {
-                    "description": "Proof that a request to delete was carried out, set when it closes: `account_deleted` (`event_id` of the\naccount deletion that closed it) or `confirmed` (`by` the staff member who closed it, `checked_at`, and\n`remaining`: the modules whose part of the person's data export still held entries then, with their count; `null`:\nnot checked, the subject has no account), or `subject_erased` (`by`, and `modules`: those that erased what they held\nabout a subject without an account, `null` when left out).",
+                    "description": "Proof that a request to delete was carried out, set when it closes: `account_deleted` (`event_id` of the\naccount deletion, `checked_at` and `remaining`: what each module still kept once all had handled it; `event_id` alone while the\nopen request waits for them) or `confirmed` (`by` the staff member who closed it, `checked_at`, and\n`remaining`: the modules whose part of the person's data export still held entries then, with their count; `null`:\nnot checked, the subject has no account), or `subject_erased` (`by`, and `modules`: those that erased what they held\nabout a subject without an account, `null` when left out).",
                     "type": [
                       "object",
                       "null"
@@ -15295,7 +15305,7 @@
                     "type": "string"
                   },
                   "evidence": {
-                    "description": "Proof that a request to delete was carried out, set when it closes: `account_deleted` (`event_id` of the\naccount deletion that closed it) or `confirmed` (`by` the staff member who closed it, `checked_at`, and\n`remaining`: the modules whose part of the person's data export still held entries then, with their count; `null`:\nnot checked, the subject has no account), or `subject_erased` (`by`, and `modules`: those that erased what they held\nabout a subject without an account, `null` when left out).",
+                    "description": "Proof that a request to delete was carried out, set when it closes: `account_deleted` (`event_id` of the\naccount deletion, `checked_at` and `remaining`: what each module still kept once all had handled it; `event_id` alone while the\nopen request waits for them) or `confirmed` (`by` the staff member who closed it, `checked_at`, and\n`remaining`: the modules whose part of the person's data export still held entries then, with their count; `null`:\nnot checked, the subject has no account), or `subject_erased` (`by`, and `modules`: those that erased what they held\nabout a subject without an account, `null` when left out).",
                     "type": [
                       "object",
                       "null"
@@ -15454,7 +15464,7 @@
                     "type": "string"
                   },
                   "evidence": {
-                    "description": "Proof that a request to delete was carried out, set when it closes: `account_deleted` (`event_id` of the\naccount deletion that closed it) or `confirmed` (`by` the staff member who closed it, `checked_at`, and\n`remaining`: the modules whose part of the person's data export still held entries then, with their count; `null`:\nnot checked, the subject has no account), or `subject_erased` (`by`, and `modules`: those that erased what they held\nabout a subject without an account, `null` when left out).",
+                    "description": "Proof that a request to delete was carried out, set when it closes: `account_deleted` (`event_id` of the\naccount deletion, `checked_at` and `remaining`: what each module still kept once all had handled it; `event_id` alone while the\nopen request waits for them) or `confirmed` (`by` the staff member who closed it, `checked_at`, and\n`remaining`: the modules whose part of the person's data export still held entries then, with their count; `null`:\nnot checked, the subject has no account), or `subject_erased` (`by`, and `modules`: those that erased what they held\nabout a subject without an account, `null` when left out).",
                     "type": [
                       "object",
                       "null"
@@ -15588,7 +15598,7 @@
                     "type": "string"
                   },
                   "evidence": {
-                    "description": "Proof that a request to delete was carried out, set when it closes: `account_deleted` (`event_id` of the\naccount deletion that closed it) or `confirmed` (`by` the staff member who closed it, `checked_at`, and\n`remaining`: the modules whose part of the person's data export still held entries then, with their count; `null`:\nnot checked, the subject has no account), or `subject_erased` (`by`, and `modules`: those that erased what they held\nabout a subject without an account, `null` when left out).",
+                    "description": "Proof that a request to delete was carried out, set when it closes: `account_deleted` (`event_id` of the\naccount deletion, `checked_at` and `remaining`: what each module still kept once all had handled it; `event_id` alone while the\nopen request waits for them) or `confirmed` (`by` the staff member who closed it, `checked_at`, and\n`remaining`: the modules whose part of the person's data export still held entries then, with their count; `null`:\nnot checked, the subject has no account), or `subject_erased` (`by`, and `modules`: those that erased what they held\nabout a subject without an account, `null` when left out).",
                     "type": [
                       "object",
                       "null"

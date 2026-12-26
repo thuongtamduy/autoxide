@@ -15,7 +15,7 @@ use autoxide_kernel::event::{
 };
 use autoxide_kernel::http::{NoContent, Params, Path, Query, State, endpoint};
 use autoxide_kernel::job::{
-    EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration,
+    EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration, Schedule,
 };
 use autoxide_kernel::mcp::{NoInput, Tool};
 use autoxide_kernel::migration::{HelperTable, drop_helper_tables, helper_tables};
@@ -139,6 +139,18 @@ impl Job for Digest {
     const KIND: &'static str = "comments.digest";
 }
 
+/// Dọn dữ liệu của người đã xoá tài khoản: không gói nào giữ lại.
+#[derive(Serialize, Deserialize)]
+struct Settle;
+
+impl Job for Settle {
+    const KIND: &'static str = "comments.settle";
+}
+
+/// Lịch mỗi khách một job mỗi ngày: loại thường, và loại không gói nào giữ lại.
+const NIGHTLY: &str = "comments.nightly";
+const NIGHTLY_SETTLE: &str = "comments.nightly_settle";
+
 #[derive(Serialize)]
 struct Reported;
 
@@ -156,7 +168,10 @@ impl Event for Deleted {
 #[async_trait::async_trait]
 impl JobHandler for Ran {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.add(&job.kind);
+        // Khách mặc định được miễn mọi gói: job theo lịch của nó không nói gì về gói.
+        if !job.tenant.as_ref().is_some_and(TenantContext::is_platform) {
+            self.add(&job.kind);
+        }
         Ok(())
     }
 }
@@ -182,6 +197,10 @@ impl Module for Comments {
     fn manifest(&self) -> Manifest {
         Manifest::new("comments", "")
             .permissions([REMOVE])
+            .schedules([NIGHTLY, NIGHTLY_SETTLE].map(|kind| {
+                let day = std::time::Duration::from_secs(86_400);
+                Schedule::new(kind, kind, day).for_each_tenant()
+            }))
             .unstable(|unstable| {
                 unstable.sync_resources([SyncResource::new(
                     "questions",
@@ -228,7 +247,13 @@ impl Module for Comments {
         context.tools(vec![tool("take_down").allowed_while_read_only(), tool("write")])?;
         let erase = JobRegistration::new(Erase::KIND, Arc::new(ran.clone()));
         context.job(erase.allowed_while_read_only())?;
-        context.job(JobRegistration::new(Digest::KIND, Arc::new(ran.clone())))?;
+        for kind in [Digest::KIND, NIGHTLY] {
+            context.job(JobRegistration::new(kind, Arc::new(ran.clone())))?;
+        }
+        for kind in [Settle::KIND, NIGHTLY_SETTLE] {
+            let settle = JobRegistration::new(kind, Arc::new(ran.clone()));
+            context.job(settle.allowed_outside_plan())?;
+        }
         let marked = Subscription::new(Reported::NAME, Arc::new(Heard("marked", ran.clone())));
         context.subscribe(marked.allowed_while_read_only())?;
         context.subscribe(Subscription::new(
@@ -408,13 +433,27 @@ impl Setup {
         let options = EnqueueOptions::default;
         self.queue.enqueue(&transaction, &tenant, &Erase, options()).await.unwrap();
         self.queue.enqueue(&transaction, &tenant, &Digest, options()).await.unwrap();
+        self.queue.enqueue(&transaction, &tenant, &Settle, options()).await.unwrap();
         self.outbox.record(&transaction, &tenant, Actor::system(), None, &Reported).await.unwrap();
         self.outbox.record(&transaction, &tenant, Actor::system(), None, &Deleted).await.unwrap();
         transaction.commit().await.unwrap();
-        for _ in 0..5 {
+        for _ in 0..8 {
             self.app.run_jobs().await.unwrap();
         }
         self.app.modules().dispatcher().unwrap().run_once().await.unwrap();
+        // Lịch hằng ngày có thể tới lượt giữa chừng (test chạy qua nửa đêm UTC): bài riêng ở dưới.
+        let mut ran = self.ran.take();
+        ran.retain(|what| !what.starts_with(NIGHTLY));
+        ran
+    }
+
+    /// Một ngày trôi qua, mọi job theo lịch đã chạy; trả những loại đã chạy.
+    async fn a_day(&self) -> Vec<String> {
+        self.ran.take();
+        self.app.clock().advance(autoxide_kernel::time::Duration::from_hours(24));
+        for _ in 0..12 {
+            self.app.run_jobs().await.unwrap();
+        }
         self.ran.take()
     }
 }
@@ -500,18 +539,42 @@ async fn route_danh_dau_qua_ca_hai_lop_chi_doc() {
 async fn job_va_event_danh_dau_chay_khi_goi_chi_doc() {
     TestDatabase::run(async |test| {
         let setup = setup(test).await;
-        let everything =
-            ["comments.digest", "comments.erase", "marked", "ordinary", "user-deleted"];
+        let everything = [
+            "comments.digest",
+            "comments.erase",
+            "comments.settle",
+            "marked",
+            "ordinary",
+            "user-deleted",
+        ];
         assert_eq!(setup.background().await, everything);
         // Người vận hành đặt chỉ đọc: việc nền chạy đủ, như trước.
         setup.change_tenant(json!({"read_only": true})).await;
         assert_eq!(setup.background().await, everything);
         // Gói chỉ đọc: chỉ việc đánh dấu, và xoá tài khoản (không cần đánh dấu).
         setup.plan.locked.store(true, Ordering::SeqCst);
-        assert_eq!(setup.background().await, ["comments.erase", "marked", "user-deleted"]);
-        // Gói không có module: chỉ còn xoá tài khoản — dữ liệu của người đó trong bảng của module vẫn phải xoá.
+        let marked = ["comments.erase", "comments.settle", "marked", "user-deleted"];
+        assert_eq!(setup.background().await, marked);
+        // Gói không có module: chỉ còn xoá tài khoản và việc làm nốt sau nó — dữ liệu của người đó trong bảng của module vẫn phải xoá.
         setup.plan.missing.store(true, Ordering::SeqCst);
-        assert_eq!(setup.background().await, ["user-deleted"]);
+        assert_eq!(setup.background().await, ["comments.settle", "user-deleted"]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Lịch mỗi khách một job: gói không có module, hay chỉ đọc, thì chỉ loại được phép vượt gói có job; gói có lại thì cả hai.
+#[tokio::test]
+async fn lich_theo_khach_vuot_goi_chi_khi_duoc_phep() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test).await;
+        setup.plan.missing.store(true, Ordering::SeqCst);
+        assert_eq!(setup.a_day().await, [NIGHTLY_SETTLE]);
+        setup.plan.missing.store(false, Ordering::SeqCst);
+        setup.plan.locked.store(true, Ordering::SeqCst);
+        assert_eq!(setup.a_day().await, [NIGHTLY_SETTLE]);
+        setup.plan.locked.store(false, Ordering::SeqCst);
+        assert_eq!(setup.a_day().await, [NIGHTLY, NIGHTLY_SETTLE]);
     })
     .await
     .unwrap();

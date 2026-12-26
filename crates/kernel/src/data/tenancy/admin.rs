@@ -554,7 +554,7 @@ impl TenantAdmin {
         if current.is_some_and(TenantStatus::is_final) {
             return Err(errors::tenant_status_final(&row.status));
         }
-        crate::data::tool_version::require(row.updated_at, expected)?;
+        crate::version::require(row.updated_at, expected)?;
         // Dữ liệu của khách đang được chép: đổi gì (kể cả mở lại) cũng ghi vào database cũ.
         if row.status == TenantStatus::Moving.as_str() {
             return Err(errors::tenant_moving());

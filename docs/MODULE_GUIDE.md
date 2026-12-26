@@ -515,8 +515,8 @@ and registered with `context.routes(…)`. A module declares only the tail; it i
 - **Versions**: a changeable record has `updated_at`; return `Tagged { version: row.updated_at, data }` (adds
   `ETag`); the update takes `if_match: IfMatch`, passes `if_match.expected()?` (or `.required()?`: 428 when missing)
   to the service, which answers `version::changed()` (412) when no row matched. `If-None-Match` → 304 needs no code.
-  The tool of the same update takes `version` (`unstable::version::expected`), and the response carries it (`version::text`)
-  (`modules/notes`: `NoteResponse::version`, `update_note`). `cargo xtask check` (`mcp-parity`) requires it wherever the
+  The tool of the same update takes `version` (`version::expected`), and the response carries it (`version::text`)
+  (`modules/notes`: `NoteResponse::version`, `update_note`). `cargo xtask check` and `cargo autoxide check` (`mcp-parity`) require it wherever the
   REST operation documents `If-Match`. An answer that is not exactly the record (a list, a status with live counters)
   carries `version` in its body instead of an `ETag`.
 - <a id="create-or-replace"></a>**Create or replace** (`PUT` on a fixed address): a caller who saw no record has no `ETag`,
@@ -639,7 +639,10 @@ match checked.claim(&transaction, Some(&id.to_string())).await? { // INSIDE it: 
   in work that runs later from its snapshot (the rows of a bulk import started with `kernel.create_import`); a client
   cannot set or drop it. `principal.actor_kind()` tells the credential (`Agent`: an agent's API key or OAuth client),
   over REST and GraphQL too. "A person did this directly" = `actor_kind() == ActorKind::Human && !via_mcp()`. Events
-  recorded with `Actor::from(&principal)` carry both (`event.actor.kind()`, `event.actor.via_mcp`).
+  recorded with `Actor::from(&principal)` carry both (`event.actor.kind()`, `event.actor.via_mcp`). A subscriber that
+  calls code taking a `&Principal` rebuilds it with `Principal::from_actor(&event.actor, event.tenant.id())`: same person,
+  credential and MCP mark, no permission at all; use it only to say who acts, decide nothing from it. Work that needs the person's permissions keeps `principal.snapshot()`
+  in its job and calls `recheck`.
 - **Resources** (`context.mcp_resource`): `McpResource::text(…, include_str!("guide.md"))` or
   `McpResource::schema::<T>`, named `autoxide://<module>/<path>`. **Prompts** (`context.prompt`): `Prompt::new(…)`
   with `.uses("tool")` for each tool it leads to, user input inside `arguments.fenced(…)`. A wrong declaration stops
@@ -959,6 +962,7 @@ anyway because a person is entitled to it at any time. One mark, `allowed_while_
 | --- | --- |
 | `Routes::allowed_while_read_only` | writes answer `403 tenant_read_only` (an operator's read-only blocks them in every module) |
 | `JobRegistration::allowed_while_read_only` | the tenant's jobs wait until the plan is active again |
+| `JobRegistration::allowed_outside_plan` (experimental) | the same, and also when the plan does not include the module: only for finishing the deletion of a person's data |
 | `Subscription::allowed_while_read_only` | the event is skipped for good, not delivered later ([catching up](#events-missed-while-the-module-was-off)) |
 | `Tool::allowed_while_read_only` | an MCP tool that writes answers `tenant_read_only`, like the route |
 
@@ -989,7 +993,10 @@ Device batches go through `POST /api/v1/kernel/sync/batch` with no extra code. E
 ## Settings, jobs, operations
 
 - **Settings**: `Setting` read in `configure`; prefix `AUTOXIDE_<NAME>_` in this repository, your own prefix
-  (`ACME_…`) elsewhere.
+  (`ACME_…`) elsewhere. A setting without a sensible default (a signing key, the address of a site) gets none: the server
+  then refuses to start until it is set. Commands that only print what the program declares (`openapi`, `mcp-manifest`,
+  `events-manifest`, `graphql-schema`, and `cargo autoxide check` through them) read its `with_example(…)` instead, or a
+  random text for a secret without one, so the example must be a value the setting accepts.
 - **Jobs**: handlers with `context.job`, recurring ones in `Manifest::schedules` ([schedules](#schedules)), enqueue with
   `JobQueue`. Handlers are retried, so they must be safe to run twice.
 - **Client configuration** (`context.client_config`, `ClientSection`): shown without sign-in at
@@ -1232,8 +1239,7 @@ let client = app.mcp("ada").await.unwrap();              // a real MCP client
   `PrincipalSnapshot::recheck` must refuse the work (`crates/testkit/tests/integration/sessions.rs`).
 - Fakes: `FakeTenantSettings`, `FakeMailer`, `FakeAccountVerification`; of experimental contracts, behind the test kit's `unstable` feature:
   `FakeProviderServer`, `MemoryStorage`, `MemoryIdempotencyStore`; `autoxide_notifications::api::testing::FakeNotifier`
-  and `autoxide_address::api::testing::FakeAdministrativeUnits` behind each crate's `testing` feature
-  (dev-dependency only).
+  behind that crate's `testing` feature (dev-dependency only), and `autoxide_address::api::testing::FakeAdministrativeUnits`.
 - Every module has: REST and MCP give the same result, permissions refused, a concurrency test for anything written
   concurrently (unique values, single-use tokens, counters), a tenant leak test, the table-rule tests. Examples:
   `modules/notes/src/tests.rs`, `examples/external-module/bookmarks/src/tests.rs`.
@@ -1290,8 +1296,9 @@ for AI agents; [`examples/external-module`](../examples/external-module) is its 
   PostgreSQL. `acme config`, `acme doctor`, `acme openapi`, `acme mcp-manifest` as for the official binary.
 - **Build time**: the first `./check.sh` compiles the core twice (tests and server) — about 10–15 minutes on 4 cores,
   `target/` about 4 GB; later builds take seconds. Keep `target/` (CI caches it with `Swatinem/rust-cache`).
-- **Checks**: `cargo autoxide check [<dir>]` runs the source rules ([which ones](#rules-cargo-autoxide-check-runs))
-  and builds each module alone (rule `compile-alone`); `./check.sh` runs it with format, lints and tests on SQLite,
+- **Checks**: `cargo autoxide check [<dir>]` runs the source rules ([which ones](#rules-cargo-autoxide-check-runs)),
+  builds each module alone (rule `compile-alone`), and builds the server to compare its REST operations with its MCP tools
+  (rule `mcp-parity`; the build is the one `cargo build` makes); `--no-build` runs the source rules only. `./check.sh` runs it with format, lints and tests on SQLite,
   and on PostgreSQL when `POSTGRES_URL` is set. Install the command from the tag you build on. The generated CI
   installs it and sets `REQUIRE_AUTOXIDE_CHECK=1`, so a CI run without the rules fails instead of skipping them.
 - **Deploying**: [below](#deploying-a-server-with-your-module).
@@ -1300,8 +1307,8 @@ for AI agents; [`examples/external-module`](../examples/external-module) is its 
 ### Rules `cargo autoxide check` runs
 
 `cargo autoxide check` and `cargo xtask check` share one implementation (the `autoxide-cli` library), so a rule that
-applies to a module has one copy. The rules read the source of the module crate (not the whole core repository), so
-they run in your repository with no checkout of the core.
+applies to a module has one copy. The rules read the source of the module crate (not the whole core repository), and
+`mcp-parity` the documents of your server, so they run in your repository with no checkout of the core.
 
 | Runs in `cargo autoxide check` | What it stops |
 | --- | --- |
@@ -1313,8 +1320,27 @@ they run in your repository with no checkout of the core.
 | `dependency`, `host-tier`, `private-paths`, `unstable-feature` | A dependency a module must not have; kernel features meant for the test kit or the server; `autoxide_kernel::__private`; `autoxide_kernel::unstable` used without the `unstable` feature |
 | `i18n`, `i18n-field`, `error-code-prefix` | An error `code` without the module prefix or without its `locales/vi.json` text |
 | `permission-prefix`, `mcp-principal`, `permission-first`, `scoped-check` | A permission not named `<module>.<action>`; a scoped tool that does not pass the principal to the service; a list handler that reads the page parameters before checking the permission; a unit-level permission checked only as "held somewhere" |
+| `mcp-parity` | A REST operation without an MCP tool for the same job; a tool and its operation that accept different permissions; a tool without `version` where the operation takes `If-Match` ([below](#rest-and-mcp-side-by-side)) |
 | `env-access`, `lint-allow`, `metric-labels`, `address-key`, `file-length` | `std::env::var`; `#[allow(…)]` of a workspace lint; a metric labelled by tenant or person; a throttle key built from a raw IP address; a `.rs` file over 1200 lines |
 | `compile-alone`, `cargo-lock` | A module that does not build on its own (feature leaks from the test kit or server); a `Cargo.lock` that does not fit your workspace |
+
+#### REST and MCP side by side
+
+`mcp-parity` builds the server of the workspace (the package with a binary that depends on `autoxide`), runs its `openapi` and
+`mcp-manifest` commands in an empty directory with no settings, and compares the operations and tools of each module. It
+prints for which modules it compared them, and says so when it could not (no server, or a module `main.rs` does not register).
+Two optional files next to the module's `Cargo.toml`, one entry per line:
+
+```text
+# mcp-parity-pairs.txt: a tool whose name differs from the operation (`<module>_<name>` and `<module>.<name>` match by themselves)
+bookmarks.rename PATCH /api/v1/bookmarks/{id}
+```
+
+```text
+# mcp-parity-allow.txt: deliberate gaps, each with its reason
+rest-only DELETE /api/v1/bookmarks/{id} # only a person deletes
+permission bookmarks.rename # why the tool accepts other permissions than REST
+```
 
 Rules that do **not** apply to a module in its own repository:
 
@@ -1325,7 +1351,7 @@ Rules that do **not** apply to a module in its own repository:
 | Table ownership, foreign keys, indexes, tenant leaks | Read from the database, so the test kit checks them (`schema_ownership_violations`, `schema_tenancy_violations`, `relocation_violations`, `leak_check`): keep those tests |
 | Route prefix | Structural: `StartContext::routes` mounts every route of the module under `/api/v1/<module>`, so there is no way to register one outside it |
 | `testing-feature` | Covered by `host-tier` for a module outside the repository |
-| `exhaustive`, `deprecated-note`, `stable-*`, `api-*`, `mcp-*`, `arazzo`, `event-payload`, `setting-tier`, `cross-tenant` | The compatibility promises, generated catalogs and audit lists of the core's own API; your module's contract and versioning are yours |
+| `exhaustive`, `deprecated-note`, `stable-*`, `api-*`, `mcp-tool-contract`, `mcp-approval`, `mcp-page-count`, `arazzo`, `event-payload`, `setting-tier`, `cross-tenant` | The compatibility promises, generated catalogs and audit lists of the core's own API; your module's contract and versioning are yours |
 | `migration-safety` | Compares migrations with the list of released migrations of the core (`crates/app/migration-releases.json`) |
 | `doc-language`, `docs-*`, `doc-links`, `conflict-markers`, `changelog-fragment` | Language and documentation policy of the core repository |
 | `toolchain`, `feature-set`, `osv-ignores`, `single-copy`, `generated-file`, `rust-free-paths`, `rust-readers`, `site-links`, `deploy-metrics` | Release, supply-chain and generated files of the core repository |
@@ -1374,8 +1400,9 @@ name. What differs:
 
 A module builds on the **module contract**: the part of `autoxide-kernel` and `autoxide-testkit` listed in
 [COMPATIBILITY.md](COMPATIBILITY.md#rust-api-for-modules), `autoxide::Autoxide`, `autoxide_files::api` for a
-module that reads uploaded files, attaches files to its records or shows public files, and `autoxide_notifications::api`
-for one that notifies people (depend on `autoxide-files`, `autoxide-notifications` from git at the same tag; their own code
+module that reads uploaded files, attaches files to its records or shows public files, `autoxide_notifications::api`
+for one that notifies people, and `autoxide_address::api` for one that takes addresses (depend on `autoxide-files`,
+`autoxide-notifications`, `autoxide-address` from git at the same tag; their own code
 turns on the kernel feature `unstable` for the whole build, yours still does not need it and must not use it). Other public kernel items and the Rust `api` of other modules are not part of it. The policy (breaks while `0.x`, SemVer from `1.x`, `#[non_exhaustive]`
 types, deprecation) is in [COMPATIBILITY.md](COMPATIBILITY.md).
 

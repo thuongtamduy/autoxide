@@ -3003,7 +3003,7 @@ type Export {
 	file_size: Int64
 	"""
 	The filters given, by name (`{}`: none). They may hold personal data: `null` unless you started the export and still
-	have the permission of its exporter, and always for an API key limited to chosen records.
+	have the permission of its exporter, and always for an API key limited to chosen records or to one unit.
 	"""
 	filters: JSON
 	finished_at: String
@@ -9541,8 +9541,8 @@ type Mutation {
 	"""
 	Close a request as completed or rejected.
 	
-	Closing a completed `withdraw_consent` request also records the withdrawal in the consent history: for its
-	`purpose_id`, or, without one, for every purpose the person still consents to. A `delete` request is carried out by
+	Closing a completed `withdraw_consent` request also withdraws the consents recorded before it, for its `purpose_id` or,
+	without one, for every purpose; a consent given after the request is the newer answer and stays. A `delete` request is carried out by
 	deleting the account (`DELETE /api/v1/auth/users/{id}` for staff, `DELETE /api/v1/auth/end-users/{id}` for an end
 	user) or, for a person without one, erasing the subject (`POST /api/v1/privacy/subjects/{id}/erase`); each closes the
 	person's open requests by itself. Closing it here as `completed` is for a deletion done in part. A closed request
@@ -18064,8 +18064,9 @@ type RequestResponse {
 	"""
 	due_at: String
 	"""
-	Proof kept when a `delete` request closed; `null` otherwise. `{"account_deleted": {"event_id"}}`: closed by the
-	account deletion (the `auth.user_deleted` event). `{"confirmed": {"by", "checked_at", "remaining"}}`: closed as
+	Proof kept when a `delete` request closed, or a `restrict` / `object` request of a deleted account; `null` otherwise. `{"account_deleted": {"event_id", "checked_at", "remaining"}}`: closed
+	after the account was deleted (the `auth.user_deleted` event) and every module had handled it; `remaining`: how many entries
+	each module still keeps. While the request waits for the modules it is open and has `event_id` only. `{"confirmed": {"by", "checked_at", "remaining"}}`: closed as
 	`completed` by staff — who, when, and how many entries each module still held in the person's export then
 	(`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{"subject_erased": {"by", "modules"}}`: a subject without an account was erased —
 	who, and the modules that erased what they held (`null`: left out with `skip_modules`).

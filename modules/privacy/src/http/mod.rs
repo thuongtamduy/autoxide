@@ -201,7 +201,7 @@ impl From<(Purpose, Notice)> for PurposeResponse {
             consent_from_version: purpose.consent_from_version,
             created_at: purpose.created_at,
             updated_at: purpose.updated_at,
-            etag: autoxide_kernel::unstable::version::text(purpose.updated_at),
+            etag: autoxide_kernel::version::text(purpose.updated_at),
         }
     }
 }
@@ -390,8 +390,9 @@ pub(crate) struct RequestResponse {
     pub assignee_id: Option<Uuid>,
     pub resolution: Option<String>,
     pub closed_at: Option<Timestamp>,
-    /// Proof kept when a `delete` request closed; `null` otherwise. `{"account_deleted": {"event_id"}}`: closed by the
-    /// account deletion (the `auth.user_deleted` event). `{"confirmed": {"by", "checked_at", "remaining"}}`: closed as
+    /// Proof kept when a `delete` request closed, or a `restrict` / `object` request of a deleted account; `null` otherwise. `{"account_deleted": {"event_id", "checked_at", "remaining"}}`: closed
+    /// after the account was deleted (the `auth.user_deleted` event) and every module had handled it; `remaining`: how many entries
+    /// each module still keeps. While the request waits for the modules it is open and has `event_id` only. `{"confirmed": {"by", "checked_at", "remaining"}}`: closed as
     /// `completed` by staff — who, when, and how many entries each module still held in the person's export then
     /// (`privacy` itself excluded; `remaining: null`: not checked, the subject has no account). `{"subject_erased": {"by", "modules"}}`: a subject without an account was erased —
     /// who, and the modules that erased what they held (`null`: left out with `skip_modules`).
@@ -490,7 +491,7 @@ impl From<Request> for RequestResponse {
             evidence: request.evidence.as_deref().and_then(|text| serde_json::from_str(text).ok()),
             rule_version: request.rule_version,
             updated_at: request.updated_at,
-            version: autoxide_kernel::unstable::version::text(request.updated_at),
+            version: autoxide_kernel::version::text(request.updated_at),
             lifted_at: request.lifted_at,
             lifted_by: request.lifted_by,
             lift_reason: request.lift_reason,

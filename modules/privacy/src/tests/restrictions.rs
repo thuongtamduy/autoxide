@@ -198,7 +198,7 @@ async fn yeu_cau_xoa_dong_kem_bang_chung() {
             Outbox::standalone("privacy", crate::events::all()),
             crate::rules::Rules::vietnam().unwrap(),
             crate::service::KernelParts {
-                resources: Default::default(),
+                accounts: None,
                 export: app.modules().personal_data(),
                 processors: Default::default(),
                 retention: Default::default(),
@@ -215,10 +215,12 @@ async fn yeu_cau_xoa_dong_kem_bang_chung() {
         );
         service.handle(&deleted).await.unwrap();
         service.handle(&deleted).await.unwrap();
+        while app.run_jobs().await.unwrap() > 0 {}
         let exported = crate::requests::export(&tenant, &[ada]).await.unwrap();
         let closed = exported.iter().find(|row| row["id"] == pending.as_str()).unwrap();
         assert_eq!(closed["status"], "completed");
         assert_eq!(closed["evidence"]["account_deleted"]["event_id"], deleted.id.to_string());
+        assert_eq!(closed["evidence"]["account_deleted"]["remaining"], json!({"leftover": 2}));
         // Yêu cầu đã đóng trước đó giữ bằng chứng của nó.
         let first = exported.iter().find(|row| row["id"] == manual.as_str()).unwrap();
         assert!(first["evidence"]["confirmed"].is_object());

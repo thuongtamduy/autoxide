@@ -333,6 +333,46 @@ impl BacklogMonitor {
     }
 }
 
+/// Modules that have a job table and an event table, for [`status`] (REST, MCP). `Modules` fills it in after
+/// every module has started; empty before that. Cheap to `Clone` (a reference-counted pointer).
+#[derive(Clone, Default)]
+pub(crate) struct BacklogModules(std::sync::Arc<std::sync::OnceLock<ModuleLists>>);
+
+type ModuleLists = (Vec<&'static str>, Vec<&'static str>);
+
+impl BacklogModules {
+    pub(crate) fn fill(&self, jobs: Vec<&'static str>, events: Vec<&'static str>) {
+        let _ = self.0.set((jobs, events));
+    }
+
+    /// Modules with a job queue; empty before every module started.
+    pub(crate) fn job_modules(&self) -> Option<&[&'static str]> {
+        self.0.get().map(|(jobs, _)| jobs.as_slice())
+    }
+
+    fn get(&self) -> Result<&ModuleLists, Error> {
+        self.0.get().ok_or_else(|| Error::internal("the backlog is read before modules started"))
+    }
+}
+
+/// The backlog of every database, with the latest good backup of each database - for
+/// `GET /api/v1/kernel/ops/backlog` and the MCP tool `kernel.ops_backlog`.
+pub(crate) async fn status(
+    registry: &DatabaseRegistry,
+    modules: &BacklogModules,
+) -> Result<super::backlog_api::OpsBacklog, Error> {
+    let (jobs, events) = modules.get()?;
+    let now = Timestamp::now();
+    let backups = crate::backup::scheduled::latest_successes(registry.control()).await?;
+    let mut databases = Vec::new();
+    for (_, name, database) in registry.databases().await? {
+        let snapshot = backlog(&database, &name, jobs, events, now).await?;
+        let latest = backups.iter().find(|known| known.database == name);
+        databases.push(super::backlog_api::DatabaseBacklog::from_snapshot(snapshot, latest));
+    }
+    Ok(super::backlog_api::OpsBacklog { checked_at: now, databases })
+}
+
 #[cfg(test)]
 mod tests {
     /// Names of every gauge [`publish`] sets. The dashboard tests and the alert rules in `deploy/` compare metric
@@ -388,44 +428,4 @@ mod tests {
             assert!(text.contains(name), "{name} missing: {text}");
         }
     }
-}
-
-/// Modules that have a job table and an event table, for [`status`] (REST, MCP). `Modules` fills it in after
-/// every module has started; empty before that. Cheap to `Clone` (a reference-counted pointer).
-#[derive(Clone, Default)]
-pub(crate) struct BacklogModules(std::sync::Arc<std::sync::OnceLock<ModuleLists>>);
-
-type ModuleLists = (Vec<&'static str>, Vec<&'static str>);
-
-impl BacklogModules {
-    pub(crate) fn fill(&self, jobs: Vec<&'static str>, events: Vec<&'static str>) {
-        let _ = self.0.set((jobs, events));
-    }
-
-    /// Modules with a job queue; empty before every module started.
-    pub(crate) fn job_modules(&self) -> Option<&[&'static str]> {
-        self.0.get().map(|(jobs, _)| jobs.as_slice())
-    }
-
-    fn get(&self) -> Result<&ModuleLists, Error> {
-        self.0.get().ok_or_else(|| Error::internal("the backlog is read before modules started"))
-    }
-}
-
-/// The backlog of every database, with the latest good backup of each database - for
-/// `GET /api/v1/kernel/ops/backlog` and the MCP tool `kernel.ops_backlog`.
-pub(crate) async fn status(
-    registry: &DatabaseRegistry,
-    modules: &BacklogModules,
-) -> Result<super::backlog_api::OpsBacklog, Error> {
-    let (jobs, events) = modules.get()?;
-    let now = Timestamp::now();
-    let backups = crate::backup::scheduled::latest_successes(registry.control()).await?;
-    let mut databases = Vec::new();
-    for (_, name, database) in registry.databases().await? {
-        let snapshot = backlog(&database, &name, jobs, events, now).await?;
-        let latest = backups.iter().find(|known| known.database == name);
-        databases.push(super::backlog_api::DatabaseBacklog::from_snapshot(snapshot, latest));
-    }
-    Ok(super::backlog_api::OpsBacklog { checked_at: now, databases })
 }

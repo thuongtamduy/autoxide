@@ -3,18 +3,18 @@
 //! `requests.rs`.
 
 use autoxide_kernel::time::Timestamp;
-use std::collections::BTreeMap;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::TenantContext;
-use serde_json::{Value, json};
+use serde_json::json;
 use uuid::Uuid;
 
-use crate::consent::{ConsentInput, Party, REQUEST_CHANNEL};
+use crate::consent::{ConsentInput, Party, REQUEST_CHANNEL, Recorder};
 use crate::entity::{ConsentState, Request};
+use crate::one_side::{Side, Why};
 use crate::permissions::REQUESTS_MANAGE;
 use crate::requests::{COMPLETED, REFUSAL_NEEDS_BASIS, REJECTED, open_request, request_not_found};
 use crate::service::{PrivacyService, invalid, one_of, staff, text};
@@ -29,8 +29,7 @@ pub(crate) struct Closing {
 
 impl PrivacyService {
     /// Đóng yêu cầu: `completed` (đã làm) hay `rejected` (không làm, kèm lý do theo luật). Đóng `completed` một yêu
-    /// cầu rút đồng ý thì ghi luôn việc rút vào sổ, cùng transaction: cho mục đích nêu trong yêu cầu, hay — không nêu —
-    /// cho mọi mục đích người đó còn đồng ý. `expected`: phiên bản người gọi đã đọc (`If-Match`). Cần `privacy.requests.manage` ở nút gốc.
+    /// cầu rút đồng ý thì ghi luôn việc rút vào sổ, cùng transaction ([`withdraw_asked`](Self::withdraw_asked)). `expected`: phiên bản người gọi đã đọc (`If-Match`). Cần `privacy.requests.manage` ở nút gốc.
     pub(crate) async fn close_request(
         &self,
         tenant: &TenantContext,
@@ -41,16 +40,16 @@ impl PrivacyService {
     ) -> Result<Request, Error> {
         staff(principal, &REQUESTS_MANAGE)?;
         let Closing { outcome, resolution, refusal_basis } = closing;
-        // Loại yêu cầu không bao giờ đổi: đọc trước để kiểm căn cứ từ chối cùng các trường khác, báo mọi lỗi một lần.
-        let kind = tenant
+        // Loại và chủ thể của yêu cầu không bao giờ đổi: đọc trước để kiểm căn cứ từ chối cùng các trường khác, báo mọi lỗi một lần.
+        let Request { kind, user_id, .. } = tenant
             .db()
             .read_latest()
             .find::<Request>()
             .filter(Request::ID.eq(id))
             .one()
             .await?
-            .ok_or_else(|| request_not_found(id))?
-            .kind;
+            .ok_or_else(|| request_not_found(id))?;
+        let withdrawn = outcome == COMPLETED && kind == "withdraw_consent";
         let mut problems = Vec::new();
         one_of(&mut problems, "outcome", &outcome, &[COMPLETED, REJECTED]);
         let resolution = text(&mut problems, "resolution", &resolution, 1, 5000);
@@ -64,8 +63,12 @@ impl PrivacyService {
             None
         };
         let transaction = tenant.db().begin_write().await?;
+        if withdrawn {
+            // Trước mọi khoá dòng: lần đồng ý đang ghi xong đã, để danh sách đồng ý đọc ở dưới không cũ đi trước lúc rút.
+            transaction.lock_key(&crate::consent::answer_key(user_id)).await?;
+        }
         let before = open_request(&transaction, id).await?;
-        autoxide_kernel::unstable::version::require(before.updated_at, expected)?;
+        autoxide_kernel::version::require(before.updated_at, expected)?;
         let at = Timestamp::now();
         let mut after = before.clone();
         after.refusal_basis = refusal_basis;
@@ -81,40 +84,7 @@ impl PrivacyService {
         after.remind_at = None;
         after.updated_at = at;
         if after.status == COMPLETED && after.kind == "withdraw_consent" {
-            // Không nêu mục đích: rút mọi đồng ý còn giữ (của chính người đó hay của cha mẹ / người giám hộ) mà đã có
-            // TỪ TRƯỚC lúc ghi yêu cầu — đóng `completed` mà không rút gì thì sai với điều người đó xin; đồng ý đưa ra
-            // sau yêu cầu là ý chí mới hơn, giữ (như hạn chế / phản đối: ý chí mới nhất thắng).
-            let recorded = crate::restrictions::recorded_millis(&before);
-            let before_request = |at: Option<autoxide_kernel::time::Timestamp>| {
-                // Cùng mili giây tính là trước yêu cầu (rút): nghiêng về phía chủ thể, như `restrictions::restricts`.
-                at.is_some_and(|at| at.as_unix_millis() <= recorded)
-            };
-            let purposes = match after.purpose_id {
-                Some(purpose_id) => vec![purpose_id],
-                None => transaction
-                    .find::<ConsentState>()
-                    .filter(ConsentState::USER_ID.eq(before.user_id))
-                    .all()
-                    .await?
-                    .into_iter()
-                    .filter(|state| {
-                        (state.granted && before_request(Some(state.updated_at)))
-                            || (state.guardian_granted && before_request(state.guardian_updated_at))
-                    })
-                    .map(|state| state.purpose_id)
-                    .collect(),
-            };
-            for purpose_id in purposes {
-                let input = ConsentInput {
-                    purpose_id,
-                    granted: false,
-                    notice_version: 0,
-                    channel: REQUEST_CHANNEL.to_owned(),
-                    evidence: Some(format!("privacy.request:{id}")),
-                    party: Party::Subject,
-                };
-                self.append_consent(&transaction, tenant, principal, before.user_id, input).await?;
-            }
+            self.withdraw_asked(&transaction, tenant, principal, &before).await?;
         }
         self.save_request(&transaction, tenant, principal, &before, &after).await?;
         // Từ chối yêu cầu hạn chế / phản đối: gỡ hạn chế, báo module khác xử lý lại.
@@ -130,6 +100,65 @@ impl PrivacyService {
         .await?;
         transaction.commit().await?;
         Ok(after)
+    }
+
+    /// Rút điều yêu cầu rút đồng ý `request` xin: câu trả lời đồng ý, của chính người đó hay của cha mẹ / người giám hộ, đưa ra TỪ TRƯỚC
+    /// yêu cầu — cho mục đích nêu trong đó, hay mọi mục đích. Câu trả lời đưa ra sau yêu cầu là ý chí mới hơn, giữ (như hạn chế / phản
+    /// đối), và chỉ bên đã trả lời sau mới được giữ: đồng ý cũ của cha mẹ không kéo theo, cũng không núp sau, đồng ý mới của người đó.
+    /// Bên gọi giữ `consent::answer_key`.
+    async fn withdraw_asked(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        principal: &Principal,
+        request: &Request,
+    ) -> Result<(), Error> {
+        let recorded = crate::restrictions::recorded_millis(request.id, request.received_at);
+        // Cùng mili giây tính là trước yêu cầu (rút): nghiêng về phía chủ thể, như `restrictions::restricts`.
+        let before = |at: Option<Timestamp>| at.is_none_or(|at| at.as_unix_millis() <= recorded);
+        let mut states = transaction
+            .find::<ConsentState>()
+            .filter(ConsentState::USER_ID.eq(request.user_id))
+            .order_asc(ConsentState::ID)
+            .all()
+            .await?;
+        if let Some(purpose_id) = request.purpose_id {
+            states.retain(|state| state.purpose_id == purpose_id);
+        }
+        let evidence = format!("privacy.request:{}", request.id);
+        let why = Why { channel: REQUEST_CHANNEL, evidence: &evidence };
+        // Chưa trả lời mục đích được nêu, hay đã từ chối nó: vẫn ghi một lần rút, làm bằng chứng yêu cầu đã được làm.
+        let mut whole: Vec<Uuid> =
+            request.purpose_id.filter(|_| states.is_empty()).into_iter().collect();
+        for state in &states {
+            let own = state.granted.then(|| before(Some(state.updated_at)));
+            let guardian = state.guardian_granted.then(|| before(state.guardian_updated_at));
+            match (own, guardian) {
+                (None, None) if request.purpose_id.is_none() => {}
+                (Some(false), Some(true)) => {
+                    let by = Recorder::Principal(principal);
+                    self.withdraw_side(transaction, tenant, by, state, Side::Guardian, why).await?;
+                }
+                (Some(true), Some(false)) => {
+                    let by = Recorder::Principal(principal);
+                    self.withdraw_side(transaction, tenant, by, state, Side::Subject, why).await?;
+                }
+                (Some(false), _) | (_, Some(false)) => {}
+                _ => whole.push(state.purpose_id),
+            }
+        }
+        for purpose_id in whole {
+            let input = ConsentInput {
+                purpose_id,
+                granted: false,
+                notice_version: 0,
+                channel: REQUEST_CHANNEL.to_owned(),
+                evidence: Some(evidence.clone()),
+                party: Party::Subject,
+            };
+            self.append_consent(transaction, tenant, principal, request.user_id, input).await?;
+        }
+        Ok(())
     }
 
     /// `refusal_basis` của lần đóng: chỉ với `rejected`; bắt buộc khi từ chối xoá, rút đồng ý, hạn chế, phản đối (Luật
@@ -206,14 +235,7 @@ impl PrivacyService {
         let remaining = if self.without_account(tenant, &request).await? {
             None
         } else {
-            let data = self.export.export(tenant, request.user_id).await?;
-            let remaining: BTreeMap<&str, usize> = data
-                .iter()
-                .filter(|(module, _)| **module != "privacy")
-                .map(|(module, part)| (*module, entries(part)))
-                .filter(|(_, count)| *count > 0)
-                .collect();
-            Some(remaining)
+            Some(self.remaining_elsewhere(tenant, request.user_id).await?)
         };
         let evidence = json!({"confirmed": {
             "by": principal.user_id(),
@@ -221,16 +243,5 @@ impl PrivacyService {
             "remaining": remaining,
         }});
         Ok(Some(evidence.to_string()))
-    }
-}
-
-/// Số mục trong phần dữ liệu của một module: phần tử của danh sách, trường có giá trị của đối tượng (đếm sâu); `null`
-/// không tính.
-fn entries(part: &Value) -> usize {
-    match part {
-        Value::Null => 0,
-        Value::Array(items) => items.len(),
-        Value::Object(fields) => fields.values().map(entries).sum(),
-        _ => 1,
     }
 }

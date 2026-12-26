@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::declared::ContentDeclaration;
 use super::record::want_of;
-use super::{ContentKind, ContentRecord, ContentSource, MAX_IDS, Reading, Verdict, Want};
+use super::{ContentKind, ContentRecord, ContentSource, Coverage, MAX_IDS, Reading, Verdict, Want};
 use crate::access::{OrgTarget, PermissionCatalog, Principal};
 use crate::entitlement::EntitlementsHandle;
 use crate::error::Error;
@@ -295,6 +295,9 @@ impl Contents {
     ///
     /// `false`: the record changed, or is gone, since it was read; the module was not told. The event of that change
     /// brings the scanner back to it.
+    ///
+    /// A verdict on the texts alone ([`Want::Texts`]) of a record that has pictures reaches the module as
+    /// [`Coverage::Partial`], whatever the scanner says.
     pub async fn conclude(
         &self,
         tenant: &TenantContext,
@@ -308,8 +311,15 @@ impl Contents {
         let Some(record) = record.filter(|record| record.stamp() == stamp) else {
             return Ok(false);
         };
+        let mut verdict = verdict.clone();
+        if want == Want::Texts && verdict.coverage == Coverage::Complete {
+            let whole = self.load(tenant, kind, &[id], Want::TextsAndPictures).await?.pop();
+            if whole.is_none_or(|whole| !whole.pictures.is_empty()) {
+                verdict.coverage = Coverage::Partial;
+            }
+        }
         let (_, source) = self.source_for(tenant, kind).await?;
-        source.concluded(tenant, kind, &record, verdict).await?;
+        source.concluded(tenant, kind, &record, &verdict).await?;
         Ok(true)
     }
 

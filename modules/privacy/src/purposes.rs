@@ -224,7 +224,7 @@ impl PrivacyService {
         invalid(problems)?;
         let transaction = tenant.db().begin_write().await?;
         let before = purpose_for_update(&transaction, id).await?;
-        autoxide_kernel::unstable::version::require(before.updated_at, expected)?;
+        autoxide_kernel::version::require(before.updated_at, expected)?;
         let mut after = before.clone();
         after.key = key.unwrap_or(after.key);
         after.active = changes.active.unwrap_or(after.active);
@@ -283,7 +283,7 @@ impl PrivacyService {
         invalid(problems)?;
         let transaction = tenant.db().begin_write().await?;
         let before = purpose_for_update(&transaction, id).await?;
-        autoxide_kernel::unstable::version::require(before.updated_at, expected)?;
+        autoxide_kernel::version::require(before.updated_at, expected)?;
         let previous = current_notice(&transaction, &before).await?;
         let mut problems = Vec::new();
         let (legal_basis, basis_detail) = self.check_basis(&mut problems, &input, Some(&previous));

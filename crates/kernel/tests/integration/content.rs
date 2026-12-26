@@ -55,6 +55,8 @@ type Told = Arc<Mutex<Vec<(TenantId, Uuid, usize)>>>;
 struct Shelf {
     rows: Arc<Mutex<Rows>>,
     told: Told,
+    /// Mỗi kết luận đã nhận có phải là "sạch" không.
+    clean: Arc<Mutex<Vec<bool>>>,
 }
 
 impl Shelf {
@@ -109,6 +111,7 @@ impl ContentSource for Shelf {
         verdict: &Verdict,
     ) -> Result<(), Error> {
         self.told.lock().unwrap().push((tenant.id(), record.id, verdict.findings.len()));
+        self.clean.lock().unwrap().push(verdict.is_clean());
         Ok(())
     }
 }
@@ -582,6 +585,38 @@ async fn khai_sai_thi_khong_khoi_dong() {
         assert!(error.contains("contributes no `ContentSource`"), "{error}");
         let error = start(Shop { kinds: vec![], fields: vec![], ..Shop::new(&shelf) }).await;
         assert!(error.contains("declares no content kind"), "{error}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Module chủ chỉ thấy "sạch" khi bộ quét nói đã xem hết; xem mỗi phần chữ của bản ghi có ảnh thì không bao giờ là xem hết.
+#[tokio::test]
+async fn chua_kiem_het_thi_module_chu_khong_thay_la_sach() {
+    TestDatabase::run(async |test| {
+        let shelf = Shelf::default();
+        let app =
+            TestApp::builder(test).module(Scanner).module(Shop::new(&shelf)).build().await.unwrap();
+        let contents = app.api::<Contents>().unwrap();
+        let tenant = app.default_tenant();
+        let mut plain = item(2, root_of(tenant.id()), "không ảnh");
+        plain.pictures.clear();
+        shelf.put(&tenant, ITEM, item(1, root_of(tenant.id()), "có ảnh"));
+        shelf.put(&tenant, ITEM, plain);
+        let unsaid = Verdict::new(Vec::new(), OutsideUse::Off);
+        let complete = unsaid.clone().complete();
+        for (id, want, verdict, clean) in [
+            (1, Want::TextsAndPictures, &unsaid, false),
+            (1, Want::TextsAndPictures, &complete, true),
+            (1, Want::Texts, &complete, false),
+            (2, Want::Texts, &complete, true),
+            (2, Want::Texts, &unsaid, false),
+        ] {
+            let id = Uuid::from_u128(id);
+            let stamp = contents.load(&tenant, ITEM, &[id], want).await.unwrap()[0].stamp();
+            assert!(contents.conclude(&tenant, ITEM, id, &stamp, verdict).await.unwrap());
+            assert_eq!(shelf.clean.lock().unwrap().pop(), Some(clean), "{id} {want:?}");
+        }
     })
     .await
     .unwrap();

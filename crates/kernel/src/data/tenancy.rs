@@ -409,6 +409,13 @@ impl TenantContext {
         &self.0.database
     }
 
+    /// This tenant with every read seeing the last commit ([`Database::reading_latest`]).
+    pub(crate) fn reading_latest(&self) -> TenantContext {
+        let inner = (*self.0).clone();
+        let database = inner.database.reading_latest();
+        TenantContext(Arc::new(Inner { database, ..inner }))
+    }
+
     /// The platform tenant (the default tenant): where the operator's staff live.
     pub fn is_platform(&self) -> bool {
         self.0.id == DEFAULT_TENANT

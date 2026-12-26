@@ -2,7 +2,7 @@
 //! hợp đồng Rust so với tag phát hành trước, bằng `cargo semver-checks`.
 //!
 //! - Hợp đồng (`docs/COMPATIBILITY.md`): `autoxide-kernel`, `autoxide-testkit`, crate `autoxide` (thư viện,
-//!   `autoxide::Autoxide`) và `autoxide-files`, `autoxide-notifications` (`api` và `module`). `api` Rust của crate module khác không là hợp đồng
+//!   `autoxide::Autoxide`) và `autoxide-files`, `autoxide-notifications`, `autoxide-address` (`api` và `module`). `api` Rust của crate module khác không là hợp đồng
 //!   nên không kiểm; hợp đồng của module official là REST / MCP / event, do `api-diff` giữ.
 //! - Chữ ký nào của các crate này thuộc hạng ổn định do `xtask/stable-surface.txt` quyết (gate `stable-signatures`
 //!   chặn mục `pub` mới nằm ngoài danh sách); `semver-checks` so cả crate bằng feature mặc định.
@@ -34,7 +34,7 @@ use crate::affected::Shard;
 
 /// Crate nền luôn là hợp đồng, kèm đường dẫn của phần
 /// công khai: sửa file ở đó thì job CI của pull request kiểm crate này. Cột cuối: feature bật thêm ngoài feature mặc định.
-const BASE_CRATES: [(&str, &[&str], &[&str]); 5] = [
+const BASE_CRATES: [(&str, &[&str], &[&str]); 6] = [
     ("autoxide-kernel", &["crates/kernel/"], &[]),
     ("autoxide-testkit", &["crates/testkit/"], &[]),
     // Phần công khai của crate `autoxide` chỉ có `Autoxide` ở `lib.rs`; phần còn lại là `mod` riêng.
@@ -55,6 +55,16 @@ const BASE_CRATES: [(&str, &[&str], &[&str]); 5] = [
             "modules/notifications/Cargo.toml",
         ],
         &["testing"],
+    ),
+    (
+        "autoxide-address",
+        &[
+            "modules/address/src/api.rs",
+            "modules/address/src/api/",
+            "modules/address/src/lib.rs",
+            "modules/address/Cargo.toml",
+        ],
+        &[],
     ),
 ];
 
@@ -502,7 +512,8 @@ Failed in:
                 "autoxide-testkit",
                 "autoxide",
                 "autoxide-files",
-                "autoxide-notifications"
+                "autoxide-notifications",
+                "autoxide-address"
             ]
         );
         assert_eq!(extra_features("autoxide-notifications"), ["testing"]);
