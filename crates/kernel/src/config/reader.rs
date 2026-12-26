@@ -177,6 +177,8 @@ pub struct ConfigReader<'a> {
     source: &'a ConfigSource,
     errors: Vec<ConfigError>,
     values: Vec<SettingValue>,
+    /// Set by [`ConfigReader::for_documents`]: the required variables that are not set, each read as a stand-in.
+    stand_ins: Option<Vec<&'static str>>,
 }
 
 // `<'a>`: reader MƯỢN source, không sở hữu. Trình biên dịch dùng `'a` để bảo đảm
@@ -187,13 +189,33 @@ impl<'a> ConfigReader<'a> {
     /// A reader on `source` (the binary and tests build it; a module receives one).
     #[autoxide_macros::unstable_pub]
     pub fn new(source: &'a ConfigSource) -> Self {
-        ConfigReader { source, errors: Vec::new(), values: Vec::new() }
+        ConfigReader { source, errors: Vec::new(), values: Vec::new(), stand_ins: None }
+    }
+
+    // Giá trị thế chỗ thay vì bỏ qua biến thiếu: `configure` của module phải có một giá trị đúng kiểu thì `start` mới dựng được
+    // service, mà route và tool chỉ có sau `start`.
+    /// A reader for a command that only prints what the program declares (the OpenAPI document, the MCP tools): a
+    /// required variable that is not set is no error. It reads as its [`Setting::example`], or for a secret without
+    /// one as a fresh random text. Everything else is as strict as with [`new`](Self::new). Never serve requests or
+    /// run jobs with what was read this way: see [`stand_ins`](Self::stand_ins).
+    #[autoxide_macros::unstable_pub]
+    pub fn for_documents(source: &'a ConfigSource) -> Self {
+        ConfigReader { stand_ins: Some(Vec::new()), ..ConfigReader::new(source) }
+    }
+
+    /// The required variables a reader [`for_documents`](Self::for_documents) read as a stand-in.
+    #[autoxide_macros::unstable_pub]
+    pub fn stand_ins(&self) -> &[&'static str] {
+        self.stand_ins.as_deref().unwrap_or_default()
     }
 
     /// A fresh reader on the same source (turned-off modules read their configuration on the side: their
     /// errors are warnings, not startup failures).
     pub(crate) fn sibling(&self) -> ConfigReader<'a> {
-        ConfigReader::new(self.source)
+        ConfigReader {
+            stand_ins: self.stand_ins.as_ref().map(|_| Vec::new()),
+            ..ConfigReader::new(self.source)
+        }
     }
 
     /// The problems found so far by this reader.
@@ -220,10 +242,49 @@ impl<'a> ConfigReader<'a> {
     ) -> Result<T, Invalid> {
         match self.read(setting, false) {
             Some(raw) => self.parse(setting, &raw, parse),
+            None if self.stand_ins.is_some() => self.stand_in(setting, parse),
             None => {
                 let problem = format!("is required but not set. {}", setting.description);
                 self.fail(setting, problem.trim_end().to_owned())
             }
+        }
+    }
+
+    /// A value for the required variable `setting`, which is not set ([`for_documents`](Self::for_documents)).
+    fn stand_in<T>(
+        &mut self,
+        setting: &Setting,
+        parse: impl FnOnce(&str) -> Result<T, String>,
+    ) -> Result<T, Invalid> {
+        let raw = match (setting.example, setting.secret) {
+            (Some(example), _) => example.to_owned(),
+            // Ngẫu nhiên mỗi lần: lỡ có chỗ dùng thật thì cũng không phải một khoá ai cũng biết.
+            (None, true) => match crate::secret::random_token(32) {
+                Ok(token) => token,
+                Err(error) => return self.fail(setting, error.message()),
+            },
+            (None, false) => {
+                return self.fail(
+                    setting,
+                    "is required and has no example. Printing what the program declares needs no value from you, only \
+                     one of the right form: declare it with `Setting::with_example(…)`"
+                        .to_owned(),
+                );
+            }
+        };
+        match parse(&raw) {
+            Ok(value) => {
+                self.stand_ins.get_or_insert_default().push(setting.name);
+                Ok(value)
+            }
+            Err(reason) => self.fail(
+                setting,
+                format!(
+                    "is required and its stand-in is not valid: {reason}. Printing what the program declares reads the \
+                     example of a setting that is not set (a random text for a secret without one): declare one it \
+                     accepts with `Setting::with_example(…)`"
+                ),
+            ),
         }
     }
 

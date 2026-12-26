@@ -92,7 +92,11 @@ pub enum Migrations {
 
 /// Kết nối database, khởi động từng module, rồi ghép router và tài liệu OpenAPI.
 pub async fn start(settings: Settings, migrations: Migrations) -> Result<Runtime, String> {
-    let Settings { config, mut modules, .. } = settings;
+    let Settings { config, mut modules, stand_ins, .. } = settings;
+    // Lệnh in tài liệu là bên duy nhất đọc cấu hình bằng giá trị thế chỗ, và nó không đòi migration. Chạy thật thì không bao giờ.
+    if migrations == Migrations::RequireApplied && !stand_ins.is_empty() {
+        return Err(format!("required settings are not set: {}", stand_ins.join(", ")));
+    }
     let database = Database::connect(&config.database).await.map_err(|error| error.to_string())?;
     if migrations == Migrations::RequireApplied
         && let Err(error) = require_applied(&modules, &database).await

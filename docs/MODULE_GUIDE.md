@@ -992,7 +992,10 @@ Device batches go through `POST /api/v1/kernel/sync/batch` with no extra code. E
 ## Settings, jobs, operations
 
 - **Settings**: `Setting` read in `configure`; prefix `AUTOXIDE_<NAME>_` in this repository, your own prefix
-  (`ACME_…`) elsewhere.
+  (`ACME_…`) elsewhere. A setting without a sensible default (a signing key, the address of a site) gets none: the server
+  then refuses to start until it is set. Commands that only print what the program declares (`openapi`, `mcp-manifest`,
+  `events-manifest`, `graphql-schema`, and `cargo autoxide check` through them) read its `with_example(…)` instead, or a
+  random text for a secret without one, so the example must be a value the setting accepts.
 - **Jobs**: handlers with `context.job`, recurring ones in `Manifest::schedules` ([schedules](#schedules)), enqueue with
   `JobQueue`. Handlers are retried, so they must be safe to run twice.
 - **Client configuration** (`context.client_config`, `ClientSection`): shown without sign-in at
