@@ -639,7 +639,10 @@ match checked.claim(&transaction, Some(&id.to_string())).await? { // INSIDE it: 
   in work that runs later from its snapshot (the rows of a bulk import started with `kernel.create_import`); a client
   cannot set or drop it. `principal.actor_kind()` tells the credential (`Agent`: an agent's API key or OAuth client),
   over REST and GraphQL too. "A person did this directly" = `actor_kind() == ActorKind::Human && !via_mcp()`. Events
-  recorded with `Actor::from(&principal)` carry both (`event.actor.kind()`, `event.actor.via_mcp`).
+  recorded with `Actor::from(&principal)` carry both (`event.actor.kind()`, `event.actor.via_mcp`). A subscriber that
+  calls code taking a `&Principal` rebuilds it with `Principal::from_actor(&event.actor, event.tenant.id())`: same person,
+  credential and MCP mark, no permission at all; use it only to say who acts, decide nothing from it. Work that needs the person's permissions keeps `principal.snapshot()`
+  in its job and calls `recheck`.
 - **Resources** (`context.mcp_resource`): `McpResource::text(…, include_str!("guide.md"))` or
   `McpResource::schema::<T>`, named `autoxide://<module>/<path>`. **Prompts** (`context.prompt`): `Prompt::new(…)`
   with `.uses("tool")` for each tool it leads to, user input inside `arguments.fenced(…)`. A wrong declaration stops

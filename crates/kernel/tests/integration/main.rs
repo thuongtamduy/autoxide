@@ -119,6 +119,7 @@ mod placement_storage;
 mod placements;
 mod plans;
 mod principal_bound;
+mod principal_from_actor;
 mod public_form;
 mod public_paths;
 mod rate_limit_shared;
