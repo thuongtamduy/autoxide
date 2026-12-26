@@ -6,8 +6,10 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::http::Schema;
 use serde::{Deserialize, Serialize};
 
-/// A fake administrative catalog for other modules' tests (feature `testing`).
-#[cfg(feature = "testing")]
+/// A fake administrative catalog for other modules' tests.
+//
+// Không sau feature: chỉ là dữ liệu trong bộ nhớ, không kéo thêm thư viện, và binary không gọi thì linker bỏ. Module ở repo khác khỏi phải khai
+// `autoxide-address` hai lần (một lần để dùng, một lần bật feature cho test).
 pub mod testing;
 
 /// A postal address in an administrative unit (Vietnam: province and commune, since 2025-07-01).
@@ -51,6 +53,8 @@ pub struct AddressInput {
 }
 
 impl AddressInput {
+    /// An address in province `province_code` and commune `commune_code` of `country`; [`AdministrativeUnits::validate`]
+    /// checks it.
     pub fn new(
         country: impl Into<String>,
         province_code: impl Into<String>,

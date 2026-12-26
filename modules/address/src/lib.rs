@@ -29,6 +29,8 @@ use autoxide_kernel::unstable::content::ContentField;
 
 use crate::service::AddressService;
 
+/// The `address` module, to register before every module that checks addresses (the binary does it in
+/// `crates/app/src/modules.rs`).
 pub fn module() -> impl Module {
     AddressModule
 }

@@ -254,8 +254,8 @@ fn run(binary: &Path, server: &str, dir: &Path, argument: &str) -> Result<String
         .map_err(|error| format!("cannot run {}: {error}", binary.display()))?;
     if !output.status.success() {
         return Err(format!(
-            "cannot compare REST with MCP: `{server} {argument}` failed. It runs with no settings, so each setting your \
-             modules declare needs a default: {}",
+            "cannot compare REST with MCP: `{server} {argument}` failed. It runs with no settings: a required one needs \
+             no default, only an example of the right form (`Setting::with_example`; a secret needs none): {}",
             String::from_utf8_lossy(&output.stderr).trim()
         ));
     }

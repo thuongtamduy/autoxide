@@ -121,7 +121,9 @@ impl PrivacyService {
             return Err(crate::subjects::subject_is_user(*id));
         }
         let identifier = crate::subjects::Identifier::of(subject)?;
-        let found = self.resolve(tenant, Actor::system(), &identifier).await?;
+        let found = self
+            .resolve(tenant, Actor::system(), &identifier, crate::subjects::Settle::Never)
+            .await?;
         if found.kind == USER {
             return Err(crate::subjects::subject_is_user(found.subject_id));
         }
@@ -161,8 +163,12 @@ impl PrivacyService {
             }
         }
         // Trần đếm trong transaction ghi, sau khi khoá dòng chủ thể (index `(tenant_id, user_id, id)`).
-        let by =
-            Submitter { actor: Actor::public(), user_id: None, open_cap: Some(MAX_OPEN_BY_LINK) };
+        let by = Submitter {
+            actor: Actor::public(),
+            user_id: None,
+            open_cap: Some(MAX_OPEN_BY_LINK),
+            settle: false,
+        };
         let request = self
             .insert_request(
                 tenant,

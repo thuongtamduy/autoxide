@@ -101,7 +101,12 @@ impl PrivacyService {
             && match self.require_someone(tenant, subject_id).await {
                 Ok(()) => true,
                 Err(error) if error.code() == "privacy.subject_not_found" => false,
-                Err(error) => return Err(error),
+                // Chưa hỏi được (module tài khoản hay một database lỗi): rút thì luôn ghi, không bắt người đó thử lại. Job ở dưới hỏi lại
+                // và dọn nếu tài khoản không còn.
+                Err(error) => {
+                    tracing::warn!(%error, "a withdrawal is recorded before the account could be checked");
+                    true
+                }
             };
         let transaction = tenant.db().begin_write().await?;
         // Chưa có dòng trạng thái thì không có gì để khoá: nhiều lần bấm đầu tiên cùng lúc xếp hàng ở đây.
@@ -146,11 +151,11 @@ impl PrivacyService {
             party: Party::Link,
         };
         let state = self.append(&transaction, tenant, Recorder::Public, subject_id, input).await?;
-        transaction.commit().await?;
         // Chưa từng trả lời: chỉ dựa vào lần hỏi tài khoản ở trên, nên hỏi lại. Đã từng thì việc xoá tài khoản thấy dòng trạng thái.
         if known {
-            self.settle_answer(tenant, subject_id).await?;
+            self.settle_later(&transaction, tenant, subject_id).await?;
         }
+        transaction.commit().await?;
         Ok((purpose, state.state.updated_at))
     }
 
@@ -275,7 +280,8 @@ impl crate::api::Subjects for PrivacyService {
             return Ok(*id);
         }
         let identifier = Identifier::of(subject)?;
-        Ok(self.resolve(tenant, Actor::system(), &identifier).await?.subject_id)
+        let settle = crate::subjects::Settle::Never;
+        Ok(self.resolve(tenant, Actor::system(), &identifier, settle).await?.subject_id)
     }
 
     async fn request_token(

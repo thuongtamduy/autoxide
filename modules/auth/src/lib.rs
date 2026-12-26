@@ -119,6 +119,9 @@ mod phone_tests;
 #[cfg(test)]
 mod phone_verification_tests;
 mod policy;
+mod presence;
+#[cfg(test)]
+mod presence_tests;
 mod privacy;
 #[cfg(test)]
 mod privacy_tests;
@@ -310,7 +313,8 @@ impl Module for AuthModule {
         let users = Arc::new(
             UserService::new(Passwords::new().with_policy(policy.clone()), outbox.clone())
                 .with_mfa_policy(mfa_policy.clone())
-                .with_shares(shares.clone()),
+                .with_shares(shares.clone())
+                .with_lock_out(context.later()),
         );
         let secrets = context.require::<autoxide_kernel::secret::SecretKey>()?;
         // Không đặt `AUTOXIDE_AUTH_TOKEN_SECRET`: khoá dẫn từ khoá gốc của kernel, chung cho mọi máy chủ.
@@ -448,6 +452,14 @@ impl Module for AuthModule {
             jobs: jobs.clone(),
             mfa_policy: mfa_policy.clone(),
         });
+        // Module giữ dữ liệu theo ID người dùng hỏi người đó còn không, kể cả khi tài khoản ở khách khác (`presence.rs`).
+        context.provide::<dyn autoxide_kernel::unstable::accounts::AccountPresence>(Arc::new(
+            presence::Presence {
+                tenants: tenants.clone(),
+                delegations: delegations.clone(),
+                support: support.clone(),
+            },
+        ))?;
         let guardrails = Arc::new(guardrail::GuardrailService::new(
             tenants.clone(),
             context.kernel::<autoxide_kernel::db::ControlPlane>()?,

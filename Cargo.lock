@@ -385,7 +385,6 @@ name = "autoxide-auth"
 version = "0.7.0"
 dependencies = [
  "argon2",
- "autoxide-address",
  "autoxide-kernel",
  "autoxide-organizations",
  "autoxide-testkit",
@@ -571,7 +570,6 @@ dependencies = [
 name = "autoxide-mail"
 version = "0.7.0"
 dependencies = [
- "autoxide-address",
  "autoxide-auth",
  "autoxide-files",
  "autoxide-kernel",
@@ -606,7 +604,6 @@ dependencies = [
 name = "autoxide-notifications"
 version = "0.7.0"
 dependencies = [
- "autoxide-address",
  "autoxide-auth",
  "autoxide-files",
  "autoxide-kernel",

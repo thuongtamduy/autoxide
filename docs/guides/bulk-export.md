@@ -33,9 +33,9 @@ and `auth.users.read`, which cover every unit of the tenant). The examples use `
 - **Format:** CSV in UTF-8 with a BOM, `,`, CRLF, column names in the first row; money in the smallest unit, dates
   `YYYY-MM-DD`, moments RFC 3339 in UTC.
 - **Formulas:** a text cell a spreadsheet would run as a formula (`=`, `+`, `-`, `@`, their full-width forms, tab or carriage
-  return first, also after spaces or `'`) gets one `'` in front. Bulk import takes exactly that one off. Numbers are not
-  touched. Open the file as comma-separated: a spreadsheet set to split at `;` cuts a cell in two and may read the second
-  half as a formula.
+  return first, also after spaces or quotes) gets one `'` in front, and so does a part of a cell after a `;`, a tab or a line
+  break: a spreadsheet set to split at `;` reads that part as a cell of its own. Bulk import takes exactly those marks off.
+  Numbers are not touched. Open the file as comma-separated.
 - **Who gets the file:** only the person who started the export, with the exporter's permission, while they still reach
   everything they reached when the file was started: every permission, role and unit, no record share ended, no unit moved
   out of their branch, with the sign-in or API key they use now (a "selected records only" key gets only its own files).

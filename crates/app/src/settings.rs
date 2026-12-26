@@ -28,6 +28,9 @@ pub struct Settings {
     /// Việc `serve` làm lúc khởi động (migrate, quản trị viên đầu tiên, task) — `startup.rs`.
     pub startup: StartupConfig,
     pub values: Vec<SettingValue>,
+    /// Biến bắt buộc không đặt mà lệnh in tài liệu đọc bằng giá trị thế chỗ ([`load_for_documents`]); luôn rỗng ở lệnh khác.
+    /// Khác rỗng thì `runtime::start` không chạy thật.
+    pub stand_ins: Vec<&'static str>,
 }
 
 /// Lấy tập module nào khi đọc cấu hình.
@@ -100,10 +103,19 @@ fn settings(
     modules: Vec<Box<dyn Module>>,
     choice: Choice,
 ) -> Result<Settings, ConfigErrors> {
-    let mut reader = ConfigReader::new(source);
+    settings_from(ConfigReader::new(source), source, modules, choice)
+}
+
+fn settings_from(
+    mut reader: ConfigReader<'_>,
+    source: &ConfigSource,
+    modules: Vec<Box<dyn Module>>,
+    choice: Choice,
+) -> Result<Settings, ConfigErrors> {
     let read = read_selected(&mut reader, source, modules, choice)?;
+    let stand_ins = reader.stand_ins().to_vec();
     let ((config, startup, modules), values) = reader.finish(read)?;
-    Ok(Settings { config, modules, startup, values })
+    Ok(Settings { config, modules, startup, values, stand_ins })
 }
 
 /// Đọc và kiểm toàn bộ cấu hình từ `source` cho các module `modules` — của repo này hay viết ngoài
@@ -143,11 +155,17 @@ pub fn read_one<T>(
     reader.finish(value).map(|(value, _)| value)
 }
 
-/// Như [`load`] nhưng với MỌI module, bỏ qua `AUTOXIDE_MODULES`: cho lệnh in hợp đồng đầy đủ
-/// (`autoxide openapi`, `autoxide mcp-manifest`).
-pub fn load_everything() -> Result<Settings, ConfigErrors> {
-    let source = ConfigSource::load(Path::new(DOTENV_FILE))?;
-    settings(&source, registry::all(), Choice::Everything)
+/// Như [`load`] nhưng với MỌI module, bỏ qua `AUTOXIDE_MODULES`, và không đòi biến bắt buộc của module phải có giá trị: cho lệnh in
+/// hợp đồng đầy đủ (`autoxide openapi`, `autoxide mcp-manifest`…). Chỉ biến KHÔNG đặt được thế chỗ; biến đặt sai vẫn là lỗi.
+pub fn load_for_documents() -> Result<Settings, ConfigErrors> {
+    read_for_documents(&ConfigSource::load(Path::new(DOTENV_FILE))?, registry::all())
+}
+
+fn read_for_documents(
+    source: &ConfigSource,
+    modules: Vec<Box<dyn Module>>,
+) -> Result<Settings, ConfigErrors> {
+    settings_from(ConfigReader::for_documents(source), source, modules, Choice::Everything)
 }
 
 /// Biến `AUTOXIDE_…` có trong môi trường hay `.env` mà chương trình không đọc (thường là gõ sai tên), kèm tên gần
@@ -399,6 +417,109 @@ mod tests {
         assert!(message.contains("invalid configuration (2 problems):"), "{message}");
         assert!(message.contains("DATABASE_URL:"), "{message}");
         assert!(message.contains("AUTOXIDE_HELLO_TOKEN: is required but not set"), "{message}");
+    }
+
+    const SITE: Setting = Setting::new("ACME_SITE_URL", "Address of the site.")
+        .with_example("https://www.example.com");
+    const PREVIEW_KEY: Setting =
+        Setting::new("ACME_PREVIEW_KEY", "Key that signs preview links.").secret();
+    const REGION: Setting = Setting::new("ACME_REGION", "Region.");
+
+    /// Module ở repo riêng có cài đặt bắt buộc: khoá ký dài ít nhất 32 ký tự, địa chỉ `https`; `region`: thêm một biến bắt buộc không khai
+    /// ví dụ. `start` cần cả hai giá trị rồi mới khai route.
+    #[derive(Default)]
+    struct Site {
+        region: bool,
+        read: Option<(String, String)>,
+    }
+
+    /// Whether the site is reachable.
+    #[autoxide_kernel::http::endpoint(
+        get,
+        path = "/status",
+        public,
+        responses((status = 200, description = "It is.", body = autoxide_kernel::response::Data<bool>))
+    )]
+    async fn site_status() -> autoxide_kernel::response::Data<bool> {
+        autoxide_kernel::response::Data { data: true }
+    }
+
+    impl Module for Site {
+        fn manifest(&self) -> Manifest {
+            Manifest::new("site", "")
+        }
+
+        fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
+            let key = reader.get_with(&PREVIEW_KEY, |raw| {
+                (raw.len() >= 32).then(|| raw.to_owned()).ok_or("must be 32 characters".to_owned())
+            });
+            let site = reader.get_with(&SITE, |raw| {
+                raw.starts_with("https://")
+                    .then(|| raw.to_owned())
+                    .ok_or("must be https".to_owned())
+            });
+            let region =
+                if self.region { reader.get::<String>(&REGION) } else { Ok(String::new()) };
+            region?;
+            self.read = Some((key?, site?));
+            Ok(())
+        }
+
+        fn start(
+            &mut self,
+            context: &mut autoxide_kernel::module::StartContext<'_>,
+        ) -> Result<(), autoxide_kernel::error::Error> {
+            assert!(self.read.is_some());
+            context.routes(autoxide_kernel::routes![site_status])
+        }
+    }
+
+    /// In tài liệu không đòi cài đặt bắt buộc của module; chạy thật thì vẫn đòi, và cấu hình đọc để in tài liệu không chạy thật được.
+    #[tokio::test]
+    async fn in_tai_lieu_khong_doi_cai_dat_bat_buoc_cua_module() {
+        autoxide_testkit::TestDatabase::run(async |test| {
+            let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+            let modules = || -> Vec<Box<dyn Module>> { vec![Box::new(Site::default())] };
+
+            let settings = read_for_documents(&source, modules()).unwrap();
+            assert_eq!(settings.stand_ins, ["ACME_PREVIEW_KEY", "ACME_SITE_URL"]);
+            // Giá trị thế chỗ không hiện như giá trị người cài đã đặt.
+            let shown =
+                settings.values.iter().filter(|value| value.setting.name.starts_with("ACME"));
+            assert!(
+                shown.clone().count() == 2
+                    && shown.into_iter().all(|v| v.display_value() == "(not set)")
+            );
+            let document = crate::commands::openapi::render(settings).await.unwrap();
+            assert!(document.contains("/api/v1/site/status"));
+
+            let errors = read_with(&source, modules()).unwrap_err().to_string();
+            assert!(errors.contains("ACME_PREVIEW_KEY: is required but not set"), "{errors}");
+            assert!(errors.contains("ACME_SITE_URL: is required but not set"), "{errors}");
+            let settings = read_for_documents(&source, modules()).unwrap();
+            let refused =
+                crate::runtime::start(settings, crate::runtime::Migrations::RequireApplied).await;
+            let refused = refused.err().unwrap();
+            assert!(refused.contains("ACME_PREVIEW_KEY, ACME_SITE_URL"), "{refused}");
+        })
+        .await
+        .unwrap();
+    }
+
+    #[test]
+    fn in_tai_lieu_van_bao_bien_dat_sai_va_bien_khong_co_vi_du() {
+        let source = ConfigSource::from_pairs([
+            ("ACME_SITE_URL", "http://x"),
+            ("ACME_PREVIEW_KEY", "short-one"),
+        ]);
+        let site = Site { region: true, ..Site::default() };
+        let errors = read_for_documents(&source, vec![Box::new(site)]).unwrap_err().to_string();
+        assert!(errors.contains("(3 problems)"), "{errors}");
+        assert!(errors.contains("ACME_SITE_URL: must be https"), "{errors}");
+        assert!(errors.contains("ACME_PREVIEW_KEY: must be 32"), "{errors}");
+        assert!(!errors.contains("short-one"), "{errors}");
+        assert!(errors.contains("ACME_REGION: is required and has no example"), "{errors}");
+        assert!(errors.contains("with_example"), "{errors}");
     }
 
     #[test]

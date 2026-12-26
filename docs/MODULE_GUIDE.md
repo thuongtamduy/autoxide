@@ -992,7 +992,10 @@ Device batches go through `POST /api/v1/kernel/sync/batch` with no extra code. E
 ## Settings, jobs, operations
 
 - **Settings**: `Setting` read in `configure`; prefix `AUTOXIDE_<NAME>_` in this repository, your own prefix
-  (`ACME_…`) elsewhere.
+  (`ACME_…`) elsewhere. A setting without a sensible default (a signing key, the address of a site) gets none: the server
+  then refuses to start until it is set. Commands that only print what the program declares (`openapi`, `mcp-manifest`,
+  `events-manifest`, `graphql-schema`, and `cargo autoxide check` through them) read its `with_example(…)` instead, or a
+  random text for a secret without one, so the example must be a value the setting accepts.
 - **Jobs**: handlers with `context.job`, recurring ones in `Manifest::schedules` ([schedules](#schedules)), enqueue with
   `JobQueue`. Handlers are retried, so they must be safe to run twice.
 - **Client configuration** (`context.client_config`, `ClientSection`): shown without sign-in at
@@ -1235,8 +1238,7 @@ let client = app.mcp("ada").await.unwrap();              // a real MCP client
   `PrincipalSnapshot::recheck` must refuse the work (`crates/testkit/tests/integration/sessions.rs`).
 - Fakes: `FakeTenantSettings`, `FakeMailer`, `FakeAccountVerification`; of experimental contracts, behind the test kit's `unstable` feature:
   `FakeProviderServer`, `MemoryStorage`, `MemoryIdempotencyStore`; `autoxide_notifications::api::testing::FakeNotifier`
-  and `autoxide_address::api::testing::FakeAdministrativeUnits` behind each crate's `testing` feature
-  (dev-dependency only).
+  behind that crate's `testing` feature (dev-dependency only), and `autoxide_address::api::testing::FakeAdministrativeUnits`.
 - Every module has: REST and MCP give the same result, permissions refused, a concurrency test for anything written
   concurrently (unique values, single-use tokens, counters), a tenant leak test, the table-rule tests. Examples:
   `modules/notes/src/tests.rs`, `examples/external-module/bookmarks/src/tests.rs`.
@@ -1397,8 +1399,9 @@ name. What differs:
 
 A module builds on the **module contract**: the part of `autoxide-kernel` and `autoxide-testkit` listed in
 [COMPATIBILITY.md](COMPATIBILITY.md#rust-api-for-modules), `autoxide::Autoxide`, `autoxide_files::api` for a
-module that reads uploaded files, attaches files to its records or shows public files, and `autoxide_notifications::api`
-for one that notifies people (depend on `autoxide-files`, `autoxide-notifications` from git at the same tag; their own code
+module that reads uploaded files, attaches files to its records or shows public files, `autoxide_notifications::api`
+for one that notifies people, and `autoxide_address::api` for one that takes addresses (depend on `autoxide-files`,
+`autoxide-notifications`, `autoxide-address` from git at the same tag; their own code
 turns on the kernel feature `unstable` for the whole build, yours still does not need it and must not use it). Other public kernel items and the Rust `api` of other modules are not part of it. The policy (breaks while `0.x`, SemVer from `1.x`, `#[non_exhaustive]`
 types, deprecation) is in [COMPATIBILITY.md](COMPATIBILITY.md).
 

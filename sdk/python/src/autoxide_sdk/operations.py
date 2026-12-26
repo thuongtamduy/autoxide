@@ -7340,8 +7340,8 @@ class Operations:
     ) -> RequestResponse | dict[str, Any]:
         """`POST /api/v1/privacy/requests/{id}/close`: Close a request as completed or rejected.
 
-        Closing a completed `withdraw_consent` request also records the withdrawal in the consent history: for its
-        `purpose_id`, or, without one, for every purpose the person still consents to. A `delete` request is carried out by
+        Closing a completed `withdraw_consent` request also withdraws the consents recorded before it, for its `purpose_id` or,
+        without one, for every purpose; a consent given after the request is the newer answer and stays. A `delete` request is carried out by
         deleting the account (`DELETE /api/v1/auth/users/{id}` for staff, `DELETE /api/v1/auth/end-users/{id}` for an end
         user) or, for a person without one, erasing the subject (`POST /api/v1/privacy/subjects/{id}/erase`); each closes the
         person's open requests by itself. Closing it here as `completed` is for a deletion done in part. A closed request

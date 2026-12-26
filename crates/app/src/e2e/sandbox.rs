@@ -135,6 +135,13 @@ async fn lifecycle(dedicated: bool) {
         assert!(current["data"]["sandbox_expires_at"].is_string());
         assert_eq!(headers.get("autoxide-sandbox").unwrap(), "true");
         assert_eq!(headers.get("x-robots-tag").unwrap(), "noindex, nofollow");
+        // Module giữ dữ liệu của họ trong sandbox hỏi người đó còn không: tài khoản ở khách gốc, đang có quyền vào.
+        let (_, me, _) = call(&app, Method::GET, "/auth/me", &token, "shop", None).await;
+        let me: uuid::Uuid = me["data"]["id"].as_str().unwrap().parse().unwrap();
+        let presence =
+            app.api::<dyn autoxide_kernel::unstable::accounts::AccountPresence>().unwrap();
+        assert!(presence.belongs(&sandbox, me).await.unwrap());
+        assert!(presence.gone(&sandbox, &[me]).await.unwrap().is_empty());
         // moi_response_sandbox_co_header_va_noindex: cả lỗi cũng mang header.
         let (status, _, headers) =
             call(&app, Method::GET, "/auth/users/not-a-uuid", &token, &id, None).await;

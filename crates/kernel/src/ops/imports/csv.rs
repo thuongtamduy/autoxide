@@ -218,42 +218,80 @@ fn bad_file(problem: crate::error::FieldError, row: u64) -> Error {
     Error::validation(vec![problem.with_param("row", row)])
 }
 
-/// Whether a spreadsheet would run `text` as a formula once the `'` in front of it are gone: it starts with `=`, `+`,
-/// `-`, `@`, a tab or a carriage return, also after leading spaces (spreadsheets drop them before looking for one).
+/// Where a program that splits the file at another character than `,` can start a new cell inside a quoted one: it takes
+/// the quotes for text, so a `;`, a tab or a line break of the text ends its cell.
+const SPLITS: [char; 4] = [';', '\t', '\n', '\r'];
+
+/// Whether a spreadsheet would run a cell starting with `text` as a formula: it starts with `=`, `+`, `-`, `@`, a tab or a
+/// carriage return, also after spaces, quotes or invisible characters (dropped before looking for a formula).
 //
-// Bỏ qua các dấu `'` ở đầu để thêm và gỡ dấu chặn là hai phép ngược nhau với MỌI chuỗi: chữ vốn đã là `'=x` được thêm
-// một dấu nữa khi ghi, nên lúc đọc gỡ đúng một dấu thì ra lại chính nó.
+// Bỏ qua cả các dấu `'` ở đầu để thêm và gỡ dấu chặn là hai phép ngược nhau với MỌI chuỗi: chữ vốn đã là `'=x` được thêm một dấu nữa khi
+// ghi, nên lúc đọc gỡ đúng một dấu thì ra lại chính nó.
 fn runs_as_formula(text: &str) -> bool {
     // Bốn ký tự cuối: dạng toàn khổ của `=`, `+`, `-`, `@` (bảng tính bản tiếng Nhật, Trung đọc như dạng thường).
-    const TRIGGERS: [char; 10] = ['=', '+', '-', '@', '\t', '\r', '＝', '＋', '－', '＠'];
-    let bare = text.trim_start_matches('\'');
-    // Bỏ khoảng trắng đầu, kể cả ký tự vô hình không tính là khoảng trắng (U+200B, U+FEFF).
-    let lead = bare
-        .trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '\u{200b}' | '\u{feff}'));
-    bare.starts_with(TRIGGERS) || lead.starts_with(TRIGGERS)
+    const TRIGGERS: [char; 8] = ['=', '+', '-', '@', '＝', '＋', '－', '＠'];
+    // Kể cả ký tự vô hình không tính là khoảng trắng (U+200B, U+FEFF).
+    let skipped = |c: char| c.is_whitespace() || matches!(c, '\'' | '"' | '\u{200b}' | '\u{feff}');
+    let rest = text.trim_start_matches(skipped);
+    rest.starts_with(TRIGGERS) || text[..text.len() - rest.len()].contains(['\t', '\r'])
+}
+
+/// The parts of `text` that can start a cell: all of it, then what follows each of [`SPLITS`].
+fn starts(text: &str) -> impl Iterator<Item = &str> {
+    // Phần đầu xét trên cả chữ: khoảng trắng đầu ô có thể gồm cả tab và xuống dòng.
+    std::iter::once(text).chain(text.split(SPLITS).skip(1))
 }
 
 /// One CSV cell of text. Values come from users: a cell a spreadsheet would run as a formula (CSV injection) gets a `'`
-/// in front; a cell with a comma, a quote or a line break is quoted.
+/// in front, and so does a part of it after a `;`, a tab or a line break; a cell with one of those, a comma or a quote is
+/// quoted.
 pub(crate) fn cell(text: &str) -> String {
-    let guarded = if runs_as_formula(text) { format!("'{text}") } else { text.to_owned() };
-    if guarded.contains([',', ';', '"', '\n', '\r']) {
+    let guarded = marked(text, |start| if runs_as_formula(start) { Mark::Add } else { Mark::Keep });
+    if guarded.contains([',', ';', '"', '\n', '\r', '\t']) {
         format!("\"{}\"", guarded.replace('"', "\"\""))
     } else {
         guarded
     }
 }
 
-/// The text of a cell [`cell`] wrote: without the `'` it put in front of a formula. Any other text is left as it is.
-pub(crate) fn unguarded(text: &str) -> &str {
-    match text.strip_prefix('\'') {
-        Some(rest) if runs_as_formula(rest) => rest,
-        _ => text,
-    }
+/// The text of a cell [`cell`] wrote: without the `'` it put in front of formulas. Any other text is left as it is.
+pub(crate) fn unguarded(text: &str) -> String {
+    marked(text, |start| match start.strip_prefix('\'') {
+        Some(rest) if runs_as_formula(rest) => Mark::Remove,
+        _ => Mark::Keep,
+    })
 }
 
-/// One CSV line of `cells` (each through [`cell`]), ending with CRLF.
-pub(crate) fn line<'a>(cells: impl IntoIterator<Item = &'a str>) -> String {
+/// What to do with the `'` at a place a cell can start.
+enum Mark {
+    Add,
+    Remove,
+    Keep,
+}
+
+/// `text` with the marks `decide` gives each of its [`starts`].
+fn marked(text: &str, decide: impl Fn(&str) -> Mark) -> String {
+    let mut out = String::with_capacity(text.len() + 1);
+    let mut pieces = text.split_inclusive(SPLITS);
+    for start in starts(text) {
+        // Chữ rỗng, hay kết thúc bằng dấu tách: phần sau cùng rỗng, `split_inclusive` không trả nó.
+        let piece = pieces.next().unwrap_or_default();
+        match decide(start) {
+            Mark::Add => {
+                out.push('\'');
+                out.push_str(piece);
+            }
+            Mark::Remove => out.push_str(piece.strip_prefix('\'').unwrap_or(piece)),
+            Mark::Keep => out.push_str(piece),
+        }
+    }
+    out
+}
+
+/// One CSV line (RFC 4180, `,`, CRLF at the end) of cells of text. A cell a spreadsheet would run as a formula (CSV
+/// injection) gets a `'` in front, and so does a part of a cell after a `;`, a tab or a line break, which a spreadsheet
+/// set to split at another character reads as a cell of its own.
+pub fn line<'a>(cells: impl IntoIterator<Item = &'a str>) -> String {
     joined(&cells.into_iter().map(cell).collect::<Vec<_>>())
 }
 

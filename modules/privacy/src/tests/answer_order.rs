@@ -1,10 +1,7 @@
 //! Đồng ý và yêu cầu dừng xử lý của một người xếp theo thứ tự database ghi, không theo đồng hồ của máy ghi: lời ghi sau thắng, dù
 //! hai máy lệch giờ theo chiều nào. Chạy trên SQLite và Postgres.
 
-use std::sync::Arc;
-
 use autoxide_kernel::db::Queries as _;
-use autoxide_kernel::event::{Delivered, EventHandler as _};
 use autoxide_kernel::privacy::{
     ConsentChannel, Guardian, GuardianRelation, Subject, SubjectConsent, SubjectConsents,
 };
@@ -295,19 +292,24 @@ async fn khoa_tai_khoan_vo_hieu_ca_lan_dong_y_co_moc_da_doi() {
         // Không nêu mục đích: mốc theo lần đồng ý ở máy nhanh giờ, và kéo theo mốc của lần đồng ý kế.
         ask(&app, "ada", json!({"kind": "object"})).await;
         answer(&app, "ada", &offers, true).await;
-        let mut event = Delivered::new(
-            tenant.clone(),
-            "auth",
-            autoxide_kernel::unstable::accounts::ACCESS_REVOKED.to_owned(),
-            json!({"after": {"user_id": ada, "reason": "locked_out"}}),
-        );
-        event.occurred_at = Timestamp::now();
-        let listener = crate::takeover::AccessRevokedListener(Arc::new(service(&app)));
-        listener.handle(&event).await.unwrap();
+        lock_out(&app, &tenant, ada).await;
         check(&app, ada, "offers", false, "đồng ý trước lúc khoá").await;
         answer(&app, "ada", &offers, true).await;
-        listener.handle(&event).await.unwrap();
         check(&app, ada, "offers", true, "đồng ý sau lúc khoá").await;
+        // Máy khoá chậm giờ hay nhanh giờ hơn máy ghi đồng ý: chỉ thứ tự ghi được tính.
+        for (agreed, locked) in [(AHEAD, -AHEAD), (-AHEAD, AHEAD)] {
+            test.clock().advance(agreed);
+            answer(&app, "ada", &offers, true).await;
+            test.clock().advance(-agreed);
+            test.clock().advance(locked);
+            lock_out(&app, &tenant, ada).await;
+            test.clock().advance(-locked);
+            check(&app, ada, "offers", false, &format!("{agreed:?} {locked:?}")).await;
+            test.clock().advance(-locked);
+            answer(&app, "ada", &offers, true).await;
+            test.clock().advance(locked);
+            check(&app, ada, "offers", true, &format!("{agreed:?} {locked:?}, lại")).await;
+        }
     })
     .await
     .unwrap();

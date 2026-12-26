@@ -6,12 +6,55 @@
 //! revoked with a password change, was disabled, or was deleted. Something the account set up to act on its behalf
 //! later (an automation rule, a token) must stop until a person checks it.
 //!
+//! [`AccountLockOut`]: what another module does in the very transaction that locks an account out, when the order against
+//! its own writes matters.
+//!
+//! [`AccountPresence`]: whether a person still has an account, here or in another tenant.
+//!
 //! [`API_KEY_REVOKED`] and [`OAUTH_REVOKED`]: one credential that acts for an account was revoked; what it set up
 //! (an automation rule saved with an API key) must stop. [`revoked_credential`] reads its id.
 
 use uuid::Uuid;
 
+use crate::db::TenantTx;
+use crate::error::Error;
 use crate::event::Delivered;
+use crate::tenancy::TenantContext;
+
+/// Called by the module that owns accounts inside the transaction that locks an account out because a stranger may have
+/// had it (an [`ACCESS_REVOKED`] event with reason `locked_out` follows). For what must be undone up to exactly that
+/// point: a write committed before the lock-out is seen here, one committed after it is not. One module publishes it
+/// (`privacy`: consents recorded until then are void); anything else reacts to the event.
+//
+// Trong transaction chứ không qua event: event chỉ mang giờ của máy đã ghi nó, so với giờ của máy khác thì có thể ngược thứ tự.
+#[async_trait::async_trait]
+pub trait AccountLockOut: Send + Sync {
+    /// Account `user_id` of `tenant` is being locked out in `transaction`. An error undoes the lock-out: only write to
+    /// the module's own tables here, call nothing outside the database.
+    async fn locked_out(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        user_id: Uuid,
+    ) -> Result<(), Error>;
+}
+
+/// Where a person still has an account, answered by the module that owns accounts. For a module that keeps data about
+/// people under their user id and must know whether that person is still there: an account may live in another tenant
+/// than the data (staff of a parent tenant or of the platform, who work here through a delegation or a support grant, and
+/// staff of the tenant a sandbox was copied from).
+#[async_trait::async_trait]
+pub trait AccountPresence: Send + Sync {
+    /// Which of `user_ids` have no account in any tenant of the installation. Reads the last commit of every database a
+    /// tenant lives on: one that does not answer is an error, never "gone", and so is a tenant being moved, split or merged
+    /// meanwhile (`503 kernel.tenants_moving`: ask again later). Ask in batches (up to about a thousand), outside a
+    /// transaction.
+    async fn gone(&self, tenant: &TenantContext, user_ids: &[Uuid]) -> Result<Vec<Uuid>, Error>;
+
+    /// Whether `user_id` belongs in `tenant` now: they have an account in it, or may enter it with an account of another
+    /// tenant (a delegation or a support grant in force).
+    async fn belongs(&self, tenant: &TenantContext, user_id: Uuid) -> Result<bool, Error>;
+}
 
 /// Name of the event emitted when every way into a user account was cut. `payload.after.user_id` is the
 /// account's id and `payload.after.reason` says why (`locked_out`, `recovered`, `sessions_revoked`, `disabled`,

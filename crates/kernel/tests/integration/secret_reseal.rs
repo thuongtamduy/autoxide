@@ -655,3 +655,38 @@ async fn khoa_da_nghi_khong_go_duoc_khoa_tu_sinh() {
     .await
     .unwrap();
 }
+
+/// Giá trị ở placement có database riêng cũng được mã hoá lại, dù lệnh chạy ở chế độ một khách (quên `AUTOXIDE_TENANCY_MODE`).
+#[tokio::test]
+async fn xoay_khoa_quet_placement_rieng_o_che_do_mot_khach() {
+    TestDatabase::run(async |test| {
+        let old = start(test, &[("AUTOXIDE_SECRET_KEY", OLD_KEY)]).await;
+        let url = test.extra_database().await.unwrap();
+        placement(&old, &url, &old.key).await;
+        let source = ConfigSource::from_pairs([("DATABASE_URL", url.as_str())]);
+        let mut reader = ConfigReader::new(&source);
+        let config = Config::read(&mut reader);
+        let (config, _) = reader.finish(config).unwrap();
+        let far = Database::connect(&config.database).await.unwrap();
+        old.modules.migrator().unwrap().up(&far).await.unwrap();
+        let id = Uuid::now_v7();
+        let tenant = TenantId::from_uuid(Uuid::now_v7());
+        let secret =
+            old.key.sealer().await.unwrap().seal(tenant, PURPOSE, &id.to_string(), b"far").unwrap();
+        insert(&far, id, tenant, &secret, ("", false)).await;
+        let server = start(
+            test,
+            &[("AUTOXIDE_SECRET_KEY", NEW_KEY), ("AUTOXIDE_SECRET_KEY_PREVIOUS", OLD_KEY)],
+        )
+        .await;
+        let columns = server.modules.sealed_columns().unwrap();
+        let report = server.key.reseal_stored(&server.registry, &columns).await.unwrap();
+        let only_new = start(test, &[("AUTOXIDE_SECRET_KEY", NEW_KEY)]).await;
+        let stored = column(&far, id, "secret").await;
+        let opened =
+            only_new.key.sealer().await.unwrap().open(tenant, PURPOSE, &id.to_string(), &stored);
+        assert!(opened.is_ok(), "{report:?}");
+    })
+    .await
+    .unwrap();
+}

@@ -13401,7 +13401,7 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A person, or the parent or guardian of a child, gave or withdrew consent to a purpose (`after.granted`, `after.party`). Stop processing for that purpose and subject (`after.subject_id`) when it is `false`.",
+      "description": "A person, or the parent or guardian of a child, gave or withdrew consent to a purpose (`after.granted`, `after.party`). Stop processing for that purpose and subject (`after.subject_id`) when it is `false`, unless `after.consent_remains` is `true`.",
       "hashed": [],
       "module": "privacy",
       "name": "privacy.consent_recorded",
@@ -13428,8 +13428,12 @@
                     "type": "string",
                     "x-autoxide-untrusted": true
                   },
+                  "consent_remains": {
+                    "description": "`true` on a withdrawal of the answer of `party` alone (closing a request to withdraw, or locking out an account)\nwhen the consent still counts without it: do not stop processing.",
+                    "type": "boolean"
+                  },
                   "granted": {
-                    "description": "`true`: consent given; `false`: withdrawn — by anyone, which ends the person's and the guardian's consent.",
+                    "description": "`true`: consent given; `false`: withdrawn, which ends the person's and the guardian's consent, but for\n`consent_remains`.",
                     "type": "boolean"
                   },
                   "id": {
@@ -13480,6 +13484,7 @@
                   "purpose_id",
                   "purpose_key",
                   "granted",
+                  "consent_remains",
                   "party",
                   "notice_version",
                   "channel"
@@ -13504,8 +13509,12 @@
                     "type": "string",
                     "x-autoxide-untrusted": true
                   },
+                  "consent_remains": {
+                    "description": "`true` on a withdrawal of the answer of `party` alone (closing a request to withdraw, or locking out an account)\nwhen the consent still counts without it: do not stop processing.",
+                    "type": "boolean"
+                  },
                   "granted": {
-                    "description": "`true`: consent given; `false`: withdrawn — by anyone, which ends the person's and the guardian's consent.",
+                    "description": "`true`: consent given; `false`: withdrawn, which ends the person's and the guardian's consent, but for\n`consent_remains`.",
                     "type": "boolean"
                   },
                   "id": {
@@ -13556,6 +13565,7 @@
                   "purpose_id",
                   "purpose_key",
                   "granted",
+                  "consent_remains",
                   "party",
                   "notice_version",
                   "channel"

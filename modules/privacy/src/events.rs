@@ -54,8 +54,12 @@ pub(crate) struct ConsentSnapshot {
     pub user_id: Option<Uuid>,
     pub purpose_id: Uuid,
     pub purpose_key: String,
-    /// `true`: consent given; `false`: withdrawn — by anyone, which ends the person's and the guardian's consent.
+    /// `true`: consent given; `false`: withdrawn, which ends the person's and the guardian's consent, but for
+    /// `consent_remains`.
     pub granted: bool,
+    /// `true` on a withdrawal of the answer of `party` alone (closing a request to withdraw, or locking out an account)
+    /// when the consent still counts without it: do not stop processing.
+    pub consent_remains: bool,
     /// Who answered: `subject` (the person), `guardian` (a parent or guardian for a child), `link` (a withdrawal
     /// link from a mail).
     pub party: String,
@@ -86,6 +90,7 @@ impl ConsentSnapshot {
             purpose_id: record.purpose_id,
             purpose_key: purpose_key.to_owned(),
             granted: record.granted,
+            consent_remains: false,
             party: record.party.clone(),
             notice_version: record.notice_version,
             channel: record.channel.clone(),
@@ -442,7 +447,7 @@ pub(crate) fn all() -> Vec<EventInfo> {
         EventInfo::of::<ConsentRecorded>(
             "A person, or the parent or guardian of a child, gave or withdrew consent to a purpose \
              (`after.granted`, `after.party`). Stop processing for that purpose and subject (`after.subject_id`) when \
-             it is `false`.",
+             it is `false`, unless `after.consent_remains` is `true`.",
         )
         .about_tenant(),
         EventInfo::of::<SubjectRegistered>(

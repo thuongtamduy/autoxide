@@ -234,13 +234,14 @@ public Rust API — what a module needs to declare itself, serve endpoints, stor
 | `autoxide` | `Autoxide` |
 | `autoxide_files` | `module`; in `api`: `Files` (`find`, `open`, `public_files`), `FileInfo`, `OpenedFile`, `PublicFile`, `PublicThumbnail`, `Attachments` (`attach`, `detach`, `list`, `open`), `RecordKey`, `RecordFiles` (`new`, `dormant`, `withdraw`, `hide`, `show`, `keep`, `unkeep`, `hold_evidence`, `evidence`, `open_evidence`, `release_evidence`) with `Which`, `Stopped`, `Shown`, `Kept`, `Held`, `Evidence`, `Scanner`, `ScanVerdict`, `ScanError` |
 | `autoxide_notifications` | `module`; in `api`: `Notifier` (`declare`, `notify`), `NotificationKind`, `NotificationTemplate`, `Variable`, `Category`, `Channel`, `Notification`, `Reason`, `Recipient`, `HolderGroup`, `HolderUnits` with `UnitShare` and `MAX_UNITS`, `Outcome`, `Skipped`, `SkipReason`; with the feature `testing` (dev-dependency only): `testing::FakeNotifier` |
+| `autoxide_address` | `module`; in `api`: `AdministrativeUnits` (`provinces`, `communes`, `replacements`, `validate`), `AdministrativeUnit`, `UnitMapping`, `Address`, `AddressInput`, `testing::FakeAdministrativeUnits` |
 
 The table is the promise, whatever path an item has today. Everything else public in `autoxide-kernel` and
 `autoxide-testkit` is **unstable** (see [Contract tiers](#contract-tiers-of-the-rust-api)). The Rust `api` of a module
 crate (core and official included) is not a contract — use a module through its REST API, MCP tools and events — with
-two exceptions (above), which business modules in other repositories call: `autoxide_files::api`, to read uploaded files,
+three exceptions (above), which business modules in other repositories call: `autoxide_files::api`, to read uploaded files,
 attach files to their records, get the public addresses of files and stop the files on their records from being public;
-and `autoxide_notifications::api`, to notify people.
+`autoxide_notifications::api`, to notify people; and `autoxide_address::api`, to check addresses against the administrative units.
 The list is [`xtask/stable-surface.txt`](../xtask/stable-surface.txt), enforced by `cargo xtask stable-signatures`: a
 new `pub` item outside it fails the gate; signatures are checked for listed items.
 
@@ -251,8 +252,8 @@ Rules ([Cargo's SemVer guide](https://doc.rust-lang.org/cargo/reference/semver.h
 - Before removal an item is `#[deprecated]`, naming the replacement, for at least one minor release.
 - New module features arrive as new `Manifest` builder functions or `StartContext` registration functions
   ([Declaring a module](MODULE_GUIDE.md#declaring-a-module)), so existing modules compile unchanged.
-- `cargo-semver-checks` compares `autoxide-kernel`, `autoxide-testkit`, `autoxide`, `autoxide-files` and
-  `autoxide-notifications` with the previous release on every
+- `cargo-semver-checks` compares `autoxide-kernel`, `autoxide-testkit`, `autoxide`, `autoxide-files`,
+  `autoxide-notifications` and `autoxide-address` with the previous release on every
   pull request touching them and every release pull request; a break in the listed paths fails it (an item outside the
   list is outside the promise). It runs with default features, so the unstable tier is outside its report.
 - A new major version of a third-party library does **not** force a major Autoxide release or module changes. Modules
@@ -399,8 +400,8 @@ May change in any release, including a patch release that fixes a bug:
   releases; every change in the changelog, manual data steps in the upgrade notes.
 - Anything else marked experimental: operations with `"x-stability": "experimental"`, MCP tools with
   `"stability": "experimental"`, features documented as experimental.
-- The unstable and internal Rust tiers, and the Rust `api` of every module crate but `autoxide_files::api` and
-  `autoxide_notifications::api`.
+- The unstable and internal Rust tiers, and the Rust `api` of every module crate but `autoxide_files::api`,
+  `autoxide_notifications::api` and `autoxide_address::api`.
 - **Advanced settings** (not in the [stable list](#configuration)).
 - **GraphQL** (`/api/v1/graphql`): projects REST, but field names and limits may change in a minor release; use REST
   for the promise.

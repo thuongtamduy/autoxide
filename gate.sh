@@ -69,7 +69,7 @@
 #                           (không `testing`, không `host`)
 #   3. ranh giới workspace  cargo xtask check
 #      chữ ký ổn định       cargo xtask stable-signatures: phần ổn định (`xtask/stable-surface.txt`) của kernel / testkit /
-#                           `autoxide` / `autoxide-files` / `autoxide-notifications` không lộ kiểu thử nghiệm (`unstable::`) hay kiểu của thư viện
+#                           `autoxide` / `autoxide-files` / `autoxide-notifications` / `autoxide-address` không lộ kiểu thử nghiệm (`unstable::`) hay kiểu của thư viện
 #                           bọc, và không có mục `pub` mới ngoài danh sách, không nhắc tới module khác; chạy sau clippy,
 #                           khi có Rust đổi (gate nhanh: bỏ khi chỉ module khác `files` đổi, hay khi file `.rs` thường
 #                           của kernel / testkit / `autoxide` / host / `files` chỉ đổi thân hàm hay comment — `cargo xtask stable-signatures
@@ -498,7 +498,7 @@ else
   skip "lint (cargo clippy, stable API signatures, generated files)"
 fi
 
-# Chữ ký và phạm vi của phần ổn định trong kernel, testkit, `autoxide`, `autoxide-files` và `autoxide-notifications`: dựng rustdoc JSON với feature mặc
+# Chữ ký và phạm vi của phần ổn định trong kernel, testkit, `autoxide`, `autoxide-files`, `autoxide-notifications` và `autoxide-address`: dựng rustdoc JSON với feature mặc
 # định ở target dir riêng (lần đầu ~2 phút, sau đó chỉ dựng lại khi kernel/testkit đổi). Trên CI là job riêng
 # `stable-signatures` (ci.yml), không nằm trong job lint.
 # Gate nhanh: bỏ khi thay đổi không thể đổi kết quả, xtask quyết và in lý do (`--needed-since`,
