@@ -118,7 +118,9 @@ and registered with `context.export_handler(…)` in `start` (`modules/notes/src
     second condition. A filter that includes sub-categories or sub-units is resolved there too.
   - An unknown id gives no row. Do not answer that it exists or not: the person may not see it.
   - Say in the description what the filter means: whether the unit's branch counts, whether the last day counts, the time zone.
-  - Never log the values: they may be personal data. Test each filter: a page with rows
+  - Never log the values: they may be personal data. An error of `page` may name one: in a run with filters the core keeps its
+    code and its sentence with the values masked, no field and no cause. Write both in the program and fill the sentence with
+    `with_param`; one built with `format!` is replaced (`export_handler_failed`). Test each filter: a page with rows
     fails the export when a filter that was given was not read, but the core cannot see one that was read and not applied.
 
   ```rust

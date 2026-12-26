@@ -56,6 +56,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="export_expired"></a>`export_expired` | [410](#status-410) | The file of export `{id}` is no longer kept. Start the export again. |
 | <a id="export_exporter_not_found"></a>`export_exporter_not_found` | [404](#status-404) | No installed module offers exporter `{key}`; list them with `GET /api/v1/kernel/exports/exporters`. |
 | <a id="export_filters_changed"></a>`export_filters_changed` | [409](#status-409) | The exporter no longer takes the filters this export was started with. Start it again with the filters the exporter has now. |
+| <a id="export_handler_failed"></a>`export_handler_failed` | [409](#status-409) | The module that writes this export stopped it. Its reason is left out, as it may repeat the filters of the export; start the export again without filters to read it. |
 | <a id="export_job_failed"></a>`export_job_failed` | [503](#status-503) | The export stopped after repeated errors on the server; start it again. |
 | <a id="export_not_found"></a>`export_not_found` | [404](#status-404) | There is no export `{id}` you may see. |
 | <a id="export_not_ready"></a>`export_not_ready` | [409](#status-409) | Export `{id}` has no file (`{status}`): wait until it is `succeeded`, or start it again if it failed. |

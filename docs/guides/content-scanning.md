@@ -41,7 +41,9 @@ context.contribute::<dyn ContentSource>(Arc::new(ItemContent))?;
 - An undeclared field is never read; a source that loads one gets an error.
 - The server does not start when a name declared to be read says password, one-time code, secret, key, card, bank account
   or identity paper; when an `outside` name says email, phone, address, birth date or another word for personal data; or
-  when one input is declared two ways. Only names are checked: a badly named field is yours to notice.
+  when one input is declared two ways. The names of the fields and types around a nested input
+  (`card` in `payment.card.holder`) count too: the test below checks them. Only names are checked: a badly named field is yours
+  to notice.
 - The events of a kind have the subject `<kind>:<id>`. Moves to and from the trash are changes. So is every change of
   `ContentRecord::public`, a planned publication included: without its event a published draft is never sent to a service
   outside.

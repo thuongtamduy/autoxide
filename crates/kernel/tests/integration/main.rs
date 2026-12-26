@@ -28,6 +28,7 @@ mod client_config;
 mod compression;
 mod connections_scope;
 mod content;
+mod content_nested;
 mod contribute;
 mod data_keys;
 mod database;

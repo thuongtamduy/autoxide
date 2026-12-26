@@ -67,6 +67,35 @@ fn refused(error: Error) -> Stop {
     if error.kind().status() >= 500 { Stop::Retry(error) } else { failed(&error) }
 }
 
+/// What the module's handler answered. When the run has filters (`filtered`) its words are not kept: they may repeat a value
+/// the person filtered by, and the failure is shown to whoever manages the exports, the error of a job to operators.
+fn handler_refused(error: Error, filtered: bool) -> Stop {
+    // Hoãn và "khách đang dời" là tín hiệu cho hàng đợi, không phải lỗi của lượt. Dựng lại từ đầu: bản module trả có thể kèm chữ
+    // của nó.
+    if let Some(deferred) = Deferred::of(&error) {
+        return Stop::Retry(deferred.into());
+    }
+    if error.code() == "tenant_moving" {
+        return Stop::Retry(crate::tenancy::errors::tenant_moving());
+    }
+    if !filtered {
+        return refused(error);
+    }
+    let again = error.kind().status() >= 500;
+    let told = if error.is_unexplained() {
+        Error::internal(
+            "an export handler failed; the cause is left out, as it may repeat the filters of the run",
+        )
+    } else {
+        error.without_values(Error::conflict(
+            "export_handler_failed",
+            "The module that writes this export stopped it. Its reason is left out, as it may repeat the filters of \
+             the export; start the export again without filters to read it.",
+        ))
+    };
+    if again { Stop::Retry(told) } else { failed(&told) }
+}
+
 #[async_trait::async_trait]
 impl JobHandler for ExportRunner {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
@@ -336,7 +365,7 @@ impl Attempt<'_> {
                 .handler
                 .page(&self.context, &PageRequest::try_from(query)?)
                 .await
-                .map_err(refused)?;
+                .map_err(|error| handler_refused(error, !self.context.filters().is_empty()))?;
             // Handler quên áp một bộ lọc thì file rộng hơn điều người xuất xin mà trông như đúng. Trang rỗng thì thôi: handler có thể
             // biết trước là không có dòng nào.
             if let Some(name) = self.context.filters().unread().filter(|_| !page.data.is_empty()) {

@@ -22,6 +22,7 @@ use autoxide_kernel::privacy::USER_DELETED;
 use autoxide_kernel::tenancy::{OrgId, root_of};
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::db::SqlQueries as _;
+use autoxide_kernel::unstable::job::Deferred;
 use autoxide_kernel::unstable::storage::Storage;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{MemoryStorage, TestApp, TestDatabase, tool};
@@ -46,6 +47,12 @@ const EXPORT_FILTERS: [ExportFilter; 5] = [
     ExportFilter::boolean("forgotten", "A filter the handler does not apply."),
     // `LabItems` cố ý chỉ đọc ở trang đầu.
     ExportFilter::boolean("first_page", "A filter the handler applies to the first page only."),
+    // `LabItems` trả lỗi có chép giá trị của `name`.
+    ExportFilter::choice(
+        "fails",
+        &["refused", "built", "code", "broken", "down", "moving", "put_off"],
+        "How it fails.",
+    ),
 ];
 const LAB_EXPORT: Exporter =
     Exporter::new("lab.items", "Items.", LAB_READ, &EXPORT_COLUMNS).filters(&EXPORT_FILTERS);
@@ -72,6 +79,21 @@ type AfterFirst = Arc<Mutex<Option<Hook>>>;
 
 struct LabItems(AfterFirst);
 
+/// Lỗi của handler chép `value`, đủ chỗ một lỗi mang được chữ.
+fn repeating(how: &str, value: &str) -> Error {
+    match how {
+        "refused" => Error::not_found("lab.name_not_found", "There is no item `{name}`.")
+            .with_param("name", value),
+        "built" => Error::conflict("lab.odd", format!("Item {value} is odd.")),
+        "code" => Error::conflict(format!("lab.{value}"), "Odd."),
+        "moving" => Error::conflict("tenant_moving", format!("{value} is moving")),
+        "put_off" => Error::conflict("lab.wait", format!("{value} waits"))
+            .with_source(Deferred::by(std::time::Duration::from_secs(600))),
+        "broken" => Error::internal(format!("cannot read {value}")),
+        _ => Error::unavailable("lab.down", "Down.").with_source(format!("{value} is down")),
+    }
+}
+
 #[async_trait::async_trait]
 impl ExportHandler for LabItems {
     async fn page(
@@ -84,6 +106,9 @@ impl ExportHandler for LabItems {
         let cost = principal.has(&LAB_COST);
         let read = context.tenant().db().read();
         let mut find = read.find::<Item>();
+        if let Some(how) = context.filters().text("fails")? {
+            return Err(repeating(how, context.filters().texts("name")?.unwrap_or_default()[0]));
+        }
         if let Some(names) = context.filters().texts("name")? {
             find = find.filter(Item::NAME.is_in(names.into_iter().map(str::to_owned)));
         }

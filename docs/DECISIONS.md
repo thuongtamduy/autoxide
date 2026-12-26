@@ -225,7 +225,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
     Vì: quá dài, hết giờ, bỏ ảnh mà không nói thì bên nhận thấy "không có gì" và hiểu là sạch. Bên nhận hỏi `is_clean()`; kernel hạ
     về "chưa hết" khi bộ quét chỉ nạp chữ của bản ghi có ảnh.
   - Tên trường kiểu mật khẩu, mã OTP, khoá, thẻ, giấy tờ tuỳ thân: khai đọc là không khởi động được; email, điện thoại, địa chỉ:
-    không khai gửi ra ngoài được. Chỉ xét được tên, nên người viết và người xem lại vẫn phải tự thấy.
+    không khai gửi ra ngoài được. Lúc khởi động chỉ có tên đã khai (`<kiểu>.<trường>`); tên của trường và kiểu bao ngoài (`card` trong
+    `payment.card.holder`) do testkit xét trên tài liệu OpenAPI (`undeclared_content`). Chỉ xét được tên, nên người viết và người xem lại vẫn phải tự thấy.
   - Dấu băm gồm cả trạng thái công khai, và kết luận rỗng kèm `not_sent` không gỡ kết luận cũ: bài vừa bị ẩn thì không gửi ra
     ngoài nữa nên lượt sau luôn rỗng; tự hiện lại theo nó là ẩn / hiện lặp mãi.
   - Xoá tài khoản: bên quét tự nghe `USER_DELETED` và bỏ dòng theo `owner_id`. Module chủ xoá dữ liệu người đó không ghi event
@@ -1021,6 +1022,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giá trị lọc coi như dữ liệu cá nhân: chỉ ở dòng của lượt (`kernel_exports.filters`), mất cùng dòng; không ra event, job, log;
   chỉ người xuất còn quyền của exporter thấy, còn lại (quản lý lượt xuất, người "xem như", API key chỉ vài bản ghi hay chỉ một đơn vị,
   kể cả lượt chính key đó tạo: dòng của lượt không ghi nó lọc trong phạm vi nào) thấy `null`; bản xuất dữ liệu khách bỏ cột này; bản xuất dữ liệu cá nhân chỉ nêu tên bộ lọc (giá trị có thể nói về người khác).
+  Lỗi handler trả ở lượt có bộ lọc chỉ giữ phần viết sẵn trong chương trình (mã, câu mẫu), giá trị thành `•••`, bỏ nguyên nhân gốc
+  (`Error::without_values`): câu lỗi có thể chép giá trị lọc mà người quản lý và người vận hành đọc được. Đổi lại người vận hành phải
+  xuất lại không bộ lọc để đọc nguyên nhân.
   Giới hạn: tên người đã xoá gõ trong bộ lọc của người khác còn tới khi lượt hết hạn, như trong file; câu trả lời lưu theo
   `Idempotency-Key` chép bộ lọc tới 24 giờ, cả khi lượt bị xoá sớm hơn (bảng đó không vào bản xuất dữ liệu khách); hai bản
   chạy chung quá khoảng nửa giờ thì bản cũ có thể dùng hết lượt thử của lượt có bộ lọc: lượt đứng ở `queued` tới khi hết hạn hay

@@ -222,3 +222,48 @@ async fn key_hep_khong_thay_gia_tri_loc() {
     .await
     .unwrap();
 }
+
+/// Lỗi của handler chép giá trị lọc (tham số, câu, mã, nguyên nhân gốc): không chỗ nào giữ lại giá trị — dòng của lượt mà người quản lý
+/// xem được, event, job.
+#[tokio::test]
+async fn loi_cua_handler_khong_mang_gia_tri_loc() {
+    TestDatabase::run(async |test| {
+        let bench = bench(test).await;
+        bench.numbered(1).await;
+        for (how, code) in [
+            ("refused", Some("lab.name_not_found")),
+            ("built", Some("export_handler_failed")),
+            ("code", Some("export_handler_failed")),
+            ("broken", None),
+            ("down", None),
+            // Tín hiệu cho hàng đợi: lượt chờ, không hỏng.
+            ("moving", None),
+            ("put_off", None),
+        ] {
+            let (status, created) =
+                start(&bench, "ada", json!({"name": [SECRET], "fails": how})).await;
+            assert_eq!(status, StatusCode::CREATED, "{created}");
+            // Lỗi của máy chủ: job còn chạy lại, lỗi của lần đầu nằm ở `last_error`.
+            bench.drain().await;
+            let id = created["data"]["id"].as_str().unwrap();
+            assert_eq!(bench.row(id).await.unwrap()["error"], json!(code), "{how}");
+            let seen = bench.send(Method::GET, "boss", &format!("/{id}")).await.1;
+            assert!(!seen.to_string().contains(SECRET), "{how}: {seen}");
+            if how == "refused" {
+                assert_eq!(seen["data"]["error"]["message"], "There is no item `•••`.");
+            }
+            let end = format!("/{id}");
+            assert_eq!(bench.send(Method::DELETE, "ada", &end).await.0, StatusCode::NO_CONTENT);
+        }
+        let failed = "SELECT COUNT(*) FROM kernel_jobs WHERE last_error IS NOT NULL";
+        assert_eq!(bench.count(failed).await, 2, "hai lỗi máy chủ đã ghi vào job");
+        for (table, column) in [("kernel_events", "payload"), ("kernel_jobs", "last_error")] {
+            let sql = format!(
+                "SELECT COUNT(*) FROM {table} WHERE CAST({column} AS text) LIKE '%{SECRET}%'"
+            );
+            assert_eq!(bench.count(&sql).await, 0, "{table}");
+        }
+    })
+    .await
+    .unwrap();
+}

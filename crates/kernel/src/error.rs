@@ -28,6 +28,7 @@ use crate::time::Timestamp;
 use std::borrow::Cow;
 use std::fmt;
 use std::num::NonZeroU32;
+mod without_values;
 
 /// Kind of error; determines the HTTP status code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
