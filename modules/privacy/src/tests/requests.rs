@@ -305,6 +305,44 @@ async fn nhac_han_yeu_cau() {
     .unwrap();
 }
 
+/// Dù nhận vào lúc nào trong tuần: không nhắc lúc vừa nhận; nhắc một lần trước hạn phản hồi, khi còn không quá nửa thời hạn, rồi một lần lúc
+/// quá hạn.
+#[tokio::test]
+async fn nhac_truoc_han_phan_hoi_khong_ngay_luc_nhan() {
+    TestDatabase::run_at(autoxide_testkit::edge_instants(), async |test| {
+        let app = app(test).await;
+        let start = Timestamp::now();
+        let body = json!({"kind": "access", "details": "Please."});
+        let (status, created) = rest(&app, "POST", "/me/requests", "ada", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let due =
+            Timestamp::parse_rfc3339(created["data"]["respond_by"].as_str().unwrap()).unwrap();
+        let reminders = async || {
+            while app.run_jobs().await.unwrap() > 0 {}
+            events(app.database())
+                .await
+                .iter()
+                .filter(|name| *name == "privacy.request_deadline")
+                .count()
+        };
+        assert_eq!(reminders().await, 0, "vừa nhận");
+        let half = Duration::from_secs((due.as_unix_seconds() - start.as_unix_seconds()) / 2);
+        app.clock().advance(half - Duration::from_hours(2));
+        assert_eq!(reminders().await, 0, "chưa tới nửa thời hạn");
+        // Còn 47 giờ, hay còn chưa tới nửa thời hạn (hạn hai ngày): đã nhắc.
+        let near = half.min(Duration::from_hours(47)) - Duration::from_hours(1);
+        let left = (due - near).as_unix_seconds() - Timestamp::now().as_unix_seconds();
+        app.clock().advance(Duration::from_secs(left));
+        assert_eq!(reminders().await, 1, "sắp tới hạn");
+        app.clock().advance(near - Duration::from_hours(3));
+        assert_eq!(reminders().await, 1, "chỉ một lần");
+        app.clock().advance(Duration::from_hours(5));
+        assert_eq!(reminders().await, 2, "quá hạn");
+    })
+    .await
+    .unwrap();
+}
+
 /// Tool MCP của yêu cầu gọi cùng service; người thường không thấy tool của nhân sự.
 #[tokio::test]
 async fn tool_mcp_yeu_cau() {

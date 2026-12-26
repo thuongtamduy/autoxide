@@ -24,6 +24,7 @@ mod export;
 mod figures;
 mod finishing;
 mod gone;
+mod gone_elsewhere;
 mod key_rotation;
 mod legal_basis;
 mod lift;

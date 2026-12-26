@@ -10,7 +10,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler, Subscription};
 use autoxide_kernel::job::{JobContext, JobHandler as _};
 use autoxide_kernel::module::{Later, Manifest, Module, StartContext};
-use autoxide_kernel::privacy::{PersonalData, USER_DELETED, deleted_user};
+use autoxide_kernel::privacy::{PeoplePage, PersonalData, USER_DELETED, deleted_user};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::accounts::AccountPresence;
@@ -31,10 +31,10 @@ const PEOPLE: [(&str, u128); 2] = [("ada", ADA), ("bob", BOB)];
 
 /// Module khác giữ dữ liệu về người dùng: số mục mỗi người.
 #[derive(Default)]
-struct Shelf {
-    items: Mutex<HashMap<Uuid, usize>>,
+pub(super) struct Shelf {
+    pub(super) items: Mutex<HashMap<Uuid, usize>>,
     /// Chưa dọn được (kho lỗi): event được thử lại.
-    stuck: Mutex<bool>,
+    pub(super) stuck: Mutex<bool>,
     /// Giữ lại một mục khi xoá, như thứ luật bắt lưu.
     keeps_one: bool,
     /// Bản xuất của những người này lỗi.
@@ -42,6 +42,8 @@ struct Shelf {
     /// Bản xuất của những người này chưa trả lời, cho tới khi `answers` báo.
     hanging: Mutex<HashSet<Uuid>>,
     answers: tokio::sync::Notify,
+    /// Không nêu được đang giữ dữ liệu của ai.
+    pub(super) unlisted: AtomicBool,
 }
 
 #[autoxide_kernel::async_trait]
@@ -59,6 +61,16 @@ impl PersonalData for Shelf {
         let count = self.items.lock().unwrap().get(&user_id).copied().unwrap_or_default();
         Ok(json!(vec!["item"; count]))
     }
+
+    /// Mục nó giữ lại khi xoá không tính: xoá nữa cũng không mất.
+    async fn people(&self, _: &TenantContext, page: &PeoplePage) -> Result<Vec<Uuid>, Error> {
+        if self.unlisted.load(Ordering::SeqCst) {
+            return Err(Error::internal("the shelf has no list"));
+        }
+        let items = self.items.lock().unwrap();
+        let kept = usize::from(self.keeps_one);
+        Ok(page.merge([items.iter().filter(|(_, n)| **n > kept).map(|(id, _)| *id).collect()]))
+    }
 }
 
 #[autoxide_kernel::async_trait]
@@ -73,7 +85,7 @@ impl EventHandler for Shelf {
     }
 }
 
-struct ShelfModule(Arc<Shelf>);
+pub(super) struct ShelfModule(pub(super) Arc<Shelf>);
 
 impl Module for ShelfModule {
     fn manifest(&self) -> Manifest {

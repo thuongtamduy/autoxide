@@ -1,7 +1,8 @@
 //! Job `privacy.forget_gone` (mỗi khách một lần mỗi ngày): dọn dữ liệu của người dùng không còn tài khoản ở khách nào.
 //!
-//! Event `auth.user_deleted` dọn ngay, nhưng chỉ ở khách có tài khoản. Lần quét này nhờ module tài khoản phát event đó ở khách này
-//! (`AccountPresence::forget_gone`), nên mọi module của khách, không riêng module này, xoá phần của mình. Nó lo phần event gốc không tới được:
+//! Event `auth.user_deleted` dọn ngay, nhưng chỉ ở khách có tài khoản. Lần quét này hỏi mọi module đang giữ dữ liệu của ai
+//! (`PersonalData::people`), rồi nhờ module tài khoản phát event đó ở khách này cho người không còn tài khoản
+//! (`AccountPresence::forget_gone`), nên mọi module của khách xoá phần của mình. Nó lo phần event gốc không tới được:
 //!
 //! - người có tài khoản ở khách khác (khách cha, nền tảng, khách gốc của sandbox) đã để lại dữ liệu ở khách này;
 //! - dòng ghi cho tài khoản đã xoá từ trước khi `settle.rs` có, hay do module khác ghi; giấy tờ trong sổ đồng ý của tài khoản xoá từ trước
@@ -13,12 +14,13 @@
 //! Đầu lượt, xếp lại job cho yêu cầu của người đã xoá tài khoản mà còn mở (`finishing.rs`: module tắt lúc event tới, job hỏng hẳn). Mỗi người
 //! một job riêng, nên một người lỗi hay chậm không chặn người sau.
 
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler, Schedule};
+use autoxide_kernel::privacy::PeoplePage;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
 use uuid::Uuid;
@@ -32,8 +34,11 @@ pub(crate) const FORGET_GONE: &str = "privacy.forget_gone";
 
 /// Số người mỗi lô.
 const BATCH: u64 = 500;
-/// Dòng mới hơn mức này thì chưa hỏi: module khác có thể ghi trước khi tài khoản được tạo xong.
+/// Tài khoản vừa tạo thì chưa hỏi: module khác có thể ghi trước khi transaction tạo tài khoản commit. ID người dùng là UUIDv7, tự nêu lúc nó
+/// được tạo, nên không cần module nào cho biết giờ của dòng.
 const SETTLED: Duration = Duration::from_hours(24);
+/// Lượt đi qua mọi người của khách, nên lâu hơn trần thường của một job.
+pub(crate) const TIME_LIMIT: std::time::Duration = std::time::Duration::from_secs(3600);
 
 /// Ban đêm giờ Việt Nam, rải ra cho nhiều khách.
 pub(crate) fn schedule() -> Schedule {
@@ -42,72 +47,27 @@ pub(crate) fn schedule() -> Schedule {
         .spread_over(std::time::Duration::from_secs(3 * 3600))
 }
 
-/// Bảng có người dùng cần hỏi.
-#[derive(Debug, Clone, Copy)]
-enum Source {
-    Consents,
-    Requests,
-    Subjects,
-    /// Sổ đồng ý: chỉ dòng còn kèm giấy tờ hay tên người chưa có hạn giữ.
-    Proofs,
+/// Một trang ID những người dùng mà chính module này còn thứ để dọn (`forget.rs`). Chủ thể không tài khoản cũng có dòng ở đây: bỏ ra lúc hỏi
+/// (`accounts::users_among`). Sổ đồng ý: chỉ dòng còn kèm giấy tờ hay tên người chưa có hạn giữ.
+pub(crate) async fn people(tenant: &TenantContext, page: &PeoplePage) -> Result<Vec<Uuid>, Error> {
+    let read = tenant.db().read_latest();
+    let requests = read.find::<Request>().filter(Request::SUBJECT_DELETED_AT.is_null());
+    let users = read.find::<Subject>().filter(Subject::KIND.eq(crate::subjects::USER.to_owned()));
+    let proofs = read.find::<Consent>().filter(crate::consent_proof::open_ended());
+    Ok(page.merge([
+        page.read(read.find::<ConsentState>(), ConsentState::USER_ID).await?,
+        page.read(requests, Request::USER_ID).await?,
+        page.read(users, Subject::SUBJECT_ID).await?,
+        page.read(proofs, Consent::USER_ID).await?,
+    ]))
 }
 
-impl Source {
-    /// Lô người kế tiếp sau `after`, theo thứ tự ID người (index `(tenant_id, user_id, …)`).
-    async fn next(self, tenant: &TenantContext, after: Uuid) -> Result<Vec<Uuid>, Error> {
-        let read = tenant.db().read_latest();
-        let before = Timestamp::now() - SETTLED;
-        let rows: Vec<(Uuid,)> = match self {
-            Source::Consents => {
-                read.find::<ConsentState>()
-                    .filter(ConsentState::USER_ID.gt(after))
-                    .filter(ConsentState::UPDATED_AT.lt(before))
-                    .select((ConsentState::USER_ID,))
-                    .group_by(ConsentState::USER_ID)
-                    .order_asc(ConsentState::USER_ID)
-                    .limit(BATCH)
-                    .all()
-                    .await?
-            }
-            Source::Requests => {
-                read.find::<Request>()
-                    .filter(Request::USER_ID.gt(after))
-                    .filter(Request::SUBJECT_DELETED_AT.is_null())
-                    .filter(Request::UPDATED_AT.lt(before))
-                    .select((Request::USER_ID,))
-                    .group_by(Request::USER_ID)
-                    .order_asc(Request::USER_ID)
-                    .limit(BATCH)
-                    .all()
-                    .await?
-            }
-            Source::Subjects => {
-                read.find::<Subject>()
-                    .filter(Subject::SUBJECT_ID.gt(after))
-                    .filter(Subject::KIND.eq(crate::subjects::USER.to_owned()))
-                    .filter(Subject::UPDATED_AT.lt(before))
-                    .select((Subject::SUBJECT_ID,))
-                    .group_by(Subject::SUBJECT_ID)
-                    .order_asc(Subject::SUBJECT_ID)
-                    .limit(BATCH)
-                    .all()
-                    .await?
-            }
-            Source::Proofs => {
-                read.find::<Consent>()
-                    .filter(Consent::USER_ID.gt(after))
-                    .filter(crate::consent_proof::open_ended())
-                    .filter(Consent::RECORDED_AT.lt(before))
-                    .select((Consent::USER_ID,))
-                    .group_by(Consent::USER_ID)
-                    .order_asc(Consent::USER_ID)
-                    .limit(BATCH)
-                    .all()
-                    .await?
-            }
-        };
-        Ok(rows.into_iter().map(|(id,)| id).collect())
-    }
+/// ID của một tài khoản vừa được tạo, sau `since`. ID không phải UUIDv7 thì không nêu giờ: coi như đã cũ.
+fn just_created(id: Uuid, since: Timestamp) -> bool {
+    let created = (id.get_version_num() == 7).then(|| id.get_timestamp()).flatten();
+    created.is_some_and(|at| {
+        i64::try_from(at.to_unix().0).unwrap_or(i64::MAX) >= since.as_unix_seconds()
+    })
 }
 
 /// Chạy job [`FORGET_GONE`].
@@ -138,22 +98,32 @@ impl ForgetGone {
         if self.0.accounts()?.is_none() {
             return Ok(());
         }
-        let mut forgotten = HashSet::new();
-        for source in [Source::Consents, Source::Requests, Source::Subjects, Source::Proofs] {
-            let mut after = Uuid::nil();
-            loop {
-                let mut people = source.next(tenant, after).await?;
-                let Some(last) = people.last().copied() else { break };
-                after = last;
-                // Người đã báo ở nguồn trước: event của họ có thể chưa tới, dòng ở nguồn này còn đó.
-                people.retain(|id| !forgotten.contains(id));
-                forgotten.extend(self.0.forget_gone(tenant, &people).await.map_err(put_off)?);
-            }
+        let (mut forgotten, mut failed) = (0, BTreeSet::new());
+        let mut after = Uuid::nil();
+        loop {
+            // Mọi module, kể cả module đang tắt và module này: mỗi người hỏi một lần dù bao nhiêu module giữ dữ liệu của họ.
+            let found = self.0.export.people(tenant, &PeoplePage::new(after, BATCH)).await?;
+            failed.extend(found.failed);
+            let mut people = found.ids;
+            let Some(last) = people.last().copied() else { break };
+            after = last;
+            let since = Timestamp::now() - SETTLED;
+            people.retain(|id| !just_created(*id, since));
+            forgotten += self.0.forget_gone_once(tenant, &people).await.map_err(put_off)?.len();
         }
-        if !forgotten.is_empty() {
-            let people = forgotten.len();
-            tracing::info!(people, "data of people without an account any more is being removed");
+        if forgotten > 0 {
+            tracing::info!(
+                people = forgotten,
+                "data of people without an account any more is being removed"
+            );
         }
-        Ok(())
+        if failed.is_empty() {
+            return Ok(());
+        }
+        // Người của các module khác đã dọn xong; job hỏng để được chạy lại và để người vận hành thấy.
+        let modules = failed.into_iter().collect::<Vec<_>>().join(", ");
+        Err(Error::internal(format!(
+            "these modules could not list the people they hold data about: {modules}"
+        )))
     }
 }

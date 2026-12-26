@@ -378,10 +378,13 @@ async fn xoa_tai_khoan_xoa_event_hop_thu_cua_nguoi_do() {
         assert_eq!(recipients(inbox_events(&fx).await), [admin.clone(), alice.clone(), alice]);
 
         let tenant = fx.app.default_tenant();
+        let people = [Uuid::from_u128(1), Uuid::from_u128(2)];
+        assert_eq!(fx.app.people_with_data(&tenant).await.unwrap(), people);
         crate::service::NotificationsService::erase_user(&tenant, Uuid::from_u128(2))
             .await
             .unwrap();
         assert_eq!(recipients(inbox_events(&fx).await), [admin]);
+        assert_eq!(fx.app.people_with_data(&tenant).await.unwrap(), people[..1]);
     })
     .await
     .unwrap();

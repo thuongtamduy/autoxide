@@ -12,11 +12,13 @@
 //!   records and asks their consent through [`SubjectConsents`].
 
 mod fields;
+mod people;
 mod processors;
 mod subjects;
 
 pub(crate) use fields::SENSITIVE_DATA_READ;
 pub use fields::{MASK, SensitiveReads, mask_email, mask_phone, mask_text, mask_url};
+pub use people::{PeoplePage, PersonColumn};
 pub use processors::{
     DataProcessorRegistry, DataProcessors, Processor, ProcessorService, data_kind,
 };
@@ -57,6 +59,28 @@ pub trait PersonalData: Send + Sync {
     /// All data of user `user_id` of tenant `tenant` that the module holds, as human-readable JSON
     /// (no secrets, hashes or tokens).
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error>;
+
+    /// The ids of the users whose data in tenant `tenant` the module deletes on [`USER_DELETED`]: one page, each id once, in
+    /// ascending order, empty past the last one ([`PeoplePage::read`] and [`PeoplePage::merge`] build it). Every night the
+    /// `privacy` module asks which of them have no account left anywhere and has every module delete their data. Without
+    /// this, the data of a person whose account was in **another** tenant stays here until `privacy` or another module
+    /// names them too.
+    ///
+    /// - List **only** ids of user accounts: any other id (a contact, an organization, a fixed id the module made up) has
+    ///   no account, and what is kept under it would be deleted. The nil id is never listed.
+    /// - List a person **only while** something is left that the module's handler of that event deletes or clears. A row
+    ///   the handler leaves as it is (a log the law requires) does not count: the person would be listed, and the event
+    ///   recorded again, every night.
+    /// - Read `tenant.db().read_latest()`.
+    ///
+    /// The default lists nobody.
+    async fn people(
+        &self,
+        _tenant: &TenantContext,
+        _page: &PeoplePage,
+    ) -> Result<Vec<Uuid>, Error> {
+        Ok(Vec::new())
+    }
 }
 
 // --- Thời hạn lưu theo loại dữ liệu -------------------------------------------

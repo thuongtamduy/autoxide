@@ -5,7 +5,7 @@ use autoxide_kernel::access::OrgTarget;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler};
-use autoxide_kernel::privacy::{PersonalData, deleted_user};
+use autoxide_kernel::privacy::{PeoplePage, PersonalData, deleted_user};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::unstable::access::Shares;
 use autoxide_kernel::unstable::sync::SyncLog;
@@ -20,6 +20,10 @@ use crate::permissions::NOTE_SHARES;
 impl PersonalData for NoteService {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
         export_notes(tenant, user_id).await
+    }
+
+    async fn people(&self, tenant: &TenantContext, page: &PeoplePage) -> Result<Vec<Uuid>, Error> {
+        people(tenant, page).await
     }
 }
 
@@ -46,6 +50,10 @@ pub(crate) struct DormantNotes {
 impl PersonalData for DormantNotes {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
         export_notes(tenant, user_id).await
+    }
+
+    async fn people(&self, tenant: &TenantContext, page: &PeoplePage) -> Result<Vec<Uuid>, Error> {
+        people(tenant, page).await
     }
 }
 
@@ -82,6 +90,18 @@ async fn export_notes(tenant: &TenantContext, user_id: Uuid) -> Result<Value, Er
         })
         .collect();
     Ok(Value::Array(notes))
+}
+
+/// Một trang ID những người [`forget_user`] còn thứ để xoá: chủ ghi chú, và người đưa ghi chú vào thùng rác. Ghi chú còn sống và trong thùng
+/// rác hỏi riêng: mỗi bên một index từng phần.
+async fn people(tenant: &TenantContext, page: &PeoplePage) -> Result<Vec<Uuid>, Error> {
+    let read = tenant.db().read_latest();
+    let trash = || read.find::<Note>().only_deleted();
+    Ok(page.merge([
+        page.read(read.find::<Note>(), Note::OWNER_ID).await?,
+        page.read(trash(), Note::OWNER_ID).await?,
+        page.read(trash(), Note::DELETED_BY).await?,
+    ]))
 }
 
 /// Xoá vĩnh viễn mọi ghi chú của người bị xoá tài khoản, kể cả ghi chú trong thùng rác, và bỏ ID của họ ở ghi chú người

@@ -32,8 +32,8 @@ use crate::purposes::purpose_not_found;
 use crate::request_contact::Contact;
 use crate::rules::{KINDS, RuleVersion, add_working_days};
 use crate::service::{
-    PrivacyService, first_reminder, invalid, keep_due, next_reminder, one_of, past_moment, staff,
-    text,
+    Due, PrivacyService, first_reminder, invalid, keep_due, next_reminder, one_of, past_moment,
+    staff, text,
 };
 
 /// Kênh của yêu cầu chính chủ gửi khi đã đăng nhập.
@@ -287,8 +287,7 @@ impl PrivacyService {
             }
         }
         plan(&mut request, rules, Timestamp::now())?;
-        let lead = Duration::from_hours(rules.reminders.request_hours_before);
-        request.remind_at = first_reminder(&pending(&request), lead, Timestamp::now());
+        request.remind_at = first_reminder(&pending(&request, rules), Timestamp::now());
         transaction.insert(request.clone()).exec().await?;
         let event = events::RequestSubmitted(Change::created(RequestSnapshot::from(&request)));
         let subject = events::request_subject(request.id);
@@ -600,20 +599,21 @@ pub(crate) fn plan(
     request.remind_at = if request.closed_at.is_some() {
         None
     } else {
-        let lead = Duration::from_hours(rules.reminders.request_hours_before);
-        keep_due(request.remind_at, next_reminder(&pending(request), lead, now), now)
+        keep_due(request.remind_at, next_reminder(&pending(request, rules), now), now)
     };
     Ok(())
 }
 
 /// Hạn chưa xong của một yêu cầu còn mở: phản hồi (khi chưa phản hồi) và thực hiện.
-pub(crate) fn pending(request: &Request) -> Vec<Timestamp> {
+pub(crate) fn pending(request: &Request, rules: &RuleVersion) -> Vec<Due> {
     if request.closed_at.is_some() {
         return Vec::new();
     }
-    let mut deadlines = vec![request.due_at];
+    let lead = Duration::from_hours(rules.reminders.request_hours_before);
+    let due = |at| Due::new(request.received_at, at, lead);
+    let mut deadlines = vec![due(request.due_at)];
     if request.responded_at.is_none() {
-        deadlines.push(request.respond_by);
+        deadlines.push(due(request.respond_by));
     }
     deadlines
 }

@@ -17,13 +17,13 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{JobContext, JobHandler, Schedule};
 use autoxide_kernel::tenancy::TenantDirectory;
 use autoxide_kernel::tenancy::{CrossTenant, TenantId};
-use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::tenancy::TenantStatus;
 use uuid::Uuid;
 
 use crate::entity::{Breach, Dossier, Request};
 use crate::events::{self, Deadline};
-use crate::service::{PrivacyService, next_reminder};
+use crate::service::{Due, PrivacyService, next_reminder};
 
 /// Loại job (cũng là tên lịch).
 pub(crate) const REMIND: &str = "privacy.remind";
@@ -308,17 +308,15 @@ impl PrivacyService {
             return Ok(false);
         };
         let fired_at = request.remind_at;
-        let deadlines = crate::requests::pending(&request);
-        let lead =
-            Duration::from_hours(self.rules.at(request.received_at).reminders.request_hours_before);
-        let next = next_reminder(&deadlines, lead, at);
+        let deadlines = crate::requests::pending(&request, self.rules.at(request.received_at));
+        let next = next_reminder(&deadlines, at);
         transaction
             .update::<Request>()
             .set(Request::REMIND_AT, next)
             .filter(Request::ID.eq(id))
             .exec()
             .await?;
-        let fired = match deadline(id, &deadlines, lead, fired_at, at) {
+        let fired = match deadline(id, &deadlines, fired_at, at) {
             Some(deadline) => {
                 let event = events::RequestDeadline(deadline);
                 let subject = events::request_subject(id);
@@ -351,18 +349,19 @@ impl PrivacyService {
             return Ok(false);
         };
         let fired_at = breach.remind_at;
-        let deadlines =
-            if breach.closed_at.is_some() { Vec::new() } else { crate::breaches::pending(&breach) };
-        let lead =
-            Duration::from_hours(self.rules.at(breach.detected_at).reminders.breach_hours_before);
-        let next = next_reminder(&deadlines, lead, at);
+        let deadlines = if breach.closed_at.is_some() {
+            Vec::new()
+        } else {
+            crate::breaches::pending(&breach, self.rules.at(breach.detected_at))
+        };
+        let next = next_reminder(&deadlines, at);
         transaction
             .update::<Breach>()
             .set(Breach::REMIND_AT, next)
             .filter(Breach::ID.eq(id))
             .exec()
             .await?;
-        let fired = match deadline(id, &deadlines, lead, fired_at, at) {
+        let fired = match deadline(id, &deadlines, fired_at, at) {
             Some(deadline) => {
                 let event = events::BreachDeadline(deadline);
                 let subject = events::breach_subject(id);
@@ -376,19 +375,17 @@ impl PrivacyService {
     }
 }
 
-/// Nội dung lời nhắc: hạn ứng với mốc vừa tới (`lead` trước hạn: sắp tới; đúng hạn: quá hạn); mốc không ứng với hạn
-/// nào (nhắc ngay khi ghi trễ) thì hạn gần nhất chưa xong. Không còn hạn nào thì không nhắc.
+/// Nội dung lời nhắc: hạn ứng với mốc vừa tới (sắp tới hạn, hay đúng hạn); mốc không ứng với hạn nào (nhắc ngay khi ghi
+/// trễ, mốc bản cũ đặt) thì hạn gần nhất chưa xong. Không còn hạn nào thì không nhắc.
 fn deadline(
     id: Uuid,
-    deadlines: &[Timestamp],
-    lead: Duration,
+    deadlines: &[Due],
     fired_at: Option<Timestamp>,
     at: Timestamp,
 ) -> Option<Deadline> {
-    let matched = fired_at.and_then(|point| {
-        deadlines.iter().copied().find(|due| *due == point || *due - lead == point)
-    });
-    let due_at = matched.or_else(|| deadlines.iter().min().copied())?;
+    let matched = fired_at
+        .and_then(|point| deadlines.iter().find(|due| due.at == point || due.warn_at == point));
+    let due_at = matched.or_else(|| deadlines.iter().min_by_key(|due| due.at))?.at;
     Some(Deadline { id, due_at, overdue: due_at <= at })
 }
 

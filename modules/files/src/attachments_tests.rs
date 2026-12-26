@@ -5,7 +5,7 @@
 use super::*;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::pagination::Order;
-use autoxide_kernel::privacy::PersonalData as _;
+use autoxide_kernel::privacy::{PeoplePage, PersonalData as _};
 use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::TestDatabase;
 use bytes::Bytes;
@@ -232,10 +232,25 @@ async fn xoa_tai_khoan_giu_file_gan_ban_ghi_va_bo_dau_nguoi_tai() {
         };
         files.create_share_link(&tenant, &ada, invoice.id, link).await.unwrap();
 
+        // Người khác đưa file của mình vào thùng rác và chưa bao giờ tải gì khác lên: vẫn được nêu.
+        let carol = uploader(Uuid::now_v7());
+        let gone = upload(&files, &tenant, &carol, "old.txt", "text/plain", b"o").await;
+        files.delete(&tenant, &carol, gone.id).await.unwrap();
+        let listed = async || {
+            let page = PeoplePage::new(Uuid::nil(), 10);
+            files.people(&tenant, &page).await.unwrap()
+        };
+        assert_eq!(listed().await, [ada.user_id(), carol.user_id()]);
+        let none = crate::service::DormantPrivacy { storage: None };
+        let page = PeoplePage::new(Uuid::nil(), 10);
+        assert!(none.people(&tenant, &page).await.unwrap().is_empty(), "không xoá được thì không nêu");
+
         let deleted = user_deleted(&tenant, ada.user_id());
         files.handle(&deleted).await.unwrap();
         // Nhận lại event: không sao.
         files.handle(&deleted).await.unwrap();
+        // File được giữ không còn chủ: lượt quét không nêu ai vì nó.
+        assert_eq!(listed().await, [carol.user_id()]);
 
         // File cá nhân: mất cả dòng lẫn nội dung.
         assert!(files.get(&tenant, &boss, personal.id).await.is_err());

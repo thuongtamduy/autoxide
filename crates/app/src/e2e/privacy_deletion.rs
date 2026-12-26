@@ -226,8 +226,6 @@ async fn nguoi_khach_cha_de_lai_ghi_chu_va_file_o_database_rieng() {
 #[tokio::test]
 async fn bang_chung_khong_dem_theo_ban_sao_tre() {
     TestDatabase::run(async |test| {
-        // Không có lời nhắc nào gửi cho quản trị viên sắp bị xoá: nhật ký gửi thông báo cũng là phần được giữ lại.
-        super::usable::kit::on_a_friday(test);
         let app = build(builder(test)).await;
         let tenant = app.default_tenant();
         let slug = tenant.slug().to_owned();

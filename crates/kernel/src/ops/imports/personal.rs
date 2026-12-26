@@ -13,7 +13,7 @@ use super::rows::{ChunkRow, ErrorRow, ImportRunRow};
 use crate::db::{Queries as _, TenantTx};
 use crate::error::Error;
 use crate::event::{Delivered, EventHandler};
-use crate::privacy::PersonalData;
+use crate::privacy::{PeoplePage, PersonalData};
 use crate::tenancy::TenantContext;
 
 /// Runs deleted per transaction.
@@ -113,5 +113,11 @@ impl<T: PersonalData + 'static> PersonalData for WithImports<T> {
         };
         object.insert("imports".to_owned(), Value::Array(runs));
         Ok(part)
+    }
+
+    async fn people(&self, tenant: &TenantContext, page: &PeoplePage) -> Result<Vec<Uuid>, Error> {
+        let read = tenant.db().read_latest();
+        let runs = page.read(read.find::<ImportRunRow>(), ImportRunRow::CREATED_BY).await?;
+        Ok(page.merge([self.0.people(tenant, page).await?, runs]))
     }
 }

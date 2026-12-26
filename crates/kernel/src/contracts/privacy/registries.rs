@@ -9,7 +9,7 @@ use std::sync::{Arc, RwLock};
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::{PersonalData, RetentionPolicy, Subject, SubjectData};
+use super::{PeoplePage, PersonalData, RetentionPolicy, Subject, SubjectData};
 use crate::error::Error;
 use crate::tenancy::TenantContext;
 
@@ -143,10 +143,49 @@ impl PersonalDataExport {
         self.export(&tenant.reading_latest(), user_id).await
     }
 
+    /// The users any module holds data about in tenant `tenant` ([`PersonalData::people`]), one page: walk on with
+    /// [`PeoplePage::new`] after the last id until a page is empty. A module that fails is left out and named, so one broken
+    /// module does not hide the people of the others.
+    pub async fn people(
+        &self,
+        tenant: &TenantContext,
+        page: &PeoplePage,
+    ) -> Result<PeopleFound, Error> {
+        let mut parts = Vec::new();
+        let mut failed = Vec::new();
+        for (module, part) in self.users.of(tenant).await? {
+            match part.people(tenant, page).await {
+                Ok(ids) => parts.push(ids),
+                Err(error) => {
+                    // Như `failed` dưới đây: không ghi câu lỗi của module.
+                    let database_code = crate::database::code_in_chain(&error).unwrap_or_default();
+                    tracing::warn!(
+                        module,
+                        code = error.code(),
+                        database_code,
+                        "a module failed to list the people it holds data about"
+                    );
+                    failed.push(module);
+                }
+            }
+        }
+        Ok(PeopleFound { ids: page.merge(parts), failed })
+    }
+
     /// The parts about people without an account.
     pub fn subjects(&self) -> &SubjectDataRegistry {
         &self.subjects
     }
+}
+
+/// One page of [`PersonalDataExport::people`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PeopleFound {
+    /// The ids, ascending; empty past the last one.
+    pub ids: Vec<Uuid>,
+    /// The modules that could not answer: their people may be missing from `ids`.
+    pub failed: Vec<&'static str>,
 }
 
 /// The registered [`SubjectData`] parts ([`PersonalDataExport::subjects`]).

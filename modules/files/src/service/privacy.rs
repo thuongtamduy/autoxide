@@ -1,6 +1,8 @@
 //! Dữ liệu cá nhân của `files`: xuất file của một người, xoá file của tài khoản đã xoá — khi module bật (service)
 //! và khi module tắt (`DormantPrivacy`).
 
+use autoxide_kernel::privacy::PeoplePage;
+
 use super::*;
 use crate::takedown::{Cause, Writing, settle};
 
@@ -15,6 +17,10 @@ impl PersonalData for FileService {
         user_id: Uuid,
     ) -> Result<serde_json::Value, Error> {
         export_of_user(tenant, user_id).await
+    }
+
+    async fn people(&self, tenant: &TenantContext, page: &PeoplePage) -> Result<Vec<Uuid>, Error> {
+        people(tenant, page).await
     }
 }
 
@@ -41,6 +47,12 @@ impl PersonalData for DormantPrivacy {
         user_id: Uuid,
     ) -> Result<serde_json::Value, Error> {
         export_of_user(tenant, user_id).await
+    }
+
+    // Không mở được kho thì bên nghe event không xoá được gì và event được giao lại mãi: không nêu ai, để lượt quét mỗi đêm không ghi thêm
+    // event cho cùng những người đó.
+    async fn people(&self, tenant: &TenantContext, page: &PeoplePage) -> Result<Vec<Uuid>, Error> {
+        if self.storage.is_none() { Ok(Vec::new()) } else { people(tenant, page).await }
     }
 }
 
@@ -102,6 +114,24 @@ async fn export_of_user(tenant: &TenantContext, user_id: Uuid) -> Result<serde_j
         })
         .collect();
     Ok(json!({"files": files, "uploads": uploads, "share_links": links}))
+}
+
+/// Một trang ID những người [`erase_deleted_user`] còn thứ để xoá hay bỏ dấu: người tải file (còn sống, trong thùng rác), người có lượt tải
+/// lên, người tạo hay thu hồi link chia sẻ, người đưa file vào thùng rác. File không còn chủ ([`NO_OWNER`]) là ID rỗng, `PeoplePage` không bao
+/// giờ trả. Bản ghi mang ID một người (`hr.employee:<id>`) không nêu ở đây: ID đó có thể không phải của tài khoản.
+async fn people(tenant: &TenantContext, page: &PeoplePage) -> Result<Vec<Uuid>, Error> {
+    use crate::entity::{ShareLinkRow, UploadRow};
+    let read = tenant.db().read_latest();
+    let trash = || read.find::<FileRow>().only_deleted();
+    let links = || read.find::<ShareLinkRow>();
+    Ok(page.merge([
+        page.read(read.find::<FileRow>(), FileRow::OWNER_ID).await?,
+        page.read(trash(), FileRow::OWNER_ID).await?,
+        page.read(trash(), FileRow::DELETED_BY).await?,
+        page.read(read.find::<UploadRow>(), UploadRow::OWNER_ID).await?,
+        page.read(links(), ShareLinkRow::CREATED_BY).await?,
+        page.read(links(), ShareLinkRow::REVOKED_BY).await?,
+    ]))
 }
 
 /// Tài khoản bị xoá thì giữ file gắn vào bản ghi của module khác (bỏ dấu người tải, `claim_erasable`) và xoá

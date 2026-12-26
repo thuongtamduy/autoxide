@@ -22,7 +22,7 @@ use uuid::Uuid;
 use crate::dossiers::SUBMITTED;
 use crate::entity::Dossier;
 use crate::events::{self, DossierSnapshot};
-use crate::service::{PrivacyService, first_reminder, keep_due, next_reminder};
+use crate::service::{Due, PrivacyService, first_reminder, keep_due, next_reminder};
 
 /// Thay đổi đặt hạn cập nhật.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,7 +80,8 @@ impl PrivacyService {
             after.update_due_at = Some(due);
             after.update_reason = Some(reason.as_str().to_owned());
             let lead = Duration::from_hours(rules.reminders.dossier_hours_before);
-            after.remind_at = keep_due(before.remind_at, first_reminder(&[due], lead, at), at);
+            let first = first_reminder(&[Due::new(at, due, lead)], at);
+            after.remind_at = keep_due(before.remind_at, first, at);
             after.updated_at = at;
             transaction
                 .update::<Dossier>()
@@ -120,20 +121,19 @@ impl PrivacyService {
             return Ok(false);
         };
         // Đã có bản mới thay: thôi nhắc.
-        let deadlines: Vec<Timestamp> = match dossier.superseded_by {
-            Some(_) => Vec::new(),
-            None => dossier.update_due_at.into_iter().collect(),
-        };
+        let due = dossier.update_due_at.filter(|_| dossier.superseded_by.is_none());
+        // Lần này có thể là lời nhắc còn chờ của hạn trước (`keep_due`): hạn mới vẫn được nhắc trước như thường.
         let lead = Duration::from_hours(self.rules.at(at).reminders.dossier_hours_before);
+        let next = due.and_then(|due| next_reminder(&[Due { at: due, warn_at: due - lead }], at));
         transaction
             .update::<Dossier>()
-            .set(Dossier::REMIND_AT, next_reminder(&deadlines, lead, at))
+            .set(Dossier::REMIND_AT, next)
             .filter(Dossier::ID.eq(id))
             .exec()
             .await?;
-        let fired = match deadlines.first() {
+        let fired = match due {
             Some(due) => {
-                let deadline = events::Deadline { id, due_at: *due, overdue: *due <= at };
+                let deadline = events::Deadline { id, due_at: due, overdue: due <= at };
                 let event = events::DossierDeadline(deadline);
                 let subject = events::dossier_subject(dossier.series_id);
                 self.outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;

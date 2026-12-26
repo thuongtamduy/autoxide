@@ -20,7 +20,7 @@ use std::sync::Arc;
 use autoxide_kernel::db::{Cond, Queries as _};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::Later;
-use autoxide_kernel::privacy::PersonalData;
+use autoxide_kernel::privacy::{PeoplePage, PersonalData};
 use autoxide_kernel::tenancy::TenantContext;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -28,6 +28,7 @@ use uuid::Uuid;
 use crate::bounces::entity::MailBounce;
 use crate::messages::MessageLog;
 use crate::messages::entity::MailMessage;
+use crate::private::entity::PrivateRecipient;
 
 /// Số dòng nhật ký thư đọc mỗi lô (test: nhỏ, để test đi qua nhiều lô).
 const BATCH: u64 = if cfg!(test) { 3 } else { 1000 };
@@ -135,5 +136,15 @@ impl PersonalData for MailPersonalData {
                 "created_at": row.created_at, "sent_at": row.sent_at,
             })).collect::<Vec<_>>(),
         }))
+    }
+
+    /// Người mà `erasure::forget` còn dòng gắn với tài khoản để xoá hay gỡ liên kết. Thư không gắn tài khoản không nêu ai.
+    async fn people(&self, tenant: &TenantContext, page: &PeoplePage) -> Result<Vec<Uuid>, Error> {
+        let read = tenant.db().read_latest();
+        Ok(page.merge([
+            page.read(read.find::<MailMessage>(), MailMessage::USER_ID).await?,
+            page.read(read.find::<MailBounce>(), MailBounce::USER_ID).await?,
+            page.read(read.find::<PrivateRecipient>(), PrivateRecipient::USER_ID).await?,
+        ]))
     }
 }

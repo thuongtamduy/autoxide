@@ -29,7 +29,7 @@ use crate::db::{Queries as _, TenantKey};
 use crate::error::{Error, FieldError};
 use crate::event::{Delivered, EventHandler};
 use crate::pagination::{NaturalOrderPageQuery, Page, PageRequest};
-use crate::privacy::{PersonalData, deleted_user};
+use crate::privacy::{PeoplePage, PersonalData, deleted_user};
 use crate::response::{Data, Problem};
 use crate::tenancy::TenantContext;
 
@@ -289,6 +289,19 @@ impl PersonalData for UserFlags {
             .await?;
         let flags: Vec<Flag> = rows.into_iter().map(Flag::from).collect();
         Ok(json!({ "user_flags": flags }))
+    }
+
+    /// Whoever has flags, and both sides of a share: the handler below drops the shares to a deleted user and the
+    /// granter's id of those they made.
+    async fn people(&self, tenant: &TenantContext, page: &PeoplePage) -> Result<Vec<Uuid>, Error> {
+        use crate::access::share::ShareRow;
+        let read = tenant.db().read_latest();
+        let to_users = read.find::<ShareRow>().filter(ShareRow::SUBJECT_KIND.eq("user".to_owned()));
+        Ok(page.merge([
+            page.read(read.find::<FlagRow>(), FlagRow::USER_ID).await?,
+            page.read(to_users, ShareRow::SUBJECT_ID).await?,
+            page.read(read.find::<ShareRow>(), ShareRow::GRANTED_BY).await?,
+        ]))
     }
 }
 
@@ -557,6 +570,33 @@ mod tests {
             let exported = flags.export(&tenant.clone(), ada.user_id()).await.unwrap();
             assert_eq!(exported["user_flags"][0]["key"], "hint.views");
 
+            // Chia sẻ: người nhận và người chia đều được nêu; role nhận chia sẻ thì không phải người.
+            let (reader, sharer, role) = (Uuid::now_v7(), ada.user_id(), Uuid::now_v7());
+            let write = tenant.db().begin_write().await.unwrap();
+            for (kind, subject) in [("user", reader), ("role", role)] {
+                let row = crate::access::share::ShareRow {
+                    id: Uuid::now_v7(),
+                    tenant_id: TenantKey::new(tenant.id()),
+                    object_kind: "notes.note".to_owned(),
+                    object_id: Uuid::now_v7(),
+                    subject_kind: kind.to_owned(),
+                    subject_id: subject,
+                    relation: "viewer".to_owned(),
+                    expires_at: None,
+                    granted_by: sharer,
+                    created_at: Timestamp::now(),
+                    temporary_until: None,
+                    ended_at: None,
+                };
+                write.insert(row).exec().await.unwrap();
+            }
+            write.commit().await.unwrap();
+            let listed = async || {
+                let page = PeoplePage::new(Uuid::nil(), 10);
+                flags.people(&tenant, &page).await.unwrap()
+            };
+            assert_eq!(listed().await, [sharer, bob.user_id(), reader]);
+
             let event = Delivered::new(
                 tenant.clone(),
                 "auth",
@@ -565,6 +605,7 @@ mod tests {
             );
             flags.handle(&event).await.unwrap();
             flags.handle(&event).await.unwrap();
+            assert_eq!(listed().await, [bob.user_id(), reader]);
             assert!(flags.list(&tenant, &ada, None).await.unwrap().is_empty());
             assert_eq!(
                 flags.list(&tenant, &bob, None).await.unwrap().len(),

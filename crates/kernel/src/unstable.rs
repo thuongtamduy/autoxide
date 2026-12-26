@@ -33,7 +33,7 @@ pub use crate::ops::{connections, work};
 /// `crate::privacy` (`PersonalData`, `SubjectData`, `RetentionPolicy`).
 pub mod privacy {
     pub use crate::contracts::privacy::registries::{
-        PersonalDataExport, RetentionCatalog, SubjectDataRegistry,
+        PeopleFound, PersonalDataExport, RetentionCatalog, SubjectDataRegistry,
     };
 }
 
@@ -175,7 +175,7 @@ pub mod migration {
 /// them, and the live stream hub (SSE) — the binary runs the last two.
 pub mod event {
     pub use crate::event::catalog::{EventCatalog, PayloadReaders};
-    pub use crate::event::deliveries::finished_everywhere;
+    pub use crate::event::deliveries::{finished_everywhere, unfinished_about};
     pub use crate::event::dispatcher::{Dispatcher, MAX_ATTEMPTS};
     pub use crate::event::stream::StreamHub;
 }
@@ -220,7 +220,6 @@ pub mod config {
 /// tool), the sections a module adds to the client configuration, and the UI navigation a module declares.
 pub mod module {
     pub use crate::module::dormant::installed;
-    pub use crate::module::later::LaterContributions;
     pub use crate::module::registry::Modules;
     pub use crate::ops::client_config::{ClientSection, TenantClientSection};
 

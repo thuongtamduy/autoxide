@@ -19,6 +19,7 @@ async fn xoa_tai_khoan_thi_xoa_luot_va_file() {
             part["kernel"]["approval_requests"].is_array()
                 && part["kernel"]["user_flags"].is_array()
         );
+        assert_eq!(bench.app.people_with_data(&tenant).await.unwrap().len(), 2);
         // Giao hai lần: lần sau không còn gì để xoá.
         for _ in 0..2 {
             let write = tenant.db().begin_write().await.unwrap();
@@ -27,6 +28,7 @@ async fn xoa_tai_khoan_thi_xoa_luot_va_file() {
             write.commit().await.unwrap();
             bench.app.modules().dispatcher().unwrap().run_once().await.unwrap();
         }
+        assert!(!bench.app.people_with_data(&tenant).await.unwrap().contains(&ada));
         let files = bench.files().await;
         assert_eq!(files.len(), 1, "{files:?}");
         assert!(files[0].contains(kept["id"].as_str().unwrap()));

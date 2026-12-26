@@ -1,10 +1,10 @@
 //! Dữ liệu cá nhân module giữ (Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 — cần đối chiếu): xuất cho
 //! chủ tài khoản, xoá khi tài khoản bị xoá (event `auth.user_deleted`, nhận lại vô hại).
 
-use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::db::{Cond, Queries as _};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler};
-use autoxide_kernel::privacy::{PersonalData, deleted_user};
+use autoxide_kernel::privacy::{PeoplePage, PersonalData, deleted_user};
 use autoxide_kernel::tenancy::TenantContext;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -94,6 +94,25 @@ impl PersonalData for NotificationsPersonalData {
                 "address": row.address, "created_at": row.created_at, "sent_at": row.sent_at,
             })).collect::<Vec<_>>(),
         }))
+    }
+
+    /// Người mà [`NotificationsService::erase_user`] còn thứ để xoá. Nhật ký gửi: chỉ dòng còn địa chỉ hay giá trị; dòng đã bỏ chúng ở lại cho
+    /// thống kê. Event hộp thư (giữ vài ngày) không nêu riêng.
+    async fn people(&self, tenant: &TenantContext, page: &PeoplePage) -> Result<Vec<Uuid>, Error> {
+        let db = tenant.db();
+        let read = db.read_latest();
+        let filled = Cond::any()
+            .with(Message::ADDRESS.is_not_null())
+            .with(Message::PARAMS.ne("{}".to_owned()))
+            .with(Message::MAIL_EXTRAS.is_not_null());
+        Ok(page.merge([
+            page.read(read.find::<Inbox>(), Inbox::USER_ID).await?,
+            page.read(read.find::<Preference>(), Preference::USER_ID).await?,
+            page.read(read.find::<PushSubscription>(), PushSubscription::USER_ID).await?,
+            page.read(read.find::<DeviceToken>(), DeviceToken::USER_ID).await?,
+            page.read(read.find::<DeliverySetting>(), DeliverySetting::USER_ID).await?,
+            page.read(read.find::<Message>().filter(filled), Message::USER_ID).await?,
+        ]))
     }
 }
 

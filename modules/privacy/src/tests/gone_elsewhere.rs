@@ -1,0 +1,130 @@
+//! Lượt quét hằng ngày với người mà CHỈ module khác giữ dữ liệu (`PersonalData::people`): tìm ra và dọn, module này không có dòng nào về họ; một
+//! module không nêu được danh sách không giữ lại người của module khác; module kẹt không làm mỗi đêm thêm một event. Chạy trên SQLite và
+//! Postgres.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
+use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::time::Duration;
+use autoxide_kernel::unstable::db::SqlQueries as _;
+use autoxide_testkit::{TestApp, TestDatabase};
+use serde_json::json;
+use uuid::Uuid;
+
+use super::accounts::{Accounts, Gate};
+use super::finishing::{Shelf, ShelfModule};
+use super::*;
+use crate::entity::{ConsentState, Request, Subject};
+
+async fn app_with(test: &TestDatabase) -> (TestApp, Arc<Shelf>, Arc<Gate>) {
+    let (gate, shelf) = (Arc::new(Gate::default()), Arc::new(Shelf::default()));
+    let app = TestApp::builder(test)
+        .user("dpo", DPO, &ALL)
+        .module(Accounts::new(gate.clone()))
+        .module(crate::module())
+        .module(ShelfModule(shelf.clone()))
+        .build()
+        .await
+        .unwrap();
+    (app, shelf, gate)
+}
+
+async fn days(app: &TestApp, days: i64) {
+    for _ in 0..days * 4 {
+        app.clock().advance(Duration::from_hours(6));
+        while app.run_jobs().await.unwrap() > 0 || app.deliver_events().await.unwrap() > 0 {}
+    }
+}
+
+/// Những người đã được báo xoá ở khách này, mỗi event một lần.
+async fn told(app: &TestApp) -> Vec<String> {
+    let read = autoxide_testkit::all_tenants(app.database());
+    let sql = "SELECT subject FROM auth_events ORDER BY id";
+    let rows: Vec<(String,)> = read.read_latest().sql(sql).all().await.unwrap();
+    rows.into_iter().map(|(subject,)| subject).collect()
+}
+
+/// Hơn một lô người, chỉ module kia giữ dữ liệu: đúng những người không còn tài khoản mất dữ liệu, mỗi người một event, chạy lại không thêm.
+#[tokio::test]
+async fn nguoi_chi_co_du_lieu_o_module_khac() {
+    TestDatabase::run(async |test| {
+        let (app, shelf, gate) = app_with(test).await;
+        let people: Vec<Uuid> = (0..1100).map(|n| Uuid::from_u128(0x1_0000 + n)).collect();
+        shelf.items.lock().unwrap().extend(people.iter().map(|id| (*id, 1)));
+        let gone: BTreeSet<Uuid> = people.iter().copied().step_by(100).collect();
+        gate.deleted.lock().unwrap().extend(gone.iter().copied());
+        let tenant = app.default_tenant();
+        let read = tenant.db().read_latest();
+        assert!(!read.find::<ConsentState>().exists().await.unwrap());
+        assert!(!read.find::<Request>().exists().await.unwrap());
+        assert!(!read.find::<Subject>().exists().await.unwrap());
+
+        days(&app, 2).await;
+        let empty = |shelf: &Shelf| -> BTreeSet<Uuid> {
+            let items = shelf.items.lock().unwrap();
+            items.iter().filter(|(_, count)| **count == 0).map(|(id, _)| *id).collect()
+        };
+        assert_eq!(empty(&shelf), gone);
+        assert_eq!(told(&app).await.len(), gone.len());
+        days(&app, 2).await;
+        assert_eq!(told(&app).await.len(), gone.len(), "chạy lại");
+    })
+    .await
+    .unwrap();
+}
+
+/// Module kia không nêu được danh sách: người của module này vẫn được dọn, job báo hỏng; nêu được rồi thì dọn nốt.
+#[tokio::test]
+async fn module_khong_neu_duoc_khong_giu_nguoi_cua_module_khac() {
+    TestDatabase::run(async |test| {
+        let (app, shelf, gate) = app_with(test).await;
+        let (here, there) = (Uuid::from_u128(ADA), Uuid::from_u128(BOB));
+        let body = json!({"user_id": here, "kind": "access", "channel": "paper", "details": "Called."});
+        let (status, body) = rest(&app, "POST", "/requests", "dpo", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        shelf.items.lock().unwrap().insert(there, 1);
+        while app.run_jobs().await.unwrap() > 0 {}
+        gate.deleted.lock().unwrap().extend([here, there]);
+        shelf.unlisted.store(true, Ordering::SeqCst);
+        days(&app, 1).await;
+        assert_eq!(told(&app).await, [format!("auth.user:{here}")]);
+        let failing = "SELECT last_error FROM privacy_jobs WHERE kind = 'privacy.forget_gone' AND last_error IS NOT NULL";
+        let read = autoxide_testkit::all_tenants(app.database());
+        let errors: Vec<(String,)> = read.read_latest().sql(failing).all().await.unwrap();
+        assert!(errors.iter().any(|(error,)| error.contains("shelf")), "{errors:?}");
+
+        shelf.unlisted.store(false, Ordering::SeqCst);
+        days(&app, 2).await;
+        assert_eq!(told(&app).await.len(), 2);
+        assert_eq!(shelf.items.lock().unwrap()[&there], 0);
+    })
+    .await
+    .unwrap();
+}
+
+/// Module kia chưa dọn được suốt nhiều ngày: chờ một event, không thêm event mỗi đêm; hết kẹt thì xong.
+#[tokio::test]
+async fn module_ket_thi_khong_them_event_moi_dem() {
+    TestDatabase::run(async |test| {
+        let (app, shelf, gate) = app_with(test).await;
+        let ada = Uuid::from_u128(ADA);
+        shelf.items.lock().unwrap().insert(ada, 1);
+        gate.deleted.lock().unwrap().insert(ada);
+        *shelf.stuck.lock().unwrap() = true;
+        days(&app, 4).await;
+        assert_eq!(told(&app).await, [format!("auth.user:{ada}")]);
+        assert_eq!(shelf.items.lock().unwrap()[&ada], 1);
+        *shelf.stuck.lock().unwrap() = false;
+        days(&app, 1).await;
+        assert_eq!(shelf.items.lock().unwrap()[&ada], 0);
+        // Xong rồi mà có dữ liệu mới (module ghi muộn): lượt sau báo lại.
+        shelf.items.lock().unwrap().insert(ada, 1);
+        days(&app, 2).await;
+        assert_eq!(shelf.items.lock().unwrap()[&ada], 0);
+        assert_eq!(told(&app).await.len(), 2);
+    })
+    .await
+    .unwrap();
+}

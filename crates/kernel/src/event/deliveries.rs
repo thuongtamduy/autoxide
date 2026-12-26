@@ -83,6 +83,43 @@ pub async fn finished_everywhere(
     Ok(!waiting)
 }
 
+/// Those of `subjects` with an event `name` that module `emitter` recorded for `tenant` and that is not
+/// [finished](finished_everywhere): a subscriber still has to handle it, so recording the same again adds nothing but one
+/// more event to retry. At most a few hundred subjects a call. Reads the last commit.
+pub async fn unfinished_about(
+    tenant: &crate::tenancy::TenantContext,
+    emitter: &str,
+    name: &str,
+    subjects: &[String],
+) -> Result<std::collections::HashSet<String>, Error> {
+    if subjects.is_empty() || !crate::module::installed(emitter, &tenant.reading_latest()).await? {
+        return Ok(std::collections::HashSet::new());
+    }
+    let tenant_id = tenant.id().as_uuid();
+    let retried = Query::select()
+        .column(Alias::new("event_id"))
+        .from(Alias::new(TABLE))
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant_id))
+        .and_where(Expr::col(Alias::new("module")).eq(emitter))
+        .and_where(Expr::col(Alias::new("delivered_at")).is_null())
+        .to_owned();
+    let select = Query::select()
+        .distinct()
+        .column(Alias::new("subject"))
+        .from(Alias::new(super::table_name(emitter)))
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant_id))
+        .and_where(Expr::col(Alias::new("name")).eq(name))
+        .and_where(Expr::col(Alias::new("subject")).is_in(subjects.iter().map(String::as_str)))
+        .cond_where(
+            Condition::any()
+                .add(Expr::col(Alias::new("delivered_at")).is_null())
+                .add(Expr::col(Alias::new("id")).in_subquery(retried)),
+        )
+        .to_owned();
+    let rows = tenant.database().write().query_all(&select).await?;
+    Ok(rows.iter().map(|row| row.try_get("", "subject")).collect::<Result<_, _>>()?)
+}
+
 /// Why a subscriber still has to receive an event.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Missed {
