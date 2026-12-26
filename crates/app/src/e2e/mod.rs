@@ -33,6 +33,7 @@ pub(crate) mod notifications;
 pub(crate) mod plans;
 pub(crate) mod privacy;
 mod privacy_contacts;
+mod privacy_installation;
 mod privacy_links;
 mod privacy_new_account;
 mod privacy_visitors;

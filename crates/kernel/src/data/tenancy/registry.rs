@@ -40,6 +40,7 @@ use crate::secret::SecretKey;
 use crate::storage::{Storage, StorageLocation, StorageOpener, UnavailableStorage};
 
 mod chain;
+pub(crate) mod homes;
 mod outages;
 mod storage;
 pub use chain::ChildTenant;
@@ -394,32 +395,6 @@ impl DatabaseRegistry {
             let database =
                 self.open_placement(placement.id, placement.url, placement.read_url).await?;
             all.push((placement.id, placement.name, database));
-        }
-        Ok(all)
-    }
-
-    /// The control database and the database of every placement: ready or not, whichever server runs its jobs, each
-    /// database once. Unlike [`databases`](Self::databases) nothing is left out: a database that cannot be opened is an
-    /// error, so what is found nowhere here is nowhere.
-    pub(crate) async fn whole_installation(
-        &self,
-    ) -> Result<Vec<(PlacementId, String, Database)>, Error> {
-        let control = self.control();
-        let mut all = vec![(MAIN_PLACEMENT, "main".to_owned(), control.clone())];
-        if self.0.mode == TenancyMode::Single {
-            return Ok(all);
-        }
-        // Placement không có URL riêng nằm ngay trong database điều khiển: đã có ở trên.
-        let select = Query::select()
-            .columns(["id", "name"].map(Alias::new))
-            .from(Alias::new("kernel_placements"))
-            .and_where(Expr::col(Alias::new("url_sealed")).is_not_null())
-            .order_by(Alias::new("name"), sea_orm::sea_query::Order::Asc)
-            .to_owned();
-        for row in control.write().query_all(&select).await? {
-            let id = PlacementId::from_uuid(row.try_get::<Uuid>("", "id")?);
-            let name: String = row.try_get("", "name")?;
-            all.push((id, name, self.placement_database(id).await?));
         }
         Ok(all)
     }

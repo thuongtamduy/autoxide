@@ -11,6 +11,7 @@
 
 use std::sync::Arc;
 
+use super::registry::homes::TenantHomes;
 use super::registry::{ChildTenant, FileStore};
 use super::{DatabaseRegistry, PlacementId, TenancyMode, TenantContext, TenantId};
 use crate::database::Database;
@@ -280,35 +281,23 @@ impl TenantDirectory {
     #[autoxide_macros::unstable_pub]
     pub async fn every_database(&self, reason: &CrossTenant) -> Result<Vec<DatabaseSweep>, Error> {
         self.admit(reason, Kind::EveryDatabase)?;
-        Ok(self.sweeps(self.registry.databases().await?, reason))
-    }
-
-    /// Every database of the installation, also those this server runs no jobs for: for a question whose answer
-    /// "nowhere" must be right. Fails when one of them cannot be opened.
-    #[autoxide_macros::unstable_pub]
-    pub async fn whole_installation(
-        &self,
-        reason: &CrossTenant,
-    ) -> Result<Vec<DatabaseSweep>, Error> {
-        self.admit(reason, Kind::EveryDatabase)?;
-        Ok(self.sweeps(self.registry.whole_installation().await?, reason))
-    }
-
-    fn sweeps(
-        &self,
-        databases: Vec<(PlacementId, String, Database)>,
-        reason: &CrossTenant,
-    ) -> Vec<DatabaseSweep> {
-        databases
+        Ok(self
+            .registry
+            .databases()
+            .await?
             .into_iter()
-            .map(|(placement, name, database)| DatabaseSweep {
-                placement,
-                name,
-                database,
-                module: self.module,
-                reason: *reason,
+            .map(|(placement, name, database)| {
+                DatabaseSweep::new(placement, name, database, self.module, *reason)
             })
-            .collect()
+            .collect())
+    }
+
+    /// Every place a tenant with data lives, also on databases this server runs no jobs for: to look someone up in the
+    /// whole installation when "nowhere" must be right. See [`TenantHomes`] for how to read it.
+    #[autoxide_macros::unstable_pub]
+    pub async fn tenant_homes(&self, reason: &CrossTenant) -> Result<TenantHomes, Error> {
+        self.admit(reason, Kind::EveryDatabase)?;
+        TenantHomes::open(self.registry.clone(), self.module, *reason).await
     }
 
     /// Handles across every tenant on the database of `tenant` (a tenant this module already opened): for work that
@@ -389,6 +378,16 @@ impl std::fmt::Debug for DatabaseSweep {
 }
 
 impl DatabaseSweep {
+    pub(crate) fn new(
+        placement: PlacementId,
+        name: String,
+        database: Database,
+        module: &'static str,
+        reason: CrossTenant,
+    ) -> Self {
+        DatabaseSweep { placement, name, database, module, reason }
+    }
+
     /// The placement of the database (`MAIN_PLACEMENT` for the control database).
     pub fn placement(&self) -> PlacementId {
         self.placement
@@ -442,6 +441,7 @@ mod tests {
         // Lý do đã khai: được (sổ một khách trả khách mặc định, không chạm database).
         assert!(directory.platform_tenant(&GOOD).unwrap().is_platform());
         assert!(directory.every_database(&other).await.is_err());
+        assert!(directory.tenant_homes(&other).await.is_err());
         let platform = directory.platform_tenant(&GOOD).unwrap();
         assert!(directory.sweep_database_of(&platform, &other).is_err());
         assert!(directory.sweep_database_of(&platform, &GOOD).is_ok());
@@ -504,8 +504,6 @@ mod tests {
                 let sweeps = directory.every_database(&GOOD).await.unwrap();
                 let names: Vec<&str> = sweeps.iter().map(DatabaseSweep::name).collect();
                 assert_eq!(names, ["main"], "{mode:?}");
-                let whole = directory.whole_installation(&GOOD).await.unwrap();
-                assert_eq!(whole.iter().map(DatabaseSweep::name).collect::<Vec<_>>(), ["main"]);
                 assert_eq!(sweeps[0].placement(), super::super::MAIN_PLACEMENT);
                 let _handle = sweeps[0].all_tenants().read();
                 let platform = directory.platform_tenant(&GOOD).unwrap();

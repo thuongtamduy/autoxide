@@ -7,7 +7,7 @@
 //!   khi có hạn giữ (`consent_proof.rs`).
 //!
 //! Hỏi theo lô, dọn như event: chạy lại, hay hai máy cùng chạy, không đổi gì thêm. Module tài khoản không trả lời chắc chắn được (một
-//! database không mở được) thì lỗi, không dọn ai; lượt sau quét lại.
+//! database không mở được, một khách đang dời) thì không dọn ai; lượt sau quét lại.
 
 use std::sync::Arc;
 
@@ -20,6 +20,7 @@ use uuid::Uuid;
 
 use crate::entity::{Consent, ConsentState, Request, Subject};
 use crate::service::PrivacyService;
+use crate::settle::put_off;
 
 /// Loại job (cũng là tên lịch).
 pub(crate) const FORGET_GONE: &str = "privacy.forget_gone";
@@ -124,7 +125,7 @@ impl JobHandler for ForgetGone {
                 let people = source.next(tenant, after).await?;
                 let Some(last) = people.last().copied() else { break };
                 after = last;
-                for user_id in self.0.gone_among(tenant, people).await? {
+                for user_id in self.0.gone_among(tenant, people).await.map_err(put_off)? {
                     self.0.forget_gone(tenant, user_id).await?;
                     forgotten += 1;
                 }

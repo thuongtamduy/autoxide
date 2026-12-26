@@ -180,6 +180,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="kernel.stream_unknown_event"></a>`kernel.stream_unknown_event` | [422](#status-422) | Event `{name}` does not exist or cannot be streamed. The module catalog (`GET /api/v1/kernel/modules`) lists each event with its `stream_permission`. |
 | <a id="kernel.subject_data_failed"></a>`kernel.subject_data_failed` | [503](#status-503) | These modules could not finish with the data they hold about this person: {modules}. Send the request again; modules already done are not affected. |
 | <a id="kernel.tenant_key_not_initialized"></a>`kernel.tenant_key_not_initialized` | [500](#status-500) | Tenant {tenant} has no key yet. Run `{program} keys init`. |
+| <a id="kernel.tenants_moving"></a>`kernel.tenants_moving` | [503](#status-503) | A tenant is being moved, split or merged: where people have an account cannot be told until it finishes or is aborted. Try again then. |
 | <a id="kernel.version_changed"></a>`kernel.version_changed` | [412](#status-412) | The record changed since you read it. Read it again, reapply your change, and pass the new `version`. |
 | <a id="length_required"></a>`length_required` | [411](#status-411) | _Varies with the cause._ The request has a body but no `Content-Length`. |
 | <a id="limit_exceeded"></a>`limit_exceeded` | [403](#status-403) | The limit `{limit}` is used up ({used}/{max}). Upgrade the plan or free some up. |

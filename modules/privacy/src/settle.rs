@@ -19,6 +19,7 @@ use autoxide_kernel::db::TenantTx;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::job::Deferred;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -65,6 +66,15 @@ impl PrivacyService {
     }
 }
 
+/// Đang có khách được dời, tách hay gộp thì chưa biết được ai còn tài khoản: hoãn job, không tính là một lần hỏng.
+pub(crate) fn put_off(error: Error) -> Error {
+    if error.code() == "kernel.tenants_moving" {
+        Deferred::by(std::time::Duration::from_secs(600)).into()
+    } else {
+        error
+    }
+}
+
 /// Chạy job [`SETTLE`].
 pub(crate) struct Settler(pub(crate) Arc<PrivacyService>);
 
@@ -77,7 +87,7 @@ impl JobHandler for Settler {
             .tenant
             .as_ref()
             .ok_or_else(|| Error::internal("privacy: a settle job without a tenant"))?;
-        if self.0.gone_among(tenant, vec![user_id]).await?.is_empty() {
+        if self.0.gone_among(tenant, vec![user_id]).await.map_err(put_off)?.is_empty() {
             return Ok(());
         }
         self.0.forget_gone(tenant, user_id).await

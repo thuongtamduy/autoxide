@@ -301,7 +301,9 @@ The `auth.user_deleted` event cleans up at once, in the tenant that had the acco
 tenant, at night Vietnam time) does the same for every user id this tenant holds data under that has no account in any tenant
 any more: people who worked here from another tenant (their account was deleted there), and rows recorded for an account
 deleted before. It leaves rows younger than a day for the next night, never touches a person without an account
-(`email`, `phone`, `contact`), and changes nothing when it cannot ask every database.
+(`email`, `phone`, `contact`), and changes nothing while it cannot be sure: the database of a
+tenant does not answer, or a tenant is being moved, split or merged (an unfinished move holds the job until it is finished or
+aborted).
 
 Closing a `delete` request stores **evidence** on it (in the `privacy.request_updated` event and the person's export):
 closed by the account deletion → `{"account_deleted": {"event_id": …}}` (the `auth.user_deleted` event, kept in the

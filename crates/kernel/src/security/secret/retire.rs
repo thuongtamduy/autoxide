@@ -17,6 +17,7 @@ use uuid::Uuid;
 use super::{SIGNING_KEY, SIGNING_KEY_RETIRED, SecretKey, read_key};
 use crate::database::Database;
 use crate::error::Error;
+use crate::tenancy::registry::homes::{MoveMark, moves};
 use crate::tenancy::{DatabaseRegistry, TenantId};
 use crate::time::Timestamp;
 
@@ -101,7 +102,7 @@ pub(super) async fn uses_of(
     let markers = super::reseal::markers_of(master)?;
     let mut uses = Uses::new();
     let mut tenant_keys = Vec::new();
-    for (_, name, database) in registry.whole_installation().await? {
+    for (name, database) in every_database(registry).await? {
         uses.extend(
             scan_database(&database, &markers)
                 .await?
@@ -112,6 +113,28 @@ pub(super) async fn uses_of(
     }
     uses.extend(check_key_store(key_store, &tenant_keys, &markers).await?);
     Ok(uses)
+}
+
+/// The control database and the database of every placement (ready or not, whichever server runs its jobs):
+/// `(name, database)`, each database once.
+pub(super) async fn every_database(
+    registry: &DatabaseRegistry,
+) -> Result<Vec<(String, Database)>, Error> {
+    let control = registry.control();
+    let mut all = vec![("main".to_owned(), control.clone())];
+    // Placement không có URL riêng nằm ngay trong database điều khiển: đã quét ở trên.
+    let select = Query::select()
+        .columns(["id", "name"].map(Alias::new))
+        .from(Alias::new("kernel_placements"))
+        .and_where(Expr::col(Alias::new("url_sealed")).is_not_null())
+        .order_by(Alias::new("name"), sea_orm::sea_query::Order::Asc)
+        .to_owned();
+    for row in control.write().query_all(&select).await? {
+        let id = crate::tenancy::PlacementId::from_uuid(row.try_get::<Uuid>("", "id")?);
+        let name: String = row.try_get("", "name")?;
+        all.push((name, registry.placement_database(id).await?));
+    }
+    Ok(all)
 }
 
 /// Text columns of `database` holding a value that contains one of `markers`: `(table.column, rows)`.
@@ -148,10 +171,6 @@ async fn scan_database(database: &Database, markers: &[String]) -> Result<Uses, 
     Ok(uses)
 }
 
-/// What [`moves`] saw of the moves, splits and merges ever recorded: per table, the rows and the rows past their
-/// request. Equal before and after a scan means none started (or ran start to end) during it.
-pub(super) type MoveMark = [(u64, u64); 2];
-
 /// `kernel.stored_root_key_busy` while a tenant move, split or merge copies rows between databases; otherwise a mark
 /// to compare after a scan (one that started and ended during the scan may have carried a value from a database not
 /// scanned yet to one already scanned).
@@ -180,50 +199,6 @@ fn busy_error(count: u64) -> Error {
          then.",
     )
     .with_param("count", count)
-}
-
-/// On the control database: tenant moves not finished (`finished_at` empty) plus splits / merges between planning and
-/// their end (they copy rows between databases; one only requested moves nothing), and the [`MoveMark`].
-async fn moves(control: &Database) -> Result<(u64, MoveMark), Error> {
-    let mut busy = 0;
-    let mut mark = MoveMark::default();
-    let relocating = crate::tenancy::relocate::UNFINISHED_STATES;
-    // Đếm cả dòng "đã qua bước yêu cầu": một yêu cầu tách / gộp có sẵn từ trước được chạy bằng cách sửa chính dòng đó
-    // (không thêm dòng), nên chỉ đếm số dòng thì lượt chạy trọn trong lúc quét lọt qua.
-    let tables = [
-        (
-            "kernel_tenant_moves",
-            Expr::col(Alias::new("finished_at")).is_null(),
-            Expr::col(Alias::new("finished_at")).is_not_null(),
-        ),
-        (
-            "kernel_relocations",
-            Expr::col(Alias::new("state")).is_in(relocating),
-            Expr::col(Alias::new("state")).ne(crate::tenancy::relocate::REQUESTED_STATE),
-        ),
-    ];
-    for ((table, unfinished, started), slot) in tables.into_iter().zip(mark.iter_mut()) {
-        // tenant-scope: đếm lượt của mọi khách.
-        let select = Query::select()
-            .expr_as(Expr::cust("COUNT(*)"), Alias::new("rows"))
-            .expr_as(Expr::case(unfinished, 1).finally(0).sum(), Alias::new("busy"))
-            .expr_as(Expr::case(started, 1).finally(0).sum(), Alias::new("started"))
-            .from(Alias::new(table))
-            .to_owned();
-        let (rows, unfinished, started): (i64, Option<i64>, Option<i64>) =
-            match control.write().query_one(&select).await? {
-                Some(row) => (
-                    row.try_get("", "rows")?,
-                    row.try_get("", "busy")?,
-                    row.try_get("", "started")?,
-                ),
-                None => (0, None, None),
-            };
-        let count = |value: Option<i64>| u64::try_from(value.unwrap_or(0)).unwrap_or(0);
-        *slot = (count(Some(rows)), count(started));
-        busy += count(unfinished);
-    }
-    Ok((busy, mark))
 }
 
 /// Tenants whose key (not destroyed) the default key store keeps, as recorded on `database`: each key is a file in

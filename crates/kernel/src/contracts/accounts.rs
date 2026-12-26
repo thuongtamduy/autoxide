@@ -45,8 +45,10 @@ pub trait AccountLockOut: Send + Sync {
 /// staff of the tenant a sandbox was copied from).
 #[async_trait::async_trait]
 pub trait AccountPresence: Send + Sync {
-    /// Which of `user_ids` have no account in any tenant of the installation. Reads the last commit of every database:
-    /// one that does not answer is an error, never "gone". Ask in batches (up to about a thousand), outside a transaction.
+    /// Which of `user_ids` have no account in any tenant of the installation. Reads the last commit of every database a
+    /// tenant lives on: one that does not answer is an error, never "gone", and so is a tenant being moved, split or merged
+    /// meanwhile (`503 kernel.tenants_moving`: ask again later). Ask in batches (up to about a thousand), outside a
+    /// transaction.
     async fn gone(&self, tenant: &TenantContext, user_ids: &[Uuid]) -> Result<Vec<Uuid>, Error>;
 
     /// Whether `user_id` belongs in `tenant` now: they have an account in it, or may enter it with an account of another

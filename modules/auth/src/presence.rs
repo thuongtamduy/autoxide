@@ -35,16 +35,24 @@ impl AccountPresence for Presence {
             return Ok(missing);
         }
         // Không đoán khách nhà theo cây khách: khách có thể đã gộp hay tách từ lúc dữ liệu được ghi. Mỗi database một lần tra theo khoá
-        // chính (`auth_user.id`); database không mở được là lỗi, nên không bao giờ trả "không còn" khi chưa hỏi hết.
-        for database in self.tenants.whole_installation(&HOME_TENANT).await? {
-            let read = database.all_tenants().read_latest();
+        // chính (`auth_user.id`). Trả lời sai ở đây là xoá dữ liệu của người còn sống: chỉ kết luận khi `finish` nói đã hỏi hết và không
+        // khách nào dời giữa chừng.
+        let mut homes = self.tenants.tenant_homes(&HOME_TENANT).await?;
+        while let Some(place) = homes.next().await? {
+            let read = place.all_tenants().read_latest();
             // tenant-scope: tài khoản của người này có thể ở bất kỳ khách nào; chỉ lấy ID.
             let found = read.find::<UserRow>().filter(UserRow::ID.is_in(missing.clone()));
-            drop_found(&mut missing, found.select((UserRow::ID,)).all().await?);
+            let found = found.select((UserRow::ID, UserRow::TENANT_ID)).all().await?;
+            let tenants = found.iter().map(|(_, tenant)| tenant.as_uuid());
+            // Bản sao ở nơi khách đã rời đi không phải tài khoản còn dùng.
+            let living = homes.living(&place, tenants).await?;
+            let found = found.into_iter().filter(|(_, tenant)| living.contains(&tenant.as_uuid()));
+            drop_found(&mut missing, found.map(|(id, _)| (id,)).collect());
             if missing.is_empty() {
-                break;
+                return Ok(missing);
             }
         }
+        homes.finish().await?;
         Ok(missing)
     }
 

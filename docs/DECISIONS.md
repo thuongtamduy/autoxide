@@ -3962,10 +3962,11 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   `404 privacy.subject_not_found` ở mọi đường ghi. Module khác ghi thay thì không hỏi: nó có thể ghi trước khi tài khoản được tạo xong.
 
 - **Còn tài khoản hay không hỏi trên cả bản cài** (`unstable::accounts::AccountPresence`, `auth` cài, `privacy` hỏi; do AI chọn, 26/12/2026): dữ liệu
-  và tài khoản của một người có thể ở hai khách (uỷ quyền, hỗ trợ, sandbox). `gone` tra khoá chính `auth_user.id` ở MỌI database của bản cài
-  (`TenantDirectory::whole_installation`), một database không mở được là lỗi, không bao giờ là "đã xoá": trả lời sai ở đây là xoá dữ liệu
-  của người còn sống. Không đoán khách nhà theo cây khách (gộp, tách làm lệch), không dùng `every_database` (chỉ gồm database máy này chạy
-  job). `belongs`: có tài khoản ở khách, hay đang có quyền vào.
+  và tài khoản của một người có thể ở hai khách (uỷ quyền, hỗ trợ, sandbox). `gone` tra khoá chính `auth_user.id` ở MỌI database có khách đang
+  sống (`TenantDirectory::tenant_homes`). Trả lời sai ở đây là xoá dữ liệu của người còn sống, nên: database không mở được là lỗi; có lượt
+  dời, tách, gộp chạy trong lúc hỏi thì `503 kernel.tenants_moving` (dòng có thể sang database đã hỏi xong), job hoãn lại; không xét chế độ
+  một / nhiều khách; không đoán khách nhà theo cây khách; không dùng `every_database` (chỉ gồm database máy này chạy job). Chỉ dòng của khách
+  đang đặt ở đúng database đó mới tính (bản sao `keep_source` thì không), và placement không có khách nào không bị hỏi. `belongs`: có tài khoản ở khách, hay đang có quyền vào.
 - **Lần quét `privacy.forget_gone`** mỗi khách một lần mỗi ngày dọn người không còn tài khoản ở đâu: event `auth.user_deleted` chỉ tới khách có tài
   khoản. Một cơ chế cho cả người vào từ khách khác lẫn dòng mồ côi của bản cũ, nên không có migration dữ liệu riêng (migration cũng không
   hỏi được module khác). Dòng mới trong 24 giờ chưa xét: module khác có thể ghi trước khi tài khoản được tạo xong. Sổ đồng ý chỉ

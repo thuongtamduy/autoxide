@@ -304,6 +304,7 @@ pub mod tenancy {
         OrgSetting, OrgSettingCatalog, OrgSettingConvert,
     };
     pub use crate::data::tenancy::org_tree::{OrgNodes, nearest, root_immutable};
+    pub use crate::data::tenancy::registry::homes::TenantHomes;
     pub use crate::data::tenancy::registry::{
         ChildTenant, DatabaseRegistry, FileStore, PLACEMENT_URL,
     };
