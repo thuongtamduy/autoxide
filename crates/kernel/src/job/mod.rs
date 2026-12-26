@@ -308,7 +308,9 @@ impl JobRegistration {
     /// Runs jobs of this kind whatever the tenant's plan says: the plan does not include the module, or is read-only.
     /// Only for deleting the data of a person whose account is gone, and for what must be settled after it: no plan holds
     /// back the event either ([`USER_DELETED`](crate::privacy::USER_DELETED)).
+    // Vượt gói của khách: hạng thử nghiệm, và luật `outside-plan` của `cargo xtask check` liệt kê từng loại job được phép.
     #[must_use]
+    #[autoxide_macros::unstable_pub]
     pub fn allowed_outside_plan(mut self) -> Self {
         self.outside_plan = true;
         self.allowed_while_read_only()

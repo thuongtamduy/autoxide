@@ -8,10 +8,13 @@ use std::sync::{Arc, Mutex};
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler, Subscription};
-use autoxide_kernel::module::{Manifest, Module, StartContext};
+use autoxide_kernel::job::{JobContext, JobHandler as _};
+use autoxide_kernel::module::{Later, Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{PersonalData, USER_DELETED, deleted_user};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::accounts::AccountPresence;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_kernel::unstable::entitlement::{Entitlements, Limit, TenantEntitlements};
 use autoxide_kernel::unstable::job::Deferred;
 use autoxide_testkit::{TestApp, TestDatabase};
@@ -19,6 +22,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::accounts::{Accounts, Gate};
+use super::subject_requests::service;
 use super::*;
 use crate::api::Consents;
 use crate::entity::Request;
@@ -35,6 +39,8 @@ struct Shelf {
     keeps_one: bool,
     /// Bản xuất của những người này lỗi.
     unreadable: Mutex<HashSet<Uuid>>,
+    /// Bản xuất của những người này không bao giờ trả lời.
+    hanging: Mutex<HashSet<Uuid>>,
 }
 
 #[autoxide_kernel::async_trait]
@@ -42,6 +48,9 @@ impl PersonalData for Shelf {
     async fn export(&self, _: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
         if self.unreadable.lock().unwrap().contains(&user_id) {
             return Err(Error::internal("the shelf cannot be read"));
+        }
+        if self.hanging.lock().unwrap().contains(&user_id) {
+            std::future::pending::<()>().await;
         }
         let count = self.items.lock().unwrap().get(&user_id).copied().unwrap_or_default();
         Ok(json!(vec!["item"; count]))
@@ -121,9 +130,11 @@ async fn start_with(
         builder = builder.provide(plan);
     }
     let app = builder
-        .user("ada", ADA, &[])
-        .user("bob", BOB, &[])
-        .user("dpo", DPO, &ALL)
+        // Khách có tên: khách mặc định được miễn mọi gói.
+        .tenant("acme")
+        .user_in("acme", "ada", ADA, &[])
+        .user_in("acme", "bob", BOB, &[])
+        .user_in("acme", "dpo", DPO, &ALL)
         .module(Accounts::new(gate.clone()))
         // Sau `privacy`: phần của `privacy` luôn dọn trước.
         .module(crate::module())
@@ -154,7 +165,7 @@ async fn hours(app: &TestApp, hours: i64) {
 
 /// `(loại, trạng thái, phần còn lại)` các yêu cầu của `user`.
 async fn requests(app: &TestApp, user: u128) -> Vec<(String, String, Value)> {
-    let tenant = app.default_tenant();
+    let tenant = app.tenant("acme").await.unwrap();
     let read = tenant.db().read_latest();
     let rows = read.find::<Request>().filter(Request::USER_ID.eq(Uuid::from_u128(user)));
     let rows = rows.order_asc(Request::ID).all().await.unwrap();
@@ -191,7 +202,7 @@ async fn cho_moi_module_don_xong_roi_moi_dong() {
         ];
         assert_eq!(requests(&app, ADA).await, open);
         assert_eq!(resumed(&app).await, 0);
-        let (tenant, ada) = (app.default_tenant(), Uuid::from_u128(ADA));
+        let (tenant, ada) = (app.tenant("acme").await.unwrap(), Uuid::from_u128(ADA));
         let consents = app.api::<dyn Consents>().unwrap();
         assert!(consents.is_restricted(&tenant, ada, "offers").await.unwrap());
         let uri = format!("/requests?user_id={ada}&order=asc");
@@ -234,7 +245,7 @@ async fn phan_con_lai_duoc_neu_va_van_bi_han_che() {
         ];
         assert_eq!(requests(&app, ADA).await, done);
         assert_eq!(resumed(&app).await, 0);
-        let (tenant, ada) = (app.default_tenant(), Uuid::from_u128(ADA));
+        let (tenant, ada) = (app.tenant("acme").await.unwrap(), Uuid::from_u128(ADA));
         let consents = app.api::<dyn Consents>().unwrap();
         assert!(consents.is_restricted(&tenant, ada, "offers").await.unwrap());
     })
@@ -275,26 +286,106 @@ async fn goi_khong_co_module_van_don_va_dong() {
 }
 
 /// Không hỏi được ai còn tài khoản (khách đang dời, module tài khoản lỗi): yêu cầu của người đã xoá, không còn job nào của nó, vẫn được lượt
-/// quét đóng.
+/// quét đóng, dù lượt đó đã hỏi và không được trả lời.
 #[tokio::test]
 async fn khong_hoi_duoc_tai_khoan_van_dong_yeu_cau() {
     for broken in [false, true] {
         TestDatabase::run(async |test| {
             let (app, _, gate) = start(test, Shelf::default()).await;
             // Như module đang tắt lúc event tới: dọn mà không xếp job.
-            let (tenant, ada) = (app.default_tenant(), Uuid::from_u128(ADA));
+            let (tenant, ada) = (app.tenant("acme").await.unwrap(), Uuid::from_u128(ADA));
             let event = Uuid::now_v7();
             crate::forget::forget_user(None, None, &tenant, ada, event).await.unwrap();
             assert_eq!(requests(&app, ADA).await[0].1, "received");
             let held = if broken { &gate.broken } else { &gate.moving };
             held.store(true, Ordering::SeqCst);
-            hours(&app, 48).await;
+            // Dòng của Bob phải cũ hơn một ngày thì lượt quét mới hỏi tới; giờ máy đang chạy test không được quyết điều đó.
+            app.clock().advance(Duration::from_hours(25));
+            let asked = gate.questions.load(Ordering::SeqCst);
+            hours(&app, 30).await;
+            assert!(gate.questions.load(Ordering::SeqCst) > asked, "lượt quét đã hỏi");
             assert_eq!(requests(&app, ADA).await[0].1, "completed", "broken: {broken}");
             assert_eq!(requests(&app, BOB).await[0].1, "received", "chưa biết Bob còn không");
         })
         .await
         .unwrap();
     }
+}
+
+/// Bản xuất của một người treo: hết trần thì người sau vẫn được đóng, và lượt quét vẫn đi tìm người không còn tài khoản.
+#[tokio::test]
+async fn ban_xuat_treo_khong_chan_luot_quet() {
+    TestDatabase::run(async |test| {
+        let (app, shelf, gate) = start(test, Shelf::default()).await;
+        let tenant = app.tenant("acme").await.unwrap();
+        for (_, id) in PEOPLE {
+            let (user, event) = (Uuid::from_u128(id), Uuid::now_v7());
+            crate::forget::forget_user(None, None, &tenant, user, event).await.unwrap();
+        }
+        // Một người nữa còn dòng cũ và không còn tài khoản.
+        let ghost = Uuid::from_u128(0x6057);
+        let body =
+            json!({"user_id": ghost, "kind": "access", "channel": "paper", "details": "Old."});
+        let (status, body) = rest(&app, "POST", "/requests", "dpo", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        gate.deleted.lock().unwrap().insert(ghost);
+        app.clock().advance(Duration::from_hours(25));
+
+        let first = std::cmp::min(ADA, BOB);
+        let limits = |person: u64, all: u64| crate::gone::Limits {
+            all: std::time::Duration::from_millis(all),
+            person: std::time::Duration::from_millis(person),
+        };
+        shelf.hanging.lock().unwrap().insert(Uuid::from_u128(first));
+        let sweep = async |limits| {
+            let mut service = service(&app);
+            service.accounts = Some(Later::ready(app.api::<dyn AccountPresence>()));
+            let sweeper = crate::gone::ForgetGone(Arc::new(service), limits);
+            let kind = crate::gone::FORGET_GONE;
+            let job = JobContext::for_tenant(tenant.clone(), kind, json!({}), 1);
+            sweeper.run(&job).await
+        };
+        let asked = gate.questions.load(Ordering::SeqCst);
+        assert!(sweep(limits(60_000, 500)).await.is_err(), "hết trần của cả phần");
+        assert!(gate.questions.load(Ordering::SeqCst) > asked, "vẫn đi tìm người");
+        assert!(
+            sweep(limits(2_000, 60_000)).await.is_err(),
+            "một người hết trần thì lượt báo hỏng"
+        );
+        assert_eq!(requests(&app, first).await[0].1, "received");
+        assert_eq!(requests(&app, std::cmp::max(ADA, BOB)).await[0].1, "completed");
+    })
+    .await
+    .unwrap();
+}
+
+/// Module kia chưa dọn xong mà không còn job nào của người đó: lượt quét xếp lại đúng một job, bao nhiêu lượt cũng vậy.
+#[tokio::test]
+async fn luot_quet_xep_lai_mot_job_cho() {
+    TestDatabase::run(async |test| {
+        let (app, shelf, _) = start(test, Shelf::default()).await;
+        *shelf.stuck.lock().unwrap() = true;
+        let waiting = async || {
+            let read = autoxide_testkit::all_tenants(app.database());
+            let sql = "SELECT id FROM privacy_jobs WHERE kind = 'privacy.finish_deletion' \
+                       AND completed_at IS NULL AND failed_at IS NULL";
+            let rows: Vec<(Uuid,)> = read.read().sql(sql).all().await.unwrap();
+            rows.len()
+        };
+        hours(&app, 48).await;
+        assert_eq!(waiting().await, 2);
+        let clear = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        let sql = "DELETE FROM privacy_jobs WHERE kind = 'privacy.finish_deletion'";
+        clear.sql(sql).execute().await.unwrap();
+        clear.commit().await.unwrap();
+        hours(&app, 24 * 3).await;
+        assert_eq!(waiting().await, 2);
+        *shelf.stuck.lock().unwrap() = false;
+        hours(&app, 6).await;
+        assert_eq!((waiting().await, requests(&app, ADA).await[0].1.as_str()), (0, "completed"));
+    })
+    .await
+    .unwrap();
 }
 
 /// Chờ lâu thì hỏi thưa dần; lỗi "khách đang dời" nêu lúc bắt đầu thì tính từ lúc đó, lỗi khác không thành hoãn.

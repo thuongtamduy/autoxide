@@ -46,6 +46,14 @@ release may contain breaking changes, which are always listed under **Changed** 
   `deploy/.env` there. When your old directory was not named `autoxide`, pass
   `-p <that directory's name>` to `docker compose`, or the server starts on new, empty volumes.
 
+### Breaking (Rust)
+
+What `cargo semver-checks` finds in the paths that were public before. The moves and new signatures of the unstable tier
+are under **Upgrade notes** and **Changed**.
+
+- `autoxide-address` — package feature removed or renamed (`feature_missing`): the feature `testing` is gone, and
+  `api::testing` is always there. Remove `features = ["testing"]`.
+
 ### Added
 
 - The Rust `api` of module `address` (`AdministrativeUnits`, `Address`, `AddressInput`…) is part of the stable module contract.
@@ -90,8 +98,8 @@ release may contain breaking changes, which are always listed under **Changed** 
   caller's session, API key or OAuth grant is still open. `unstable::event::finished_everywhere`: whether every subscriber is done with
   an event.
 - Metric `privacy_deletions_held_total`: deletions that have waited for over a day.
-- Kernel: `JobRegistration::allowed_outside_plan`: jobs that finish the deletion of a person's data run also for a tenant whose
-  plan does not include the module, like the event itself. Experimental: `PersonalDataExport::export_latest` reads the last commit.
+- Kernel (experimental): `JobRegistration::allowed_outside_plan`: jobs that finish the deletion of a person's data run also for a tenant whose
+  plan does not include the module, like the event itself; `PersonalDataExport::export_latest` reads the last commit.
 - `Principal::from_actor(&event.actor, tenant)`: the caller for work that follows an event, with the person, the credential and
   the MCP mark (`via_mcp`) of the event's actor, so what the work records keeps `details.access.via: "mcp"`. It holds no
   permission and no role; work that needs them keeps using `Principal::snapshot` and `recheck`.

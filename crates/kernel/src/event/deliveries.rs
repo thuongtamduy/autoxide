@@ -57,7 +57,7 @@ pub async fn finished_everywhere(
 ) -> Result<bool, Error> {
     use crate::db::Queries as _;
     // Module phát chưa từng có bảng ở database này: không event nào của nó còn phải giao.
-    if !crate::module::installed(emitter, tenant).await? {
+    if !crate::module::installed(emitter, &tenant.reading_latest()).await? {
         return Ok(true);
     }
     let fanning_out = Query::select()

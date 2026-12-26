@@ -51,7 +51,9 @@ pub(crate) async fn finish_later(
     user_id: Uuid,
 ) -> Result<(), Error> {
     let job = FinishDeletion { user_id };
-    jobs.enqueue(transaction, tenant, &job, EnqueueOptions::default()).await?;
+    // Mỗi người một job chờ: lượt quét hằng ngày xếp lại mà không thêm job thứ hai, nên việc chờ lâu cũng chỉ được báo một lần mỗi giờ.
+    let options = EnqueueOptions::default().unique_while_pending(format!("{FINISH}:{user_id}"));
+    jobs.enqueue(transaction, tenant, &job, options).await?;
     Ok(())
 }
 
@@ -65,6 +67,17 @@ pub(crate) enum Finished {
 }
 
 impl PrivacyService {
+    /// Người này còn module chưa dọn xong mà job của họ có thể đã hỏng hay chưa từng có: xếp lại, để nó chờ và báo khi chờ quá lâu.
+    pub(crate) async fn finish_again(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+    ) -> Result<(), Error> {
+        let transaction = tenant.db().begin_write().await?;
+        finish_later(&self.jobs, &transaction, tenant, user_id).await?;
+        transaction.commit().await
+    }
+
     /// Đóng các yêu cầu còn chờ của `user_id`, người đã xoá tài khoản. Gọi lại không đổi gì thêm.
     pub(crate) async fn finish_deletion(
         &self,
@@ -95,10 +108,12 @@ impl PrivacyService {
             .for_update()
             .all()
             .await?;
+        let mut newer = false;
         for request in &open {
             let event_id = awaited_event(request);
-            // Một lần xoá khác vừa tới giữa hai lần đọc: job của nó lo.
+            // Một lần xoá khác vừa tới giữa hai lần đọc: chưa hỏi event đó, và nó không xếp được job mới khi job này còn chạy. Làm lại.
             if event_id.is_some_and(|id| !events.contains(&id)) {
+                newer = true;
                 continue;
             }
             let evidence = json!({"account_deleted": {
@@ -115,7 +130,7 @@ impl PrivacyService {
             close(&transaction, Some(&self.outbox), tenant, request, &closing).await?;
         }
         transaction.commit().await?;
-        Ok(Finished::Yes)
+        Ok(if newer { Finished::NotYet(checked_at) } else { Finished::Yes })
     }
 
     /// Phần dữ liệu các module khác còn giữ về tài khoản `user_id` (module → số mục trong bản xuất), bỏ module không còn gì. Không có phần

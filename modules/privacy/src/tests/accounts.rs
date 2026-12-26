@@ -2,7 +2,7 @@
 //! cắt. Phát event xoá tài khoản như module thật.
 
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::access::Principal;
@@ -32,6 +32,8 @@ pub(crate) struct Gate {
     pub moving: AtomicBool,
     /// Phiên của những người này đã bị cắt.
     pub signed_out: Mutex<HashSet<Uuid>>,
+    /// Số lần được hỏi ai không còn tài khoản.
+    pub questions: AtomicUsize,
     pub armed: AtomicBool,
     pub asked: Notify,
     pub go: Notify,
@@ -75,6 +77,7 @@ impl Gate {
 #[autoxide_kernel::async_trait]
 impl AccountPresence for Accounts {
     async fn gone(&self, _: &TenantContext, ids: &[Uuid]) -> Result<Vec<Uuid>, Error> {
+        self.0.questions.fetch_add(1, Ordering::SeqCst);
         if self.0.moving.load(Ordering::SeqCst) {
             return Err(Error::unavailable(
                 crate::accounts::TENANTS_MOVING,

@@ -261,7 +261,7 @@ impl Module for PrivacyModule {
         context.job(finish.allowed_outside_plan())?;
         let forget_gone = autoxide_kernel::job::JobRegistration::new(
             gone::FORGET_GONE,
-            Arc::new(gone::ForgetGone(service.clone())),
+            Arc::new(gone::ForgetGone(service.clone(), gone::Limits::default())),
         );
         context.job(forget_gone.allowed_outside_plan())?;
         context.contribute::<dyn PersonalData>(service.clone())?;

@@ -111,8 +111,26 @@ impl Source {
     }
 }
 
+/// Trần thời gian của phần đóng yêu cầu ([`ForgetGone::finish_all`]): bản xuất của một module có thể treo.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Limits {
+    /// Cả phần đó. Phần tìm người chạy sau vẫn còn đủ thời gian của job.
+    pub all: std::time::Duration,
+    /// Một người: người treo không chiếm hết phần của người sau.
+    pub person: std::time::Duration,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Limits {
+            all: std::time::Duration::from_secs(90),
+            person: std::time::Duration::from_secs(20),
+        }
+    }
+}
+
 /// Chạy job [`FORGET_GONE`].
-pub(crate) struct ForgetGone(pub(crate) Arc<PrivacyService>);
+pub(crate) struct ForgetGone(pub(crate) Arc<PrivacyService>, pub(crate) Limits);
 
 #[autoxide_kernel::async_trait]
 impl JobHandler for ForgetGone {
@@ -123,9 +141,12 @@ impl JobHandler for ForgetGone {
             .ok_or_else(|| Error::internal("privacy.forget_gone needs a tenant"))?;
         // Trước, và không tuỳ phần sau: đóng yêu cầu của người đã xoá không cần biết ai còn tài khoản, nên khách đang dời hay module tài
         // khoản lỗi không được giữ nó lại.
-        let finished = self.finish_all(tenant).await;
+        let finished = tokio::time::timeout(self.1.all, self.finish_all(tenant)).await;
+        let finished = finished.unwrap_or_else(|_| {
+            Err(Error::internal("requests of deleted users took too long to finish"))
+        });
         let found = self.find_gone(tenant).await;
-        if let (Err(error), Err(_)) = (&finished, &found) {
+        if let Err(error) = &finished {
             // Chỉ trả được một lỗi: lỗi hoãn của phần sau quyết lúc chạy lại.
             tracing::error!(%error, "requests of deleted users cannot be finished");
         }
@@ -179,16 +200,17 @@ impl ForgetGone {
             let Some((last,)) = people.last().copied() else { break };
             after = last;
             for (user_id,) in people {
-                match self.0.finish_deletion(tenant, user_id).await {
-                    Ok(Finished::Yes) => {}
-                    // Module chưa dọn xong: lượt mai làm tiếp. Chờ quá một ngày thì báo, vì job của người đó có thể không còn.
-                    Ok(Finished::NotYet(since)) => {
-                        crate::held::wait(crate::held::MODULES, since);
+                let work = async {
+                    match self.0.finish_deletion(tenant, user_id).await? {
+                        Finished::Yes => Ok(()),
+                        Finished::NotYet(_) => self.0.finish_again(tenant, user_id).await,
                     }
-                    Err(error) => {
-                        tracing::error!(%user_id, %error, "a request of a deleted user cannot be finished");
-                        failed += 1;
-                    }
+                };
+                let done = tokio::time::timeout(self.1.person, work).await;
+                let done = done.unwrap_or_else(|_| Err(Error::internal("it took too long")));
+                if let Err(error) = done {
+                    tracing::error!(%user_id, %error, "a request of a deleted user cannot be finished");
+                    failed += 1;
                 }
             }
         }

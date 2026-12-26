@@ -79,6 +79,7 @@ mod migration_releases;
 mod migration_safety;
 mod migration_schema;
 mod osv_ignores;
+mod outside_plan;
 mod regen;
 mod release_clippy;
 mod rust_free;
@@ -423,6 +424,8 @@ fn check() -> ExitCode {
         violations.extend(deploy_metrics::check(&workspace.root)?);
         // Lý do xuyên khách của module: mỗi lý do mới hiện ra trong diff của danh sách.
         violations.extend(cross_tenant::check(&workspace.root)?);
+        // Job chạy vượt gói của khách: danh sách đóng.
+        violations.extend(outside_plan::check(&workspace.root)?);
         // Handler kiểm quyền trước khi đọc tham số trang.
         violations.extend(permission_first::check(&workspace.root)?);
         // Permission theo nút phải được kiểm theo nút của dữ liệu (không baseline: chỗ cố ý ghi `// scoped-check: …`).

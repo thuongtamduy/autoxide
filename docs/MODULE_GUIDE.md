@@ -962,7 +962,7 @@ anyway because a person is entitled to it at any time. One mark, `allowed_while_
 | --- | --- |
 | `Routes::allowed_while_read_only` | writes answer `403 tenant_read_only` (an operator's read-only blocks them in every module) |
 | `JobRegistration::allowed_while_read_only` | the tenant's jobs wait until the plan is active again |
-| `JobRegistration::allowed_outside_plan` | the same, and also when the plan does not include the module: only for finishing the deletion of a person's data |
+| `JobRegistration::allowed_outside_plan` (experimental) | the same, and also when the plan does not include the module: only for finishing the deletion of a person's data |
 | `Subscription::allowed_while_read_only` | the event is skipped for good, not delivered later ([catching up](#events-missed-while-the-module-was-off)) |
 | `Tool::allowed_while_read_only` | an MCP tool that writes answers `tenant_read_only`, like the route |
 
