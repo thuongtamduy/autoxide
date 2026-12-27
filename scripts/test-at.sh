@@ -16,6 +16,9 @@ if [ "${1:-}" = "--inside" ]; then
     # chờ (timeout, sleep) vẫn thật.
     shift
     export LD_PRELOAD="$FAKETIME_LIB" FAKETIME="@$TEST_AT" FAKETIME_DONT_FAKE_MONOTONIC=1 TZ=UTC
+    # rustc treo ngay lúc khởi động khi bị nạp libfaketime: bài test nào dựng crate thì rustc chạy ngoài giờ giả.
+    RUSTC_WRAPPER="$(dirname "$0")/test-at-rustc.sh"
+    export RUSTC_WRAPPER
     exec "$@"
 fi
 
