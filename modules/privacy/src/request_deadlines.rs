@@ -34,10 +34,10 @@ pub(crate) fn pending(request: &Request, rules: &RuleVersion) -> Vec<Due> {
         return Vec::new();
     }
     let lead = Duration::from_hours(rules.reminders.request_hours_before);
-    let due = |at| Due::new(request.received_at, at, lead);
-    let mut deadlines = vec![due(request.due_at)];
+    let due = |task, at| Due::new(task, request.received_at, at, lead);
+    let mut deadlines = vec![due("complete", request.due_at)];
     if request.responded_at.is_none() {
-        deadlines.push(due(request.respond_by));
+        deadlines.push(due("respond", request.respond_by));
     }
     deadlines
 }

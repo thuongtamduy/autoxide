@@ -174,6 +174,8 @@ pub(crate) fn past_moment(
 /// Một hạn chưa xong: lúc tới hạn, và lúc nhắc "sắp tới hạn".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Due {
+    /// Việc phải xong. Hai việc có thể trùng hạn (báo cơ quan và báo chủ thể), nên thời điểm không đủ để nhận ra một hạn.
+    pub task: &'static str,
     pub at: Timestamp,
     pub warn_at: Timestamp,
 }
@@ -181,9 +183,9 @@ pub(crate) struct Due {
 impl Due {
     /// Hạn `at` của việc bắt đầu tính từ `since`: nhắc trước `lead`, nhưng không sớm hơn nửa thời hạn. Hạn ngắn (phản hồi trong hai ngày làm
     /// việc) có thể chỉ dài bằng `lead`: không có giới hạn này thì lời nhắc tới ngay khi vừa nhận việc.
-    pub(crate) fn new(since: Timestamp, at: Timestamp, lead: Duration) -> Self {
+    pub(crate) fn new(task: &'static str, since: Timestamp, at: Timestamp, lead: Duration) -> Self {
         let half = Duration::from_secs((at.as_unix_seconds() - since.as_unix_seconds()).max(0) / 2);
-        Due { at, warn_at: at - lead.min(half) }
+        Due { task, at, warn_at: at - lead.min(half) }
     }
 
     /// Mốc nhắc gần nhất đã tới: đúng hạn, hay sắp tới hạn.
@@ -218,23 +220,33 @@ pub(crate) fn reminder_after(
     after: &[Due],
     now: Timestamp,
 ) -> Option<Timestamp> {
-    let changed = after.iter().filter(|due| !before.iter().any(|old| old.at == due.at));
+    let changed = after
+        .iter()
+        .filter(|due| !before.iter().any(|old| old.task == due.task && old.at == due.at));
     let missed = changed.filter_map(|due| due.last_point(now)).min();
     keep_due(current, missed.or_else(|| next_reminder(after, now)), now)
 }
 
-/// Những hạn phải nêu ở lần nhắc đặt từ `since` và chạy lúc `now`: mọi hạn có mốc trong khoảng đó, mỗi hạn một lần, theo
-/// thứ tự. Job chạy trễ thì khoảng dài và có thể nhiều hạn. Rỗng khi mốc đang chờ là của một hạn không còn nữa (đã phản
-/// hồi, đã gia hạn).
+/// Những hạn phải nêu ở lần nhắc đặt từ `since` và chạy lúc `now`: mọi hạn có mốc trong khoảng đó, mỗi thời điểm một
+/// lần, theo thứ tự. Job chạy trễ thì khoảng dài và có thể nhiều hạn. Rỗng khi mốc đang chờ là của một hạn không còn nữa
+/// (đã phản hồi, đã gia hạn) và các hạn khác còn xa.
 pub(crate) fn due_since(deadlines: &[Due], since: Timestamp, now: Timestamp) -> Vec<Timestamp> {
-    let mut due: Vec<Timestamp> = deadlines
-        .iter()
-        .filter(|due| due.last_point(now).is_some_and(|point| point >= since))
-        .map(|due| due.at)
-        .collect();
-    due.sort_unstable();
-    due.dedup();
-    due
+    let reached = |from: Option<Timestamp>| {
+        let mut due: Vec<Timestamp> = deadlines
+            .iter()
+            .filter(|due| {
+                due.last_point(now).is_some_and(|point| from.is_none_or(|from| point >= from))
+            })
+            .map(|due| due.at)
+            .collect();
+        due.sort_unstable();
+        due.dedup();
+        due
+    };
+    let due = reached(Some(since));
+    // `since` không phải lúc nào cũng là mốc của một hạn: bản 0.8.0 đặt bằng lúc ghi cho dòng ghi trễ. Khi đó nêu mọi hạn đã
+    // tới mốc: thừa một lời nhắc còn hơn im lặng về một hạn đã quá.
+    if due.is_empty() { reached(None) } else { due }
 }
 
 /// Dữ liệu của người dùng mà module giữ: sổ đồng ý và yêu cầu của họ (bản xuất `GET /auth/me/export`).

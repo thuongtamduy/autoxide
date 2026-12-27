@@ -153,6 +153,42 @@ async fn nhac_han_bao_su_co() {
     .unwrap();
 }
 
+/// Bật `special_data` khi cả hai hạn báo (cùng 72 giờ) đã qua: hạn báo chủ thể vừa xuất hiện được nhắc, dù hạn báo cơ quan
+/// trùng giờ đã nhắc rồi.
+#[tokio::test]
+async fn bat_du_lieu_dac_biet_muon_thi_nhac_han_bao_chu_the() {
+    for authority_told in [false, true] {
+        TestDatabase::run(async |test| {
+            let app = app(test).await;
+            let (_, created) = rest(&app, "POST", "/breaches", "dpo", Some(breach(false))).await;
+            let path = format!("/breaches/{}", created["data"]["id"].as_str().unwrap());
+            let reminders = async || {
+                while app.run_jobs().await.unwrap() > 0 {}
+                let names = events(app.database()).await;
+                names.iter().filter(|name| *name == "privacy.breach_deadline").count()
+            };
+            for _ in 0..80 {
+                app.clock().advance(Duration::from_hours(1));
+                reminders().await;
+            }
+            assert_eq!(reminders().await, 2, "báo cơ quan: sắp tới hạn, quá hạn");
+            if authority_told {
+                let body = json!({"target": "authority"});
+                rest(&app, "POST", &format!("{path}/notifications"), "dpo", Some(body)).await;
+            }
+            let (status, body) =
+                rest(&app, "PATCH", &path, "dpo", Some(json!({"special_data": true}))).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            app.clock().advance(Duration::from_hours(2));
+            assert_eq!(reminders().await, 3, "{authority_told}");
+            app.clock().advance(Duration::from_hours(24));
+            assert_eq!(reminders().await, 3, "một lần");
+        })
+        .await
+        .unwrap();
+    }
+}
+
 /// Hai khách: nhân sự của khách này không thấy, không sửa được sự cố và yêu cầu của khách kia.
 #[tokio::test]
 async fn cach_ly_giua_khach() {

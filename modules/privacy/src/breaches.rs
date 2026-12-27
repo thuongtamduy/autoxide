@@ -439,13 +439,13 @@ pub(crate) fn plan(breach: &mut Breach, rules: &RuleVersion, now: Timestamp) {
 /// Hạn báo chưa xong.
 pub(crate) fn pending(breach: &Breach, rules: &RuleVersion) -> Vec<Due> {
     let lead = Duration::from_hours(rules.reminders.breach_hours_before);
-    let due = |at| Due::new(breach.detected_at, at, lead);
+    let due = |task, at| Due::new(task, breach.detected_at, at, lead);
     let mut deadlines = Vec::new();
     if breach.authority_notified_at.is_none() {
-        deadlines.push(due(breach.authority_due_at));
+        deadlines.push(due("authority", breach.authority_due_at));
     }
     if let (Some(at), None) = (breach.subjects_due_at, breach.subjects_notified_at) {
-        deadlines.push(due(at));
+        deadlines.push(due("subjects", at));
     }
     deadlines
 }

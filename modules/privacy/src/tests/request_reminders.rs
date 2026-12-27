@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{ADA, app, rest};
+use crate::entity::Request;
 
 /// Chạy hết job; trả (hạn, đã quá hạn) của mọi lời nhắc từ đầu, theo thứ tự.
 async fn announced(app: &TestApp) -> Vec<(Timestamp, bool)> {
@@ -125,6 +126,35 @@ async fn phan_hoi_truoc_khi_job_chay_thi_khong_nhac_han_con_xa() {
         let left = due.as_unix_seconds() - Timestamp::now().as_unix_seconds();
         app.clock().advance(Duration::from_secs(left - 3600));
         assert_eq!(announced(&app).await, [(due, false)]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Bản 0.8.0 đặt lần nhắc của dòng ghi trễ bằng lúc ghi, không bằng mốc của hạn: sau khi nâng cấp vẫn được nhắc.
+#[tokio::test]
+async fn dong_ghi_tre_cua_ban_truoc_van_duoc_nhac() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let late = Timestamp::now() - Duration::from_days(25);
+        let body = json!({"user_id": Uuid::from_u128(ADA), "kind": "delete", "channel": "paper", "received_at": late});
+        let (status, created) = rest(&app, "POST", "/requests", "dpo", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let transaction = app.default_tenant().db().begin_write().await.unwrap();
+        transaction
+            .update::<Request>()
+            .set(Request::REMIND_AT, Some(Timestamp::now()))
+            .filter(Request::KIND.eq("delete".to_owned()))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        app.clock().advance(Duration::from_hours(2));
+        let data = &created["data"];
+        let told = vec![(instant(&data["respond_by"]), true), (instant(&data["due_at"]), true)];
+        assert_eq!(announced(&app).await, told);
+        days(&app, 2).await;
+        assert_eq!(announced(&app).await, told, "mỗi hạn một lần");
     })
     .await
     .unwrap();

@@ -80,7 +80,7 @@ impl PrivacyService {
             after.update_due_at = Some(due);
             after.update_reason = Some(reason.as_str().to_owned());
             let lead = Duration::from_hours(rules.reminders.dossier_hours_before);
-            let first = next_reminder(&[Due::new(at, due, lead)], at);
+            let first = next_reminder(&[Due::new("update", at, due, lead)], at);
             after.remind_at = keep_due(before.remind_at, first, at);
             after.updated_at = at;
             transaction
@@ -124,7 +124,9 @@ impl PrivacyService {
         let due = dossier.update_due_at.filter(|_| dossier.superseded_by.is_none());
         // Lần này có thể là lời nhắc còn chờ của hạn trước (`keep_due`): hạn mới vẫn được nhắc trước như thường.
         let lead = Duration::from_hours(self.rules.at(at).reminders.dossier_hours_before);
-        let next = due.and_then(|due| next_reminder(&[Due { at: due, warn_at: due - lead }], at));
+        let next = due.and_then(|due| {
+            next_reminder(&[Due { task: "update", at: due, warn_at: due - lead }], at)
+        });
         transaction
             .update::<Dossier>()
             .set(Dossier::REMIND_AT, next)
