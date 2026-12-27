@@ -569,8 +569,8 @@ mod tests {
         assert!(limited.session_active(&tenant, user, user).await.unwrap());
     }
 
-    /// Nhiều request vào cùng lúc được trả lượt trước khi biết kết cục, rồi mọi cái bị tính lại: không cái nào mất, dù tổng vượt xa mức
-    /// dồn. Địa chỉ bị chặn theo đúng số đã gửi, nhưng không quá một phút sau mức dồn.
+    // Nhiều request vào cùng lúc được trả lượt trước khi biết kết cục, rồi mọi cái bị tính lại: không cái nào mất, dù tổng vượt xa mức
+    // dồn. Địa chỉ bị chặn theo đúng số đã gửi, nhưng không quá một phút sau mức dồn.
     #[test]
     fn tinh_lai_khong_mat_request_nao() {
         let start = Instant::now();
