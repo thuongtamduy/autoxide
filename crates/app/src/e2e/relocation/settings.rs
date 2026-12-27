@@ -58,7 +58,12 @@ async fn merge_keeps_the_settings_of_the_receiving_tenant() {
         let a = tenant(&app, "a").await;
         let (main, root) = (a.database().clone(), a.id().as_uuid());
         set(&main, root, "auth.step_up_permissions", "notes.write").await;
+        set(&main, root, "mail.connection.smtp.url", "sealed:v1:k:c2VjcmV0").await;
 
+        // Tách: chỉ nêu tài khoản đối tác, thứ thiếu là khách mới không gửi và không nhận được gì.
+        let planned = super::access::split_plan(&app, north).await;
+        let said = super::access::message(&planned, "relocation_connections_left_out");
+        assert!(said.ends_with(": mail.connection.smtp.url."), "{said}");
         let moved = quiet_split(&app, "a", north, "a-north", "spare").await;
         let (spare, n) = (moved.database().clone(), moved.id().as_uuid());
         assert_eq!(count(&spare, "kernel_tenant_settings", ("tenant_id", n)).await, 0);
@@ -93,7 +98,7 @@ async fn merge_keeps_the_settings_of_the_receiving_tenant() {
         for value in ["files.delete", "sealed:"] {
             assert!(!format!("{plan:?}").contains(value), "{plan:?}");
         }
-        assert_eq!(count(&main, "kernel_tenant_settings", ("tenant_id", root)).await, 1);
+        assert_eq!(count(&main, "kernel_tenant_settings", ("tenant_id", root)).await, 2);
     })
     .await
     .unwrap();

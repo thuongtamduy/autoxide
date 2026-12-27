@@ -511,13 +511,21 @@ async fn khai_sai_thi_khong_khoi_dong() {
     const fn at(path: &'static str) -> InboundWebhook {
         InboundWebhook::new("wrong.connection.x", path, "Paste.")
     }
-    const CASES: [(&[InboundWebhook], &str); 6] = [
+    const fn of(connection: &'static str, description: &'static str) -> InboundWebhook {
+        InboundWebhook::new(connection, "/api/v1/wrong/x", description)
+    }
+    const CASES: [(&[InboundWebhook], &str); 11] = [
         (&[at("/api/v1/pay/hooks/x")], "`/api/v1/wrong/<name>`"),
         (&[at("/api/v1/wrong")], "`/api/v1/wrong/<name>`"),
         (&[at("/api/v1/wrong/{id}")], "`/api/v1/wrong/<name>`"),
         (&[at("/api/v1/wrong/x/")], "`/api/v1/wrong/<name>`"),
         (&[at("/api/v1/wrong/x"), at("/api/v1/wrong/x")], "declared twice"),
         (&[at("/api/v1/wrong/x").per_minute(0)], "limit of zero"),
+        (&[at("/api/v1/wrong/a-b"), at("/api/v1/wrong/a/b")], "differs only by"),
+        (&[of("anything", "Paste.")], "`wrong.connection.<kind>`"),
+        (&[of("other.connection.x", "Paste.")], "`wrong.connection.<kind>`"),
+        (&[of("wrong.connection.", "Paste.")], "`wrong.connection.<kind>`"),
+        (&[of("wrong.connection.x", " ")], "where to paste"),
     ];
     TestDatabase::run(async |test| {
         for (hooks, reason) in CASES {

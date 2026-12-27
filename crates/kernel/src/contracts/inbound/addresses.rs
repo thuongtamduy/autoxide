@@ -111,12 +111,26 @@ impl InboundWebhooks {
                 "its path must be `{own}<name>`, of lowercase letters, digits, `-` and `_`"
             ));
         }
+        let kind = webhook.connection.strip_prefix(module).unwrap_or_default();
+        let kind = kind.strip_prefix(".connection.").unwrap_or_default();
+        if !kind.split('.').all(segment) {
+            return wrong(&format!("its connection must be `{module}.connection.<kind>`"));
+        }
+        if webhook.description.trim().is_empty() {
+            return wrong("its description must say where to paste the address");
+        }
         if webhook.per_minute == 0 || webhook.max_bytes == 0 {
             return wrong("a limit of zero refuses every request");
         }
         let mut declared = self.0.declared.write().unwrap_or_else(PoisonError::into_inner);
         if declared.iter().any(|known| known.path == webhook.path) {
             return wrong("the path is declared twice");
+        }
+        // Tên thao tác trong OpenAPI (và trong SDK) lấy từ đường dẫn: `a-b` và `a/b` ra cùng một tên.
+        if declared.iter().any(|known| operation_name(known.path) == operation_name(webhook.path)) {
+            return wrong(
+                "another webhook of the module has a path that differs only by `-`, `_` or `/`",
+            );
         }
         declared.push(webhook);
         Ok(())
@@ -173,6 +187,11 @@ impl InboundWebhooks {
         }
         crate::pagination::page_of(found, |hook| hook.path.clone(), page)
     }
+}
+
+/// The path as part of the name of its operation in OpenAPI.
+pub(super) fn operation_name(path: &str) -> String {
+    path.trim_matches('/').replace(['/', '-'], "_")
 }
 
 /// Raw part of the token of `path` under `key`: HMAC-SHA256, base64url, cut to [`TOKEN_LEN`]. Stored nowhere; the same

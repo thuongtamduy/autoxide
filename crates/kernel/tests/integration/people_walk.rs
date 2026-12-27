@@ -15,6 +15,36 @@ use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+/// Module viết tay hợp đồng, không qua `async_trait`: panic ngay khi được gọi, trước cả khi trả future.
+struct Eager;
+
+type Answer<'c, T> = std::pin::Pin<Box<dyn Future<Output = Result<T, Error>> + Send + 'c>>;
+
+impl PersonalData for Eager {
+    fn export<'a, 'b, 'c>(&'a self, _: &'b TenantContext, _: Uuid) -> Answer<'c, Value>
+    where
+        'a: 'c,
+        'b: 'c,
+        Self: 'c,
+    {
+        Box::pin(async { Ok(Value::Null) })
+    }
+
+    fn people<'a, 'b, 'p, 'c>(
+        &'a self,
+        _: &'b TenantContext,
+        _: &'p PeoplePage,
+    ) -> Answer<'c, Vec<Uuid>>
+    where
+        'a: 'c,
+        'b: 'c,
+        'p: 'c,
+        Self: 'c,
+    {
+        panic!("before the future")
+    }
+}
+
 /// Module không nêu được danh sách; đếm số lần bị hỏi. `panics`: hỏng bằng panic thay vì trả lỗi.
 #[derive(Default)]
 struct Broken {
@@ -35,7 +65,7 @@ impl PersonalData for Broken {
     }
 }
 
-struct BrokenModule(&'static str, Arc<Broken>);
+struct BrokenModule(&'static str, Arc<dyn PersonalData>);
 
 impl Module for BrokenModule {
     fn manifest(&self) -> Manifest {
@@ -50,11 +80,19 @@ impl Module for BrokenModule {
 #[tokio::test]
 async fn di_qua_moi_nguoi_moi_bang_doc_mot_lan() {
     TestDatabase::run(async |test| {
+        let recorder = metrics_exporter_prometheus::PrometheusBuilder::new().build_recorder();
+        let seen = recorder.handle();
+        let _guard = metrics::set_default_local_recorder(&recorder);
+        let failures = |module: &str, count: u64| {
+            let line = format!("kernel_people_failures_total{{module=\"{module}\"}} {count}\n");
+            assert!(seen.render().contains(&line), "{line} not in {}", seen.render());
+        };
         let broken = Arc::new(Broken::default());
         let panicking = Arc::new(Broken { panics: true, ..Broken::default() });
         let mut builder = TestApp::builder(test)
             .module(BrokenModule("broken", broken.clone()))
-            .module(BrokenModule("panicking", panicking.clone()));
+            .module(BrokenModule("panicking", panicking.clone()))
+            .module(BrokenModule("eager", Arc::new(Eager)));
         for id in 1..=5 {
             builder = builder.user(&format!("user-{id}"), id, &[]);
         }
@@ -70,11 +108,18 @@ async fn di_qua_moi_nguoi_moi_bang_doc_mot_lan() {
         let parts = app.modules().personal_data();
         let id = |id: u128| Uuid::from_u128(id);
         let mut page = PeoplePage::new(Uuid::nil(), 2);
+        // Có mặt ở 0 từ lúc khởi động: số đo xuất hiện lần đầu ở 1 thì Prometheus không thấy nó tăng.
+        for module in ["broken", "panicking", "eager"] {
+            failures(module, 0);
+        }
         let mut asked = Vec::new();
         for expected in [vec![id(1), id(2)], vec![id(3), id(4)], vec![id(5)], vec![]] {
             let (found, statements) = test.statements(parts.people(&tenant, &page)).await;
             let found = found.unwrap();
-            assert_eq!((&found.ids, &found.failed), (&expected, &vec!["broken", "panicking"]));
+            assert_eq!(
+                (&found.ids, &found.failed),
+                (&expected, &vec!["broken", "panicking", "eager"])
+            );
             asked.push(statements.iter().filter(|sql| !sql.contains("approval")).count());
             page = page.next(expected.last().copied().unwrap_or_default());
         }
@@ -82,6 +127,9 @@ async fn di_qua_moi_nguoi_moi_bang_doc_mot_lan() {
         assert_eq!(asked, [4, 1, 1, 0]);
         // Module lỗi hay panic không bị hỏi lại trong lượt, và không làm mất người của module nào khác.
         assert_eq!([&broken, &panicking].map(|one| one.asked.load(Ordering::SeqCst)), [1, 1]);
+        for module in ["broken", "panicking", "eager"] {
+            failures(module, 1);
+        }
         // Lượt mới bắt đầu giữa chừng: chỉ những người sau đó.
         let rest = parts.people(&tenant, &PeoplePage::new(id(3), 9)).await.unwrap();
         assert_eq!(rest.ids, [id(4), id(5)]);

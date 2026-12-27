@@ -154,10 +154,14 @@ impl InboundReceiver for Events {
 - **Check first**, in constant time, on the raw body. The address alone proves nothing: a provider that offers no signature or
   key at all cannot be connected safely.
 - **The id is the provider's** (`event_id`, `transaction_id`), the same each time it sends the notification. One already
-  received gets the first answer again, for 30 days (`REMEMBERED_DAYS`). When the provider signs the time of sending, refuse an
-  old one in `check`.
-- **After a split** both tenants may hold the same secret. Also look for the record the request is about, and answer `Refused`
-  where it is not: the kernel then asks the other tenant. Settings do not travel: set the secret again at the new tenant.
+  received gets the first answer again, for 30 days (`REMEMBERED_DAYS`). It is remembered per address: when a tenant may paste a
+  second address for the same account (after a merge), also keep the provider's id unique in your own table. When the provider
+  signs the time of sending, refuse an old one in `check`.
+- **After a split** both tenants may hold the same secret, and the tenant that issued the address is asked first. When the
+  request is about a record you have, look for it and answer `Refused` where it is not: the kernel then asks the other tenant.
+- **Settings do not travel** in a split or a merge (the plan names the partner accounts). Until the receiving tenant sets the
+  provider's secret, the provider gets `503 inbound.not_accepted` and sends again. One tenant holds one account per connection:
+  after merging two tenants with an account each, move the second one's webhook to the first at the provider.
 - **Errors make the provider send again**; a success is always `2xx`. `refusal()` replaces the `401` of a refused request for a
   provider that expects its own wording.
 - A handshake or a test ping: `InboundCheck::Answer`. Notifications in the query string: `also_get()`.

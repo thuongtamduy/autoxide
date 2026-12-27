@@ -203,6 +203,7 @@
   "invalid_json": "Thân request không phải JSON hợp lệ: {detail}",
   "invalid_path_parameter": "URL không hợp lệ: tham số đường dẫn `{name}` có giá trị `{value}` không hợp lệ: {reason}",
   "invalid_request": "Request có giá trị không hợp lệ.",
+  "inbound.not_accepted": "Không khách nào nhận webhook này. Khách của địa chỉ này đã tách hoặc gộp: đặt lại secret của nhà cung cấp ở khách đang giữ dữ liệu. Hãy gửi lại sau.",
   "inbound.rate_limited": "Webhook này nhận quá nhiều request. Gửi lại sau {seconds} giây.",
   "inbound.refused": "Webhook bị từ chối: chữ ký hay khoá không khớp với tài khoản đã đặt cho địa chỉ này.",
   "inbound.webhook_unknown": "Địa chỉ webhook này không có. Chép lại từ `GET /api/v1/kernel/connections/webhooks`.",

@@ -78,6 +78,7 @@ mod problem;
 mod query_gate;
 mod range;
 mod rate_limit;
+pub(crate) use rate_limit::CountedRequest;
 pub(crate) mod rate_limit_headers;
 mod rate_limit_store;
 pub(crate) mod raw_body;

@@ -16,10 +16,12 @@
 //! - **The module chooses the answer** ([`InboundAnswer`]), body included: some providers send again until they read
 //!   exactly what they expect.
 //! - **It follows the tenant.** After a split or a merge the provider still calls the address it was given: the kernel offers
-//!   the request to the tenant that issued the address, then to those its data went to, until one accepts it. While one of
-//!   them is being split, merged or moved the answer is 503, so that the provider sends again.
-//! - **Plans apply.** A tenant whose plan leaves the module out gets `403 module_not_enabled`, a read-only tenant
-//!   `403 tenant_read_only`.
+//!   the request to the tenant that issued the address, then to those its data went to, until one accepts it. It never goes on
+//!   to the next before the one it asked has answered: while that one is being split, merged or moved the answer is 503, so that
+//!   the provider sends again. Refused by every tenant after a split or a merge: 503 `inbound.not_accepted` too, because the
+//!   receiving tenant may not have set the provider's secret yet.
+//! - **Plans apply.** A notification of a tenant whose plan leaves the module out gets `403 module_not_enabled`, of a read-only
+//!   tenant `403 tenant_read_only`, of a suspended one `403 tenant_suspended`.
 //!
 //! ```
 //! use std::sync::Arc;
@@ -151,7 +153,9 @@ impl InboundWebhook {
     }
 
     /// Requests one client address may send to one tenant's webhook per minute (600 unless set). Above it: 429 with
-    /// `Retry-After`, until a minute has passed.
+    /// `Retry-After`, until a minute has passed. It takes the place of the server's limit per address
+    /// (`AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE`), which counts only requests whose address is not genuine: a provider that sends
+    /// for many tenants from one address is not held back for one by the others.
     #[must_use]
     pub const fn per_minute(mut self, requests: u32) -> Self {
         self.per_minute = requests;
@@ -287,13 +291,16 @@ impl InboundAnswer {
 #[non_exhaustive]
 pub enum InboundCheck {
     /// Genuine, and about this tenant: a notification with this id, the provider's own (an event or transaction id, the same
-    /// each time the notification is sent). [`receive`](InboundReceiver::receive) is called unless it was received before.
+    /// each time the notification is sent). [`receive`](InboundReceiver::receive) is called unless it was received before **at
+    /// the same address**: two addresses may lead to two accounts that number their notifications alike. Where one account may
+    /// send the same notification to two addresses (the tenant pasted a new one meanwhile), also keep the provider's id unique
+    /// in the module's own table.
     Delivery(String),
     /// Genuine, with nothing to store (a test ping, a challenge to echo): the answer.
     Answer(InboundAnswer),
     /// Not for this tenant: the signature is wrong under its secret, it has no account at this provider, or the record the
     /// request is about is not here. The kernel offers the request to the next tenant the address leads to; refused by all:
-    /// `401 inbound.refused`, or [`refusal`](InboundReceiver::refusal).
+    /// `401 inbound.refused`, or [`refusal`](InboundReceiver::refusal); after a split or a merge `503 inbound.not_accepted`.
     Refused,
 }
 
@@ -349,6 +356,15 @@ fn refused() -> Error {
         crate::error::ErrorKind::Unauthenticated,
         "inbound.refused",
         "The webhook was refused: its signature or key does not match the account set for this address.",
+    )
+}
+
+/// `inbound.not_accepted` (503): refused by every tenant the address leads to, after a split or a merge.
+fn not_accepted() -> Error {
+    Error::unavailable(
+        "inbound.not_accepted",
+        "No tenant accepted the webhook. The tenant of this address was split or merged: set the provider's secret again at the \
+         tenant that has its data now. Send the webhook again later.",
     )
 }
 

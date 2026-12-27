@@ -53,9 +53,12 @@ impl FakePlans {
     }
 
     /// The plan of `tenant` includes only `modules` from now on (and the `always_enabled` ones), and none of the features
-    /// modules declare: what a tenant without your module gets. Takes effect at once.
+    /// modules declare: what a tenant without your module gets. What the test itself provides or contributes stays. Takes
+    /// effect at once.
     pub fn set_modules(&self, tenant: TenantId, modules: &[&str]) {
-        let modules = modules.iter().map(|module| (*module).to_owned()).collect();
+        // Trait test cấp bằng `TestAppBuilder::provide` thuộc module `testkit`: không gói nào tắt đồ giả của test.
+        let modules = modules.iter().chain(&["testkit"]).map(|module| (*module).to_owned());
+        let modules = modules.collect();
         self.0.lock().unwrap_or_else(PoisonError::into_inner).modules.insert(tenant, modules);
     }
 }

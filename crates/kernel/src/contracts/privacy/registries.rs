@@ -104,6 +104,7 @@ impl PersonalDataExport {
         module: &'static str,
         exporter: Arc<dyn PersonalData>,
     ) -> Result<(), Error> {
+        failures(module).increment(0);
         self.users.insert(module, exporter, false)
     }
 
@@ -113,6 +114,7 @@ impl PersonalDataExport {
         module: &'static str,
         exporter: Arc<dyn PersonalData>,
     ) -> Result<(), Error> {
+        failures(module).increment(0);
         self.users.insert(module, exporter, true)
     }
 
@@ -166,7 +168,7 @@ impl PersonalDataExport {
             }
             // Panic của một module cũng chỉ là lỗi của module đó. `AssertUnwindSafe`: sau panic không ai dùng lại thứ dở dang của
             // nó; lượt quét chỉ giữ `page` (đánh dấu qua khoá riêng) và danh sách của các module khác.
-            let asked = AssertUnwindSafe(part.people(tenant, page)).catch_unwind();
+            let asked = AssertUnwindSafe(async { part.people(tenant, page).await }).catch_unwind();
             let answer = match tokio::time::timeout(PEOPLE_LIMIT, asked).await {
                 Ok(Ok(answer)) => answer,
                 Ok(Err(_)) => Err(Error::internal("the module panicked")),
@@ -183,8 +185,7 @@ impl PersonalDataExport {
                         database_code,
                         "a module failed to list the people it holds data about"
                     );
-                    metrics::counter!("kernel_people_failures_total", "module" => module)
-                        .increment(1);
+                    failures(module).increment(1);
                     page.failed(module);
                     failed.push(module);
                 }
@@ -197,6 +198,12 @@ impl PersonalDataExport {
     pub fn subjects(&self) -> &SubjectDataRegistry {
         &self.subjects
     }
+}
+
+/// Counts the walks `module` broke. Registered at zero when the module starts: Prometheus sees no increase in a counter that
+/// first appears at 1, so the alert would miss the first failure.
+fn failures(module: &'static str) -> metrics::Counter {
+    metrics::counter!("kernel_people_failures_total", "module" => module)
 }
 
 /// One page of [`PersonalDataExport::people`].

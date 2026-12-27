@@ -95,6 +95,7 @@ async fn doc_theo_goi_cua_khach() {
             .module(Publisher("loyalty", false))
             .module(Publisher("news", false))
             .module(Publisher("basics", true))
+            .contribute::<dyn Badge>(Arc::new(Fixed("testkit")))
             .tenant("a")
             .tenant("b")
             .plans(&plans)
@@ -103,21 +104,21 @@ async fn doc_theo_goi_cua_khach() {
             .unwrap();
         let handles = reader.0.lock().unwrap().clone().unwrap();
         let (a, b) = (app.tenant("a").await.unwrap(), app.tenant("b").await.unwrap());
-        let everything = (Some(7), vec!["loyalty", "news", "basics"], true);
+        let everything = (Some(7), vec!["testkit", "loyalty", "news", "basics"], true);
         assert_eq!(handles.seen(&a).await, everything);
 
         // Gói của A đổi: có hiệu lực ngay ở lần đọc kế, và chỉ với A.
         plans.set_modules(a.id(), &["news"]);
-        assert_eq!(handles.seen(&a).await, (None, vec!["news", "basics"], false));
+        assert_eq!(handles.seen(&a).await, (None, vec!["testkit", "news", "basics"], false));
         assert_eq!(handles.seen(&b).await, everything);
         plans.set_modules(a.id(), &["reader", "loyalty"]);
-        assert_eq!(handles.seen(&a).await, (Some(7), vec!["loyalty", "basics"], true));
+        assert_eq!(handles.seen(&a).await, (Some(7), vec!["testkit", "loyalty", "basics"], true));
 
         // Đường không theo gói (xoá dữ liệu cá nhân, đồng ý, quét virus) vẫn thấy đủ.
         plans.set_modules(a.id(), &[]);
-        assert_eq!(handles.seen(&a).await, (None, vec!["basics"], false));
+        assert_eq!(handles.seen(&a).await, (None, vec!["testkit", "basics"], false));
         assert_eq!(handles.loyalty.get().unwrap().unwrap().points(), 7);
-        assert_eq!(handles.badges.all().unwrap().len(), 3);
+        assert_eq!(handles.badges.all().unwrap().len(), 4);
         assert!(handles.badges.of("news").unwrap().is_some());
 
         // Chỉ đọc không phải là mất module.

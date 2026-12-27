@@ -53,8 +53,9 @@ async fn dia_chi_cu_toi_khach_dang_giu_ban_ghi() {
 
         let split = app.split_tenant("a", north, "a-north", "spare").await.unwrap();
         let a = current(&app, "a").await;
-        // Khách mới chưa đặt secret (cài đặt không đi theo): không ai nhận thay.
-        assert_eq!(code(&notify(&app, &of_a, "secret", "after", leaves).await).0, 401);
+        // Khách mới chưa đặt secret (cài đặt không đi theo): không ai nhận thay, và nhà cung cấp phải gửi lại sau.
+        let waits = code(&notify(&app, &of_a, "secret", "after", leaves).await);
+        assert_eq!(waits, (503, "inbound.not_accepted".to_owned()));
         pay.sign_for(split.id(), "secret");
         // Đơn đã đi: địa chỉ cũ đưa thông báo tới khách mới. Đơn ở lại: vẫn khách cũ.
         assert_eq!(notify(&app, &of_a, "secret", "after", leaves).await.status_code(), created);
