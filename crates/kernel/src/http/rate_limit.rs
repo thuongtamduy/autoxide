@@ -569,6 +569,28 @@ mod tests {
         assert!(limited.session_active(&tenant, user, user).await.unwrap());
     }
 
+    /// Nhiều request vào cùng lúc được trả lượt trước khi biết kết cục, rồi mọi cái bị tính lại: không cái nào mất, dù tổng vượt xa mức
+    /// dồn. Địa chỉ bị chặn theo đúng số đã gửi, nhưng không quá một phút sau mức dồn.
+    #[test]
+    fn tinh_lai_khong_mat_request_nao() {
+        let start = Instant::now();
+        let after = |millis: u64| start + Duration::from_millis(millis);
+        let client = IpAddr::from([198, 51, 100, 1]);
+        // 600 request mỗi phút (0,1 giây một request), dồn 60.
+        for (sent, blocked, free) in [(300, 23_900, 24_200), (5000, 59_900, 60_100)] {
+            let limiter = limiter(600, 60);
+            for _ in 0..sent {
+                assert_eq!(limiter.check(client, start), Decision::Allow);
+                limiter.cells.uncount(client);
+            }
+            for _ in 0..sent {
+                limiter.cells.recount(client, start);
+            }
+            assert!(matches!(limiter.check(client, after(blocked)), Decision::Deny(_)), "{sent}");
+            assert_eq!(limiter.check(client, after(free)), Decision::Allow, "{sent}");
+        }
+    }
+
     #[test]
     fn tinh_them_luot_cho_request_nang() {
         // 600/phút, burst 60: mỗi lần tính thêm 19 lượt; ba lần liền được, lần thứ tư phải chờ.
