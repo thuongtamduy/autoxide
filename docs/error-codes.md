@@ -191,7 +191,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="kernel.tenants_moving"></a>`kernel.tenants_moving` | [503](#status-503) | A tenant is being moved, split or merged (since {since}): where people have an account cannot be told until it finishes or is aborted. Try again then. |
 | <a id="kernel.version_changed"></a>`kernel.version_changed` | [412](#status-412) | The record changed since you read it. Read it again, reapply your change, and pass the new `version`. |
 | <a id="length_required"></a>`length_required` | [411](#status-411) | _Varies with the cause._ The request has a body but no `Content-Length`. |
-| <a id="limit_exceeded"></a>`limit_exceeded` | [403](#status-403) | The limit `{limit}` is used up ({used}/{max}). Upgrade the plan or free some up.<br>full |
+| <a id="limit_exceeded"></a>`limit_exceeded` | [403](#status-403) | The limit `{limit}` is used up ({used}/{max}). Upgrade the plan or free some up. |
 | <a id="limit_hold_missing"></a>`limit_hold_missing` | [409](#status-409) | There is no hold on the limit `{limit}` for `{reference}` (it expired or was released); reserve again. |
 | <a id="method_not_allowed"></a>`method_not_allowed` | [405](#status-405) | _Varies with the cause._ This path does not take this HTTP method. |
 | <a id="mfa_enrollment_required"></a>`mfa_enrollment_required` | [403](#status-403) | This action needs the permission `{permission}`, which comes from a role that requires two-step sign-in. Turn on two-step sign-in for your account (an authenticator app, or add a passkey), then try again. |
