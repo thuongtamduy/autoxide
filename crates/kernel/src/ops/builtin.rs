@@ -63,7 +63,7 @@ pub(crate) struct KernelModule {
     /// Database registry; available after `start` (platform staff set the settings of other tenants).
     registry: Option<crate::tenancy::DatabaseRegistry>,
     /// Per-tenant provider accounts: read connection settings, route webhooks.
-    accounts: Option<crate::provider::ProviderAccounts>,
+    inbound: Option<crate::inbound::InboundWebhooks>,
     /// Seeder for new tenants, covering all modules.
     seeds: crate::tenancy::admin::Seeds,
     /// Tenant management service; available after `start`.
@@ -169,7 +169,7 @@ impl KernelModule {
             tenant_settings,
             settings: None,
             registry: None,
-            accounts: None,
+            inbound: None,
             seeds,
             admin: None,
             public_url: PublicUrl::default(),
@@ -261,6 +261,7 @@ impl Module for KernelModule {
             crate::db::RecordInfo::of::<crate::ops::exports::rows::ExportRunRow>(),
             crate::db::RecordInfo::of::<crate::job::runs::JobRunRow>(),
             crate::db::RecordInfo::of::<crate::event::deliveries::DeliveryRow>(),
+            crate::db::RecordInfo::of::<crate::inbound::DeliveryRow>(),
         ])
         .control_plane_tables(
             // Khoá ký gốc của bản cài và sổ khách / vị trí dữ liệu / tên miền.
@@ -367,6 +368,7 @@ impl Module for KernelModule {
         .retention([self.row_exports.retention_policy()])
         // Nội dung lệnh của agent chờ duyệt (người nhận, bcc…): job dọn của từng khách, tự hoãn mỗi ngày.
         .retention([crate::ops::approvals::retention_policy()])
+        .retention([crate::inbound::retention_policy()])
         // Lịch phụ thuộc tên miền riêng và kho file: manifest được đọc lại sau `start`.
         .schedules(self.schedules())
     }
@@ -499,14 +501,17 @@ impl Module for KernelModule {
                 context.tenancy().clone(),
             ),
         ))?;
-        let accounts = crate::provider::ProviderAccounts::new(
-            settings.clone(),
+        let accounts =
+            crate::provider::ProviderAccounts::new(settings.clone(), context.tenancy().clone());
+        context.provide::<crate::provider::ProviderAccounts>(Arc::new(accounts))?;
+        let inbound = crate::inbound::InboundWebhooks::new(
             context.tenancy().clone(),
+            context.entitlements(),
             key.clone(),
             self.public_url.clone(),
         );
-        self.accounts = Some(accounts.clone());
-        context.provide::<crate::provider::ProviderAccounts>(Arc::new(accounts))?;
+        self.inbound = Some(inbound.clone());
+        context.provide::<crate::inbound::InboundWebhooks>(Arc::new(inbound))?;
         let admin = Arc::new(
             crate::tenancy::TenantAdmin::new(
                 context.tenancy().clone(),
@@ -663,6 +668,7 @@ pub(crate) fn migrations() -> Vec<Box<dyn crate::migration::Migration>> {
         Box::new(schema::ImportErrorParams),
         Box::new(schema::RowExports),
         Box::new(schema::RowExportFilters),
+        Box::new(crate::inbound::InboundDeliveries),
     ]
 }
 

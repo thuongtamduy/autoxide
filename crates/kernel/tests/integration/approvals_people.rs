@@ -289,10 +289,21 @@ async fn nguoi_dung_duoc_neu_bang_id() {
         outbox.record(&write, &home, Actor::system(), None, &event).await.unwrap();
         write.commit().await.unwrap();
         app.modules().dispatcher().unwrap().run_once().await.unwrap();
+        // Người xin (agent của người 1) còn lệnh chờ; người được nêu thì không được nêu theo nội dung.
+        assert_eq!(app.people_with_data(&home).await.unwrap(), [Uuid::from_u128(1)]);
         assert_eq!(column(&app, &named, "details").await, None);
         assert_eq!(status(&app, &named).await, "expired");
         assert!(column(&app, &other, "details").await.is_some());
         assert_eq!(status(&app, &other).await, "pending");
+
+        // Xoá chính người xin: dòng ở lại làm dấu vết, không còn gì để dọn.
+        let write = home.db().begin_write().await.unwrap();
+        let event = UserDeleted { before: json!({"id": Uuid::from_u128(1)}) };
+        outbox.record(&write, &home, Actor::system(), None, &event).await.unwrap();
+        write.commit().await.unwrap();
+        app.modules().dispatcher().unwrap().run_once().await.unwrap();
+        assert_eq!(status(&app, &other).await, "expired");
+        assert!(app.people_with_data(&home).await.unwrap().is_empty());
     })
     .await
     .unwrap();

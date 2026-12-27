@@ -353,7 +353,7 @@ mod tests {
         assert_eq!(warnings.len(), 1);
         let (old, new, message) = &warnings[0];
         assert_eq!((*old, *new), ("AUTOXIDE_HELLO_MAX", "AUTOXIDE_HELLO_LIMIT"));
-        assert!(!message.contains("31337"), "{message}");
+        assert!(!message.contains(char::is_numeric), "{message}");
         // Không đặt tên cũ thì không cảnh báo.
         let source = ConfigSource::from_pairs([("AUTOXIDE_HELLO_LIMIT", "1")]);
         let mut reader = ConfigReader::new(&source);

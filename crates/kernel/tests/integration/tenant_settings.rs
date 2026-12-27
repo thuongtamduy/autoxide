@@ -575,11 +575,10 @@ async fn tool_dat_va_bo_cau_hinh_khong_nhan_secret() {
 }
 
 /// Tài khoản nhà cung cấp theo khách: khách chưa đặt → `provider.not_configured`,
-/// không rơi về tài khoản của khách khác; định danh webhook của hai khách khác nhau và chỉ mở đúng
-/// đường của nó.
+/// không rơi về tài khoản của khách khác.
 #[tokio::test]
 async fn tai_khoan_nha_cung_cap_theo_tung_khach() {
-    use autoxide_kernel::unstable::provider::{ProviderAccounts, WebhookEndpoint};
+    use autoxide_kernel::unstable::provider::ProviderAccounts;
 
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test)
@@ -604,44 +603,17 @@ async fn tai_khoan_nha_cung_cap_theo_tung_khach() {
         assert_eq!((missing.code(), missing.kind().status()), ("provider.not_configured", 422));
         assert!(accounts.get(&two, &PARTNER_ACCOUNT).await.unwrap().is_none());
         assert_eq!(accounts.tenant(two.id()).await.unwrap().id(), two.id());
-
-        const HOOK: &str = "/api/v1/demo/hooks/partner";
-        accounts.register_webhook(WebhookEndpoint::new("demo.connection.partner", HOOK, "Paste."));
-        let token_one = accounts.webhook_token(&one, HOOK).await.unwrap();
-        let token_two = accounts.webhook_token(&two, HOOK).await.unwrap();
-        assert_ne!(token_one, token_two);
-        assert_eq!(accounts.resolve_webhook(HOOK, &token_one).await.unwrap().id(), one.id());
-        assert_eq!(accounts.resolve_webhook(HOOK, &token_two).await.unwrap().id(), two.id());
-        for (path, token) in [("/api/v1/demo/hooks/other", token_one.as_str()), (HOOK, "nope")] {
-            let refused = accounts.resolve_webhook(path, token).await.unwrap_err();
-            assert_eq!(
-                (refused.code(), refused.kind().status()),
-                ("provider.webhook_unknown", 404)
-            );
-        }
-
-        // Chưa đặt URL công khai: không đoán từ `Host`, báo rõ phải đặt gì.
-        let missing_url = accounts.webhook_url(&one, HOOK).await.unwrap_err();
-        assert_eq!(missing_url.code(), "public_url_missing");
-
-        let listed =
-            app.get("/api/v1/kernel/connections/webhooks").token("one").send().await.unwrap();
-        assert_eq!(listed.status_code(), StatusCode::OK, "{}", listed.json());
-        let listed = listed.json();
-        assert_eq!(listed["data"][0]["path"], format!("{HOOK}/{token_one}"));
-        assert_eq!(listed["data"][0]["connection"], "demo.connection.partner");
     })
     .await
     .unwrap();
 }
 
 /// Đặt / bỏ cài đặt nhóm `connection` (tài khoản nhà cung cấp) đòi lần xác thực gần đây; cài đặt
-/// thường thì không. URL webhook đầy đủ ghép từ URL công khai.
+/// thường thì không.
 #[tokio::test]
 async fn tai_khoan_nha_cung_cap_doi_xac_thuc_lai_gan_day() {
     use autoxide_kernel::time::Timestamp;
     use autoxide_kernel::unstable::access::StepUp;
-    use autoxide_kernel::unstable::provider::ProviderAccounts;
 
     TestDatabase::run(async |test| {
         let window = jiff::SignedDuration::from_mins(15);
@@ -651,8 +623,6 @@ async fn tai_khoan_nha_cung_cap_doi_xac_thuc_lai_gan_day() {
         };
         let stale_at = Timestamp::now() - jiff::SignedDuration::from_mins(16);
         let app = TestApp::builder(test)
-            .setting("AUTOXIDE_HTTP_PUBLIC_URL", "https://api.example.com")
-            .setting("AUTOXIDE_SECRET_KEY", "a-configured-secret-that-is-long-enough-0123")
             .principal("fresh", manage(1, Some(Timestamp::now())))
             .principal("stale", manage(2, Some(stale_at)))
             .user("key", 3, &["kernel.settings.manage"])
@@ -677,12 +647,6 @@ async fn tai_khoan_nha_cung_cap_doi_xac_thuc_lai_gan_day() {
         let removed = app.delete(account).token("stale").send().await.unwrap();
         assert_eq!(removed.status_code(), StatusCode::UNAUTHORIZED);
         assert_eq!(app.delete(account).token("fresh").send().await.unwrap().status_code(), 204);
-
-        let accounts = app.api::<ProviderAccounts>().unwrap();
-        let tenant = app.default_tenant();
-        let url = accounts.webhook_url(&tenant, "/api/v1/demo/hooks/partner").await.unwrap();
-        let token = accounts.webhook_token(&tenant, "/api/v1/demo/hooks/partner").await.unwrap();
-        assert_eq!(url, format!("https://api.example.com/api/v1/demo/hooks/partner/{token}"));
     })
     .await
     .unwrap();

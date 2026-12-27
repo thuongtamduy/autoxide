@@ -4,6 +4,8 @@
 // Cài đặt: module đăng ký trong `start` vào `Registered` của `StartContext`; sau `start`, registry giữ nó trong
 // [`Loaded`] cạnh module, và kernel đọc thẳng từ đó (cùng `Loaded::manifest` cho phần khai báo tĩnh).
 
+use std::sync::Arc;
+
 use crate::error::Error;
 use crate::event::Subscription;
 use crate::job::JobRegistration;
@@ -62,6 +64,20 @@ impl StartContext<'_> {
         };
         registered.routes = Some(merged);
         Ok(())
+    }
+
+    /// Receives `webhook`, which a provider of the tenants sends (see [`crate::inbound`]): the kernel serves its address,
+    /// finds the tenant, applies the limits and asks `receiver` to check and store each notification once. An error when the
+    /// path is not below the module's own or is declared twice.
+    pub fn inbound_webhook(
+        &mut self,
+        webhook: crate::inbound::InboundWebhook,
+        receiver: Arc<dyn crate::inbound::InboundReceiver>,
+    ) -> Result<(), Error> {
+        let webhooks = self.apis.require::<crate::inbound::InboundWebhooks>(self.module)?;
+        webhooks.declare(self.module, webhook)?;
+        let webhooks = webhooks.as_ref().clone();
+        self.routes(crate::inbound::hook_routes(self.module, webhook, receiver, webhooks)?)
     }
 
     /// The module's MCP tools. Names are declared short (`create_note`); the kernel adds `<module>.`.

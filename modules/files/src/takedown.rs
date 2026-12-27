@@ -57,7 +57,7 @@ impl RecordFiles {
 
     /// For the dormant part of a turned-off module (`Module::dormant`). Works while `files` is turned off too: the files
     /// are then not public when it is turned on again; no event is recorded, because nobody would deliver it. Except the
-    /// calls about evidence, `release_evidence` included: they answer `files.evidence_unavailable`, and evidence past its
+    /// calls about evidence, `release_evidence` included: they answer `files.not_running`, and evidence past its
     /// date is not given out but deleted only once `files` runs again.
     pub fn dormant(context: &DormantContext<'_>) -> Self {
         RecordFiles { module: context.module(), files: Later::ready(context.api::<RunningFiles>()) }

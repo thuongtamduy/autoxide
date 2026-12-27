@@ -54,7 +54,7 @@ pub(crate) mod tools;
 pub(crate) use cleanup::{
     REMOVE_CONTENT, RemoveContent, SWEEP, Sweep, erase_user_uploads, export_uploads,
 };
-pub(crate) use complete::{COMPLETE_UPLOAD, COMPLETION_DEADLINE, CompleteUpload};
+pub(crate) use complete::{COMPLETE_UPLOAD, COMPLETION_DEADLINE, CompleteUpload, type_refused};
 pub(crate) use links::{LINK_REASON, Links};
 
 /// Số phần tối đa của một lượt (như S3 multipart).

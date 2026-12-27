@@ -4,22 +4,14 @@
 use autoxide_kernel::privacy::{
     ConsentChannel, Guardian, GuardianRelation, Subject, SubjectConsent, SubjectConsents,
 };
-use autoxide_kernel::time::{Date, Timestamp};
+use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::http::StatusCode;
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{ADA, app, purpose, rest};
+use super::{ADA, app, born_years_ago, purpose, rest};
 use crate::api::{Consents, Subjects};
-
-/// Ngày sinh để hôm nay (giờ Việt Nam) người đó vừa tròn `years` tuổi được nửa năm.
-fn born_years_ago(years: i32) -> String {
-    let today = crate::rules::vietnam_date(Timestamp::now());
-    let back = today.checked_add_months(-(years * 12 + 6)).unwrap();
-    let date: Date = back;
-    date.to_string()
-}
 
 #[tokio::test]
 async fn tre_tu_bay_tuoi_can_ca_cha_me_va_tre() {
@@ -180,6 +172,8 @@ async fn dong_y_thay_khong_go_phan_doi() {
 #[tokio::test]
 async fn yeu_cau_ghi_lui_tinh_tuoi_theo_ngay_nhan() {
     TestDatabase::run(async |test| {
+        // Đồng hồ đứng yên: test chạy qua nửa đêm giờ Việt Nam thì ngày nhận không lệch một ngày so với `today`.
+        test.clock().set(Timestamp::now());
         let app = app(test).await;
         let subjects = app.api::<dyn Subjects>().unwrap();
         let tenant = app.default_tenant();

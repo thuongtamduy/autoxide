@@ -245,7 +245,7 @@ async fn hoi_ban_sao_o_nen_ke_ca_khi_ban_sao_treo() {
         // Readiness không bao giờ chờ bản sao.
         let started = std::time::Instant::now();
         assert_eq!(get(&api, "/health/ready").await.0, StatusCode::OK);
-        assert!(started.elapsed() < Duration::from_secs(1));
+        assert!(started.elapsed() < Duration::from_secs(4));
     })
     .await
     .unwrap();

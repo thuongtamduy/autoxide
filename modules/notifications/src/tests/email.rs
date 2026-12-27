@@ -65,6 +65,14 @@ impl Files for FakeFiles {
     ) -> Result<HashMap<Uuid, autoxide_files::api::PublicFile>, Error> {
         Ok(HashMap::new())
     }
+
+    async fn public_now(
+        &self,
+        _tenant: &TenantContext,
+        _ids: &[Uuid],
+    ) -> Result<std::collections::HashSet<Uuid>, Error> {
+        Ok(std::collections::HashSet::new())
+    }
 }
 
 pub(super) struct Email {
@@ -525,6 +533,8 @@ async fn xoa_tai_khoan_xoa_phan_them() {
             call(&fx.app, "POST", "/messages/email", "admin", Some(request("erase-1"))).await;
         assert_eq!(status, StatusCode::OK);
         assert!(rows(&fx.app).await[0].mail_extras.is_some());
+        let listed = async || fx.app.people_with_data(&fx.app.default_tenant()).await.unwrap();
+        assert_eq!(listed().await, [Uuid::from_u128(2)]);
         crate::service::NotificationsService::erase_user(
             &fx.app.default_tenant(),
             Uuid::from_u128(2),
@@ -535,6 +545,9 @@ async fn xoa_tai_khoan_xoa_phan_them() {
         assert_eq!(row.mail_extras, None);
         assert_eq!(row.address, None);
         assert_eq!(row.status, "canceled");
+        // Dòng nhật ký ở lại cho thống kê, đã rỗng: lượt quét không nêu người đó mỗi đêm nữa.
+        assert_eq!(row.user_id, Some(Uuid::from_u128(2)));
+        assert!(listed().await.is_empty());
     })
     .await
     .unwrap();

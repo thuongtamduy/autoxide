@@ -2,6 +2,7 @@
 
 use autoxide_kernel::event::{Delivered, EventHandler as _, Outbox};
 use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestDatabase, tool};
 use serde_json::{Value, json};
@@ -286,7 +287,7 @@ async fn xoa_tai_khoan_dong_yeu_cau() {
     .unwrap();
 }
 
-/// Yêu cầu ghi trễ đã quá hạn: job nhắc ghi event `privacy.request_deadline` một lần.
+/// Yêu cầu ghi trễ đã quá cả hạn phản hồi và hạn thực hiện: job nhắc ghi event `privacy.request_deadline` cho mỗi hạn, một lần.
 #[tokio::test]
 async fn nhac_han_yeu_cau() {
     TestDatabase::run(async |test| {
@@ -297,9 +298,101 @@ async fn nhac_han_yeu_cau() {
         assert_eq!(status, StatusCode::CREATED, "{created}");
         while app.run_jobs().await.unwrap() > 0 {}
         let reminders = |names: Vec<String>| names.iter().filter(|name| *name == "privacy.request_deadline").count();
-        assert_eq!(reminders(events(app.database()).await), 1);
+        assert_eq!(reminders(events(app.database()).await), 2);
         while app.run_jobs().await.unwrap() > 0 {}
-        assert_eq!(reminders(events(app.database()).await), 1);
+        assert_eq!(reminders(events(app.database()).await), 2);
+    })
+    .await
+    .unwrap();
+}
+
+/// Dù nhận vào lúc nào trong tuần: không nhắc lúc vừa nhận; nhắc một lần trước hạn phản hồi, khi còn không quá nửa thời hạn, rồi một lần lúc
+/// quá hạn.
+#[tokio::test]
+async fn nhac_truoc_han_phan_hoi_khong_ngay_luc_nhan() {
+    TestDatabase::run_at(autoxide_testkit::edge_instants(), async |test| {
+        let app = app(test).await;
+        let start = Timestamp::now();
+        let body = json!({"kind": "access", "details": "Please."});
+        let (status, created) = rest(&app, "POST", "/me/requests", "ada", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let due =
+            Timestamp::parse_rfc3339(created["data"]["respond_by"].as_str().unwrap()).unwrap();
+        let reminders = async || {
+            while app.run_jobs().await.unwrap() > 0 {}
+            events(app.database())
+                .await
+                .iter()
+                .filter(|name| *name == "privacy.request_deadline")
+                .count()
+        };
+        assert_eq!(reminders().await, 0, "vừa nhận");
+        let half = Duration::from_secs((due.as_unix_seconds() - start.as_unix_seconds()) / 2);
+        app.clock().advance(half - Duration::from_hours(2));
+        assert_eq!(reminders().await, 0, "chưa tới nửa thời hạn");
+        // Còn 47 giờ, hay còn chưa tới nửa thời hạn (hạn hai ngày): đã nhắc.
+        let near = half.min(Duration::from_hours(47)) - Duration::from_hours(1);
+        let left = (due - near).as_unix_seconds() - Timestamp::now().as_unix_seconds();
+        app.clock().advance(Duration::from_secs(left));
+        assert_eq!(reminders().await, 1, "sắp tới hạn");
+        app.clock().advance(near - Duration::from_hours(3));
+        assert_eq!(reminders().await, 1, "chỉ một lần");
+        app.clock().advance(Duration::from_hours(5));
+        assert_eq!(reminders().await, 2, "quá hạn");
+    })
+    .await
+    .unwrap();
+}
+
+/// Thôi có bên thứ ba làm hạn thực hiện lùi về trước, có khi đã qua: vẫn được nhắc.
+#[tokio::test]
+async fn han_bi_rut_ngan_ve_qua_khu_van_duoc_nhac() {
+    for responded in [true, false] {
+        shortened_deadline_is_announced(responded).await;
+    }
+}
+
+async fn shortened_deadline_is_announced(responded: bool) {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let body = json!({"user_id": Uuid::from_u128(ADA), "kind": "delete", "channel": "paper", "details": "Please."});
+        let (_, created) = rest(&app, "POST", "/requests", "dpo", Some(body)).await;
+        let path = format!("/requests/{}", created["data"]["id"].as_str().unwrap());
+        let mut change = json!({"third_parties": true});
+        if responded {
+            change["responded"] = json!(true);
+        }
+        let (status, body) = rest(&app, "PATCH", &path, "dpo", Some(change)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        // Hạn được nhắc, theo thứ tự.
+        let announced = async || {
+            while app.run_jobs().await.unwrap() > 0 {}
+            let read = autoxide_testkit::all_tenants(app.database());
+            let sql = "SELECT payload FROM privacy_events WHERE name = 'privacy.request_deadline' ORDER BY id";
+            let rows: Vec<(String,)> = read.read_latest().sql(sql).all().await.unwrap();
+            let due = |text: &str| {
+                let payload: Value = serde_json::from_str(text).unwrap();
+                Timestamp::parse_rfc3339(payload["due_at"].as_str().unwrap()).unwrap()
+            };
+            rows.iter().map(|(payload,)| due(payload)).collect::<Vec<_>>()
+        };
+        // Hạn 30 ngày; ngày 25 thành 20 ngày.
+        for _ in 0..25 {
+            app.clock().advance(Duration::from_days(1));
+            announced().await;
+        }
+        let before = announced().await;
+        // Chưa phản hồi: đã nhắc hạn phản hồi hai lần (sắp tới, quá hạn).
+        assert_eq!(before.len(), if responded { 0 } else { 2 });
+        let (status, body) =
+            rest(&app, "PATCH", &path, "dpo", Some(json!({"third_parties": false}))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let due = Timestamp::parse_rfc3339(body["data"]["due_at"].as_str().unwrap()).unwrap();
+        assert!(due < Timestamp::now());
+        app.clock().advance(Duration::from_hours(2));
+        assert_eq!(announced().await[before.len()..], [due], "nêu đúng hạn thực hiện");
+        app.clock().advance(Duration::from_days(2));
+        assert_eq!(announced().await.len(), before.len() + 1, "một lần");
     })
     .await
     .unwrap();
@@ -404,7 +497,7 @@ async fn khong_lui_han_khi_da_qua_han_va_giu_loi_nhac() {
         assert_eq!(status, StatusCode::OK);
         while app.run_jobs().await.unwrap() > 0 {}
         let reminders = events(app.database()).await.into_iter().filter(|name| name == "privacy.request_deadline").count();
-        assert_eq!(reminders, 1);
+        assert_eq!(reminders, 2, "hạn phản hồi và hạn thực hiện");
     })
     .await
     .unwrap();

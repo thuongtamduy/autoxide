@@ -14,7 +14,7 @@ use super::service::delete_files;
 use crate::db::Queries as _;
 use crate::error::Error;
 use crate::event::{Delivered, EventHandler};
-use crate::privacy::PersonalData;
+use crate::privacy::{PeoplePage, PersonalData};
 use crate::tenancy::{DatabaseRegistry, TenantContext};
 
 /// The kernel's part for one user, `inner` with that person's bulk exports: listed under `exports`; deleted with their
@@ -85,5 +85,11 @@ impl<T: PersonalData + 'static> PersonalData for WithExports<T> {
         };
         object.insert("exports".to_owned(), Value::Array(runs));
         Ok(part)
+    }
+
+    async fn people(&self, tenant: &TenantContext, page: &PeoplePage) -> Result<Vec<Uuid>, Error> {
+        let read = tenant.db().read_latest();
+        let runs = page.read(read.find::<ExportRunRow>(), ExportRunRow::CREATED_BY).await?;
+        Ok(page.merge([self.inner.people(tenant, page).await?, runs]))
     }
 }

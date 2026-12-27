@@ -72,7 +72,7 @@ impl Module for NotesModule {
 
 | Function | Holds |
 | --- | --- |
-| `manifest` | Plain data known before start, read without starting anything (migrations, `.env.example`, module selection, docs). One `Manifest` builder function per concept: `stability`, `essential`, `always_enabled`, `depends_on`, `migrations`, `upgrades`, `records`, `tenant_settings`, `org_settings`, `retained_tables`, `secret_columns`, `unexported_tables`, `retention`, `control_plane_tables`, `cross_tenant`, `features`, `limits`, `flags`, `importers`, `exporters`, `permissions`, `events`, `resource_events`, `schedules`, `deprecations`, `graphql`, `translation`, `error_docs`, `navigation`, `relocation`; experimental ones under `unstable(…)` (`sync_resources`) |
+| `manifest` | Plain data known before start, read without starting anything (migrations, `.env.example`, module selection, docs). One `Manifest` builder function per concept: `stability`, `essential`, `always_enabled`, `depends_on`, `migrations`, `upgrades`, `records`, `tenant_settings`, `org_settings`, `retained_tables`, `secret_columns`, `unexported_tables`, `retention`, `control_plane_tables`, `cross_tenant`, `features`, `limits`, `flags`, `importers`, `exporters`, `permissions`, `events`, `resource_events`, `schedules`, `deprecations`, `cors_request_headers`, `cors_response_headers`, `graphql`, `translation`, `error_docs`, `navigation`, `relocation`; experimental ones under `unstable(…)` (`sync_resources`) |
 | `configure` | Reads the module's settings (`ConfigReader`) |
 | `start` | Builds the services and registers on `StartContext` what needs them: `subscribe`, `routes`, `tools`, `job`, `task`, `check`, `prompt`, `mcp_resource`, `client_config`, `usage_counter`, `resource_type`, `badge_source`, `shareable`, `import_handler`, `export_handler`; `provide` / `require` traits between modules |
 | `dormant` | Personal-data duties of a module that is compiled in but turned off ([below](#personal-data)) |
@@ -163,6 +163,9 @@ module code is the same either way. Classify every table:
 - **Settings per tenant**: `Manifest::tenant_settings` (`<module>.<key>`), read with
   `context.require::<dyn TenantSettings>()`; partner accounts go in `CONNECTION_GROUP`, stored encrypted
   ([provider adapters](guides/provider-adapters.md)).
+- **Webhooks a tenant's provider sends you**: declare an `inbound::InboundWebhook` with `context.inbound_webhook(webhook,
+  receiver)`; write no route. The kernel gives every tenant its address, limits size and rate, and stores each notification
+  once, through splits and merges ([how](guides/provider-adapters.md#4-receive-webhooks)).
 - **Check a new setting value against the tenant's data** ("the default section must exist"): contribute a
   `tenancy::SettingGuard` for settings your module declares, per tenant or per unit. It runs on every save and removal
   (REST, GraphQL, MCP, platform staff), sees the value about to be stored and the tenant's other settings, and its
@@ -232,7 +235,8 @@ of one unit carries `org_id`; permissions reach it with a scope: `own`, `unit`, 
 - **Write**: `principal.require_write_at(&transaction, &NOTES_WRITE, target)` inside the write transaction; it also
   refuses a unit that is pending, suspended or archived (`org_frozen`). Before the transaction (an upload) use
   `require_write_at_unlocked(&tenant.db().read(), …)`, never `require_at`. Jobs and event handlers call
-  `OrgTree::ensure_writable(&transaction, tenant.id(), org)`.
+  `OrgTree::ensure_writable(&transaction, tenant.id(), org)`. To show which of many units are closed, one call:
+  `OrgTree::frozen_among(&read, tenant.id(), &units)`.
 - **Create**: the caller names `org_id`, or `principal.default_unit(&tenant.db().read_latest(), &NOTES_WRITE).await?`
   picks their only unit (422 `org_required` when they have several; for a unit-bound API key only the part of each
   grant inside the key's unit counts, 403 `org_out_of_scope` when none does).
@@ -721,8 +725,19 @@ and starts before the user whatever the registration order (a module from anothe
 Neither names the other in `depends_on`. Example: a virus scanner for `files` (`autoxide_files::api::Scanner`).
 A module that declares `provides` must publish the trait in every `start` (not depending on its configuration):
 leave the module out with `AUTOXIDE_MODULES` instead. Do not write `context.require::<…>().ok()` for a trait you can
-do without: if a module publishes it after you asked and found nothing, the start fails. `context.later::<dyn
-Trait>()` is only for a handle read while serving, between two modules that need each other.
+do without: if a module publishes it after you asked and found nothing, the start fails.
+
+**When a tenant's plan may leave the other module out**, take `context.later::<dyn Trait>()` in `start` and, while serving,
+`handle.for_tenant(&tenant).await?`: `None` when nobody publishes the trait **or this tenant's plan does not include the
+module that does**. One check, one meaning: "this tenant does not have it". The provider checks nothing.
+`context.later_contributions::<dyn Trait>()` has the same `for_tenant`. `get()` and `all()` ignore plans: only for what no plan
+may turn off (erasing a person's data, a consent, a virus scan). `require` and `optional` ignore plans too: use them for a
+module every tenant has (`always_enabled`), or when your own module is useless without it and is sold with it. `later` also
+serves two modules that need each other: neither can start first.
+
+The kernel already refuses your own routes, tools, jobs, events and inbound webhooks for a tenant whose plan leaves your
+module out. Only a public endpoint that finds the tenant from a link's token asks itself:
+`TenantDirectory::module_enabled(&tenant)`.
 
 **Records others attach things to** (`autoxide_kernel::unstable::resource`): `context.resource_type("shop.item",
 resolver)` (exists, public, title, path, `Resource::image`; `resolve_many`, `has_children`, `children` have defaults);
@@ -743,6 +758,7 @@ must come down, detaching is not enough: a public file stays open at its address
 | The record goes to the trash; it is restored | `hide(…)`; `show(…)`, unless something else still hides the record. Its files come back as they were |
 | The order covers a file another record also shows, or one the record only borrowed | `hide(…, Which::Only(&result.still_public))` |
 | The record cannot do without the file (a sold download, an accounting document) | `keep(…)`; `unkeep(…)` when it no longer needs it |
+| The module makes the file itself (an invoice, a picture fetched from a partner) | `store(&tenant, actor, &record, NewFile::new(key, name, content_type, bytes))` |
 | Proof of what was there must outlive the file (a reported picture, a published version) | `hold_evidence(&tenant, actor, &record, which, &case, until)`, before `withdraw`; `release_evidence(…)` |
 
 - It needs no permission on the files and works on your module's own records only: check the caller's right to the record
@@ -770,6 +786,12 @@ must come down, detaching is not enough: a public file stays open at its address
 - **`keep`** makes `DELETE /files/{id}` and the purge answer `409 files.file_kept`, for the uploader and `files.manage` too.
   Read `Kept`: a borrowed file, or one already in the trash, is not kept. It ends with the link (`detach`, `withdraw`, a
   `Removed` event).
+- **`store`** follows the rules of an upload (size and type limits, quota, virus scan, thumbnails, events) without a user's
+  upload. The file belongs to the record from the start, so it needs no organization unit: it goes where the record goes.
+  `key` names it on the record: calling again, from a job that retries, returns the first file. `.uploaded_by(user)` makes it a
+  person's own file; `.delete_after(instant)` deletes it for good at a date, unless a record keeps it by then.
+- **Public or not, to decide something**: `Files::public_now(&tenant, &ids)` answers from what was committed last. Ask it right
+  before writing or sending the file out of the system; `public_files` may lag and is only for showing addresses.
 - **Evidence** is a copy only your module reads (`evidence`, `open_evidence`: check first that the caller may). The file
   itself lives on as if nothing happened: its uploader deletes it and it is gone from every list and address. Hold it from a
   job (it copies the content), with a date whenever the law or your terms give one; `None` means until you release it, and
@@ -785,7 +807,7 @@ must come down, detaching is not enough: a public file stays open at its address
 `notify` from a job or an event receiver, never inside your write transaction. `Recipient::Holders` reaches everyone who
 holds a permission at a unit; `Recipient::HoldersAcross` sends one message per person about several units
 ([NOTIFICATIONS](NOTIFICATIONS.md#one-message-about-several-units)). Take `dyn Notifier` as used-if-present (above). Tests
-use `api::testing::FakeNotifier`: `autoxide-notifications` with `features = ["testing"]` in `[dev-dependencies]`.
+use `api::testing::FakeNotifier`, always available.
 
 ```rust
 const WAITING: NotificationKind = NotificationKind::new(
@@ -855,6 +877,11 @@ needed).
 
 - Implement `PersonalData` (the user's data as JSON, no secrets) and contribute it: it appears in
   `GET /api/v1/auth/me/export`.
+- Implement `PersonalData::people` too: the ids of the users whose data that handler deletes, one page (`page.read(find,
+  column)` per table, `page.merge([…])`). The person's account may be in another tenant (staff of the parent tenant), whose
+  deletion sends no event here: the nightly check of `privacy` finds them through this list
+  ([PRIVACY](PRIVACY.md#people-whose-account-is-gone)). List only ids known to be user accounts (never one a caller typed
+  and nobody checked), and only while something is left to delete. Example: `modules/notes/src/service/privacy.rs`.
 - Subscribe to `privacy::USER_DELETED` and delete the user's rows (`privacy::deleted_user(event)`); it may arrive
   twice.
 - `Manifest::retention`: one `privacy::RetentionPolicy` per kind (`<module>.<kind>`, `DataCategory`,
@@ -1214,16 +1241,22 @@ let client = app.mcp("ada").await.unwrap();              // a real MCP client
 - Domains: `.domain(tenant, host)` / `.domain_on(tenant, host, org)` ([One site per unit](#one-site-per-unit)).
 - Read-only plan: keep a `FakePlans`, pass it with `.plans(&plans)`, then `plans.set_read_only(tenant_id, true)`. Use a
   tenant declared with `.tenant(…)`: the platform tenant and `always_enabled` modules are never restricted by a plan.
+  `plans.set_modules(tenant_id, &["shop"])` gives a tenant only those modules: test what yours does without the others.
 - Events and jobs run only when the test asks: `app.deliver_events()` is one delivery round, `app.run_jobs()` one round
   of due jobs (schedules queued first), **at most one job per module** (and per database). To finish everything, call
   both until they return 0.
 - Personal data: `app.personal_data_modules()` / `app.subject_data_modules()` name the modules that registered
   `PersonalData` / `SubjectData`. Assert yours is there, also with `.module_turned_off(…)`.
+  `app.people_with_data(&tenant)` lists whom the modules say they hold data about (`PersonalData::people`): assert the
+  person is listed once they leave data, and no longer after `auth.user_deleted` was delivered.
 - Time: each test has its own clock, `test.clock()` / `app.clock()` (`TestClock`). `set(at)` stops it, `advance(d)`
   moves it; `Timestamp::now()` in services, handlers and jobs reads it, and `app.run_jobs()` runs a job once its
   `run_at` has passed by it. A schedule of the manifest is queued when the clock enters a new period of its `every`.
   Set a fixed instant first, so the test never compares against the real time. Other tests in the process are not
-  affected. Examples: `crates/testkit/tests/integration/module_probes.rs`,
+  affected. A rule about days or hours runs at every instant likely to break it: `TestDatabase::run_at(edge_instants(), …)`.
+  To find tests that depend on the moment they run, run the suite as if the machine were at another instant (SQLite,
+  needs libfaketime): `scripts/test-at.sh "2027-12-31 23:59:30" --workspace`. Also try a date ten years on: a birth
+  date or an expiry written as a constant stops being true. Examples: `crates/testkit/tests/integration/module_probes.rs`,
   `crates/kernel/tests/integration/scheduled_work.rs`.
 - **Statement count** (catch N+1): `let (answer, statements) = test.statements(work).await;` returns every SQL
   statement `work` itself ran through a `Database` opened from `test` (`test.connect()` or a `TestApp` built on it),

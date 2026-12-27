@@ -18,6 +18,7 @@ use super::*;
 
 mod again;
 mod held;
+mod stored;
 
 #[derive(Clone, Default)]
 struct Blog(Arc<Mutex<Option<RecordFiles>>>);
@@ -110,6 +111,23 @@ impl Site {
         let south = unit(&app, root, "South").await;
         let going = post(&a, north).await;
         let staying = post(&a, south).await;
+        // `OWNER` là người có thật, tài khoản ở khách nền tảng (không theo lượt tách / gộp nào): không thì lượt quét hằng đêm coi họ đã mất tài
+        // khoản và xoá file của họ.
+        let platform = app.default_tenant();
+        let now = Timestamp::now();
+        let row = vec![
+            ("tenant_id", platform.id().as_uuid().into()),
+            ("id", OWNER.into()),
+            ("email", "owner@people.example".into()),
+            ("name", "Owner".into()),
+            ("created_at", now.into()),
+            ("updated_at", now.into()),
+            ("search_text", "owner".into()),
+            ("name_folded", "owner".into()),
+            ("realm", "staff".into()),
+            ("kind", "person".into()),
+        ];
+        one_row::insert(platform.database(), "auth_user", row).await;
         Site { app, blog, north, going, staying }
     }
 

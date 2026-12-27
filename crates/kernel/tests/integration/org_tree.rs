@@ -371,8 +371,27 @@ async fn nut_bi_khoa_thi_ca_nhanh_khong_ghi_duoc() {
         admin.require_write_at(&transaction, &READ, OrgTarget::unowned(tree.b)).await.unwrap();
         admin.require_write_at(&transaction, &READ, OrgTarget::unowned(tree.root)).await.unwrap();
         // Nút không có trong cây (khách chưa dựng cây cho bản ghi này) coi như ghi được.
-        OrgTree::ensure_writable(&transaction, DEFAULT_TENANT, org()).await.unwrap();
+        let stranger = org();
+        OrgTree::ensure_writable(&transaction, DEFAULT_TENANT, stranger).await.unwrap();
         transaction.commit().await.unwrap();
+
+        // Hỏi nhiều nút một lần: cùng câu trả lời với từng nút, số câu lệnh không theo số nút.
+        let every = [tree.root, tree.a, tree.a1, tree.b, stranger];
+        let all = autoxide_testkit::all_tenants(&tree.database);
+        let read = all.read();
+        let frozen = OrgTree::frozen_among(&read, DEFAULT_TENANT, &every).await.unwrap();
+        assert_eq!(frozen, [tree.a, tree.a1].into());
+        for id in every {
+            let alone = OrgTree::ensure_writable_unlocked(&read, DEFAULT_TENANT, id).await;
+            assert_eq!(alone.is_err(), frozen.contains(&id));
+        }
+        let many: Vec<_> = every.into_iter().chain((0..600).map(|_| org())).collect();
+        let (again, statements) =
+            test.statements(OrgTree::frozen_among(&read, DEFAULT_TENANT, &many)).await;
+        assert_eq!((again.unwrap(), statements.len()), (frozen, 2), "500 nút mỗi câu");
+        let other = autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::now_v7());
+        assert!(OrgTree::frozen_among(&read, other, &every).await.unwrap().is_empty());
+        assert!(OrgTree::frozen_among(&read, DEFAULT_TENANT, &[]).await.unwrap().is_empty());
 
         let transaction =
             autoxide_testkit::all_tenants(&tree.database).begin_write().await.unwrap();

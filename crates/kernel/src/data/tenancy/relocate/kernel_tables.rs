@@ -19,15 +19,15 @@ use crate::transfer::{TenantTables, tenant_is};
 /// The table of the tenants' settings.
 const SETTINGS: &str = "kernel_tenant_settings";
 
-/// On a merge, the plan's warning that the settings of the merged tenant do not travel: their names, never a value, so
-/// that the operator sets again at the receiving tenant what it needs. `None`: a split, or the tenant set nothing.
+/// The plan's warning about settings that do not travel: their names, never a value, so that the operator sets again at the
+/// receiving tenant what it needs. On a merge, every setting of the merged tenant (it is deleted); on a split, only the partner
+/// accounts (`<module>.connection.…`): without them the new tenant neither sends nor accepts what its records wait for. `None`:
+/// nothing of that is set.
 pub(super) async fn settings_left_out(
     tables: &TenantTables,
     context: &RelocationContext,
 ) -> Result<Option<RelocationWarning>, Error> {
-    if context.kind() == RelocationKind::Split {
-        return Ok(None);
-    }
+    let split = context.kind() == RelocationKind::Split;
     let set = tables
         .values(
             context.source().fresh_connection(),
@@ -39,6 +39,18 @@ pub(super) async fn settings_left_out(
         .map_err(|error| Error::internal(error.to_string()))?;
     let mut names: Vec<String> = set.into_iter().flatten().flatten().collect();
     names.sort_unstable();
+    if split {
+        names.retain(|name| name.split('.').nth(1) == Some("connection"));
+        return Ok((!names.is_empty()).then(|| RelocationWarning {
+            table: SETTINGS.to_owned(),
+            code: "relocation_connections_left_out".to_owned(),
+            message: format!(
+                "The partner accounts of the tenant stay with it. Until the new tenant sets its own, it sends nothing through \
+                 them and accepts no webhook about the records it received: {}.",
+                names.join(", ")
+            ),
+        }));
+    }
     Ok((!names.is_empty()).then(|| RelocationWarning {
         table: SETTINGS.to_owned(),
         code: "relocation_settings_left_out".to_owned(),
@@ -56,6 +68,8 @@ pub(crate) fn kernel_relocation() -> Relocation {
         .custom("kernel_org_units", Arc::new(OrgTreeTables))
         .handled_by("kernel_org_closure", "kernel_org_units")
         .by_org(&["kernel_job_runs"])
+        // Thông báo đã nhận từ nhà cung cấp: sau lượt tách, địa chỉ cũ được đưa tới cả hai khách, nên khách nào cũng phải nhớ.
+        .copy_on_split(&["kernel_inbound_deliveries"])
         // Lượt xuất: không đi theo, và lượt của khách nguồn cũng bị xoá (file có thể chứa dòng nay thuộc khách kia).
         .custom("kernel_exports", Arc::new(crate::ops::exports::ExportTable))
         // Cài đặt (có secret của đối tác) là của từng khách: tách thì ở lại khách nguồn, khách mới tự kết nối đối tác của

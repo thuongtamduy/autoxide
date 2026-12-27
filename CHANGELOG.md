@@ -8,6 +8,115 @@ release may contain breaking changes, which are always listed under **Changed** 
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-27
+
+### Upgrade notes
+
+- **The first night after the upgrade**: `privacy.forget_gone` now looks in every module, not only in `privacy`, for people whose
+  account no longer exists in any tenant, and erases what those modules still hold about them. If you restored the main database
+  from an old backup, or accounts are missing for another reason, bring them back before the job runs, or turn `privacy` off
+  until you have.
+- **Prometheus rules**: copy `deploy/prometheus/autoxide-alerts.yml` again; it has the new alert
+  `AutoxidePersonalDataSweepIncomplete`.
+- **Modules in your own repository**: check these when you move to the new tag.
+  - `autoxide_kernel::unstable::module::LaterContributions` is now `autoxide_kernel::module::LaterContributions`.
+  - Remove `features = ["testing"]` from `autoxide-notifications`: its `api::testing` is always there.
+  - Receiving webhooks: replace `WebhookEndpoint`, `register_webhook`, `resolve_webhook` and your own receiving route with
+    `context.inbound_webhook(…)` ([how](https://github.com/thuongtamduy/autoxide/blob/main/docs/guides/provider-adapters.md#4-receive-webhooks)).
+    Keep the same path, and the addresses tenants pasted at their provider keep working. The kernel now remembers the ids it
+    received; it does not know those your module received before the upgrade, so keep checking your own table for another month.
+  - `hmac_sha256`, `hex` and `constant_time_eq` are now in `autoxide_kernel::secret`.
+  - A fake of `autoxide_files::api::Files` implements `public_now`.
+  - A trait taken with `context.later::<dyn …>()`: call `for_tenant(&tenant)` instead of `get()` when a tenant whose plan lacks
+    the other module must not get it. `get()` still ignores plans.
+  - Implement `PersonalData::people` when your module holds data about users: the nightly sweep of `privacy` asks it whose data
+    is still there, and erases what belongs to accounts that no longer exist anywhere.
+  - In a test with `auth` and `privacy`, create a real account (`autoxide_auth::api::Accounts`) for every person whose data must
+    still be there after the jobs run: a principal without an account now counts as deleted for **every** module that implements
+    `PersonalData::people`, not only for `privacy`.
+  - A client that looks for the error codes `provider.webhook_unknown` or `files.evidence_unavailable`: they are now
+    `inbound.webhook_unknown` and `files.not_running`.
+
+### Breaking (Rust)
+
+What `cargo semver-checks` finds in the paths that were public before. The moves out of the unstable tier are under
+**Upgrade notes**, **Changed** and **Removed**.
+
+- `autoxide-kernel` — auto trait no longer implemented (`auto_trait_impl_removed`): `module::Later` is no longer `UnwindSafe` and
+  `RefUnwindSafe`. Wrap it in `AssertUnwindSafe` if you use `catch_unwind` around code that holds one.
+- `autoxide-files` — trait method added (`trait_method_added`): `api::Files::public_now`. A type of yours that implements `Files`
+  (a fake in a test) needs it.
+- `autoxide-notifications` — package feature removed or renamed (`feature_missing`): the feature `testing` is gone, and
+  `api::testing` is always there. Remove `features = ["testing"]`.
+
+### Added
+
+- Bulk import: `Importer::grouped_by(column)` keeps the rows of one document together. They are written in one transaction
+  or not at all, one bad row refuses its whole group, and `ImportHandler::check_group` checks a group as a whole, in a
+  dry run too. `GET /api/v1/kernel/imports/importers` and `kernel.list_importers` return `grouped_by`.
+- `autoxide_kernel::inbound` (stable): a module receives webhooks of its tenants' providers without writing a route. It
+  declares an `InboundWebhook` with `StartContext::inbound_webhook` and an `InboundReceiver` that checks the signature and
+  stores the notification. The kernel gives every tenant its address, limits body size and rate, stores each notification
+  once even when it is sent again (remembered 30 days, with the answer the module chose), and keeps the address working
+  through splits and merges: a notification never reaches another tenant than its own, and while nobody can accept it yet the
+  provider is told to send again (`503 inbound.not_accepted`). Metric `kernel_inbound_webhooks_total`.
+- The plan of a split names the partner accounts the new tenant has to set (warning `relocation_connections_left_out`).
+- `autoxide_kernel::secret::{hmac_sha256, hex, constant_time_eq}` (stable): what a module needs to check a signature.
+- `OrgTree::frozen_among`: which of many organization units cannot be written now, in one call.
+- `Manifest::cors_request_headers` and `cors_response_headers`: a module lists headers of its own that a web page may send
+  or read.
+- `StartContext::later_contributions` and `module::LaterContributions` are stable, with `all()` (every contribution) and
+  `ready()` (for tests).
+- Test kit: `TestDatabase::run_at` with `edge_instants()` runs a test at the instants rules about time get wrong.
+  `scripts/test-at.sh "2027-12-31 23:59:30" --workspace` runs a whole suite as if the machine were at that instant.
+- `autoxide_files::api::RecordFiles::store` (stable): a module stores a file made of bytes it already has (`NewFile`) on its
+  own record, under the same limits, quota, virus scan and events as an upload. Calling again with the same key gives the
+  same file; `NewFile::delete_after` deletes it for good at a date. File answers have `expires_at`.
+- `autoxide_files::api::Files::public_now` (stable): which files are public at this moment, from what was committed last, for
+  a decision to write or to send data out.
+- `PersonalData::people` (optional): a module lists the users it holds data about, one page at a time. The nightly job
+  `privacy.forget_gone` now asks every module, so the data of a person whose account was deleted in another tenant is
+  erased even when they left nothing in `privacy`. `notes`, `files`, `mail`, `notifications`, `privacy` and the kernel
+  implement it. Test kit: `TestApp::people_with_data`.
+- `autoxide_kernel::unstable::event::unfinished_about`: which subjects have an event some module still has to handle.
+- `Later::for_tenant` and `LaterContributions::for_tenant` (stable): what another module publishes, or `None` for a tenant
+  whose plan does not include that module. The kernel looks the plan up; the publishing module checks nothing.
+- `TenantDirectory::module_enabled` (stable): whether a tenant's plan includes this module, for a public endpoint that finds
+  the tenant from a link's token.
+- Test kit: `FakePlans::set_modules` gives a tenant only the modules you name.
+
+### Changed
+
+- **Breaking (Rust):** `unstable::module::LaterContributions` moved to `autoxide_kernel::module::LaterContributions`.
+- **Breaking (Rust):** the feature `testing` of `autoxide-notifications` is gone; `api::testing::FakeNotifier` is always
+  available. Remove `features = ["testing"]`.
+- **Breaking (Rust):** `autoxide_files::api::Files` has a new required method, `public_now`: a fake of your own must implement
+  it.
+- The error code `files.evidence_unavailable` is now `files.not_running`: `RecordFiles::store` answers it too when the module
+  is turned off.
+
+### Removed
+
+- **Breaking (Rust):** from `autoxide_kernel::unstable::provider`: `WebhookEndpoint`, `WebhookAck`, `WebhookReply`, and
+  `ProviderAccounts::register_webhook`, `webhook_url`, `webhook_token`, `resolve_webhook`. Use `autoxide_kernel::inbound`:
+  addresses already pasted at a provider keep working when the path stays the same. `hmac_sha256`, `hex` and
+  `constant_time_eq` moved to `autoxide_kernel::secret`. The error code `provider.webhook_unknown` is now
+  `inbound.webhook_unknown`.
+
+### Fixed
+
+- `privacy`: extending a request at the moment its reminder was due no longer sends one reminder too many.
+- `privacy`: a module that fails or panics while listing the people it holds data about no longer stops the nightly sweep for
+  the other modules. Metric `kernel_people_failures_total`, alert `AutoxidePersonalDataSweepIncomplete`.
+- `files`: deleting the account of someone who trashed files or revoked links on thousands of files works in batches.
+- `auth`: after a split, the new tenant no longer keeps the id of a staff member of the other tenant who recorded an identity
+  verification.
+- Test kit: the check against `docs/openapi.json` accepts a status range (`2XX`) and the media type `*/*`.
+- `privacy`: a request recorded from Sunday to Wednesday is no longer announced as due soon the moment it arrives. A
+  reminder never comes before half of the time allowed has passed.
+- `privacy`: every deadline of a request gets its own reminder. A deadline moved closer is named correctly, and one that
+  passed while the hourly job was not running, or before the request was recorded, is no longer skipped.
+
 ## [0.8.0] - 2026-12-26
 
 ### Upgrade notes
@@ -2958,7 +3067,8 @@ Not published: the release workflow failed at signing during an outage of the pu
 - Module `files`: `HEAD` on a file's content and on a download address answers with the headers only, without
   reading the content from storage.
 
-[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/thuongtamduy/autoxide/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/thuongtamduy/autoxide/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/thuongtamduy/autoxide/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/thuongtamduy/autoxide/compare/v0.5.0...v0.6.0

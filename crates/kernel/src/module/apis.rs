@@ -5,6 +5,7 @@ use std::any::{Any, TypeId};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
+use crate::entitlement::EntitlementsHandle;
 use crate::error::Error;
 
 use super::{Later, LaterContributions};
@@ -59,7 +60,7 @@ struct Miss {
 }
 
 /// One filling of a [`Later`] handle: receives the complete trait registry.
-type PendingFill = Box<dyn FnOnce(&Apis) + Send + Sync>;
+type PendingFill = Box<dyn FnOnce(&Apis, &EntitlementsHandle) + Send + Sync>;
 
 impl Apis {
     pub(super) fn provide<T>(&mut self, module: &'static str, api: Arc<T>) -> Result<(), Error>
@@ -101,7 +102,9 @@ impl Apis {
     {
         let later = Later::empty();
         let slot = later.clone();
-        self.pending.push(Box::new(move |apis: &Apis| slot.fill(apis.get::<T>())));
+        self.pending.push(Box::new(move |apis: &Apis, entitlements| {
+            slot.fill(apis.provider_of::<T>().zip(apis.get::<T>()), entitlements);
+        }));
         later
     }
 
@@ -111,14 +114,17 @@ impl Apis {
     {
         let later = LaterContributions::empty();
         let slot = later.clone();
-        self.pending.push(Box::new(move |apis: &Apis| slot.fill(&apis.contributions_named::<T>())));
+        self.pending.push(Box::new(move |apis: &Apis, entitlements| {
+            slot.fill(&apis.contributions_named::<T>(), entitlements);
+        }));
         later
     }
 
     /// Fills every [`Later`] and [`LaterContributions`] handle that was handed out (called after every module has started).
-    pub(super) fn fill_later(&mut self) {
+    /// `entitlements`: whom the handles ask whether a tenant's plan includes the module behind a trait.
+    pub(super) fn fill_later(&mut self, entitlements: &EntitlementsHandle) {
         for fill in std::mem::take(&mut self.pending) {
-            fill(self);
+            fill(self, entitlements);
         }
     }
 

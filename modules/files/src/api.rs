@@ -10,7 +10,7 @@
 //! - the [`Attachments`] trait: links a file to a record of another module ([`RecordKey`], e.g.
 //!   `orders.order:0190…`), lists and opens the files of one record. The owning module checks the caller's access to
 //!   its record; `files` never grants access from a record key alone;
-//! - [`RecordFiles`]: the owning module stops the files on its records from being public (a deleted record, a takedown, a
+//! - [`RecordFiles`]: the owning module stores files it made itself on its records, stops the files on its records from being public (a deleted record, a takedown, a
 //!   person's request), for good or until it shows them again; it also makes a file impossible to delete while a record needs
 //!   it, and holds copies of files as evidence;
 //! - the [`Scanner`] trait: a virus scanner a module (often in another repository) plugs into `files`, e.g. a
@@ -20,7 +20,7 @@
 //! other module crates (see `docs/COMPATIBILITY.md`). The `Storage` trait above is not: it belongs to the kernel's
 //! unstable tier.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
@@ -130,6 +130,19 @@ pub trait Files: Send + Sync {
         tenant: &TenantContext,
         ids: &[Uuid],
     ) -> Result<HashMap<Uuid, PublicFile>, Error>;
+
+    /// Those of the files `ids` that are public **at this moment**, by the same rule as [`public_files`](Self::public_files)
+    /// but read from what was committed last, never from a copy that may lag: for an answer that decides something, a write
+    /// or data sent out of the system (hand a picture to a partner only while its owner publishes it). To show addresses, use
+    /// `public_files`, which spares the main database.
+    ///
+    /// Needs no permission on the files. One query; at most 200 different ids. The owner may still end the publication right
+    /// after the answer: ask last, just before acting, and do not keep the answer.
+    async fn public_now(
+        &self,
+        tenant: &TenantContext,
+        ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, Error>;
 }
 
 /// A file anyone may download, from [`Files::public_files`].
@@ -476,9 +489,70 @@ pub struct Evidence {
     pub until: Option<Timestamp>,
 }
 
-/// What a module does with the files on ITS OWN records beyond attaching them. Three things: stop them from being public
-/// (`withdraw`, `hide`, `show`), keep them from being deleted (`keep`, `unkeep`), hold copies as evidence (`hold_evidence`,
-/// `evidence`, `open_evidence`, `release_evidence`).
+/// A file a module stores itself, for [`RecordFiles::store`]. `Debug` does not show the content.
+#[derive(Clone)]
+#[must_use = "it is stored by `RecordFiles::store`"]
+pub struct NewFile {
+    pub(super) key: String,
+    pub(super) name: String,
+    pub(super) content_type: String,
+    pub(super) content: bytes::Bytes,
+    pub(super) uploaded_by: Option<Uuid>,
+    pub(super) expires_at: Option<Timestamp>,
+}
+
+impl NewFile {
+    /// The file `name` of type `content_type` (a media type; the real one is read from the content and must agree) with
+    /// `content`. `key` is the module's own name for it on the record, 1 to 100 visible ASCII characters: storing again with
+    /// the same key gives the same file. Use what tells this file from others of the record: `pdf`, a version, the id of the
+    /// job that makes it.
+    pub fn new(
+        key: impl Into<String>,
+        name: impl Into<String>,
+        content_type: impl Into<String>,
+        content: impl Into<bytes::Bytes>,
+    ) -> Self {
+        NewFile {
+            key: key.into(),
+            name: name.into(),
+            content_type: content_type.into(),
+            content: content.into(),
+            uploaded_by: None,
+            expires_at: None,
+        }
+    }
+
+    /// The file is user `user`'s as if they had uploaded it: it is in their files, they may rename and delete it, and it
+    /// counts as their personal data. Once their account is deleted, the record keeps it. Without this it has no owner, and
+    /// outside the module only `files.manage` sees it.
+    pub fn uploaded_by(mut self, user: Uuid) -> Self {
+        self.uploaded_by = Some(user);
+        self
+    }
+
+    /// Deletes the file for good, content included, once `at` has passed (an hourly job does it), whoever holds it, unless a
+    /// record [keeps](RecordFiles::keep) it by then: it is deleted when it is no longer kept. From `at` on it is not public any
+    /// more; those who may open it otherwise still can until the job has run.
+    pub fn delete_after(mut self, at: Timestamp) -> Self {
+        self.expires_at = Some(at);
+        self
+    }
+}
+
+impl std::fmt::Debug for NewFile {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("NewFile")
+            .field("key", &self.key)
+            .field("content_type", &self.content_type)
+            .field("bytes", &self.content.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// What a module does with the files on ITS OWN records beyond attaching them. Four things: store files it made itself
+/// (`store`), stop files from being public (`withdraw`, `hide`, `show`), keep them from being deleted (`keep`, `unkeep`), hold
+/// copies as evidence (`hold_evidence`, `evidence`, `open_evidence`, `release_evidence`).
 ///
 /// How a module stops the files on ITS OWN records from being public, for good ([`withdraw`](Self::withdraw)) or until
 /// further notice ([`hide`](Self::hide), [`show`](Self::show)): the record was deleted, hidden after a complaint or an
@@ -572,12 +646,25 @@ pub struct RecordFiles {
 pub(super) struct RunningFiles {
     pub(super) outbox: Outbox,
     pub(super) evidence: Arc<dyn EvidenceStore>,
+    pub(super) module_files: Arc<dyn ModuleFiles>,
 }
 
 impl std::fmt::Debug for RunningFiles {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str("RunningFiles")
     }
+}
+
+// Lưu file module tự làm ra (`stored.rs`), sau khi `RecordFiles` đã kiểm bản ghi thuộc module gọi.
+#[autoxide_kernel::async_trait]
+pub(super) trait ModuleFiles: Send + Sync {
+    async fn store(
+        &self,
+        tenant: &TenantContext,
+        actor: Actor,
+        record: &RecordKey,
+        file: NewFile,
+    ) -> Result<FileInfo, Error>;
 }
 
 // Việc của `files` với chứng cứ (`evidence.rs`), sau khi `RecordFiles` đã kiểm bản ghi thuộc module gọi. Trait chứ không phải

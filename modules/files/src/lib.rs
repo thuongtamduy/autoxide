@@ -38,6 +38,7 @@ mod service;
 mod share;
 mod sniff;
 mod store;
+mod stored;
 mod takedown;
 mod tenant_limits;
 mod tools;
@@ -74,15 +75,15 @@ const PURGE_TRASH_REASON: autoxide_kernel::tenancy::CrossTenant =
          retention period, then deletes each one for good, with its content, in the tenant it belongs to.",
     );
 
-/// Job dọn lượt tải lên (mỗi giờ, mỗi database một lần) quét lượt bỏ dở / kẹt, file chờ quét quá lâu và chứng cứ quá ngày
+/// Job dọn lượt tải lên (mỗi giờ, mỗi database một lần) quét lượt bỏ dở / kẹt, file chờ quét quá lâu, file quá hạn tự xoá và chứng cứ quá ngày
 /// giữ của mọi khách trên database đó, rồi xử lý từng lượt ở đúng khách của nó (`uploads/cleanup.rs`). Khai ở đây vì `uploads::cleanup`
 /// là module riêng tư của `uploads`.
 pub(crate) const SWEEP_UPLOADS_REASON: autoxide_kernel::tenancy::CrossTenant =
     autoxide_kernel::tenancy::CrossTenant::new(
         "files.sweep_uploads",
         "The upload sweep (one job per database, every hour) finds the abandoned or stuck uploads, the files \
-         waiting too long for a virus scan and the evidence whose date has passed of every tenant, then ends each one \
-         in the tenant it belongs to.",
+         waiting too long for a virus scan, and the files and evidence whose date has passed of every tenant, then ends \
+         each one in the tenant it belongs to.",
     );
 
 /// Job dọn nội dung mồ côi (mỗi ngày) liệt kê khoá ở mọi nơi lưu, rồi đối chiếu từng khoá với database của đúng khách
@@ -324,6 +325,7 @@ impl Module for FilesModule {
         context.provide::<api::RunningFiles>(Arc::new(api::RunningFiles {
             outbox: service.outbox.clone(),
             evidence: service.clone(),
+            module_files: service.clone(),
         }))?;
         context.provide::<dyn api::Attachments>(service.clone())?;
         context.provide::<dyn api::Files>(service)?;

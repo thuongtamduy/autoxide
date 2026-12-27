@@ -3,15 +3,20 @@
 //! ([`PersonalDataExport::subjects`]) and every module's retention periods ([`RetentionCatalog`]). Experimental tier (`autoxide_kernel::unstable::privacy`).
 
 use std::collections::BTreeMap;
+use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 
+use futures_util::FutureExt as _;
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::{PersonalData, RetentionPolicy, Subject, SubjectData};
+use super::{PeoplePage, PersonalData, RetentionPolicy, Subject, SubjectData};
 use crate::error::Error;
 use crate::tenancy::TenantContext;
+
+/// How long one module may take for one page of [`PersonalDataExport::people`].
+const PEOPLE_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
 
 /// Part of a module: (module name, the part, the module is turned off — dormant mode).
 type Part<T> = (&'static str, Arc<T>, bool);
@@ -99,6 +104,7 @@ impl PersonalDataExport {
         module: &'static str,
         exporter: Arc<dyn PersonalData>,
     ) -> Result<(), Error> {
+        failures(module).increment(0);
         self.users.insert(module, exporter, false)
     }
 
@@ -108,6 +114,7 @@ impl PersonalDataExport {
         module: &'static str,
         exporter: Arc<dyn PersonalData>,
     ) -> Result<(), Error> {
+        failures(module).increment(0);
         self.users.insert(module, exporter, true)
     }
 
@@ -143,10 +150,70 @@ impl PersonalDataExport {
         self.export(&tenant.reading_latest(), user_id).await
     }
 
+    /// The users any module holds data about in tenant `tenant` ([`PersonalData::people`]), one page: walk on with
+    /// [`PeoplePage::next`] after the last id until a page is empty. A module that fails, panics, or does not answer in two
+    /// minutes is left out of the rest of the walk, named, and counted in `kernel_people_failures_total{module}`, so one broken
+    /// module does not hide the people of the others.
+    pub async fn people(
+        &self,
+        tenant: &TenantContext,
+        page: &PeoplePage,
+    ) -> Result<PeopleFound, Error> {
+        let mut parts = Vec::new();
+        let mut failed = Vec::new();
+        for (module, part) in self.users.of(tenant).await? {
+            if page.has_failed(module) {
+                failed.push(module);
+                continue;
+            }
+            // Panic của một module cũng chỉ là lỗi của module đó. `AssertUnwindSafe`: sau panic không ai dùng lại thứ dở dang của
+            // nó; lượt quét chỉ giữ `page` (đánh dấu qua khoá riêng) và danh sách của các module khác.
+            let asked = AssertUnwindSafe(async { part.people(tenant, page).await }).catch_unwind();
+            let answer = match tokio::time::timeout(PEOPLE_LIMIT, asked).await {
+                Ok(Ok(answer)) => answer,
+                Ok(Err(_)) => Err(Error::internal("the module panicked")),
+                Err(_) => Err(Error::internal("no answer in time")),
+            };
+            match answer {
+                Ok(ids) => parts.push(ids),
+                Err(error) => {
+                    // Như `failed` dưới đây: không ghi câu lỗi của module.
+                    let database_code = crate::database::code_in_chain(&error).unwrap_or_default();
+                    tracing::warn!(
+                        module,
+                        code = error.code(),
+                        database_code,
+                        "a module failed to list the people it holds data about"
+                    );
+                    failures(module).increment(1);
+                    page.failed(module);
+                    failed.push(module);
+                }
+            }
+        }
+        Ok(PeopleFound { ids: page.merge(parts), failed })
+    }
+
     /// The parts about people without an account.
     pub fn subjects(&self) -> &SubjectDataRegistry {
         &self.subjects
     }
+}
+
+/// Counts the walks `module` broke. Registered at zero when the module starts: Prometheus sees no increase in a counter that
+/// first appears at 1, so the alert would miss the first failure.
+fn failures(module: &'static str) -> metrics::Counter {
+    metrics::counter!("kernel_people_failures_total", "module" => module)
+}
+
+/// One page of [`PersonalDataExport::people`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PeopleFound {
+    /// The ids, ascending; empty past the last one.
+    pub ids: Vec<Uuid>,
+    /// The modules that could not answer: their people may be missing from `ids`.
+    pub failed: Vec<&'static str>,
 }
 
 /// The registered [`SubjectData`] parts ([`PersonalDataExport::subjects`]).

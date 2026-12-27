@@ -35,6 +35,7 @@ kernel.check_domains
 kernel.domain_claims
 kernel.export_cleanup
 kernel.export_rows
+kernel.inbound_webhook
 kernel.plan_upkeep
 kernel.relocation
 mail.bench_seed

@@ -25,6 +25,7 @@ pub struct LinkTenants<'t> {
     issued_at: Option<Timestamp>,
     step: Step,
     passed_over: Option<Error>,
+    moved: bool,
 }
 
 #[derive(Debug)]
@@ -63,6 +64,20 @@ impl<'t> LinkTenants<'t> {
     /// ([`ensure_complete`](Self::ensure_complete)), and so is any tenant other than the request's when the request came
     /// from a page on that tenant's own domain.
     pub async fn next(&mut self) -> Result<Option<TenantContext>, Error> {
+        while let Some(found) = self.next_in_order().await? {
+            match found {
+                (tenant, Ok(())) => return Ok(Some(tenant)),
+                (_, Err(error)) => self.passed_over = Some(error),
+            }
+        }
+        Ok(None)
+    }
+
+    /// Like [`next`](Self::next), without passing anyone over: a tenant that does not serve right now is given too, with the
+    /// error saying why. For a caller that may not go on to a later tenant before it knows this one's answer.
+    pub(crate) async fn next_in_order(
+        &mut self,
+    ) -> Result<Option<(TenantContext, Result<(), Error>)>, Error> {
         loop {
             let id = match &mut self.step {
                 Step::Issuer { follow } => {
@@ -72,7 +87,9 @@ impl<'t> LinkTenants<'t> {
                 Step::Moved => {
                     let control = self.directory.registry().control();
                     let moved = received_from(control, self.issuer, self.issued_at, MAX_FOLLOWED);
-                    self.step = Step::Given(moved.await?.into());
+                    let moved = moved.await?;
+                    self.moved = !moved.is_empty();
+                    self.step = Step::Given(moved.into());
                     continue;
                 }
                 Step::Given(tenants) => match tenants.pop_front() {
@@ -80,8 +97,8 @@ impl<'t> LinkTenants<'t> {
                     None => return Ok(None),
                 },
             };
-            if let Some(tenant) = self.open(id).await? {
-                return Ok(Some(tenant));
+            if let Some(found) = self.open(id).await? {
+                return Ok(Some(found));
             }
         }
     }
@@ -93,10 +110,19 @@ impl<'t> LinkTenants<'t> {
         self.passed_over.map_or(Ok(()), Err)
     }
 
-    async fn open(&mut self, id: TenantId) -> Result<Option<TenantContext>, Error> {
+    /// Whether rows of the issuer went to another tenant, whether or not that one can be opened now. Known once every tenant
+    /// was given.
+    pub(crate) fn has_moved(&self) -> bool {
+        self.moved
+    }
+
+    async fn open(
+        &self,
+        id: TenantId,
+    ) -> Result<Option<(TenantContext, Result<(), Error>)>, Error> {
         match &self.request {
             // Khách của chính request: không xuyên khách, không đếm.
-            Some(request) if request.id() == id => return Ok(Some(request.clone())),
+            Some(request) if request.id() == id => return Ok(Some((request.clone(), Ok(())))),
             // Trang trên tên miền của khách khác không đổi được gì của khách này, dù token của ai.
             Some(request) if request.is_from_page_origin() => return Ok(None),
             _ => {}
@@ -105,14 +131,9 @@ impl<'t> LinkTenants<'t> {
         self.directory.admit(&self.reason, kind)?;
         match self.directory.registry().tenant(id).await {
             Ok(tenant) => match ensure_serving(&tenant) {
-                Ok(()) => Ok(Some(tenant)),
-                Err(error) => {
-                    // Đã gộp, đã xoá: không còn gì ở đó, không phải bỏ sót.
-                    if error.kind() != ErrorKind::NotFound {
-                        self.passed_over = Some(error);
-                    }
-                    Ok(None)
-                }
+                // Đã gộp, đã xoá: không còn gì ở đó, không phải bỏ sót.
+                Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+                state => Ok(Some((tenant, state))),
             },
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
             Err(error) => Err(error),
@@ -189,6 +210,7 @@ impl TenantDirectory {
             issued_at: None,
             step: Step::Issuer { follow: named.is_some() },
             passed_over: None,
+            moved: false,
         }))
     }
 }

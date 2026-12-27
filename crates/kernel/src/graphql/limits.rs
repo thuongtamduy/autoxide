@@ -478,7 +478,8 @@ mod tests {
         let many = format!("{{ a }} {}", "\\\"\"\"".repeat(200_000));
         let started = std::time::Instant::now();
         assert!(scan(&many).unclosed_block);
-        assert!(started.elapsed() < std::time::Duration::from_millis(500));
+        // Quét lại từ mỗi `"""` thì mất nhiều phút: mức này chỉ phân biệt hai cách, không đo tốc độ máy.
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
         // Chuỗi thường bị xuống dòng cắt: ngoặc dòng sau vẫn đếm.
         assert_eq!(scan("{ a(x: \"abc\n[[[1]]]) }").deepest, 5);
     }

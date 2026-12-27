@@ -92,6 +92,7 @@ mod setting_tier;
 mod site_links;
 mod stable_signatures;
 mod stable_surface;
+mod test_needle;
 mod test_shards;
 mod toolchain;
 mod upgrade;
@@ -426,6 +427,8 @@ fn check() -> ExitCode {
         violations.extend(cross_tenant::check(&workspace.root)?);
         // Job chạy vượt gói của khách: danh sách đóng.
         violations.extend(outside_plan::check(&workspace.root)?);
+        // Test "không lộ dữ liệu" không tìm chuỗi mà một ID ngẫu nhiên có thể chứa.
+        violations.extend(test_needle::check(&workspace.root)?);
         // Handler kiểm quyền trước khi đọc tham số trang.
         violations.extend(permission_first::check(&workspace.root)?);
         // Permission theo nút phải được kiểm theo nút của dữ liệu (không baseline: chỗ cố ý ghi `// scoped-check: …`).

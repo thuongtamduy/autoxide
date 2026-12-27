@@ -16,8 +16,7 @@ use crate::events::{self, BreachSnapshot};
 use crate::permissions::{BREACHES_MANAGE, BREACHES_READ};
 use crate::rules::RuleVersion;
 use crate::service::{
-    PrivacyService, data_kinds, first_reminder, invalid, keep_due, next_reminder, one_of,
-    past_moment, staff, text,
+    Due, PrivacyService, data_kinds, invalid, one_of, past_moment, reminder_after, staff, text,
 };
 
 pub(crate) const SEVERITIES: [&str; 4] = ["low", "medium", "high", "critical"];
@@ -141,8 +140,6 @@ impl PrivacyService {
             confirmed_at: None,
         };
         plan(&mut breach, rules, at);
-        let lead = Duration::from_hours(rules.reminders.breach_hours_before);
-        breach.remind_at = first_reminder(&pending(&breach), lead, at);
         let transaction = tenant.db().begin_write().await?;
         transaction.insert(breach.clone()).exec().await?;
         let event = events::BreachRecorded(Change::created(BreachSnapshot::from(&breach)));
@@ -265,14 +262,8 @@ impl PrivacyService {
         // Hạn báo chủ thể đổi theo `special_data`: tính lại TRƯỚC khi xem còn hạn nào chưa báo.
         let rules = self.rules.at(after.detected_at);
         plan(&mut after, rules, at);
-        // Vừa bật `special_data` mà hạn báo chủ thể đã qua (phát hiện từ lâu): nhắc ngay ở lượt job kế.
-        if after.special_data && !before.special_data {
-            let lead = Duration::from_hours(rules.reminders.breach_hours_before);
-            let first = first_reminder(&pending(&after), lead, at);
-            after.remind_at = keep_due(after.remind_at, first, at).or(first);
-        }
         if after.status == CLOSED {
-            if !pending(&after).is_empty() || awaiting_individual(&after) {
+            if !pending(&after, rules).is_empty() || awaiting_individual(&after) {
                 return Err(Error::conflict(
                     "privacy.breach_notification_pending",
                     "Breach `{id}` cannot be closed before the authority (and the subjects, when required) are notified, \
@@ -429,7 +420,10 @@ impl PrivacyService {
 }
 
 /// Đặt hạn báo (cơ quan: luôn; chủ thể: khi có dữ liệu vị trí / sinh trắc học) và lần nhắc kế tiếp.
+/// Vừa bật `special_data` mà hạn báo chủ thể đã qua (phát hiện từ lâu) thì hạn đó được nhắc ở lượt job kế.
 pub(crate) fn plan(breach: &mut Breach, rules: &RuleVersion, now: Timestamp) {
+    // Dòng mới có hạn báo cơ quan bằng lúc phát hiện (chưa tính): hạn tính ra là hạn mới.
+    let before = pending(breach, rules);
     breach.authority_due_at =
         breach.detected_at + Duration::from_hours(rules.breach.authority_hours);
     breach.subjects_due_at = breach.special_data.then(|| {
@@ -438,19 +432,20 @@ pub(crate) fn plan(breach: &mut Breach, rules: &RuleVersion, now: Timestamp) {
     breach.remind_at = if breach.closed_at.is_some() {
         None
     } else {
-        let lead = Duration::from_hours(rules.reminders.breach_hours_before);
-        keep_due(breach.remind_at, next_reminder(&pending(breach), lead, now), now)
+        reminder_after(breach.remind_at, &before, &pending(breach, rules), now)
     };
 }
 
 /// Hạn báo chưa xong.
-pub(crate) fn pending(breach: &Breach) -> Vec<Timestamp> {
+pub(crate) fn pending(breach: &Breach, rules: &RuleVersion) -> Vec<Due> {
+    let lead = Duration::from_hours(rules.reminders.breach_hours_before);
+    let due = |task, at| Due::new(task, breach.detected_at, at, lead);
     let mut deadlines = Vec::new();
     if breach.authority_notified_at.is_none() {
-        deadlines.push(breach.authority_due_at);
+        deadlines.push(due("authority", breach.authority_due_at));
     }
-    if let (Some(due), None) = (breach.subjects_due_at, breach.subjects_notified_at) {
-        deadlines.push(due);
+    if let (Some(at), None) = (breach.subjects_due_at, breach.subjects_notified_at) {
+        deadlines.push(due("subjects", at));
     }
     deadlines
 }

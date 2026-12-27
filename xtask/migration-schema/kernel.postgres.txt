@@ -872,3 +872,14 @@
     index kernel_exports_creator_idx (tenant_id, created_by, id)
     index kernel_exports_expires_idx (tenant_id, expires_at, id)
     index kernel_exports_tenant_idx (tenant_id, id)
+
+## m0013_inbound_deliveries
++ table kernel_inbound_deliveries
+    column tenant_id uuid NOT NULL
+    column id uuid NOT NULL
+    column received_at timestamp with time zone NOT NULL
+    column status integer NOT NULL
+    column content_type character varying(100) NOT NULL
+    column body text NOT NULL
+    UNIQUE index (auto) (tenant_id, id)
+    index kernel_inbound_deliveries_sweep_idx (received_at)

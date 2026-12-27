@@ -438,7 +438,8 @@ impl RelocationCheck for MergeAccess {
         context: &RelocationContext,
         created: &TenantTx,
     ) -> Result<(), Error> {
-        crate::split_access::carry_bans(context, created).await
+        crate::split_access::carry_bans(context, created).await?;
+        crate::identity_verification::forget_strangers(context, created).await
     }
 
     async fn keep_on_split(

@@ -1,6 +1,9 @@
 //! What a test asks the kernel to do, or reads from it, that a running server does on its own.
 
 use autoxide_kernel::error::Error;
+use autoxide_kernel::privacy::PeoplePage;
+use autoxide_kernel::tenancy::TenantContext;
+use uuid::Uuid;
 
 use super::TestApp;
 
@@ -20,6 +23,26 @@ impl TestApp {
     /// module that keeps data about users asserts its name is here, both on and turned off.
     pub fn personal_data_modules(&self) -> Result<Vec<&'static str>, Error> {
         self.modules.personal_data().modules()
+    }
+
+    /// The users the app's modules (the kernel included) say they hold data about in `tenant` (`PersonalData::people`),
+    /// each once, by id. A module's test asserts a person is here once they leave data, and gone again after their
+    /// deletion was delivered: someone still listed then would be deleted again every night.
+    pub async fn people_with_data(&self, tenant: &TenantContext) -> Result<Vec<Uuid>, Error> {
+        let parts = self.modules.personal_data();
+        let mut people: Vec<Uuid> = Vec::new();
+        // Trang nhỏ: một test vài người vẫn đi qua nhiều trang của mỗi module.
+        let mut page = PeoplePage::new(Uuid::nil(), 2);
+        loop {
+            let found = parts.people(tenant, &page).await?;
+            if !found.failed.is_empty() {
+                let modules = found.failed.join(", ");
+                return Err(Error::internal(format!("`people` failed in: {modules}")));
+            }
+            let Some(last) = found.ids.last() else { return Ok(people) };
+            page = page.next(*last);
+            people.extend(found.ids);
+        }
     }
 
     /// Like [`personal_data_modules`](Self::personal_data_modules), for the parts about people without an account

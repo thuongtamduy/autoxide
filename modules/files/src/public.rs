@@ -90,6 +90,10 @@ impl FileService {
         let checked = visible(principal, locked, id).and_then(|file| {
             crate::scan::ensure_downloadable(&file)?;
             crate::takedown::ensure_not_withheld(&file)?;
+            // Quá hạn tự xoá, chờ job dọn: địa chỉ trả ra sẽ là 404.
+            if past_its_date(&file) {
+                return Err(crate::service::file_not_found(id));
+            }
             Ok(file)
         });
         let file = match checked {
@@ -186,17 +190,7 @@ impl FileService {
         tenant: &TenantContext,
         ids: &[Uuid],
     ) -> Result<HashMap<Uuid, PublicFile>, Error> {
-        // Nhiều bài dùng chung một ảnh là thường: bỏ ID trùng trước khi tính giới hạn.
-        let ids: HashSet<Uuid> = ids.iter().copied().collect();
-        if ids.is_empty() {
-            return Ok(HashMap::new());
-        }
-        if ids.len() > PUBLIC_FILES_MAX {
-            return Err(Error::validation(vec![
-                FieldError::new("ids", "too_many", "must list at most {max} files")
-                    .with_param("max", PUBLIC_FILES_MAX),
-            ]));
-        }
+        let Some(ids) = distinct(ids)? else { return Ok(HashMap::new()) };
         // `read()`: chỉ để trả về; địa chỉ tự kiểm bản mới nhất lúc tải (`download_public`).
         let read = tenant.db().read();
         let mut files = read.find::<FileRow>().filter(FileRow::ID.is_in(ids)).all().await?;
@@ -230,6 +224,19 @@ impl FileService {
             answer.insert(file.id, public.with_thumbnails(thumbnails));
         }
         Ok(answer)
+    }
+
+    /// Những ID trong `ids` mà khách `tenant` phục vụ công khai theo bản vừa commit (`api::Files::public_now`).
+    pub(crate) async fn public_now(
+        &self,
+        tenant: &TenantContext,
+        ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, Error> {
+        let Some(ids) = distinct(ids)? else { return Ok(HashSet::new()) };
+        // Cùng luật với địa chỉ công khai (`download_public`), và cùng bản mới nhất.
+        let read = tenant.db().read_latest();
+        let files = read.find::<FileRow>().filter(FileRow::ID.is_in(ids)).all().await?;
+        Ok(files.iter().filter(|file| served_publicly(file)).map(|file| file.id).collect())
     }
 
     /// Địa chỉ công khai của file `id` ở khách `tenant`: tuyệt đối khi máy chủ có địa chỉ công khai
@@ -290,6 +297,19 @@ impl FileService {
     }
 }
 
+/// Các ID khác nhau trong `ids` (nhiều bài dùng chung một ảnh là thường); quá [`PUBLIC_FILES_MAX`] thì lỗi. `None`: không có ID
+/// nào, không cần hỏi database.
+fn distinct(ids: &[Uuid]) -> Result<Option<HashSet<Uuid>>, Error> {
+    let ids: HashSet<Uuid> = ids.iter().copied().collect();
+    if ids.len() > PUBLIC_FILES_MAX {
+        return Err(Error::validation(vec![
+            FieldError::new("ids", "too_many", "must list at most {max} files")
+                .with_param("max", PUBLIC_FILES_MAX),
+        ]));
+    }
+    Ok((!ids.is_empty()).then_some(ids))
+}
+
 /// Phần cuối của địa chỉ công khai mà khách `tenant` cấp cho file `id`: token của link (`link_token`), khách mặc định thì
 /// chỉ có ID file.
 pub(crate) fn address_token(tenant: TenantId, id: Uuid) -> String {
@@ -302,12 +322,17 @@ pub(crate) fn address_token(tenant: TenantId, id: Uuid) -> String {
 }
 
 /// File `file` có đang được phục vụ ở địa chỉ công khai không: đã đánh dấu, không trong thùng rác, không bị giữ lại vì bản ghi đang
-/// ẩn (`takedown.rs`), và tải được.
+/// ẩn (`takedown.rs`), chưa tới hạn tự xoá (job dọn mỗi giờ mới xoá), và tải được.
 pub(crate) fn served_publicly(file: &FileRecord) -> bool {
     file.published_at.is_some()
         && file.deleted_at.is_none()
         && file.withheld_at.is_none()
+        && !past_its_date(file)
         && crate::scan::ensure_downloadable(file).is_ok()
+}
+
+fn past_its_date(file: &FileRecord) -> bool {
+    file.expires_at.is_some_and(|at| at <= Timestamp::now())
 }
 
 /// Số pixel đã lưu, ở kiểu của hợp đồng.

@@ -478,6 +478,14 @@ impl Files for AnyFile {
     ) -> Result<std::collections::HashMap<Uuid, PublicFile>, Error> {
         Ok(std::collections::HashMap::new())
     }
+
+    async fn public_now(
+        &self,
+        _: &TenantContext,
+        _: &[Uuid],
+    ) -> Result<std::collections::HashSet<Uuid>, Error> {
+        Ok(std::collections::HashSet::new())
+    }
 }
 
 /// Bốn worker gửi trong lúc người nhận từ chối: mỗi thư đi đúng một lần hoặc không đi, thư chỉ đi khi câu trả lời cuối là

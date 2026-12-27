@@ -3664,13 +3664,17 @@ class FileResponse(TypedDict):
 
     created_at: str
 
+    #: When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,
+    #: such as an export. `null`: it stays until someone deletes it.
+    expires_at: NotRequired[str | None]
+
     id: str
 
     #: File name given at upload.
     name: str
 
-    #: The user who uploaded the file; `null` when their account was deleted and the file was kept because a record
-    #: of another module holds it.
+    #: The user who uploaded the file; `null` when the system stored it for a record of another module, or their account was
+    #: deleted and the file was kept because such a record holds it.
     owner_id: NotRequired[str | None]
 
     #: When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`
@@ -4055,6 +4059,10 @@ class Importer(TypedDict):
     columns: list[ImporterColumn]
 
     description: str
+
+    #: Rows next to each other with the same value in this column are written together or not at all (the lines of one
+    #: document); the file must keep them together. `null`: each row on its own.
+    grouped_by: NotRequired[str | None]
 
     #: `<module>.<kind>`.
     key: str

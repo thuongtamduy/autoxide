@@ -140,9 +140,13 @@ async fn xoa_tai_khoan_xoa_thu_va_so_doi_gan_tai_khoan() {
             autoxide_kernel::privacy::USER_DELETED.to_owned(),
             json!({"before": {"id": ADA}}),
         );
+        assert_eq!(app.people_with_data(&tenant).await.unwrap(), [ADA, BOB]);
         crate::erasure::ForgetUser.handle(&deleted).await.unwrap();
         crate::erasure::ForgetUser.handle(&deleted).await.unwrap();
 
+        // Khiếu nại của Ada còn đó nhưng không còn gắn với Ada: lượt quét không tìm ra Ada nữa.
+        assert_eq!(app.people_with_data(&tenant).await.unwrap(), [BOB]);
+        assert_eq!(app.people_with_data(&two).await.unwrap(), [ADA]);
         assert_eq!(linked(&tenant, ADA).await, (0, 0));
         assert_eq!(linked(&tenant, BOB).await, (1, 1));
         // Khách khác giữ nguyên dữ liệu của tài khoản trùng mã.

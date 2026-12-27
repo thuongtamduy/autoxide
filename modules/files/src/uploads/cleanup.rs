@@ -201,12 +201,14 @@ impl FileService {
         transaction.commit().await?;
         let stale = self.sweep_stale_scans(tenants, &sweep, now).await?;
         let evidence = self.sweep_evidence(tenants, &sweep, now).await?;
-        if removed > 0 || failed > 0 || stale > 0 || evidence > 0 {
+        let expired = self.sweep_expired(tenants, &sweep, now).await?;
+        if removed > 0 || failed > 0 || stale > 0 || evidence > 0 || expired > 0 {
             tracing::info!(
                 uploads = removed,
                 failed,
                 stale_scans = stale,
                 evidence,
+                expired,
                 "uploads swept"
             );
         }

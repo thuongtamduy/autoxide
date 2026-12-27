@@ -723,6 +723,7 @@ impl EntitlementsHandle {
 }
 
 mod catalog;
+mod enabled;
 mod errors;
 pub(crate) mod plans;
 pub(crate) use catalog::key_problem;

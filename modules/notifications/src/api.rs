@@ -19,7 +19,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 // Tài liệu ở đầu file `testing.rs`: thêm `///` ở đây thì link trong đó được dò từ `api`, thành link hỏng.
-#[cfg(any(test, feature = "testing"))]
+// Không sau feature, như `autoxide_address::api::testing`: chỉ là dữ liệu trong bộ nhớ, không kéo thêm thư viện, binary không gọi thì linker bỏ.
 pub mod testing;
 mod units;
 pub use units::{HolderUnits, MAX_UNITS, UnitShare};

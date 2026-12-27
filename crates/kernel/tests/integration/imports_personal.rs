@@ -303,9 +303,12 @@ async fn ban_xuat_liet_ke_va_xoa_tai_khoan_xoa_het_luot_loi_file() {
             assert!(part["kernel"][other].is_array(), "{other}: {part:?}");
         }
 
+        let everyone = [Uuid::from_u128(ADA), Uuid::from_u128(3)];
+        assert_eq!(bench.app.people_with_data(tenant).await.unwrap(), everyone);
         // Giao hai lần: lần sau không còn gì để xoá.
         for _ in 0..2 {
             bench.deletion.clone().run().await;
+            assert_eq!(bench.app.people_with_data(tenant).await.unwrap(), [Uuid::from_u128(3)]);
             let left = "SELECT COUNT(*) FROM kernel_imports WHERE created_by <> (SELECT created_by FROM \
                         kernel_imports ORDER BY id LIMIT 1)";
             assert_eq!((bench.of("kernel_imports").await, bench.count(left).await), (1, 0));

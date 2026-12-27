@@ -26,6 +26,8 @@ pub struct Extras {
     pub idempotency: Option<Arc<dyn IdempotencyStore>>,
     /// Deprecated endpoints declared by modules: `(module name, declaration)`.
     pub deprecations: Vec<(&'static str, Deprecation)>,
+    /// The headers modules add to the CORS answers (`Modules::cors_headers`).
+    pub cors_headers: super::CorsHeaders,
     /// Names of experimental-tier modules: every one of their operations carries `x-stability`.
     pub experimental: Vec<&'static str>,
     /// MCP tools of the modules, full names (`Modules::tools`). The `/mcp` endpoint is present
@@ -92,6 +94,12 @@ impl Extras {
     /// Sets the deprecated endpoints: `(module name, declaration)`.
     pub fn deprecations(mut self, deprecations: Vec<(&'static str, Deprecation)>) -> Self {
         self.deprecations = deprecations;
+        self
+    }
+
+    /// Sets the headers modules add to the CORS answers.
+    pub fn cors_headers(mut self, headers: super::CorsHeaders) -> Self {
+        self.cors_headers = headers;
         self
     }
 

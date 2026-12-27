@@ -42,6 +42,9 @@ pub(crate) struct ImporterView {
     /// The permission a person needs to start it.
     pub permission: String,
     pub columns: Vec<ColumnView>,
+    /// Rows next to each other with the same value in this column are written together or not at all (the lines of one
+    /// document); the file must keep them together. `null`: each row on its own.
+    pub grouped_by: Option<String>,
 }
 
 impl From<&CatalogImporter> for ImporterView {
@@ -63,6 +66,7 @@ impl From<&CatalogImporter> for ImporterView {
                     description: column.description().to_owned(),
                 })
                 .collect(),
+            grouped_by: importer.group_column().map(str::to_owned),
         }
     }
 }

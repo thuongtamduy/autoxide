@@ -1,6 +1,8 @@
 //! Dữ liệu cá nhân của `files`: xuất file của một người, xoá file của tài khoản đã xoá — khi module bật (service)
 //! và khi module tắt (`DormantPrivacy`).
 
+use autoxide_kernel::privacy::PeoplePage;
+
 use super::*;
 use crate::takedown::{Cause, Writing, settle};
 
@@ -15,6 +17,10 @@ impl PersonalData for FileService {
         user_id: Uuid,
     ) -> Result<serde_json::Value, Error> {
         export_of_user(tenant, user_id).await
+    }
+
+    async fn people(&self, tenant: &TenantContext, page: &PeoplePage) -> Result<Vec<Uuid>, Error> {
+        people(tenant, page).await
     }
 }
 
@@ -41,6 +47,12 @@ impl PersonalData for DormantPrivacy {
         user_id: Uuid,
     ) -> Result<serde_json::Value, Error> {
         export_of_user(tenant, user_id).await
+    }
+
+    // Không mở được kho thì bên nghe event không xoá được gì và event được giao lại mãi: không nêu ai, để lượt quét mỗi đêm không ghi thêm
+    // event cho cùng những người đó.
+    async fn people(&self, tenant: &TenantContext, page: &PeoplePage) -> Result<Vec<Uuid>, Error> {
+        if self.storage.is_none() { Ok(Vec::new()) } else { people(tenant, page).await }
     }
 }
 
@@ -75,6 +87,7 @@ async fn export_of_user(tenant: &TenantContext, user_id: Uuid) -> Result<serde_j
                 "sha256": file.sha256,
                 "created_at": file.created_at,
                 "deleted_at": file.deleted_at,
+                "expires_at": file.expires_at,
             })
         })
         .collect();
@@ -102,6 +115,24 @@ async fn export_of_user(tenant: &TenantContext, user_id: Uuid) -> Result<serde_j
         })
         .collect();
     Ok(json!({"files": files, "uploads": uploads, "share_links": links}))
+}
+
+/// Một trang ID những người [`erase_deleted_user`] còn thứ để xoá hay bỏ dấu: người tải file (còn sống, trong thùng rác), người có lượt tải
+/// lên, người tạo hay thu hồi link chia sẻ, người đưa file vào thùng rác. File không còn chủ ([`NO_OWNER`]) là ID rỗng, `PeoplePage` không bao
+/// giờ trả. Bản ghi mang ID một người (`hr.employee:<id>`) không nêu ở đây: ID đó có thể không phải của tài khoản.
+async fn people(tenant: &TenantContext, page: &PeoplePage) -> Result<Vec<Uuid>, Error> {
+    use crate::entity::{ShareLinkRow, UploadRow};
+    let read = tenant.db().read_latest();
+    let trash = || read.find::<FileRow>().only_deleted();
+    let links = || read.find::<ShareLinkRow>();
+    Ok(page.merge([
+        page.read(read.find::<FileRow>(), FileRow::OWNER_ID).await?,
+        page.read(trash(), FileRow::OWNER_ID).await?,
+        page.read(trash(), FileRow::DELETED_BY).await?,
+        page.read(read.find::<UploadRow>(), UploadRow::OWNER_ID).await?,
+        page.read(links(), ShareLinkRow::CREATED_BY).await?,
+        page.read(links(), ShareLinkRow::REVOKED_BY).await?,
+    ]))
 }
 
 /// Tài khoản bị xoá thì giữ file gắn vào bản ghi của module khác (bỏ dấu người tải, `claim_erasable`) và xoá
@@ -276,50 +307,99 @@ async fn forget_user_marks(
     outbox: Option<&Outbox>,
     user_id: Uuid,
 ) -> Result<(), Error> {
+    // Từng lô file, mỗi lô một transaction ngắn: người từng dọn thùng rác hay thu hồi link cho cả khách có thể để dấu trên
+    // hàng chục nghìn file. Mỗi file độc lập với file khác; hỏng giữa chừng thì event được giao lại và làm nốt phần còn lại.
+    let mut after = None;
+    loop {
+        after = forget_marks_batch(tenant, outbox, user_id, after).await?;
+        if after.is_none() {
+            return Ok(());
+        }
+    }
+}
+
+/// Một lô của [`forget_user_marks`]: các file mang ID nhỏ nhất, sau `after`, trong số còn dấu của người đó. Trả ID cuối của lô để
+/// đi tiếp (không đọc lại từ đầu mỗi lô); `None`: không còn file nào.
+async fn forget_marks_batch(
+    tenant: &TenantContext,
+    outbox: Option<&Outbox>,
+    user_id: Uuid,
+    after: Option<Uuid>,
+) -> Result<Option<Uuid>, Error> {
+    use crate::entity::ShareLinkRow;
+    // `Uuid::nil()` nhỏ hơn mọi ID thật.
+    let after = after.unwrap_or_default();
     let transaction = tenant.db().begin_write().await?;
     let mut linked: Vec<Uuid> = transaction
         .find::<AttachmentRow>()
         .filter(crate::attachments::own_record(user_id))
+        .filter(AttachmentRow::FILE_ID.gt(after))
+        .order_asc(AttachmentRow::FILE_ID)
+        .limit(ERASE_BATCH)
+        .select((AttachmentRow::FILE_ID,))
         .all()
         .await?
         .into_iter()
-        .map(|row| row.file_id)
+        .map(|(id,)| id)
         .collect();
-    linked.sort_unstable();
-    linked.dedup();
-    let marked: Vec<Uuid> = transaction
+    let mut marked: Vec<Uuid> = transaction
         .find::<FileRow>()
         .with_deleted()
         .filter(FileRow::DELETED_BY.eq(Some(user_id)))
+        .filter(FileRow::ID.gt(after))
+        .order_asc(FileRow::ID)
+        .limit(ERASE_BATCH)
+        .select((FileRow::ID,))
         .all()
         .await?
         .into_iter()
-        .map(|file| file.id)
+        .map(|(id,)| id)
         .collect();
     // File của các link người đó đã thu hồi: khoá cùng lượt (theo ID) trước khi đổi `revoked_by` của link.
-    let revoked: Vec<Uuid> = transaction
-        .find::<crate::entity::ShareLinkRow>()
-        .filter(crate::entity::ShareLinkRow::REVOKED_BY.eq(Some(user_id)))
+    let mut revoked: Vec<Uuid> = transaction
+        .find::<ShareLinkRow>()
+        .filter(ShareLinkRow::REVOKED_BY.eq(Some(user_id)))
+        .filter(ShareLinkRow::FILE_ID.gt(after))
+        .order_asc(ShareLinkRow::FILE_ID)
+        .limit(ERASE_BATCH)
+        .select((ShareLinkRow::FILE_ID,))
         .all()
         .await?
         .into_iter()
-        .map(|link| link.file_id)
+        .map(|(id,)| id)
         .collect();
     let mut touched: Vec<Uuid> =
         linked.iter().chain(marked.iter()).chain(revoked.iter()).copied().collect();
     touched.sort_unstable();
     touched.dedup();
-    let mut files: Vec<FileRecord> = Vec::new();
-    if !touched.is_empty() {
-        files = transaction
-            .find::<FileRow>()
-            .with_deleted()
-            .filter(FileRow::ID.is_in(touched))
-            .order_asc(FileRow::ID)
-            .for_update()
-            .all()
-            .await?;
+    // Mỗi danh sách đếm DÒNG, không đếm file: một file có thể mang nhiều dấu cùng loại (hai bản ghi về người đó, nhiều link đã
+    // thu hồi), nên danh sách bị cắt chỉ biết tới file cuối của nó. Chỉ nhận file mà mọi danh sách đều đã đọc tới: thiếu một
+    // liên kết "về chính người đó" thì file của họ trông như đang được bản ghi khác giữ, và được giữ lại thay vì bị xoá. File
+    // cuối ấy có thể còn dấu chưa đọc; các lệnh dưới lọc theo ID file nên vẫn xoá hết dấu của nó.
+    let full = usize::try_from(ERASE_BATCH).unwrap_or(usize::MAX);
+    let reach = [&linked, &marked, &revoked]
+        .into_iter()
+        .filter(|ids| ids.len() >= full)
+        .filter_map(|ids| ids.last().copied())
+        .min();
+    touched.retain(|id| reach.is_none_or(|reach| *id <= reach));
+    touched.truncate(full);
+    let Some(last) = touched.last().copied() else {
+        transaction.rollback().await?;
+        return Ok(None);
+    };
+    for ids in [&mut linked, &mut marked, &mut revoked] {
+        ids.retain(|id| *id <= last);
+        ids.dedup();
     }
+    let files: Vec<FileRecord> = transaction
+        .find::<FileRow>()
+        .with_deleted()
+        .filter(FileRow::ID.is_in(touched))
+        .order_asc(FileRow::ID)
+        .for_update()
+        .all()
+        .await?;
     let mut own: Vec<Uuid> =
         files.iter().filter(|file| file.owner_id == user_id).map(|file| file.id).collect();
     let mut lost: Vec<AttachmentRow> = Vec::new();
@@ -377,7 +457,8 @@ async fn forget_user_marks(
     crate::attachments::trash_unowned(&transaction, tenant, outbox, &held).await?;
     // File (của người khác, đã bỏ dấu chủ) chỉ còn gắn vào bản ghi của người này: không ai giữ nữa — vào thùng rác.
     crate::attachments::trash_unowned(&transaction, tenant, outbox, &linked).await?;
-    transaction.commit().await
+    transaction.commit().await?;
+    Ok(Some(last))
 }
 
 /// Giữ chỗ lô `files` của người vừa xoá tài khoản (xem vòng trong `erase_deleted_user`): khoá các dòng theo ID, đọc
@@ -522,3 +603,7 @@ async fn disown(transaction: &autoxide_kernel::db::TenantTx, ids: &[Uuid]) -> Re
         .await?;
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "privacy_tests.rs"]
+mod tests;

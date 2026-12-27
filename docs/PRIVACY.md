@@ -302,12 +302,40 @@ address lingers in event payloads, webhook deliveries or the audit log.
 ### People whose account is gone
 
 The `auth.user_deleted` event cleans up at once, in the tenant that had the account. The daily job `privacy.forget_gone` (each
-tenant, at night Vietnam time) looks for user ids under which `privacy` holds data here and that have no account in any tenant
-any more: people who worked here from another tenant (their account was deleted there), and rows recorded for an account
-deleted before. For each it has the accounts module record the same event in this tenant, so **every** module here (notes,
-files, …) erases its part, not only `privacy`. A person `privacy` holds nothing about here is not found this way. It leaves rows younger than a day for the next night, never touches a person without an account
-(`email`, `phone`, `contact`), and changes nothing while it cannot be sure: the database of a
-tenant does not answer, or a tenant is being moved, split or merged (a move whose job gave up holds nothing back). A deletion
+tenant, at night Vietnam time) looks for people who have no account in any tenant any more but left data here: they worked
+here from another tenant (their account was deleted there), or something was recorded for an account deleted before. It asks
+**every** module, also a turned-off one, whose data it holds (`PersonalData::people`), so a person who left only a note or a
+file is found too. For each it has the accounts module record the same event in this tenant, and every module here erases its
+part. The job:
+
+- asks each person once a night, however many modules hold their data, in pages by user id;
+- leaves an account created within the last day (read from its id) for the next night, and never touches a person without an
+  account (`email`, `phone`, `contact`);
+- does not record the event again for a person while a module still has to handle the previous one;
+- goes on without a module that cannot answer, then fails, so it is retried and shows up among the failed jobs;
+- changes nothing while it cannot be sure: the database of a tenant does not answer, or a tenant is being moved, split or
+  merged (a move whose job gave up holds nothing back).
+
+| Module | Lists a user who |
+| --- | --- |
+| `notes` | owns a note (also in the trash), or put someone's note in the trash |
+| `files` | uploaded a file or started an upload, made or revoked a share link, or put a file in the trash; nobody while the module is turned off without a storage it can open (it could not erase them) |
+| `notifications` | has an inbox message, a preference, a device or browser, a delivery setting, or a delivery log entry with an address or values |
+| `mail` | is linked to a mail log entry, a bounce record or a waiting private mail |
+| `privacy` | has a current consent, a request, a birth date, or consent evidence without an end date |
+| the kernel | has interface flags, made a share, started an import or an export, or whose agent's command waits for approval |
+
+Only ids known to be accounts are listed, because everything kept under a listed id without an account is deleted. So these
+alone do not lead to a person, though they are erased or cleared once something else does: being the receiver of a share, a
+file attached to a record that carries their id (`hr.employee:<id>`), a mention in somebody else's agent command, and the
+audit log, which keeps who did what for its legal retention. `auth` does not take part: when a member of staff from another
+tenant recorded an identity verification here, their id stays in that record.
+
+**After restoring only the main database from an older backup** ([OPERATIONS](OPERATIONS.md#backups-and-recovery)), accounts
+made since that backup are gone while the data of their owners in tenants with a database of their own is not. Leave the
+module out (`AUTOXIDE_MODULES=official,-privacy`) until those accounts are back, or their data is deleted the next night.
+
+A deletion
 held for over a day, by a move or by a module that cannot finish its part, logs a warning and counts in the metric
 `privacy_deletions_held_total` (`reason`: `tenants_moving`, `modules`). Meanwhile a withdrawal through a link and what staff record for a person this tenant already holds data under are
 accepted, and checked again once the answer is known.
@@ -489,8 +517,11 @@ are not given, here or under `/me`.
 ## Reminders
 
 Hourly job `privacy.remind` records `privacy.request_deadline` / `privacy.breach_deadline` / `privacy.dossier_deadline`
-events before a deadline (48 hours for requests, 24 for breaches, 72 for dossier updates) and when it passes
-(`overdue: true`); they reach the audit log, webhooks and
+events before a deadline (48 hours for requests, 24 for breaches, 72 for dossier updates; never before half of the time
+allowed has passed, so a request due in two days is reminded of after one, not on arrival) and when it passes
+(`overdue: true`). Each deadline is reminded of on its own: a request recorded late, or a job that did not run for a
+while, gives one event per deadline whose moment has passed; a deadline moved closer is reminded of again only if its
+moment has already come. The events reach the audit log, webhooks and
 other listeners, and `notifications` sends the request and breach ones to the holders of `privacy.requests.manage` /
 `privacy.breaches.manage`, or to tenant admins when nobody holds them
 ([built-in notifications](NOTIFICATIONS.md#built-in-notifications)). `privacy.dossier_deadline` goes to the holders of `privacy.dossiers.manage`, or to tenant admins when nobody holds it.

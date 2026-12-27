@@ -1,5 +1,4 @@
-//! Shared fake notification sender for other modules' tests (feature `testing`, declared only in
-//! `[dev-dependencies]`).
+//! Shared fake notification sender for other modules' tests.
 //!
 //! Behaves like the real `notifications` in the way other modules rely on: the same tenant, kind, recipient and `dedupe_key`
 //! does not create a second message (recipients compared as given: the real module also folds email case and phone

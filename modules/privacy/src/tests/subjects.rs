@@ -441,7 +441,7 @@ async fn khach_khac_khong_chiem_id_nguoi_dung() {
         let (status, own) = rest(&app, "POST", "/subjects/resolve", "dpo-two", Some(body)).await;
         assert_eq!(status, StatusCode::OK, "{own}");
         assert_eq!(own["data"]["id"], kid);
-        let date = json!({"birth_date": "2022-01-01"});
+        let date = json!({"birth_date": super::born_years_ago(4)});
         let (status, set) =
             rest(&app, "PUT", &format!("/subjects/{kid}/birth-date"), "dpo-two", Some(date)).await;
         assert_eq!((status, set["data"]["requires"].as_str()), (StatusCode::OK, Some("guardian")));

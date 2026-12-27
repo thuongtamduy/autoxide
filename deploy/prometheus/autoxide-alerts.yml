@@ -133,6 +133,13 @@ groups:
         annotations:
           summary: "The read replica (DATABASE_READ_URL) of {{ $labels.instance }} does not answer."
           action: "Reads on the replica fail until it is back; check the replica server and DATABASE_READ_URL, or remove DATABASE_READ_URL to read from the main database; see docs/RUNBOOK.md, Read replica down."
+      - alert: AutoxidePersonalDataSweepIncomplete
+        expr: sum without(instance) (increase(kernel_people_failures_total[24h])) > 0
+        labels:
+          severity: warn
+        annotations:
+          summary: "Module {{ $labels.module }} could not list the people it holds data about: the nightly job privacy.forget_gone skipped it."
+          action: "Data of deleted accounts may remain in that module: read the log for `a module failed to list the people it holds data about`, fix the module; the job runs again the next night; see docs/RUNBOOK.md, Personal data left behind."
       # Liveness. A server that is down exports nothing, so the rules above stay silent: these two watch for the silence.
       - alert: AutoxideDown
         expr: up{job="autoxide"} == 0

@@ -271,6 +271,10 @@ const FIXES: &[(&str, &str)] = &[
         "Add the test file under tests/integration/ and a `mod <name>;` line in tests/integration/main.rs; do not create tests/<name>.rs.",
     ),
     (
+        "test-needle",
+        "Search for something a random id cannot contain: a letter outside a-f, a space, `=`, `:`, or a string of 9 characters or more (`ada@example.com`, `:4242`, not `ada` or `4242`).",
+    ),
+    (
         "testing-feature",
         "Remove `features = [\"testing\"]` from the dependency on `autoxide-kernel`; tests get direct table access through `autoxide_testkit::all_tenants`.",
     ),

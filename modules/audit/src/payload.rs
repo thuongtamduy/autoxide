@@ -139,7 +139,7 @@ pub(crate) fn redacted(event: &Delivered, hashed: &[&str], key: Option<&[u8; 32]
 
 /// Giá trị đã băm của `text` bằng khoá băm của khách `key`: `hmac:<hex>`.
 pub(crate) fn keyed_hash(key: &[u8; 32], text: &str) -> String {
-    use autoxide_kernel::unstable::provider::{hex, hmac_sha256};
+    use autoxide_kernel::secret::{hex, hmac_sha256};
     format!("{HASH_PREFIX}{}", hex(&hmac_sha256(key, text.as_bytes())))
 }
 

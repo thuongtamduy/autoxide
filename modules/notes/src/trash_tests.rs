@@ -8,6 +8,7 @@ use autoxide_kernel::unstable::entitlement::UsageCounter as _;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestDatabase, tool};
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 use crate::entity::Note;
 use crate::tests::{ADA, app, events, mcp, rest};
@@ -189,9 +190,17 @@ async fn thung_rac_voi_du_lieu_ca_nhan_va_han_muc() {
             autoxide_kernel::privacy::USER_DELETED.to_owned(),
             json!({"before": {"id": ADA}}),
         );
+        // Chỉ còn ghi chú trong thùng rác vẫn là đang giữ dữ liệu; người đưa ghi chú của Ada vào thùng rác cũng vậy.
+        let boss = Uuid::from_u128(0xb055);
+        let transaction = tenant.db().begin_write().await.unwrap();
+        let live = transaction.update::<Note>().set(Note::DELETED_AT, Some(Timestamp::now()));
+        live.set(Note::DELETED_BY, Some(boss)).exec().await.unwrap();
+        transaction.commit().await.unwrap();
+        assert_eq!(app.people_with_data(&tenant).await.unwrap(), [ADA, boss]);
         service.handle(&deleted).await.unwrap();
         let left = tenant.db().read().find::<Note>().with_deleted().count().await.unwrap();
         assert_eq!(left, 0, "the trash goes with the account");
+        assert!(app.people_with_data(&tenant).await.unwrap().is_empty());
     })
     .await
     .unwrap();

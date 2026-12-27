@@ -174,7 +174,8 @@ impl DeclaredReasons {
 /// The door to other tenants of one module: `context.kernel::<TenantDirectory>()` at start. Cheap to clone.
 ///
 /// Stable: finding the tenant of a link's token ([`resolve_link_token`](Self::resolve_link_token)) and checking that it
-/// accepts writes ([`ensure_writable`](Self::ensure_writable)). In power, the first opens a tenant by ID: whoever writes
+/// accepts writes ([`ensure_writable`](Self::ensure_writable)) and has the module
+/// ([`module_enabled`](Self::module_enabled)). In power, the first opens a tenant by ID: whoever writes
 /// the token picks the tenant, so it is safe only when the module then proves the raw part there. The other doors
 /// (another tenant by a trusted ID, every tenant, every database, the file stores) need the kernel feature `unstable`.
 #[derive(Clone)]
@@ -182,7 +183,7 @@ pub struct TenantDirectory {
     registry: DatabaseRegistry,
     module: &'static str,
     reasons: DeclaredReasons,
-    /// Plans, for [`TenantDirectory::ensure_writable`].
+    /// Plans, for [`TenantDirectory::ensure_writable`] and [`TenantDirectory::module_enabled`].
     entitlements: crate::entitlement::EntitlementsHandle,
 }
 
@@ -234,6 +235,17 @@ impl TenantDirectory {
 
     pub(crate) fn entitlements(&self) -> &crate::entitlement::EntitlementsHandle {
         &self.entitlements
+    }
+
+    /// Whether the plan of `tenant` includes this module (the one this directory was handed to).
+    ///
+    /// Rarely needed: the kernel already refuses the module's routes, tools, jobs, events and inbound webhooks for a tenant
+    /// whose plan leaves the module out, and [`Later::for_tenant`](crate::module::Later::for_tenant) leaves out what the
+    /// module publishes to others. Ask here only where the kernel does not know the tenant: a public endpoint that takes it
+    /// from the token of a link ([`resolve_link_token`](Self::resolve_link_token)), a trait other modules
+    /// [`require`](crate::module::StartContext::require). Ask before `begin_write()`: it reads the plan.
+    pub async fn module_enabled(&self, tenant: &TenantContext) -> Result<bool, Error> {
+        self.entitlements.module_enabled(tenant.id(), self.module).await
     }
 
     /// The context of tenant `id`, which is not the tenant the caller was handed: a job that found rows of several

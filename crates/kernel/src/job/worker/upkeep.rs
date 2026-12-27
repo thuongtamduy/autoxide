@@ -153,6 +153,16 @@ impl Worker {
                     tracing::warn!(placement = %name, error = %error, "purging form token tables failed")
                 }
             }
+            // Thông báo đã nhận từ nhà cung cấp, quá hạn nhớ.
+            match crate::inbound::purge(database).await {
+                Ok(deleted) if deleted > 0 => {
+                    tracing::info!(deleted, "old inbound notifications purged")
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::warn!(placement = %name, error = %error, "purging inbound notifications failed")
+                }
+            }
             if let Err(error) = refresh_planner_statistics(database).await {
                 tracing::warn!(placement = %name, error = %error, "refreshing SQLite statistics failed");
             }

@@ -53,16 +53,6 @@ pub fn split_link_token(token: &str) -> Option<(Option<TenantId>, &str)> {
     (!raw.is_empty() && !raw.contains('.')).then_some((Some(TenantId::from_uuid(id)), raw))
 }
 
-/// The tenant and raw part of a token in a link, for the kernel's own endpoints (webhooks of provider connectors); a
-/// module goes through [`TenantDirectory::resolve_link_token`], under a declared reason.
-pub(crate) async fn resolve_link_token<'t>(
-    registry: &DatabaseRegistry,
-    request: Option<&TenantContext>,
-    token: &'t str,
-) -> Result<Option<(TenantContext, &'t str)>, Error> {
-    resolve(registry, request, token, |_| Ok(())).await
-}
-
 impl TenantDirectory {
     /// The tenant and raw part of a token made with [`link_token`]. `request`: the request's tenant from
     /// [`OptionalTenant`] (`None`: the request does not say, e.g. main domain with no header). `reason` is the
@@ -142,7 +132,7 @@ impl TenantDirectory {
     }
 }
 
-// Phần chung của hai đường: `admit` được gọi ngay trước khi mở một khách mà request không trao (token nêu khách, hay
+// `admit` được gọi ngay trước khi mở một khách mà request không trao (token nêu khách, hay
 // khách mặc định khi request không có khách).
 async fn resolve<'t>(
     registry: &DatabaseRegistry,
@@ -233,6 +223,14 @@ mod tests {
             MAIN_PLACEMENT,
             Database::detached(),
         )
+    }
+
+    async fn resolve_link_token<'t>(
+        registry: &DatabaseRegistry,
+        request: Option<&TenantContext>,
+        token: &'t str,
+    ) -> Result<Option<(TenantContext, &'t str)>, Error> {
+        resolve(registry, request, token, |_| Ok(())).await
     }
 
     #[test]

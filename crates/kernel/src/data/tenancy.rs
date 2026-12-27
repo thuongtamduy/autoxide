@@ -85,7 +85,6 @@ pub(crate) use current::CurrentTenant;
 pub(crate) use domains::{DOMAINS_MANAGE, DnsTxtLookup, TenantDomains, normalize_domain};
 pub(crate) use erasure::{BeforeTenantErased, TENANTS_DELETE};
 pub(crate) use exports::{DATA_EXPORT, TenantExports};
-pub(crate) use link_token::resolve_link_token;
 pub(crate) use migration_runs::PlacementMigrationQueue;
 
 /// The `kernel.placements` check of `autoxide doctor`.

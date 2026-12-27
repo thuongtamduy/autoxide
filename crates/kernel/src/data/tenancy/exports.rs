@@ -637,7 +637,7 @@ impl TenantExports {
         // So mã băm theo thời gian hằng: thời gian trả lời không lộ bao nhiêu ký tự đầu khớp.
         let hashed = crate::secret::sha256(raw);
         let valid = row.link_hash.as_deref().is_some_and(|stored| {
-            crate::provider::constant_time_eq(stored.as_bytes(), hashed.as_bytes())
+            crate::secret::constant_time_eq(stored.as_bytes(), hashed.as_bytes())
         }) && row.link_expires_at.is_some_and(|until| until > Timestamp::now())
             && origin.is_none_or(|owner| owner.as_uuid() == row.tenant_id.as_uuid());
         if !valid {

@@ -48,8 +48,7 @@ pub(crate) mod selection;
 use apis::Apis;
 pub use dormant::DormantContext;
 pub(crate) use dormant::installed;
-pub use later::Later;
-pub(crate) use later::LaterContributions;
+pub use later::{Later, LaterContributions};
 pub(crate) use later::{WeakSlot, stopped};
 pub use manifest::Manifest;
 pub(crate) use registry::ModuleError;
@@ -529,9 +528,9 @@ impl StartContext<'_> {
         self.apis.later()
     }
 
-    /// A handle to what each module contributes for `T`, including modules that start AFTER; read it with
-    /// `LaterContributions::of` while serving, not in `start`.
-    #[autoxide_macros::unstable_pub]
+    /// A handle to what each module contributes for `T` ([`contribute`](Self::contribute)), including modules that start
+    /// AFTER this one: read it with [`LaterContributions::all`], or [`LaterContributions::of`] for one module, while
+    /// serving, not in `start`. When every contributor starts before, use [`contributions`](Self::contributions).
     pub fn later_contributions<T>(&mut self) -> LaterContributions<T>
     where
         T: ?Sized + Send + Sync + 'static,

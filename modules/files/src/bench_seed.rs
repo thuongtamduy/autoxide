@@ -243,6 +243,7 @@ impl Plan {
             copied_from: None,
             width: None,
             height: None,
+            expires_at: None,
         }
     }
 }

@@ -113,83 +113,120 @@ async fn requests(
     .collect()
 }
 
-/// Nhân sự khách cha làm việc ở khách con (`apart`: ở database riêng) bằng uỷ quyền: ghi chú, file, đồng ý, yêu cầu xoá, hạn chế.
+/// Nhân sự khách cha làm việc ở khách con (`apart`: ở database riêng) bằng uỷ quyền, để lại ở đó một ghi chú và một file.
+struct Visit {
+    app: TestApp,
+    child: TenantContext,
+    agent_id: Uuid,
+    /// Token của nhân sự đó.
+    agent: String,
+    /// Người của khách con, có một ghi chú.
+    local_id: Uuid,
+}
+
+async fn visit(test: &TestDatabase, apart: bool) -> Visit {
+    let app =
+        build(builder(test).tenant("parent").child_tenant("child", "parent", apart).principal_in(
+            "child",
+            "dpo",
+            all(0xd90),
+        ))
+        .await;
+    let parent = app.tenant("parent").await.unwrap();
+    let child = app.tenant("child").await.unwrap();
+    person(&app, &parent, "boss", true).await;
+    person(&app, &parent, "second", true).await;
+    let agent_id = person(&app, &parent, "agent", false).await;
+    let local_id = person(&app, &child, "local", false).await;
+    app.users().set("local", Principal::with_all_permissions(local_id).in_tenant(child.id()));
+    let boss =
+        super::usable::kit::admin_login_in(&app, "parent", "boss@people.example", PASSWORD).await;
+    let role =
+        json!({"name": "care", "permissions": ["notes.read", "notes.write", "files.upload"]});
+    let role = made(&app, "/auth/roles", &boss, "parent", role).await["id"].clone();
+    let path = format!("/auth/users/{agent_id}/roles");
+    let body = Some(json!({"role_ids": [role]}));
+    let (status, body) = call(&app, Method::PUT, &path, &boss, "parent", body).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let body = json!({"child_tenant_id": child.id().as_uuid(), "role_id": role, "reason": "Care"});
+    made(&app, "/auth/delegations", &boss, "parent", body).await;
+
+    let agent = login(&app, "parent", "agent").await;
+    made(&app, "/notes", &agent, "child", json!({"title": "Visit", "body": "Text."})).await;
+    made(&app, "/notes", "local", "child", json!({"title": "Local", "body": "Text."})).await;
+    let (status, body) = super::file_upload::upload_in(
+        &app,
+        Some("child"),
+        &agent,
+        "visit.txt",
+        "text/plain",
+        b"from the visit",
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    Visit { app, child, agent_id, agent, local_id }
+}
+
+impl Visit {
+    /// Khách cha xoá tài khoản của nhân sự. `by`: quản trị viên chưa đăng nhập lần nào (phiên cũ hết hạn khi đồng hồ đã qua hai ngày).
+    async fn delete_account(&self, by: &str) {
+        let email = format!("{by}@people.example");
+        let by = super::usable::kit::admin_login_in(&self.app, "parent", &email, PASSWORD).await;
+        let path = format!("/auth/users/{}", self.agent_id);
+        let (status, body) = call(&self.app, Method::DELETE, &path, &by, "parent", None).await;
+        assert!(status.is_success(), "{status:?} {body}");
+    }
+
+    /// Số ghi chú, số file của nhân sự đó ở khách con.
+    async fn left(&self) -> [i64; 2] {
+        [
+            rows(&self.child, "notes_note", "owner_id", self.agent_id).await,
+            rows(&self.child, "files_file", "owner_id", self.agent_id).await,
+        ]
+    }
+
+    /// Những người mà event xoá tài khoản đã ghi ở khách con, mỗi event một lần.
+    async fn told(&self) -> Vec<String> {
+        let of_child = "SELECT subject FROM auth_events WHERE name = 'auth.user_deleted' AND tenant_id = :tenant";
+        let read = self.child.db().read_latest();
+        let found: Vec<(String,)> = read.sql(of_child).all().await.unwrap();
+        found.into_iter().map(|(subject,)| subject).collect()
+    }
+}
+
+/// Người đó còn để lại đồng ý, yêu cầu xoá, hạn chế ở module `privacy`.
 async fn visitor_leaves_everything(apart: bool) {
     TestDatabase::run(async |test| {
-        let app = build(
-            builder(test)
-                .tenant("parent")
-                .child_tenant("child", "parent", apart)
-                .principal_in("child", "dpo", all(0xd90))
-                .principal_in("child", "local", all(0x10c)),
-        )
-        .await;
-        let parent = app.tenant("parent").await.unwrap();
-        let child = app.tenant("child").await.unwrap();
-        person(&app, &parent, "boss", true).await;
-        person(&app, &parent, "second", true).await;
-        let agent_id = person(&app, &parent, "agent", false).await;
-        let boss =
-            super::usable::kit::admin_login_in(&app, "parent", "boss@people.example", PASSWORD)
-                .await;
-        let role = json!({"name": "care", "permissions": ["notes.read", "notes.write", "files.upload"]});
-        let role = made(&app, "/auth/roles", &boss, "parent", role).await["id"].clone();
-        let path = format!("/auth/users/{agent_id}/roles");
-        let body = Some(json!({"role_ids": [role]}));
-        let (status, body) = call(&app, Method::PUT, &path, &boss, "parent", body).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        let body = json!({"child_tenant_id": child.id().as_uuid(), "role_id": role, "reason": "Care"});
-        made(&app, "/auth/delegations", &boss, "parent", body).await;
-
-        let agent = login(&app, "parent", "agent").await;
-        made(&app, "/notes", &agent, "child", json!({"title": "Visit", "body": "Text."})).await;
-        made(&app, "/notes", "local", "child", json!({"title": "Local", "body": "Text."})).await;
-        let (status, body) = super::file_upload::upload_in(
-            &app,
-            Some("child"),
-            &agent,
-            "visit.txt",
-            "text/plain",
-            b"from the visit",
-        )
-        .await;
-        assert_eq!(status, 200, "{body}");
+        let visit = visit(test, apart).await;
+        let (app, child, agent_id, agent) =
+            (&visit.app, &visit.child, visit.agent_id, visit.agent.as_str());
         let purpose = json!({"key": "offers", "name": "Offers", "notice": "We send offers.", "data_kinds": ["email"]});
-        let purpose = made(&app, "/privacy/purposes", "dpo", "child", purpose).await["id"].clone();
+        let purpose = made(app, "/privacy/purposes", "dpo", "child", purpose).await["id"].clone();
         let path = format!("/privacy/me/consents/{}", purpose.as_str().unwrap());
         let yes = Some(json!({"granted": true, "notice_version": 1}));
-        let (status, body) = call(&app, Method::PUT, &path, &agent, "child", yes).await;
+        let (status, body) = call(app, Method::PUT, &path, agent, "child", yes).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         for kind in ["delete", "restrict"] {
             let body = json!({"kind": kind, "details": "Please."});
-            made(&app, "/privacy/me/requests", &agent, "child", body).await;
+            made(app, "/privacy/me/requests", agent, "child", body).await;
         }
         // Người vào từ khách khác xem được dữ liệu của mình ở khách này, dù tài khoản không ở đây.
-        let export = app.modules().personal_data().export(&child, agent_id).await.unwrap();
+        let export = app.modules().personal_data().export(child, agent_id).await.unwrap();
         assert_eq!((&export["auth"], export["notes"].as_array().unwrap().len()), (&Value::Null, 1));
 
         let left = async || {
-            [
-                rows(&child, "notes_note", "owner_id", agent_id).await,
-                rows(&child, "files_file", "owner_id", agent_id).await,
-                rows(&child, "privacy_consent_state", "user_id", agent_id).await,
-            ]
+            let [notes, files] = visit.left().await;
+            [notes, files, rows(child, "privacy_consent_state", "user_id", agent_id).await]
         };
-        hours(&app, 48).await;
+        hours(app, 48).await;
         assert_eq!(left().await, [1, 1, 1], "tài khoản gốc còn");
-        assert_eq!(requests(&app, agent_id).await["delete"].0, "received");
+        assert_eq!(requests(app, agent_id).await["delete"].0, "received");
 
-        // Hai ngày trôi qua: phiên của `boss` hết hạn.
-        let boss =
-            super::usable::kit::admin_login_in(&app, "parent", "second@people.example", PASSWORD)
-                .await;
-        let path = format!("/auth/users/{agent_id}");
-        let (status, body) = call(&app, Method::DELETE, &path, &boss, "parent", None).await;
-        assert!(status.is_success(), "{status:?} {body}");
-        hours(&app, 48).await;
+        visit.delete_account("second").await;
+        hours(app, 48).await;
         assert_eq!(left().await, [0, 0, 0], "mọi module của khách con đã dọn");
-        assert_eq!(rows(&child, "notes_note", "owner_id", Uuid::from_u128(0x10c)).await, 1);
-        let closed = requests(&app, agent_id).await;
+        assert_eq!(rows(child, "notes_note", "owner_id", visit.local_id).await, 1);
+        let closed = requests(app, agent_id).await;
         let (status, evidence) = &closed["delete"];
         assert_eq!(status, "completed");
         // Audit log giữ ai làm gì lúc nào: phần còn lại nêu đúng nó, và hạn chế giữ hiệu lực với nó.
@@ -198,18 +235,50 @@ async fn visitor_leaves_everything(apart: bool) {
         assert!(evidence["event_id"].is_string() && evidence["checked_at"].is_string());
         assert_eq!(closed["restrict"].0, "completed");
         // Lượt quét những ngày sau không báo lại.
-        let count = "SELECT id FROM auth_events WHERE name = 'auth.user_deleted'";
-        let told = async || {
-            let read = autoxide_testkit::all_tenants(child.database());
-            let found: Vec<(Uuid,)> = read.read().sql(count).all().await.unwrap();
-            found.len()
-        };
-        let before = told().await;
-        hours(&app, 72).await;
-        assert_eq!(told().await, before);
+        let before = visit.told().await;
+        hours(app, 72).await;
+        assert_eq!(visit.told().await, before);
     })
     .await
     .unwrap();
+}
+
+/// Người đó chỉ để lại ghi chú và file, không dòng nào ở `privacy`: lượt quét vẫn tìm ra, vì các module kia nêu họ.
+async fn visitor_leaves_nothing_in_privacy(apart: bool) {
+    TestDatabase::run(async |test| {
+        let visit = visit(test, apart).await;
+        for (table, column) in [
+            ("privacy_consent", "user_id"),
+            ("privacy_consent_state", "user_id"),
+            ("privacy_request", "user_id"),
+            ("privacy_subject", "subject_id"),
+        ] {
+            assert_eq!(rows(&visit.child, table, column, visit.agent_id).await, 0, "{table}");
+        }
+        hours(&visit.app, 48).await;
+        assert_eq!((visit.left().await, visit.told().await), ([1, 1], vec![]), "tài khoản gốc còn");
+        visit.delete_account("second").await;
+        hours(&visit.app, 48).await;
+        assert_eq!(visit.left().await, [0, 0]);
+        assert_eq!(rows(&visit.child, "notes_note", "owner_id", visit.local_id).await, 1);
+        hours(&visit.app, 72).await;
+        let once = [format!("auth.user:{}", visit.agent_id)];
+        assert_eq!(visit.told().await, once, "những đêm sau không báo lại");
+        let listed = visit.app.people_with_data(&visit.child).await.unwrap();
+        assert!(!listed.contains(&visit.agent_id) && listed.contains(&visit.local_id));
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn nguoi_chi_de_lai_ghi_chu_va_file() {
+    visitor_leaves_nothing_in_privacy(false).await;
+}
+
+#[tokio::test]
+async fn nguoi_chi_de_lai_ghi_chu_va_file_o_database_rieng() {
+    visitor_leaves_nothing_in_privacy(true).await;
 }
 
 #[tokio::test]
@@ -222,12 +291,38 @@ async fn nguoi_khach_cha_de_lai_ghi_chu_va_file_o_database_rieng() {
     visitor_leaves_everything(true).await;
 }
 
+/// ID người nhận của một chia sẻ do người chia gõ vào, có thể là ID của bất kỳ thứ gì: lượt quét không coi nó là một người đã mất tài khoản.
+#[tokio::test]
+async fn id_nguoi_nhan_chia_se_khong_phai_nguoi_da_mat() {
+    TestDatabase::run(async |test| {
+        // Token `ada`; tài khoản thật của người đó gắn vào ở dưới.
+        let app = build(builder(test).user("ada", 0xada, &[])).await;
+        let tenant = app.default_tenant();
+        let slug = tenant.slug().to_owned();
+        let ada = person(&app, &tenant, "ada", false).await;
+        app.users().set("ada", Principal::with_all_permissions(ada).in_tenant(tenant.id()));
+        let mine = made(&app, "/notes", "ada", &slug, json!({"title": "Mine"})).await;
+        let other = made(&app, "/notes", "ada", &slug, json!({"title": "Other"})).await;
+        let share = json!({
+            "object_kind": "notes.note", "object_id": mine["id"], "relation": "viewer",
+            "subject_kind": "user", "subject_id": other["id"],
+        });
+        made(&app, "/kernel/shares", "ada", &slug, share).await;
+        hours(&app, 72).await;
+        let read = tenant.db().read_latest();
+        let told = "SELECT subject FROM auth_events WHERE name = 'auth.user_deleted' AND tenant_id = :tenant";
+        let told: Vec<(String,)> = read.sql(told).all().await.unwrap();
+        assert!(told.is_empty(), "{told:?}");
+        assert_eq!(rows(&tenant, "notes_note", "owner_id", ada).await, 2);
+    })
+    .await
+    .unwrap();
+}
+
 /// Bản sao đọc còn trễ lúc yêu cầu xoá được đóng: bằng chứng đếm theo bản vừa commit, không nêu dữ liệu đã xoá.
 #[tokio::test]
 async fn bang_chung_khong_dem_theo_ban_sao_tre() {
     TestDatabase::run(async |test| {
-        // Không có lời nhắc nào gửi cho quản trị viên sắp bị xoá: nhật ký gửi thông báo cũng là phần được giữ lại.
-        super::usable::kit::on_a_friday(test);
         let app = build(builder(test)).await;
         let tenant = app.default_tenant();
         let slug = tenant.slug().to_owned();

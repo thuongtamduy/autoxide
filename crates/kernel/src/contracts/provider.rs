@@ -10,16 +10,12 @@
 //! - **Read the account at runtime** with [`ProviderAccounts`] (`context.require::<ProviderAccounts>()`):
 //!   a required field the tenant has not set → [`not_configured`] (`provider.not_configured`); it never
 //!   falls back to another tenant's account or the server's.
-//! - **Incoming webhooks**: a connector declares a [`WebhookEndpoint`]; each tenant has its own URL ending in
-//!   an unguessable identifier ([`ProviderAccounts::webhook_token`]). The module receiving the webhook finds
-//!   the tenant from the identifier ([`ProviderAccounts::resolve_webhook`]) FIRST, then the connector
-//!   verifies the signature with that tenant's secret. A tenant sees its URLs at
-//!   `GET /api/v1/kernel/connections/webhooks`.
+//! - **Incoming webhooks** are [`crate::inbound`].
 //! - **Outgoing calls** use [`http_client`] (no redirects, with a timeout; a tenant-chosen address
 //!   may only be a public IP) and [`send`] (logs contain no secrets, plus metrics).
 //!   Not to be called inside a write transaction. A response body larger than
 //!   `AUTOXIDE_PROVIDER_MAX_RESPONSE_BYTES` is not read ([`read_body`]); the call counts as unreachable.
-//! - **Signatures**: [`hmac_sha256`], [`hex`], [`constant_time_eq`].
+//! - **Signatures**: `hmac_sha256`, `hex` and `constant_time_eq` of [`crate::secret`].
 //! - **API address** setting: [`api_base_url`] (`https://`, or `http://` only on a loopback host).
 //!
 //! Guide to writing a connector: `docs/guides/provider-adapters.md`.
@@ -28,165 +24,28 @@ mod api_url;
 
 pub use api_url::api_base_url;
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
-use crate::http::Validate;
-use axum::extract::{Query, State};
-use base64::Engine as _;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use hmac::{Hmac, KeyInit, Mac};
-use serde::{Deserialize, Serialize};
-use sha2::Sha256;
-use utoipa::ToSchema;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
-
-use crate::access::Principal;
 use crate::error::{Error, ErrorKind};
-use crate::mcp::Tool;
-use crate::public_url::PublicUrl;
-use crate::response::Problem;
-use crate::secret::SecretKey;
 use crate::tenancy::{
-    DatabaseRegistry, SETTINGS_MANAGE, SettingValue, TenantContext, TenantId, TenantSetting,
-    TenantSettings, link_token, resolve_link_token,
+    DatabaseRegistry, SettingValue, TenantContext, TenantId, TenantSetting, TenantSettings,
 };
-
-/// Purpose of the derived key for webhook identifiers.
-const WEBHOOK_PURPOSE: &str = "kernel.provider_webhook";
-/// Number of base64url characters in the raw part of a webhook identifier (32 characters = 192 bits).
-const WEBHOOK_TOKEN_LEN: usize = 32;
-
-/// One webhook path of a connector: the tenant pastes its URL into the provider's admin page.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct WebhookEndpoint {
-    connection: &'static str,
-    path: &'static str,
-    description: &'static str,
-}
-
-impl WebhookEndpoint {
-    /// Webhook of connection `connection` (`<module>.connection.<kind>`) to `path` — the full path
-    /// of the receiving route, WITHOUT the trailing identifier (e.g. `/api/v1/mail/delivery-reports/acme`);
-    /// `description` (English) tells the tenant where to paste the URL at the provider.
-    pub const fn new(
-        connection: &'static str,
-        path: &'static str,
-        description: &'static str,
-    ) -> Self {
-        WebhookEndpoint { connection, path, description }
-    }
-
-    pub fn connection(&self) -> &'static str {
-        self.connection
-    }
-
-    pub fn path(&self) -> &'static str {
-        self.path
-    }
-}
-
-/// The response the provider expects once the webhook is received (e.g. some want `{"success": true}`).
-/// A connector returns it through the trait's `webhook_ack`; if not declared, the receiving module returns
-/// the standard envelope.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct WebhookAck {
-    /// HTTP status (200…299).
-    pub status: u16,
-    pub content_type: &'static str,
-    pub body: String,
-}
-
-impl WebhookAck {
-    /// Returns `status` with JSON body `body`.
-    pub fn json(status: u16, body: impl Into<String>) -> Self {
-        WebhookAck { status, content_type: "application/json", body: body.into() }
-    }
-
-    /// Returns `204 No Content`.
-    pub fn no_content() -> Self {
-        WebhookAck { status: 204, content_type: "text/plain", body: String::new() }
-    }
-}
-
-impl axum::response::IntoResponse for WebhookAck {
-    fn into_response(self) -> axum::response::Response {
-        let status = axum::http::StatusCode::from_u16(self.status)
-            .ok()
-            .filter(axum::http::StatusCode::is_success)
-            .unwrap_or(axum::http::StatusCode::OK);
-        if status == axum::http::StatusCode::NO_CONTENT {
-            return status.into_response();
-        }
-        (status, [(axum::http::header::CONTENT_TYPE, self.content_type)], self.body).into_response()
-    }
-}
-
-/// What a webhook receiver answers: the provider's own acknowledgement when it declares one
-/// ([`WebhookAck`], from the trait's `webhook_ack`), otherwise the standard `{"data": …}` envelope with `data`.
-///
-/// ```ignore
-/// Ok(WebhookReply::new(feed.webhook_ack(), Receipt { stored }))
-/// ```
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum WebhookReply<T> {
-    /// The provider's expected answer.
-    Ack(WebhookAck),
-    /// `200` with `{"data": …}`.
-    Data(T),
-}
-
-impl<T> WebhookReply<T> {
-    /// `ack` when the provider declares one, else `data` in the standard envelope.
-    pub fn new(ack: Option<WebhookAck>, data: T) -> Self {
-        match ack {
-            Some(ack) => WebhookReply::Ack(ack),
-            None => WebhookReply::Data(data),
-        }
-    }
-}
-
-impl<T: serde::Serialize> axum::response::IntoResponse for WebhookReply<T> {
-    fn into_response(self) -> axum::response::Response {
-        match self {
-            WebhookReply::Ack(ack) => ack.into_response(),
-            WebhookReply::Data(data) => crate::response::Data { data }.into_response(),
-        }
-    }
-}
 
 struct Inner {
     settings: Arc<dyn TenantSettings>,
     registry: DatabaseRegistry,
-    secret: SecretKey,
-    public_url: PublicUrl,
-    webhooks: RwLock<Vec<WebhookEndpoint>>,
 }
 
-/// Per-tenant provider accounts: reads a tenant's connection settings and routes webhooks
-/// back to the right tenant. Published by the kernel; connectors get it with
+/// Per-tenant provider accounts: reads a tenant's connection settings. Published by the kernel; connectors get it with
 /// `context.require::<ProviderAccounts>()`. Cheap to clone.
 #[derive(Clone)]
 pub struct ProviderAccounts(Arc<Inner>);
 
 impl ProviderAccounts {
-    pub fn new(
-        settings: Arc<dyn TenantSettings>,
-        registry: DatabaseRegistry,
-        secret: SecretKey,
-        public_url: PublicUrl,
-    ) -> Self {
-        ProviderAccounts(Arc::new(Inner {
-            settings,
-            registry,
-            secret,
-            public_url,
-            webhooks: RwLock::default(),
-        }))
+    pub fn new(settings: Arc<dyn TenantSettings>, registry: DatabaseRegistry) -> Self {
+        ProviderAccounts(Arc::new(Inner { settings, registry }))
     }
 
     /// Context of tenant `id` — a connector's trait receives `TenantId`, and settings are read in that context.
@@ -211,92 +70,6 @@ impl ProviderAccounts {
         setting: &TenantSetting,
     ) -> Result<SettingValue, Error> {
         self.get(tenant, setting).await?.ok_or_else(|| not_configured(setting.name()))
-    }
-
-    /// Declares a webhook path (call in the connector's `Module::start`). Declaring the same path again is ignored.
-    pub fn register_webhook(&self, endpoint: WebhookEndpoint) {
-        let mut known = self.0.webhooks.write().unwrap_or_else(PoisonError::into_inner);
-        if !known.iter().any(|found| found.path == endpoint.path) {
-            known.push(endpoint);
-        }
-    }
-
-    fn endpoints(&self) -> Vec<WebhookEndpoint> {
-        self.0.webhooks.read().unwrap_or_else(PoisonError::into_inner).clone()
-    }
-
-    /// Raw part of the identifier: HMAC-SHA256 of `path` with the tenant's own derived key. Stored
-    /// nowhere; the same tenant and path always yield the same identifier.
-    async fn raw_token(&self, tenant: TenantId, path: &str) -> Result<String, Error> {
-        let key = self.0.secret.derive_for(tenant, WEBHOOK_PURPOSE).await?;
-        Ok(token_under(&key, path))
-    }
-
-    /// Webhook identifier of tenant `tenant` for path `path` (see [`WebhookEndpoint::new`]): the last segment
-    /// of the URL the tenant pastes into the provider's page. Carries the tenant ID (except for the default
-    /// tenant) in the form of [`link_token`], so the tenant can be found without any table lookup.
-    pub async fn webhook_token(&self, tenant: &TenantContext, path: &str) -> Result<String, Error> {
-        Ok(link_token(tenant, &self.raw_token(tenant.id(), path).await?))
-    }
-
-    /// Full webhook URL of tenant `tenant` for path `path` — for connectors that must send the notification URL
-    /// in each request (e.g. `ipnUrl`, `CallbackUrl`). Built from `AUTOXIDE_HTTP_PUBLIC_URL`;
-    /// if unset → `public_url_missing` (503). Never guessed from the request's `Host` header.
-    pub async fn webhook_url(&self, tenant: &TenantContext, path: &str) -> Result<String, Error> {
-        let token = self.webhook_token(tenant, path).await?;
-        self.0.public_url.link(&format!("{path}/{token}"))
-    }
-
-    /// The tenant of a webhook to path `path` with identifier `token`. A wrong identifier, a missing tenant
-    /// or one that cannot be served → [`webhook_unknown`] (the same error in every case). After this step the
-    /// connector MUST still verify the signature with the secret of the tenant it found: the identifier is
-    /// only for routing.
-    pub async fn resolve_webhook(&self, path: &str, token: &str) -> Result<TenantContext, Error> {
-        let Some((tenant, raw)) = resolve_link_token(&self.0.registry, None, token).await? else {
-            return Err(webhook_unknown());
-        };
-        // Mọi khoá còn kiểm được (khoá gốc cũ khi đang xoay): URL đã dán ở trang nhà cung cấp vẫn dùng được tới khi
-        // khoá cũ bị bỏ.
-        let keys = self.0.secret.verification_keys_for(tenant.id(), WEBHOOK_PURPOSE).await?;
-        if !keys
-            .iter()
-            .any(|key| constant_time_eq(token_under(key, path).as_bytes(), raw.as_bytes()))
-        {
-            return Err(webhook_unknown());
-        }
-        // Webhook ghi dữ liệu: khách chỉ đọc từ chối (nhà cung cấp gửi lại sau), như mọi request ghi.
-        if tenant.read_only() {
-            return Err(crate::tenancy::errors::tenant_read_only());
-        }
-        Ok(tenant)
-    }
-
-    /// Every declared webhook path, with the URL of tenant `tenant`.
-    async fn webhooks_of(&self, tenant: &TenantContext) -> Result<Vec<ConnectionWebhook>, Error> {
-        let mut found = Vec::new();
-        for endpoint in self.endpoints() {
-            let token = self.webhook_token(tenant, endpoint.path).await?;
-            let path = format!("{}/{token}", endpoint.path);
-            found.push(ConnectionWebhook {
-                connection: endpoint.connection.to_owned(),
-                description: endpoint.description.to_owned(),
-                url: self.0.public_url.link(&path).ok(),
-                path,
-            });
-        }
-        found.sort_by(|a, b| a.path.cmp(&b.path));
-        Ok(found)
-    }
-
-    /// One page of [`webhooks_of`](Self::webhooks_of), by path. The webhooks are declared in code by the
-    /// enabled connectors (a fixed set per build), so the page is cut in memory;
-    /// the path is unique (it ends with the endpoint's token).
-    async fn webhook_page(
-        &self,
-        tenant: &TenantContext,
-        page: &crate::pagination::PageRequest,
-    ) -> Result<crate::pagination::Page<ConnectionWebhook>, Error> {
-        crate::pagination::page_of(self.webhooks_of(tenant).await?, |hook| hook.path.clone(), page)
     }
 }
 
@@ -360,22 +133,6 @@ pub fn not_configured(setting: &str) -> Error {
          `GET /api/v1/kernel/settings?group=connection` lists what a connection needs.",
     )
     .with_param("setting", setting)
-}
-
-/// Raw webhook identifier of `path` under `key`: HMAC-SHA256, base64url, cut to `WEBHOOK_TOKEN_LEN`.
-fn token_under(key: &[u8; 32], path: &str) -> String {
-    let mut encoded = URL_SAFE_NO_PAD.encode(hmac_sha256(key, path.as_bytes()));
-    encoded.truncate(WEBHOOK_TOKEN_LEN);
-    encoded
-}
-
-/// `provider.webhook_unknown` (404): the identifier in the webhook URL belongs to no tenant.
-pub fn webhook_unknown() -> Error {
-    Error::not_found(
-        "provider.webhook_unknown",
-        "This webhook address is not known. Copy it again from \
-         `GET /api/v1/kernel/connections/webhooks`.",
-    )
 }
 
 // ---- Gọi ra ngoài --------------------------------------------------------------------------------
@@ -592,123 +349,6 @@ pub async fn send(
             Err(Unreachable)
         }
     }
-}
-
-// ---- Chữ ký --------------------------------------------------------------------------------------
-
-/// HMAC-SHA256 of `data` with `key`.
-pub fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
-    // HMAC nhận khoá dài bất kỳ: `new_from_slice` không lỗi được; nhánh lỗi trả chữ ký của khoá rỗng
-    // để không cần `unwrap`.
-    let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(key)
-        .unwrap_or_else(|_| <Hmac<Sha256> as KeyInit>::new(&Default::default()));
-    mac.update(data);
-    mac.finalize().into_bytes().into()
-}
-
-/// `bytes` as lowercase hex.
-pub fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
-    bytes.iter().fold(String::with_capacity(bytes.len() * 2), |mut text, byte| {
-        let _ = write!(text, "{byte:02x}");
-        text
-    })
-}
-
-/// Compares two byte strings in time independent of the position of the first difference (for signatures, API keys).
-pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
-}
-
-// ---- API: URL webhook của khách ------------------------------------------------------------------
-
-/// A webhook address of this tenant at a partner connection.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-pub(crate) struct ConnectionWebhook {
-    /// The connection, `<module>.connection.<kind>`.
-    #[schema(example = "mail.connection.smtp")]
-    connection: String,
-    /// Where to paste the address at the partner.
-    description: String,
-    /// Path of the address; its last part identifies this tenant and cannot be guessed.
-    #[schema(example = "/api/v1/mail/delivery-reports/acme/Zk3v…")]
-    path: String,
-    /// Full address, when the server has `AUTOXIDE_HTTP_PUBLIC_URL`; otherwise put the server's
-    /// public address in front of `path`.
-    url: Option<String>,
-}
-
-/// List the webhook addresses of this tenant.
-///
-/// Requires `kernel.settings.manage`. One line per webhook an installed partner connection
-/// receives (delivery reports, status updates…), by path (`order=desc`
-/// reverses it); paged with `limit` / `cursor`. Each address is this tenant's own: paste it into
-/// the partner's settings page. The partner's notifications are still checked with this tenant's
-/// secret (signature or API key) before anything is stored.
-#[utoipa::path(
-    get,
-    path = "/connections/webhooks",
-    extensions(("x-permissions" = json!(["kernel.settings.manage"]))),
-    operation_id = "list_connection_webhooks",
-    security(("bearer" = [])),
-    params(crate::pagination::NaturalOrderPageQuery),
-    responses(
-        (status = 200, description = "One page of webhook addresses, by path.", body = crate::pagination::Page<ConnectionWebhook>),
-        (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
-        (status = 403, description = "Missing permission `kernel.settings.manage`; code `permission_denied`.", body = Problem),
-        (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
-    )
-)]
-async fn list_connection_webhooks(
-    State(accounts): State<ProviderAccounts>,
-    tenant: TenantContext,
-    principal: Principal,
-    Query(page): Query<crate::pagination::NaturalOrderPageQuery>,
-) -> Result<crate::pagination::Page<ConnectionWebhook>, Error> {
-    principal.require(&SETTINGS_MANAGE)?;
-    let page = crate::pagination::PageRequest::try_from(page)?;
-    accounts.webhook_page(&tenant, &page).await
-}
-
-pub(crate) fn routes(accounts: ProviderAccounts) -> OpenApiRouter {
-    OpenApiRouter::new().routes(routes!(list_connection_webhooks)).with_state(accounts)
-}
-
-/// Which page of webhook addresses.
-#[derive(Debug, Default, Deserialize, Validate, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct ListConnectionWebhooks {
-    /// Maximum number of items to return, 1 to 200. Defaults to 50.
-    limit: Option<u32>,
-    /// The `next_cursor` of the previous page.
-    cursor: Option<String>,
-    /// `asc` (by path, the default) or `desc`.
-    order: Option<String>,
-    /// `true` to also get `pagination.total` (the number of items) on the first page.
-    count: Option<bool>,
-}
-
-pub(crate) fn tools(accounts: ProviderAccounts) -> Vec<Tool> {
-    vec![
-        Tool::new(
-            "list_connection_webhooks",
-            "List the webhook addresses of the current tenant: one per webhook an installed \
-             partner connection receives (delivery reports, status \
-             updates…), to paste into the partner's settings page.",
-            move |tenant: TenantContext, _principal: Principal, input: ListConnectionWebhooks| {
-                let accounts = accounts.clone();
-                async move {
-                    // Cùng kiểu tham số trang và cùng hàm với REST.
-                    let page = crate::mcp::PageInput::new(input.limit, input.cursor, input.order)
-                        .with_count(input.count.unwrap_or(false))
-                        .natural_page()?;
-                    accounts.webhook_page(&tenant, &page).await
-                }
-            },
-        )
-        .requires(SETTINGS_MANAGE)
-        .read_only(),
-    ]
 }
 
 #[cfg(test)]

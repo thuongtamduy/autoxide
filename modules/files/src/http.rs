@@ -148,8 +148,8 @@ pub(crate) struct FileResponse {
     size: u64,
     /// SHA-256 of the content, as 64 hex digits: check a download against it.
     sha256: String,
-    /// The user who uploaded the file; `null` when their account was deleted and the file was kept because a record
-    /// of another module holds it.
+    /// The user who uploaded the file; `null` when the system stored it for a record of another module, or their account was
+    /// deleted and the file was kept because such a record holds it.
     owner_id: Option<Uuid>,
     /// Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`
     /// (not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or
@@ -177,6 +177,9 @@ pub(crate) struct FileResponse {
     /// (for example after a complaint): its public address and share links answer `404` and no new ones can be made,
     /// until that record is shown again. `null`: not withheld.
     withheld_at: Option<Timestamp>,
+    /// When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,
+    /// such as an export. `null`: it stays until someone deletes it.
+    expires_at: Option<Timestamp>,
 }
 
 impl From<FileRecord> for FileResponse {
@@ -197,6 +200,7 @@ impl From<FileRecord> for FileResponse {
             version: autoxide_kernel::version::text(file.updated_at),
             published_at: file.published_at,
             withheld_at: file.withheld_at,
+            expires_at: file.expires_at,
         }
     }
 }

@@ -50,6 +50,7 @@ mod host_bridge;
 pub mod http;
 #[cfg(feature = "unstable")]
 mod idempotency;
+mod instants;
 mod leak;
 #[cfg(feature = "unstable")]
 mod left_of_person;
@@ -87,6 +88,7 @@ pub use app::FakeUsers;
 pub use app::relocation_violations;
 pub use app::{TestApp, TestAppBuilder, TestAppError, TestRequest, TestResponse, TestStream, tool};
 pub use clock::TestClock;
+pub use instants::edge_instants;
 // Hạng thử nghiệm của testkit (feature `unstable`): đồ giả của hợp đồng thử nghiệm của kernel (DNS, idempotency,
 // lưu file, nhà cung cấp, S3) và công cụ của chính repo này (đo độ phủ API, database mẫu, ghi log theo thread, chụp văn
 // bản). Hợp đồng ổn định của testkit chỉ là các mục trong `xtask/stable-surface.txt`.
@@ -280,6 +282,10 @@ enum Cleanup {
 /// Whether leftovers from earlier runs have been cleaned in this process.
 static STALE_REMOVED: AtomicBool = AtomicBool::new(false);
 
+/// Environment variable that turns that cleaning off when set. For `scripts/test-at.sh`: the operating system stamps
+/// files with the real time, so under another date files just written look stale and would be deleted while in use.
+const TEST_KEEP_LEFTOVERS: &str = "TEST_KEEP_LEFTOVERS";
+
 impl TestDatabase {
     /// Creates an empty database according to the [`TEST_DATABASE_URL`] environment variable, runs
     /// `test` with it, deletes the database, then returns the result of `test`.
@@ -319,7 +325,9 @@ impl TestDatabase {
         // Lần đầu trong mỗi tiến trình test: dọn database mà một lần chạy đã chết
         // để sót. `swap` trả giá trị CŨ, nên chỉ lần gọi đầu tiên thấy `false`.
         // Dọn hỏng thì thôi — không vì thế mà làm đỏ bài test.
-        if !STALE_REMOVED.swap(true, Ordering::Relaxed) {
+        if !STALE_REMOVED.swap(true, Ordering::Relaxed)
+            && std::env::var_os(TEST_KEEP_LEFTOVERS).is_none()
+        {
             let _ = remove_stale(target, &std::env::temp_dir(), SystemTime::now()).await;
         }
 

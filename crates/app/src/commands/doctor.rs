@@ -768,7 +768,7 @@ mod tests {
         let finding = probe(&[("AUTOXIDE_OLD_NAME", "4242")]).unwrap();
         assert_eq!(finding.status, Status::Warning);
         assert!(finding.message.contains("rename it to AUTOXIDE_NEW_NAME"), "{}", finding.message);
-        assert!(!finding.message.contains("4242"), "{}", finding.message);
+        assert!(!finding.message.contains(char::is_numeric), "{}", finding.message);
     }
 
     #[test]

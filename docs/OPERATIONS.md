@@ -333,7 +333,9 @@ other.
   with its own storage under `placements/<name>/`; `backup.json` of the main database is written last, so a failed
   placement means an incomplete directory (delete, rerun). To bring a placement back: restore main first if lost,
   create an empty database at the placement's address, stop the service, then `autoxide restore <dir> --placement
-  <name>` (same name and id; its tenants get 503 meanwhile). No command restores one tenant into a live database:
+  <name>` (same name and id; its tenants get 503 meanwhile). Main restored from an older backup than its placements lacks
+  the accounts made since: start with the module `privacy` left out until they are back
+  ([why](PRIVACY.md#people-whose-account-is-gone)). No command restores one tenant into a live database:
   [RUNBOOK](RUNBOOK.md#restoring-one-tenant-from-a-backup).
 - **Checking a backup.** `backup.json` records the SHA-256 of `database.sqlite` and of every file. `autoxide backup
   verify <dir>` checks them without a database or configuration (and every placement of an `--all` backup); it exits
@@ -683,6 +685,9 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
   its values stay, the merged tenant's are dropped.
 - A merge keeps the receiving tenant's settings: none of the merged tenant's travels, even one the receiving tenant never
   set. The plan names them (warning `relocation_settings_left_out`, never a value): set again what is needed.
+- A split leaves the partner accounts (`<module>.connection.…`) with the source tenant (warning
+  `relocation_connections_left_out`). Set the new tenant's own right after the run: until then webhooks about its records get
+  `503 inbound.not_accepted`, and the provider sends them again.
 - `kept` of a table counts rows that go **and** stay: a file both sides use, a category of a unit above the branch. Each
   tenant then has its own.
 - `scheduled` of a job queue counts jobs waiting for a later time that go with their record. Warnings

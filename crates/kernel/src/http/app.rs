@@ -538,7 +538,7 @@ pub fn build(
         .layer(middleware::from_fn(move |request: Request, next: Next| {
             rate_limit::limit(limiter.clone(), request, next)
         }))
-        .layer(cors::layer(&cors_policy))
+        .layer(cors::layer(&cors_policy, &extras.cors_headers))
         // NGOÀI lớp CORS: quyết origin một lần (có thể tra tên miền của khách), lớp CORS chỉ đọc kết quả.
         .layer(middleware::from_fn(move |request: Request, next: Next| {
             cors::classify(cors_policy.clone(), request, next)

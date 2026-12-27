@@ -520,8 +520,10 @@ async fn xuat_du_lieu_va_xoa_theo_tai_khoan() {
             autoxide_kernel::privacy::USER_DELETED.to_owned(),
             json!({"before": {"id": ADA}}),
         );
+        assert_eq!(app.people_with_data(&tenant).await.unwrap(), [ADA, BOB]);
         service.handle(&deleted).await.unwrap();
         service.handle(&deleted).await.unwrap();
+        assert_eq!(app.people_with_data(&tenant).await.unwrap(), [BOB]);
         let exported =
             app.modules().personal_data().export(&app.default_tenant(), ADA).await.unwrap();
         assert_eq!(exported["notes"], json!([]));

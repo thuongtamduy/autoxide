@@ -14,7 +14,7 @@ use autoxide_kernel::access::{Permission, Principal};
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Delivered, EventHandler, Outbox};
-use autoxide_kernel::privacy::{DataProcessorRegistry, PersonalData, deleted_user};
+use autoxide_kernel::privacy::{DataProcessorRegistry, PeoplePage, PersonalData, deleted_user};
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
@@ -171,13 +171,32 @@ pub(crate) fn past_moment(
     value.min(now)
 }
 
-/// Điểm nhắc kế tiếp sau `now`: với mỗi hạn chưa xong, một lần `lead` trước hạn và một lần đúng hạn (quá hạn).
-pub(crate) fn next_reminder(
-    deadlines: &[Timestamp],
-    lead: Duration,
-    now: Timestamp,
-) -> Option<Timestamp> {
-    deadlines.iter().flat_map(|due| [*due - lead, *due]).filter(|point| *point > now).min()
+/// Một hạn chưa xong: lúc tới hạn, và lúc nhắc "sắp tới hạn".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Due {
+    /// Việc phải xong. Hai việc có thể trùng hạn (báo cơ quan và báo chủ thể), nên thời điểm không đủ để nhận ra một hạn.
+    pub task: &'static str,
+    pub at: Timestamp,
+    pub warn_at: Timestamp,
+}
+
+impl Due {
+    /// Hạn `at` của việc bắt đầu tính từ `since`: nhắc trước `lead`, nhưng không sớm hơn nửa thời hạn. Hạn ngắn (phản hồi trong hai ngày làm
+    /// việc) có thể chỉ dài bằng `lead`: không có giới hạn này thì lời nhắc tới ngay khi vừa nhận việc.
+    pub(crate) fn new(task: &'static str, since: Timestamp, at: Timestamp, lead: Duration) -> Self {
+        let half = Duration::from_secs((at.as_unix_seconds() - since.as_unix_seconds()).max(0) / 2);
+        Due { task, at, warn_at: at - lead.min(half) }
+    }
+
+    /// Mốc nhắc gần nhất đã tới: đúng hạn, hay sắp tới hạn.
+    fn last_point(&self, now: Timestamp) -> Option<Timestamp> {
+        [self.at, self.warn_at].into_iter().find(|point| *point <= now)
+    }
+}
+
+/// Điểm nhắc kế tiếp sau `now`: với mỗi hạn chưa xong, lúc sắp tới hạn và lúc đúng hạn (quá hạn).
+pub(crate) fn next_reminder(deadlines: &[Due], now: Timestamp) -> Option<Timestamp> {
+    deadlines.iter().flat_map(|due| [due.warn_at, due.at]).filter(|point| *point > now).min()
 }
 
 /// Tính lại lần nhắc khi dòng đổi: một mốc đã tới mà job chưa xử lý (`current <= now`) được giữ, để thay đổi (giao
@@ -193,18 +212,49 @@ pub(crate) fn keep_due(
     }
 }
 
-/// Lần nhắc đầu tiên của một dòng mới: ghi trễ (nhận / phát hiện từ trước) mà đã tới mốc nhắc hay quá hạn thì nhắc
-/// ngay ở lượt job kế; không thì như [`next_reminder`].
-pub(crate) fn first_reminder(
-    deadlines: &[Timestamp],
-    lead: Duration,
+/// Lần nhắc sau khi các hạn đổi từ `before` thành `after`. Hạn mới, hay hạn vừa đổi, mà mốc nhắc đã qua (ghi trễ, hạn bị
+/// rút ngắn) thì lấy chính mốc đã qua đó: lượt job kế nhắc bù. Hạn không đổi thì đã nhắc rồi, không nhắc lại.
+///
+/// Lời nhắc đang chờ job (`current` đã tới) mà mọi hạn nó nói tới vừa được dời ra xa (gia hạn) hay xong rồi thì bỏ: giữ lại thì
+/// lượt job kế không tìm thấy hạn nào của nó và nêu lại những hạn khác đã nhắc từ trước.
+pub(crate) fn reminder_after(
+    current: Option<Timestamp>,
+    before: &[Due],
+    after: &[Due],
     now: Timestamp,
 ) -> Option<Timestamp> {
-    if deadlines.iter().any(|due| *due - lead <= now) {
-        Some(now)
-    } else {
-        next_reminder(deadlines, lead, now)
-    }
+    let changed = after
+        .iter()
+        .filter(|due| !before.iter().any(|old| old.task == due.task && old.at == due.at));
+    let missed = changed.filter_map(|due| due.last_point(now)).min();
+    let current = current.filter(|waiting| {
+        // Mốc không phải của hạn nào (bản 0.8.0 đặt bằng lúc ghi cho dòng ghi trễ): không biết nó nói về hạn nào, giữ.
+        let known = before.iter().any(|due| [due.at, due.warn_at].contains(waiting));
+        !known || !due_from(after, *waiting, now).is_empty()
+    });
+    keep_due(current, missed.or_else(|| next_reminder(after, now)), now)
+}
+
+/// Những hạn phải nêu ở lần nhắc đặt từ `since` và chạy lúc `now`: mọi hạn có mốc trong khoảng đó, mỗi thời điểm một
+/// lần, theo thứ tự. Job chạy trễ thì khoảng dài và có thể nhiều hạn. Rỗng khi mốc đang chờ là của một hạn không còn nữa
+/// (đã phản hồi, đã gia hạn) và các hạn khác còn xa.
+pub(crate) fn due_since(deadlines: &[Due], since: Timestamp, now: Timestamp) -> Vec<Timestamp> {
+    let due = due_from(deadlines, since, now);
+    // `since` không phải lúc nào cũng là mốc của một hạn: bản 0.8.0 đặt bằng lúc ghi cho dòng ghi trễ. Khi đó nêu mọi hạn đã
+    // tới mốc: thừa một lời nhắc còn hơn im lặng về một hạn đã quá.
+    if due.is_empty() { due_from(deadlines, Timestamp::MIN, now) } else { due }
+}
+
+/// Các hạn có mốc nhắc gần nhất trong khoảng từ `since` tới `now`, mỗi thời điểm một lần, theo thứ tự.
+fn due_from(deadlines: &[Due], since: Timestamp, now: Timestamp) -> Vec<Timestamp> {
+    let mut due: Vec<Timestamp> = deadlines
+        .iter()
+        .filter(|due| due.last_point(now).is_some_and(|point| point >= since))
+        .map(|due| due.at)
+        .collect();
+    due.sort_unstable();
+    due.dedup();
+    due
 }
 
 /// Dữ liệu của người dùng mà module giữ: sổ đồng ý và yêu cầu của họ (bản xuất `GET /auth/me/export`).
@@ -212,6 +262,10 @@ pub(crate) fn first_reminder(
 impl PersonalData for PrivacyService {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
         export_part(tenant, user_id).await
+    }
+
+    async fn people(&self, tenant: &TenantContext, page: &PeoplePage) -> Result<Vec<Uuid>, Error> {
+        crate::gone::people(tenant, page).await
     }
 }
 

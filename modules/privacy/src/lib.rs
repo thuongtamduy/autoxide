@@ -46,6 +46,7 @@ mod purposes;
 mod reminders;
 mod request_closing;
 mod request_contact;
+mod request_deadlines;
 mod request_links;
 mod request_lists;
 mod requests;
@@ -262,7 +263,8 @@ impl Module for PrivacyModule {
         let forget_gone = autoxide_kernel::job::JobRegistration::new(
             gone::FORGET_GONE,
             Arc::new(gone::ForgetGone(service.clone())),
-        );
+        )
+        .timeout(gone::TIME_LIMIT);
         context.job(forget_gone.allowed_outside_plan())?;
         context.contribute::<dyn PersonalData>(service.clone())?;
         context.contribute::<dyn autoxide_kernel::figures::FigureSource>(Arc::new(

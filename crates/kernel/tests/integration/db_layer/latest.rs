@@ -397,11 +397,8 @@ async fn do_doc_moi_nhat_so_voi_begin_write_khi_co_ghi_dong_thoi() {
              read_latest p50 {new_p50:?} max {new_max:?}",
             database.backend()
         );
-        // SQLite: kiểu cũ chờ kết nối ghi duy nhất (cả lượt ghi ~5 ms), `read_latest` thì không. Postgres: hai kiểu
-        // ngang nhau (không ai chờ ai) — chỉ in số đo, so sánh ở đó dễ lật do nhiễu máy.
-        if database.backend() == DatabaseBackend::Sqlite {
-            assert!(new_p50 < old_p50, "read_latest p50 {new_p50:?} >= begin_write p50 {old_p50:?}");
-        }
+        // Chỉ in số đo: so hai trung vị thời gian thật thì lật khi máy bận. `read_latest` không chờ transaction ghi đang mở:
+        // `doc_moi_nhat_thay_commit_va_khong_cho_transaction_ghi_dang_mo` khẳng định.
     })
     .await
     .unwrap();

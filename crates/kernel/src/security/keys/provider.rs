@@ -36,7 +36,7 @@ impl KeyCheck {
 
     /// Compares in constant time.
     pub fn matches(&self, other: &KeyCheck) -> bool {
-        crate::contracts::provider::constant_time_eq(self.0.as_bytes(), other.0.as_bytes())
+        crate::secret::constant_time_eq(self.0.as_bytes(), other.0.as_bytes())
     }
 }
 

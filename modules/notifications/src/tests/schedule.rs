@@ -154,6 +154,8 @@ async fn gio_yen_lang_giu_tin_day_toi_luc_het() {
 #[tokio::test]
 async fn gom_email_thanh_mot_mail_tong_hop() {
     TestDatabase::run(async |test| {
+        // Đứng yên giữa giờ: qua đầu giờ thì lượt gom tới hạn trước lúc test hỏi.
+        test.clock().set(Timestamp::from_utc(2031, 6, 4, 8, 30, 0).unwrap());
         let fx = fixture(test).await;
         let digest = json!({"digest": "hourly"});
         let (status, _) =

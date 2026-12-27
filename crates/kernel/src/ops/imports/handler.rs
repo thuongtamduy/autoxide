@@ -21,7 +21,8 @@ use crate::time::{Date, Timestamp};
 /// reserve quota here), [`write`](Self::write) in a write transaction the kernel opens and commits together with the
 /// run's progress, and [`after_write`](Self::after_write) with whether it committed (confirm or release the quota).
 /// If writing the batch fails because of one row (an error that is not a server error), the kernel writes the rows of
-/// that batch one at a time, so the bad row is reported and the others are kept.
+/// that batch one at a time (one group at a time when the importer
+/// [groups its rows](super::Importer::grouped_by)), so the bad row is reported and the others are kept.
 ///
 /// Write through the same service functions REST uses, so an import can do nothing REST cannot. Rows run as the
 /// person who started the import, restored in a job: a re-confirmation the service asks
@@ -39,6 +40,14 @@ pub trait ImportHandler: Send + Sync + 'static {
     /// the row at once: [`Error::validation`] with one [`FieldError`] per column (the field is the column name);
     /// any other error (permission, conflict) is reported for the whole row. Do not write here.
     async fn check(&self, context: &ImportContext, row: &ImportRow) -> Result<Self::Row, Error>;
+
+    /// Checks the rows of one group together ([`Importer::grouped_by`](super::Importer::grouped_by)), after each passed
+    /// [`check`](Self::check), in a dry run too: e.g. that the lines of a document add up. An error refuses the whole
+    /// group and is reported at its first row. Not called for an importer that does not group its rows. Accepts by default.
+    async fn check_group(&self, context: &ImportContext, rows: &[Self::Row]) -> Result<(), Error> {
+        let _ = (context, rows);
+        Ok(())
+    }
 
     /// Before the write transaction of `batch` (no transaction is open): e.g. reserve quota for its rows under
     /// [`ImportBatch::reference`]. Does nothing by default.
@@ -290,6 +299,7 @@ pub(crate) type AnyRow = Box<dyn Any + Send + Sync>;
 #[async_trait::async_trait]
 pub(crate) trait Erased: Send + Sync {
     async fn check(&self, context: &ImportContext, row: &ImportRow) -> Result<AnyRow, Error>;
+    async fn check_group(&self, context: &ImportContext, rows: &[&AnyRow]) -> Result<(), Error>;
     async fn before_write(
         &self,
         context: &ImportContext,
@@ -326,6 +336,10 @@ fn typed<R: Clone + 'static>(rows: &[&AnyRow]) -> Result<Vec<R>, Error> {
 impl<H: ImportHandler> Erased for Typed<H> {
     async fn check(&self, context: &ImportContext, row: &ImportRow) -> Result<AnyRow, Error> {
         Ok(Box::new(self.0.check(context, row).await?))
+    }
+
+    async fn check_group(&self, context: &ImportContext, rows: &[&AnyRow]) -> Result<(), Error> {
+        self.0.check_group(context, &typed::<H::Row>(rows)?).await
     }
 
     async fn before_write(

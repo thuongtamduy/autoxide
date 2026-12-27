@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use uuid::Uuid;
 
+use super::groups::{GroupScan, Grouping};
 use super::handler::AnyRow;
 use super::message::{Failure, StoredMessage};
 use super::rows::{ChunkRow, ErrorRow, ImportRunRow};
@@ -49,7 +50,7 @@ pub(crate) struct ImportRunner(pub(crate) Arc<ImportService>);
 
 /// One problem of one row, to keep in `kernel_import_errors`.
 #[derive(Debug, Clone)]
-struct RowError {
+pub(super) struct RowError {
     column: Option<String>,
     code: String,
     sentence: StoredMessage,
@@ -57,7 +58,7 @@ struct RowError {
 
 impl RowError {
     /// The problems `error` reports about a row: one per field, or one for the whole row.
-    fn from_error(error: &Error) -> Result<Vec<RowError>, Error> {
+    pub(super) fn from_error(error: &Error) -> Result<Vec<RowError>, Error> {
         if error.fields().is_empty() {
             return Ok(vec![RowError {
                 column: None,
@@ -83,14 +84,25 @@ impl RowError {
 }
 
 /// A row of the batch after checking.
-enum Outcome {
+pub(super) enum Outcome {
     Valid(AnyRow),
     Invalid(Vec<RowError>),
 }
 
-struct Entry {
-    number: u64,
-    outcome: Outcome,
+pub(super) struct Entry {
+    pub(super) number: u64,
+    /// The number of the first row of its group; its own number when the importer does not group rows.
+    pub(super) group: u64,
+    pub(super) outcome: Outcome,
+}
+
+impl Entry {
+    pub(super) fn valid(&self) -> Option<&AnyRow> {
+        match &self.outcome {
+            Outcome::Valid(row) => Some(row),
+            Outcome::Invalid(_) => None,
+        }
+    }
 }
 
 /// Why a run stopped before its end.
@@ -124,7 +136,7 @@ fn file_error(error: Error) -> Stop {
 }
 
 /// A server-side error (retry the job) rather than a problem of the row.
-fn is_server_error(error: &Error) -> bool {
+pub(super) fn is_server_error(error: &Error) -> bool {
     error.kind().status() >= 500
 }
 
@@ -427,13 +439,21 @@ impl<'a> Run<'a> {
                 break;
             }
         }
+        let grouping = Grouping::of(&self.found, &columns);
+        // Dòng đầu của nhóm kế tiếp, đã đọc để biết nhóm trước đã hết.
+        let mut ahead: Option<SourceRow> = None;
         loop {
             let mut batch: Vec<SourceRow> = Vec::with_capacity(BATCH_ROWS);
-            while batch.len() < BATCH_ROWS {
-                match reader.next().await.map_err(file_error)? {
-                    Some(row) => batch.push(row),
-                    None => break,
+            batch.extend(ahead.take());
+            while let Some(row) = reader.next().await.map_err(file_error)? {
+                // Đủ lô thì chỉ nhận thêm phần còn lại của nhóm đang dở: một nhóm luôn nằm trọn trong một lô, nên tiến độ đã commit
+                // (và lần chạy lại sau sự cố) không bao giờ đứng giữa nhóm.
+                let joins = |last| grouping.is_some_and(|grouping| grouping.joins(last, &row));
+                if batch.len() >= BATCH_ROWS && !batch.last().is_some_and(joins) {
+                    ahead = Some(row);
+                    break;
                 }
+                batch.push(row);
             }
             if batch.is_empty() {
                 break;
@@ -442,7 +462,7 @@ impl<'a> Run<'a> {
             // Kiểm lại trước MỖI lô, kể cả lô đầu (đầu job): quyền bị thu hồi giữa chừng dừng lượt trước lô kế tiếp,
             // không ghi tiếp tới hết file.
             self.recheck().await?;
-            let entries = self.check(&columns, batch).await?;
+            let entries = self.check(&columns, grouping, batch).await?;
             self.settle(&entries).await?;
         }
         self.succeed().await
@@ -451,10 +471,14 @@ impl<'a> Run<'a> {
     /// Counts the data rows (refusing a file over `AUTOXIDE_IMPORT_MAX_ROWS`) and checks the header, before any
     /// row is written.
     async fn count(&mut self) -> Result<(), Stop> {
-        let (mut reader, _) = self.open().await?;
+        let (mut reader, columns) = self.open().await?;
+        let mut groups = Grouping::of(&self.found, &columns).map(GroupScan::new);
         let max = self.service.settings().max_rows;
         let mut total: u64 = 0;
-        while reader.next().await.map_err(file_error)?.is_some() {
+        while let Some(row) = reader.next().await.map_err(file_error)? {
+            if let Some(groups) = &mut groups {
+                groups.add(&row).map_err(|error| failed(&error))?;
+            }
             total += 1;
             if total > max {
                 return Err(failed(
@@ -484,15 +508,23 @@ impl<'a> Run<'a> {
         Ok(())
     }
 
-    /// Checks every row of `batch`: the declared types first, then the importer.
+    /// Checks every row of `batch`: the declared types first, then the importer; then each group as a whole.
     async fn check(
         &self,
         columns: &[Option<usize>],
+        grouping: Option<Grouping>,
         batch: Vec<SourceRow>,
     ) -> Result<Vec<Entry>, Stop> {
         let declared = self.found.declared.columns();
-        let mut entries = Vec::with_capacity(batch.len());
-        for (number, mut cells) in batch {
+        let mut entries: Vec<Entry> = Vec::with_capacity(batch.len());
+        let mut groups: Vec<u64> = Vec::with_capacity(batch.len());
+        for (index, row) in batch.iter().enumerate() {
+            let previous = index.checked_sub(1).map(|before| (&batch[before], groups[before]));
+            let joined = previous
+                .filter(|(before, _)| grouping.is_some_and(|grouping| grouping.joins(before, row)));
+            groups.push(joined.map_or(row.0, |(_, group)| group));
+        }
+        for ((number, mut cells), group) in batch.into_iter().zip(groups) {
             let raw = columns
                 .iter()
                 .map(|at| at.and_then(|index| cells.get_mut(index).map(std::mem::take)))
@@ -505,15 +537,18 @@ impl<'a> Run<'a> {
                     Err(error) => Outcome::Invalid(RowError::from_error(&error)?),
                 },
             };
-            entries.push(Entry { number, outcome });
+            entries.push(Entry { number, group, outcome });
+        }
+        if grouping.is_some() {
+            super::groups::check(self.handler.as_ref(), &self.context, &mut entries).await?;
         }
         Ok(entries)
     }
 
     /// Settles `entries`: writes the valid rows (unless a dry run) and keeps the errors, with the progress, in one
-    /// transaction. When the write fails because of a row, writes the rows one at a time.
+    /// transaction. When the write fails because of a row, writes the rows one (or one group) at a time.
     async fn settle(&mut self, entries: &[Entry]) -> Result<(), Stop> {
-        let any_valid = entries.iter().any(|entry| matches!(entry.outcome, Outcome::Valid(_)));
+        let any_valid = entries.iter().any(|entry| entry.valid().is_some());
         if self.row.dry_run || !any_valid {
             return self.commit(entries, &[], false).await;
         }
@@ -526,23 +561,27 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// Settles `entries` in segments that each end with one valid row, so a row the module refuses is reported
-    /// alone.
+    /// Settles `entries` in segments that each end with one valid row (or one valid group), so what the module refuses is
+    /// reported alone.
     async fn one_by_one(&mut self, entries: &[Entry]) -> Result<(), Stop> {
-        let mut start = 0;
-        for (index, entry) in entries.iter().enumerate() {
-            if !matches!(entry.outcome, Outcome::Valid(_)) {
+        let (mut start, mut end) = (0, 0);
+        for group in entries.chunk_by(|one, next| one.group == next.group) {
+            end += group.len();
+            // Nhóm luôn đúng cả hay sai cả (`groups::check`): dòng đầu nói cho cả nhóm.
+            if group[0].valid().is_none() {
                 continue;
             }
-            let segment = &entries[start..=index];
+            let segment = &entries[start..end];
             match self.commit(segment, &[], true).await {
                 Err(Stop::Retry(error)) if !is_server_error(&error) => {
-                    let refused = [(entry.number, RowError::from_error(&error)?)];
+                    let numbers = group.iter().map(|entry| entry.number);
+                    let errors = RowError::from_error(&error)?;
+                    let refused = super::groups::refused(numbers, group[0].number, &errors)?;
                     self.commit(segment, &refused, false).await?;
                 }
                 other => other?,
             }
-            start = index + 1;
+            start = end;
         }
         if start < entries.len() {
             self.commit(&entries[start..], &[], false).await?;
@@ -562,10 +601,7 @@ impl<'a> Run<'a> {
         let valid: Vec<&AnyRow> = entries
             .iter()
             .filter(|entry| !refused_numbers.contains(&entry.number))
-            .filter_map(|entry| match &entry.outcome {
-                Outcome::Valid(row) => Some(row),
-                Outcome::Invalid(_) => None,
-            })
+            .filter_map(Entry::valid)
             .collect();
         let mut problems: Vec<(u64, &[RowError])> = Vec::new();
         for entry in entries {

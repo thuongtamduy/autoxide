@@ -3,9 +3,9 @@
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::secret::SecretKey;
+use autoxide_kernel::secret::{hex, hmac_sha256};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::phone::PhoneNumber;
-use autoxide_kernel::unstable::provider::{hex, hmac_sha256};
 use uuid::Uuid;
 
 use crate::api::Recipient;

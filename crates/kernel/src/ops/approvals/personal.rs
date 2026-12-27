@@ -14,7 +14,7 @@
 use super::*;
 use crate::event::{Delivered, EventHandler};
 use crate::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
-use crate::privacy::{DataCategory, Keep, PersonalData, RetentionPolicy};
+use crate::privacy::{DataCategory, Keep, PeoplePage, PersonalData, RetentionPolicy};
 
 /// The tenant's cleanup job of old details.
 pub(crate) const CLEAN_APPROVALS: &str = "kernel.clean_approvals";
@@ -173,5 +173,30 @@ impl<T: PersonalData + 'static> PersonalData for WithApprovals<T> {
         let about = people::about(tenant, &mention::Person::Id(user_id), Some(user_id)).await?;
         object.insert("approval_requests_about".to_owned(), about.into());
         Ok(part)
+    }
+
+    /// Whoever asked for something the handler above still has to clear or expire; not the rows it is done with, nor the
+    /// people other requests name (`people.rs`: found by reading the content, so only when something else lists them).
+    async fn people(&self, tenant: &TenantContext, page: &PeoplePage) -> Result<Vec<Uuid>, Error> {
+        let asker = || Expr::col(Alias::new("requested_by"));
+        let open = Condition::all()
+            .add(Expr::col(Alias::new("status")).is_in(["pending", "approved"]))
+            .add(Expr::col(Alias::new("kind")).is_null());
+        let select = SqlQuery::select()
+            .column(Alias::new("requested_by"))
+            .from(Alias::new(TABLE))
+            .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+            .and_where(asker().gt(page.after()))
+            .cond_where(
+                Condition::any().add(Expr::col(Alias::new("details")).is_not_null()).add(open),
+            )
+            .group_by_col(Alias::new("requested_by"))
+            .order_by(Alias::new("requested_by"), Order::Asc)
+            .limit(page.limit())
+            .to_owned();
+        let rows = tenant.database().write().query_all(&select).await?;
+        let asked =
+            rows.iter().map(|row| row.try_get("", "requested_by")).collect::<Result<_, _>>()?;
+        Ok(page.merge([self.0.people(tenant, page).await?, asked]))
     }
 }

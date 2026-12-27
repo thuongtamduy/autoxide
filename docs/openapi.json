@@ -6366,6 +6366,14 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "expires_at": {
+                "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export. `null`: it stays until someone deletes it.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "id": {
                 "format": "uuid",
                 "type": "string"
@@ -6377,7 +6385,7 @@
                 "x-autoxide-untrusted": true
               },
               "owner_id": {
-                "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
+                "description": "The user who uploaded the file; `null` when the system stored it for a record of another module, or their account was\ndeleted and the file was kept because such a record holds it.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -14798,6 +14806,14 @@
             "format": "date-time",
             "type": "string"
           },
+          "expires_at": {
+            "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export. `null`: it stays until someone deletes it.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -14809,7 +14825,7 @@
             "x-autoxide-untrusted": true
           },
           "owner_id": {
-            "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
+            "description": "The user who uploaded the file; `null` when the system stored it for a record of another module, or their account was\ndeleted and the file was kept because such a record holds it.",
             "format": "uuid",
             "type": [
               "string",
@@ -15676,6 +15692,14 @@
           },
           "description": {
             "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "grouped_by": {
+            "description": "Rows next to each other with the same value in this column are written together or not at all (the lines of one\ndocument); the file must keep them together. `null`: each row on its own.",
+            "type": [
+              "string",
+              "null"
+            ],
             "x-autoxide-untrusted": true
           },
           "key": {
@@ -22917,6 +22941,14 @@
                   "format": "date-time",
                   "type": "string"
                 },
+                "expires_at": {
+                  "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export. `null`: it stays until someone deletes it.",
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "id": {
                   "format": "uuid",
                   "type": "string"
@@ -22928,7 +22960,7 @@
                   "x-autoxide-untrusted": true
                 },
                 "owner_id": {
-                  "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
+                  "description": "The user who uploaded the file; `null` when the system stored it for a record of another module, or their account was\ndeleted and the file was kept because such a record holds it.",
                   "format": "uuid",
                   "type": [
                     "string",
@@ -23507,6 +23539,14 @@
                 },
                 "description": {
                   "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "grouped_by": {
+                  "description": "Rows next to each other with the same value in this column are written together or not at all (the lines of one\ndocument); the file must keep them together. `null`: each row on its own.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
                   "x-autoxide-untrusted": true
                 },
                 "key": {
@@ -36765,7 +36805,7 @@
       "name": "MIT OR Apache-2.0"
     },
     "title": "Autoxide API",
-    "version": "0.8.0"
+    "version": "0.9.0"
   },
   "openapi": "3.2.0",
   "paths": {

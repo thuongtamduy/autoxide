@@ -241,6 +241,54 @@ async fn a_ban_held_outside_the_branch_still_binds_after_a_split() {
     .unwrap();
 }
 
+/// Người của nhánh sang khách mới cùng lần xác thực danh tính của mình; ID nhân viên đã ghi lần đó chỉ sang khi chính nhân viên
+/// ấy cũng sang: ở khách mới, ID của người ở lại là ID của một người lạ. Khách nguồn không mất gì.
+#[tokio::test]
+async fn a_split_leaves_out_who_recorded_an_identity_when_they_stay() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let north = branch(&app).await;
+        let a = tenant(&app, "a").await;
+        let (main, root) = (a.database().clone(), a.id().as_uuid());
+        let clerk = role(&main, root, "Clerk", &[("notes.read", "subtree")]).await;
+        let chief = account(&app, "a", "chief").await;
+        let mut going = Vec::new();
+        for name in ["lan", "mai", "hoa"] {
+            let id = account(&app, "a", name).await;
+            member(&main, root, id, clerk, north.as_uuid()).await;
+            going.push(id);
+        }
+        // Lan do quản trị ở lại ghi, Mai do Lan (cũng sang), Hoa do nhà cung cấp ngoài báo.
+        for (person, staff) in going.iter().zip([Some(chief), Some(going[0]), None]) {
+            let row = vec![
+                ("tenant_id", root.into()),
+                ("user_id", (*person).into()),
+                ("method", "document".into()),
+                ("by_owner", false.into()),
+                ("provider", "autoxide".into()),
+                ("verified_at", Timestamp::now().into()),
+                ("document", "passport".into()),
+                ("recorded_by", staff.into()),
+            ];
+            super::one_row::insert(&main, "auth_identity_verification", row).await;
+        }
+        let recorders = async |database: &Database, tenant: Uuid| {
+            let table = "auth_identity_verification";
+            let mut found = values::<Option<Uuid>>(database, table, "recorded_by", tenant).await;
+            found.sort();
+            found
+        };
+        let moved = quiet_split(&app, "a", north, "a-north", "spare").await;
+        let (spare, n) = (moved.database(), north.as_uuid());
+        assert_eq!(recorders(spare, n).await, [None, None, Some(going[0])]);
+        let documents =
+            values::<Option<String>>(spare, "auth_identity_verification", "document", n);
+        assert_eq!(documents.await, vec![Some("passport".to_owned()); 3]);
+    })
+    .await
+    .unwrap();
+}
+
 /// Nhà cung cấp đăng nhập sang khách mới đang bật (người của nhánh không mất đường vào): kế hoạch nêu tên từng cái, kể cả
 /// khi có nhiều, và không nêu cái đang tắt.
 #[tokio::test]

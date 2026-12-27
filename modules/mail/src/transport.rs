@@ -297,7 +297,7 @@ mod tests {
             "http://smtp.example.com",
         ] {
             let error = Transport::tenant_smtp(raw, false).await.err().unwrap();
-            assert!(!error.contains("6379"), "{raw}: {error}");
+            assert!(!error.contains(":6379"), "{raw}: {error}");
             assert!(error == super::NOT_ALLOWED || error == super::INVALID, "{raw}: {error}");
         }
         // Người vận hành cho phép mạng riêng: dựng được (chưa kết nối).

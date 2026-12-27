@@ -6,8 +6,10 @@ use std::sync::Arc;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::Later;
+use autoxide_kernel::privacy::USER_DELETED;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::accounts::AccountPresence;
+use autoxide_kernel::unstable::event::unfinished_about;
 use uuid::Uuid;
 
 use crate::entity::{Consent, ConsentState, Request, Subject};
@@ -61,6 +63,24 @@ impl PrivacyService {
         let Some(accounts) = self.accounts()? else { return Ok(Vec::new()) };
         let users = users_among(tenant, ids.to_vec()).await?;
         accounts.forget_gone(tenant, &users).await
+    }
+
+    /// Như [`forget_gone`](Self::forget_gone), cho lượt quét lặp lại mỗi đêm: bỏ qua người mà event xoá trước đó ở khách này còn module chưa xử lý
+    /// xong. Không có bước này thì một module hỏng lâu ngày làm mỗi đêm thêm một event phải thử lại cho cùng một người.
+    pub(crate) async fn forget_gone_once(
+        &self,
+        tenant: &TenantContext,
+        ids: &[Uuid],
+    ) -> Result<Vec<Uuid>, Error> {
+        let Some(accounts) = self.accounts()? else { return Ok(Vec::new()) };
+        let users = users_among(tenant, ids.to_vec()).await?;
+        let mut gone = accounts.gone(tenant, &users).await?;
+        let (emitter, _) = USER_DELETED.split_once('.').unwrap_or_default();
+        let subject = |id: &Uuid| format!("{emitter}.user:{id}");
+        let subjects: Vec<String> = gone.iter().map(subject).collect();
+        let waiting = unfinished_about(tenant, emitter, USER_DELETED, &subjects).await?;
+        gone.retain(|id| !waiting.contains(&subject(id)));
+        if gone.is_empty() { Ok(gone) } else { accounts.forget_gone(tenant, &gone).await }
     }
 }
 

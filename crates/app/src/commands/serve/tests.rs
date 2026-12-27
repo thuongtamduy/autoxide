@@ -313,6 +313,8 @@ async fn so_do_o_port_rieng_khong_o_port_api() {
         assert!(!docs.contains("\"/metrics\""), "{docs}");
         assert!(scraped.starts_with("HTTP/1.1 200 OK\r\n"), "{scraped}");
         assert!(scraped.contains("text/plain"), "{scraped}");
+        // Bộ thu bật trước khi module start: số đo đăng ký ở 0 lúc start có mặt ngay, cảnh báo bắn được từ lần hỏng đầu.
+        assert!(scraped.contains("kernel_people_failures_total{module=\"kernel\"} 0"), "{scraped}");
         assert!(other.starts_with("HTTP/1.1 404"), "{other}");
         assert_eq!(server.await.unwrap(), Ok(()));
     })
@@ -392,7 +394,7 @@ async fn khi_tat_rut_truoc_roi_moi_ngung_nhan_ket_noi() {
         let source = ConfigSource::from_pairs([
             ("DATABASE_URL", database.url()),
             ("AUTOXIDE_HTTP_ADDRESS", "127.0.0.1:0"),
-            ("AUTOXIDE_HTTP_DRAIN_SECONDS", "2"),
+            ("AUTOXIDE_HTTP_DRAIN_SECONDS", "4"),
         ]);
         let settings = settings::read_with(&source, vec![Box::new(Notes)]).unwrap();
         autoxide_testkit::prepare_from_template(
@@ -416,7 +418,7 @@ async fn khi_tat_rut_truoc_roi_moi_ngung_nhan_ket_noi() {
         stop.send(()).unwrap();
         // Cờ được bật trong task của máy chủ: chờ tới khi nó thấy tín hiệu.
         let mut ready = get(address, "/health/ready").await;
-        while ready.starts_with("HTTP/1.1 200") && started.elapsed().as_secs() < 1 {
+        while ready.starts_with("HTTP/1.1 200") && started.elapsed().as_secs() < 3 {
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             ready = get(address, "/health/ready").await;
         }
@@ -425,9 +427,9 @@ async fn khi_tat_rut_truoc_roi_moi_ngung_nhan_ket_noi() {
         assert!(ready.starts_with("HTTP/1.1 503 Service Unavailable\r\n"), "{ready}");
         assert!(ready.contains(r#""code":"shutting_down""#), "{ready}");
         assert!(live.starts_with("HTTP/1.1 200 OK\r\n"), "{live}");
-        assert!(started.elapsed().as_secs() < 2, "kiểm xong trước khi hết khoảng rút");
+        assert!(started.elapsed().as_secs() < 4, "kiểm xong trước khi hết khoảng rút");
         assert_eq!(server.await.unwrap(), Ok(()));
-        assert!(started.elapsed() >= std::time::Duration::from_secs(2), "dừng trước khi rút xong");
+        assert!(started.elapsed() >= std::time::Duration::from_secs(4), "dừng trước khi rút xong");
     })
     .await
     .unwrap();

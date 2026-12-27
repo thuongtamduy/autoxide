@@ -43,6 +43,17 @@ impl Modules {
             .collect()
     }
 
+    /// The headers modules add to the CORS answers ([`Manifest::cors_request_headers`](crate::module::Manifest),
+    /// `cors_response_headers`).
+    pub fn cors_headers(&self) -> crate::http::CorsHeaders {
+        let mut headers = crate::http::CorsHeaders::default();
+        for manifest in self.modules.iter().map(|module| module.manifest()) {
+            headers.request.extend(manifest.cors_request_headers);
+            headers.response.extend(manifest.cors_response_headers);
+        }
+        headers
+    }
+
     /// MCP tools of every module, full name `<module>.<name>`. Call after
     /// [`start`](Self::start). A wrong declaration (a badly formed or duplicate name, an input that is not an
     /// object, a permission nobody declares) is a startup error.

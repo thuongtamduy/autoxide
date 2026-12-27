@@ -14,7 +14,8 @@ use crate::tenancy::TenantContext;
 #[derive(Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Subject {
-    /// A user account of the tenant, by id.
+    /// A user account of the tenant, by id: one the module knows to be an account, never an id only typed by a caller. What
+    /// is recorded under an id that has no account is deleted the next night.
     User(Uuid),
     /// A person known by email address.
     Email(String),

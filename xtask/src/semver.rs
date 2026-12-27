@@ -33,19 +33,18 @@ use std::process::Command;
 use crate::affected::Shard;
 
 /// Crate nền luôn là hợp đồng, kèm đường dẫn của phần
-/// công khai: sửa file ở đó thì job CI của pull request kiểm crate này. Cột cuối: feature bật thêm ngoài feature mặc định.
-const BASE_CRATES: [(&str, &[&str], &[&str]); 6] = [
-    ("autoxide-kernel", &["crates/kernel/"], &[]),
-    ("autoxide-testkit", &["crates/testkit/"], &[]),
+/// công khai: sửa file ở đó thì job CI của pull request kiểm crate này.
+const BASE_CRATES: [(&str, &[&str]); 6] = [
+    ("autoxide-kernel", &["crates/kernel/"]),
+    ("autoxide-testkit", &["crates/testkit/"]),
     // Phần công khai của crate `autoxide` chỉ có `Autoxide` ở `lib.rs`; phần còn lại là `mod` riêng.
-    ("autoxide", &["crates/app/src/lib.rs"], &[]),
+    ("autoxide", &["crates/app/src/lib.rs"]),
     // Phần công khai của `files`: `api` và `module` (ở `lib.rs`).
     (
         "autoxide-files",
         &["modules/files/src/api.rs", "modules/files/src/lib.rs", "modules/files/Cargo.toml"],
-        &[],
     ),
-    // Như `files`; `testing` để `api::testing::FakeNotifier` (bản giả cho test của module khác) cũng được so.
+    // Như `files`, cả `api::testing::FakeNotifier` (bản giả cho test của module khác).
     (
         "autoxide-notifications",
         &[
@@ -54,7 +53,6 @@ const BASE_CRATES: [(&str, &[&str], &[&str]); 6] = [
             "modules/notifications/src/lib.rs",
             "modules/notifications/Cargo.toml",
         ],
-        &["testing"],
     ),
     (
         "autoxide-address",
@@ -64,7 +62,6 @@ const BASE_CRATES: [(&str, &[&str], &[&str]); 6] = [
             "modules/address/src/lib.rs",
             "modules/address/Cargo.toml",
         ],
-        &[],
     ),
 ];
 
@@ -90,16 +87,11 @@ impl Contract {
 pub fn contract() -> Vec<Contract> {
     BASE_CRATES
         .iter()
-        .map(|(krate, paths, _)| Contract {
+        .map(|(krate, paths)| Contract {
             krate: (*krate).to_owned(),
             paths: paths.iter().map(|path| (*path).to_owned()).collect(),
         })
         .collect()
-}
-
-/// Feature bật thêm khi so `krate`.
-fn extra_features(krate: &str) -> &'static [&'static str] {
-    BASE_CRATES.iter().find(|(name, ..)| *name == krate).map_or(&[], |(_, _, features)| features)
 }
 
 /// Phiên bản công cụ đã thử (ghi ở `docs/STACK.md`).
@@ -389,7 +381,6 @@ pub fn run(
                 // quen (`unstable`, `nightly`…), nên `testing` của kernel sẽ bị tính.
                 "--default-features",
             ])
-            .args(extra_features(krate).iter().flat_map(|feature| ["--features", feature]))
             .current_dir(root)
             .env("CARGO_TARGET_DIR", &target_dir)
             .output()
@@ -516,8 +507,6 @@ Failed in:
                 "autoxide-address"
             ]
         );
-        assert_eq!(extra_features("autoxide-notifications"), ["testing"]);
-        assert!(extra_features("autoxide-kernel").is_empty());
     }
 
     #[test]

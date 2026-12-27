@@ -290,8 +290,13 @@ impl Modules {
         );
         problems.extend(content_problems);
         for module in &modules {
-            for deprecation in module.manifest().deprecations {
+            let manifest = module.manifest();
+            for deprecation in manifest.deprecations {
                 problems.extend(deprecation.problems(module.name()));
+            }
+            for name in manifest.cors_request_headers.iter().chain(&manifest.cors_response_headers)
+            {
+                problems.extend(crate::http::cors_header_problem(module.name(), name));
             }
         }
         let declared =

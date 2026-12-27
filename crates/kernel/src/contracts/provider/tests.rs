@@ -1,25 +1,6 @@
-// Tests của hợp đồng provider: trả lời webhook, đọc thân phản hồi, so sánh chữ ký.
+// Tests của hợp đồng provider: đọc thân phản hồi, giới hạn, môi trường của tài khoản.
 
 use super::*;
-
-mod webhook_reply {
-    use super::*;
-    use axum::response::IntoResponse as _;
-
-    #[test]
-    fn tra_loi_theo_doi_tac_hay_phong_bi_chuan() {
-        let ack = WebhookReply::new(Some(WebhookAck::no_content()), 1).into_response();
-        assert_eq!(ack.status().as_u16(), 204);
-        let data = WebhookReply::<i32>::new(None, 7).into_response();
-        assert_eq!(data.status().as_u16(), 200);
-        let partner = WebhookReply::new(Some(WebhookAck::json(200, r#"{"success":true}"#)), 1)
-            .into_response();
-        assert_eq!(
-            partner.headers().get("content-type").and_then(|v| v.to_str().ok()),
-            Some("application/json")
-        );
-    }
-}
 
 mod response_body {
     use super::*;
@@ -88,13 +69,6 @@ mod response_body {
     }
 
     #[test]
-    fn hmac_theo_vector_rfc_4231() {
-        // RFC 4231, test case 2.
-        let mac = hmac_sha256(b"Jefe", b"what do ya want for nothing?");
-        assert_eq!(hex(&mac), "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
-    }
-
-    #[test]
     fn moi_truong_cua_tai_khoan() {
         assert_eq!(Environment::parse(None), Some(Environment::Production));
         assert_eq!(Environment::parse(Some(" sandbox ")), Some(Environment::Sandbox));
@@ -102,44 +76,5 @@ mod response_body {
         assert!(Environment::check("production").is_ok() && Environment::check("prod").is_err());
         assert_eq!(Environment::Sandbox.pick("https://a", "https://b"), "https://b");
         assert_eq!(Environment::default().as_str(), "production");
-    }
-
-    #[test]
-    fn so_sanh_thoi_gian_hang() {
-        assert!(constant_time_eq(b"abc", b"abc"));
-        assert!(!constant_time_eq(b"abc", b"abd"));
-        assert!(!constant_time_eq(b"abc", b"abcd"));
-    }
-
-    #[test]
-    fn ack_chi_tra_ma_thanh_cong() {
-        use axum::response::IntoResponse;
-        assert_eq!(WebhookAck::json(201, "{}").into_response().status(), 201);
-        assert_eq!(WebhookAck::json(500, "{}").into_response().status(), 200);
-        assert_eq!(WebhookAck::no_content().into_response().status(), 204);
-    }
-}
-
-// Thử phá hàm so chữ ký.
-mod properties {
-    use super::*;
-    use proptest::prelude::*;
-
-    proptest! {
-        #[test]
-        fn so_sanh_thoi_gian_hang_giong_so_sanh_thuong(
-            a in proptest::collection::vec(any::<u8>(), 0..64),
-            b in proptest::collection::vec(any::<u8>(), 0..64),
-        ) {
-            prop_assert_eq!(constant_time_eq(&a, &b), a == b);
-            prop_assert!(constant_time_eq(&a, &a.clone()));
-        }
-
-        #[test]
-        fn hex_dai_gap_doi_va_chi_co_chu_thuong(bytes in proptest::collection::vec(any::<u8>(), 0..64)) {
-            let text = hex(&bytes);
-            prop_assert_eq!(text.len(), bytes.len() * 2);
-            prop_assert!(text.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f')));
-        }
     }
 }
