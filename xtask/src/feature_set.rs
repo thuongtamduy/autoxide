@@ -252,7 +252,9 @@ cli v1.0.0 (/repo/crates/cli)|
             .output()
             .unwrap();
         let text = String::from_utf8(output.stdout).unwrap();
-        assert!(output.status.success() && !text.contains('\u{1b}'), "{text:?}");
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{}: {errors}", output.status);
+        assert!(!text.contains('\u{1b}'), "{text:?}");
         assert!(parse(&text).unwrap().features.keys().any(|key| key.name() == "syn"), "{text}");
     }
 

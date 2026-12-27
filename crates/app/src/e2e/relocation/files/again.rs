@@ -145,7 +145,9 @@ async fn a_shared_record_and_its_file_keep_their_restrictions() {
 #[tokio::test]
 async fn the_source_is_cleaned_only_when_every_file_arrived() {
     TestDatabase::run(async |test| {
-        test.clock().set(Timestamp::from_utc(2030, 1, 1, 8, 0, 0).unwrap());
+        // Mai, 8 giờ UTC, không phải một ngày viết cứng: kho file ghi tuổi nội dung theo giờ thật của máy.
+        let tomorrow = Date::today_utc().succ().unwrap().start_of_day_utc();
+        test.clock().set(tomorrow + autoxide_kernel::time::Duration::from_hours(8));
         let site = Site::new(test).await;
         let own = site.file("own", &[&site.going]).await;
         settle(&site.app).await;
