@@ -496,3 +496,26 @@ async fn khach_khong_con() {
     .await
     .unwrap();
 }
+
+/// Người thắng lưu file có hạn trong lúc nội dung của ta đang ghi, rồi quá hạn: `store` của ta trả file nào?
+#[tokio::test]
+async fn nguoi_thang_da_qua_han() {
+    TestDatabase::run(async |test| {
+        let (fx, storage) = slow(test).await;
+        let post = article("1");
+        storage.hold.store(true, Atomic::SeqCst);
+        let (first, second) = tokio::join!(store(&fx, &post, text("k", "first")), async {
+            storage.waiting.notified().await;
+            let soon = Timestamp::now() + Duration::from_mins(1);
+            let second = store(&fx, &post, text("k", "second").delete_after(soon)).await;
+            test.clock().advance(Duration::from_mins(2));
+            storage.go.notify_one();
+            second
+        });
+        let (first, second) = (first.unwrap(), second.unwrap());
+        sweep(&fx).await;
+        assert!(exists(&fx, first).await, "store (không hạn) trả {first}, người thắng {second}");
+    })
+    .await
+    .unwrap();
+}

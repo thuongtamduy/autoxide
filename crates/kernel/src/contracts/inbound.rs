@@ -155,8 +155,8 @@ impl InboundWebhook {
     /// Requests one client address may send to one tenant's webhook per minute (600 unless set). Above it: 429 with
     /// `Retry-After`, until a minute has passed. It takes the place of the server's limit per address
     /// (`AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE`), so that a provider that sends for many tenants from one address is not held back
-    /// for one by the others. That limit still counts requests whose token is not genuine, those above this limit, and those
-    /// for a tenant under maintenance.
+    /// for one by the others. That limit still counts what this one does not: requests whose token is not genuine, those above
+    /// this limit, and those no tenant can take now (under maintenance, deleted).
     #[must_use]
     pub const fn per_minute(mut self, requests: u32) -> Self {
         self.per_minute = requests;

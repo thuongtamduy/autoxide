@@ -14,9 +14,9 @@ use super::{
     not_accepted, rate_limited, refused, store,
 };
 use crate::error::{Error, ErrorKind};
-use crate::http::CountedRequest;
 use crate::http::raw_body::RawBody;
 use crate::http::{ClientInfo, Headers, Routes};
+use crate::http::{CountedRequest, Exemption};
 use crate::response::Problem;
 use crate::tenancy::{TenantContext, TenantId};
 use crate::throttle::{Outcome, Throttle, address_key};
@@ -170,13 +170,6 @@ async fn handle(
         body: body.into_bytes(),
     };
     let result = hook.take(&token, &sender, &request).await;
-    // Địa chỉ thật được miễn trần chung theo địa chỉ gọi, trừ request không trần nào của webhook giữ lại: vượt trần của nó, hay
-    // khách đang bảo trì. Không thì ai có một địa chỉ thật gửi được không giới hạn.
-    if let (Err(error), Some(Extension(counted))) = (&result, &sender.1)
-        && (error.kind() == ErrorKind::TooManyRequests || error.code() == "tenant_maintenance")
-    {
-        counted.count_again();
-    }
     // Chỉ tên webhook và kết cục: không địa chỉ, thân, header hay ID của nhà cung cấp.
     let outcome = match &result {
         Ok((outcome, _)) => outcome,
@@ -206,10 +199,10 @@ impl Hook {
         let mut link = self.webhooks.tenants_of(self.webhook.path, token).await?;
         let issuer = link.issued_by();
         // Token thật: từ đây trần của chính webhook áp dụng, không phải trần chung theo địa chỉ gọi. Một nhà cung cấp gửi cho
-        // mọi khách từ vài địa chỉ: tính chung thì khách này làm nghẽn thông báo của khách kia.
-        if let Some(Extension(counted)) = counted {
-            counted.uncount();
-        }
+        // mọi khách từ vài địa chỉ: tính chung thì khách này làm nghẽn thông báo của khách kia. Request mà trần của webhook không
+        // nhận đếm (vượt trần, khách đang bảo trì, không còn khách nào để hỏi) thì trần chung lại đếm: không thì ai có một địa
+        // chỉ thật gửi được không giới hạn.
+        let mut exemption = counted.as_ref().map(|Extension(counted)| counted.uncount());
         let entitlements = self.webhooks.directory().entitlements().clone();
         let mut counted = false;
         // Không bao giờ hỏi khách sau khi chưa biết câu trả lời của khách trước: hai khách sau một lượt tách có thể giữ cùng
@@ -224,6 +217,7 @@ impl Hook {
             // Đếm một lần mỗi request, ở khách đầu tiên.
             if !std::mem::replace(&mut counted, true) {
                 self.count(&tenant, client).await?;
+                exemption.iter_mut().for_each(Exemption::settle);
             }
             // Lớp chặn theo gói của route không biết khách (request không nêu): hỏi ở đây.
             match entitlements.require_module(tenant.id(), self.module).await {

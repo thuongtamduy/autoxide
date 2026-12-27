@@ -109,6 +109,9 @@ impl InboundReceiver for Mart {
             .execute()
             .await?;
         assert!(body["panic"].is_null(), "receiver bug");
+        if body["busy"] == true {
+            return Err(Error::too_many_requests("mart.busy", "Busy."));
+        }
         let answer = &body["answer"];
         Ok(InboundAnswer::text(
             u16::try_from(answer["status"].as_u64().unwrap_or(200)).unwrap(),
@@ -339,13 +342,23 @@ async fn dia_chi_that_khong_phai_duong_vuot_tran() {
         let flood = async |ip: &str| {
             let mut last = String::new();
             for _ in 0..150 {
-                last = code(&send_from(&app, ip, &polite, "wrong", json!({}), &[]).await).1;
+                let answer = send_from(&app, ip, &polite, "wrong", json!({}), &[]).await;
+                last = code(&answer).1;
             }
             last
         };
         assert_eq!(flood("198.51.100.1").await, "rate_limited");
-        status(&app, &a, "maintenance").await;
-        assert_eq!(flood("198.51.100.2").await, "rate_limited");
+        // Bên nhận tự trả 429: trần của webhook đã đếm, trần chung không đếm thêm.
+        for index in 0..100 {
+            let body = json!({"id": format!("busy-{index}"), "busy": true});
+            assert_eq!(send(&app, &sales, "s", body).await, problem(429, "mart.busy"));
+        }
+        assert_eq!(send(&app, &sales, "s", json!({"id": "after"})).await, received());
+        // Không khách nào nhận được lúc này: đang bảo trì, đã xoá.
+        for (state, ip) in [("maintenance", "198.51.100.2"), ("deleted", "198.51.100.3")] {
+            status(&app, &a, state).await;
+            assert_eq!(flood(ip).await, "rate_limited", "{state}");
+        }
     })
     .await
     .unwrap();

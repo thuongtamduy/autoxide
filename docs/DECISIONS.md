@@ -389,8 +389,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   - Mọi khách từ chối mà địa chỉ từng qua một lượt tách / gộp thì 503 `inbound.not_accepted`, không 401 và không dùng câu `refusal` của module: khách
     nhận có thể chưa đặt secret, câu 2xx sẽ làm mất thông báo thật. Kế hoạch tách / gộp nêu tên các kết nối phải đặt lại.
     Đổi lại: chữ ký sai ở một địa chỉ từng tách / gộp nhận 503 mãi, nên ai có địa chỉ đó biết khách từng tách / gộp và đẩy được tỉ lệ 5xx lên.
-  - Địa chỉ thật không tính vào trần chung theo IP của máy chủ (`CountedRequest::uncount`): một nhà cung cấp gửi cho mọi khách từ vài IP. Request vượt
-    trần của webhook hay tới khách đang bảo trì thì vẫn tính, không thì ai có một địa chỉ thật gửi được không giới hạn.
+  - Địa chỉ thật không tính vào trần chung theo IP của máy chủ (`CountedRequest::uncount`): một nhà cung cấp gửi cho mọi khách từ vài IP. Request mà
+    trần của webhook không đếm (vượt trần, khách đang bảo trì hay đã xoá) thì trần chung lại đếm, không thì ai có một địa chỉ thật gửi được không giới
+    hạn. Hệ quả: nhà cung cấp gửi dồn hơn 60 request cho một khách đang bảo trì thì thông báo của khách khác từ cùng IP nhận 429 trong chốc lát rồi
+    gửi lại.
   Giới hạn: sau khi tách hai khách có thể giữ cùng secret: `check` phải tìm bản ghi mà thông báo nói tới, không thì khách cấp địa chỉ nhận hết. Dấu đã
   nhận tính theo địa chỉ (hai tài khoản có thể đánh số trùng nhau), nên một thông báo gửi lại tới địa chỉ KHÁC được nhận lần nữa.
 

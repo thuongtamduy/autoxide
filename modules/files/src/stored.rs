@@ -95,25 +95,43 @@ impl ModuleFiles for FileService {
         new: NewFile,
     ) -> Result<FileInfo, Error> {
         check_key(&new.key)?;
-        // Đã lưu từ lần gọi trước (đường thường của job thử lại): không ghi gì xuống nơi lưu.
-        if let Some(file) = self.stored_before(tenant, record, &new.key).await? {
-            return Ok(info(&file));
+        loop {
+            // Đã lưu từ lần gọi trước (đường thường của job thử lại): không ghi gì xuống nơi lưu.
+            if let Some(file) = self.stored_before(tenant, record, &new.key).await? {
+                return Ok(info(&file));
+            }
+            // `None`: lần gọi khác lưu trước. Hỏi lại từ đầu, vì file đó có thể đã quá hạn trong lúc ta ghi nội dung.
+            if let Some(file) = self.store_new(tenant, actor, record, &new).await? {
+                return Ok(info(&file));
+            }
         }
+    }
+}
+
+impl FileService {
+    /// Lưu `new` thành file mới; `None`: lần gọi khác đã lưu file mang khoá này trước, không gì của lần này còn lại.
+    async fn store_new(
+        &self,
+        tenant: &TenantContext,
+        actor: Actor,
+        record: &RecordKey,
+        new: &NewFile,
+    ) -> Result<Option<FileRow>, Error> {
         let (file, content) = self.checked(tenant, new.clone()).await?;
         let reference = storage_reference(file.id);
         self.entitlements.reserve(tenant.id(), &STORAGE_LIMIT, file.size, &reference).await?;
         let key = storage_key(file.id);
         let stream: ByteStream = Box::pin(futures_util::stream::iter([Ok(content)]));
         let saved = match self.store(tenant).put(&key, stream).await {
-            Ok(_) => self.save_stored(tenant, actor, record, &new, &file).await,
+            Ok(_) => self.save_stored(tenant, actor, record, new, &file).await,
             Err(error) => Err(error),
         };
         match saved {
-            Ok(None) => {}
+            Ok(true) => {}
             // Lần gọi khác đã lưu trước, hay hỏng: bỏ nội dung vừa ghi, trả chỗ.
             other => {
                 self.forget_stored(tenant, file.id).await;
-                return other.map(|first| info(first.as_ref().unwrap_or(&file)));
+                return other.map(|_| None);
             }
         }
         if let Err(error) = self.entitlements.confirm(tenant.id(), &STORAGE_LIMIT, &reference).await
@@ -123,11 +141,9 @@ impl ModuleFiles for FileService {
         }
         tracing::info!(file_id = %file.id, record = %record, size = file.size, "file stored by a module");
         metrics::counter!("files_stored_total").increment(1);
-        Ok(info(&file))
+        Ok(Some(file))
     }
-}
 
-impl FileService {
     /// File đã lưu với khoá `key` trên `record`. File quá hạn mà job dọn chưa xoá thì xoá luôn rồi tìm tiếp (hai file cùng khoá sau
     /// một lượt gộp thì xoá cả hai): trả nó thì module tưởng đã lưu file mới, và lượt dọn kế xoá nó. Còn bản ghi phải giữ thì nó
     /// vẫn là file của khoá này.
@@ -145,6 +161,7 @@ impl FileService {
         let mut missing = None;
         loop {
             let read = tenant.db().read_latest();
+            // Bản ghi dùng chung hai khách, mỗi khách lưu một file cùng khoá, rồi gộp: có hai. Luôn trả một, file cũ hơn.
             let links = read.find::<AttachmentRow>().filter(stored_as(record, key));
             let Some(link) = links.order_asc(AttachmentRow::FILE_ID).one().await? else {
                 return Ok(None);
@@ -226,7 +243,7 @@ impl FileService {
         Ok((file, new.content))
     }
 
-    /// Một transaction: dòng file, liên kết với `record`, hàng quét, event. `Some`: lần gọi khác đã lưu file mang khoá này
+    /// Một transaction: dòng file, liên kết với `record`, hàng quét, event. `false`: lần gọi khác đã lưu file mang khoá này
     /// trước, không ghi gì.
     async fn save_stored(
         &self,
@@ -235,19 +252,12 @@ impl FileService {
         record: &RecordKey,
         new: &NewFile,
         file: &FileRow,
-    ) -> Result<Option<FileRow>, Error> {
+    ) -> Result<bool, Error> {
         let transaction = tenant.db().begin_write().await?;
         transaction.lock_key(&format!("files.stored:{record}:{}", new.key)).await?;
-        // Bản ghi dùng chung hai khách, mỗi khách lưu một file cùng khoá, rồi gộp: có hai. Luôn trả một, file cũ hơn.
-        let first = transaction.find::<AttachmentRow>().filter(stored_as(record, &new.key));
-        let first = first.order_asc(AttachmentRow::FILE_ID);
-        if let Some(link) = first.one().await? {
-            let first = transaction.find::<FileRow>().with_deleted();
-            let first = first.filter(FileRow::ID.eq(link.file_id)).one().await?;
+        if transaction.find::<AttachmentRow>().filter(stored_as(record, &new.key)).exists().await? {
             transaction.rollback().await?;
-            return first
-                .map(Some)
-                .ok_or_else(|| Error::internal("a stored file has a link but no row"));
+            return Ok(false);
         }
         transaction.insert(file.clone()).exec().await?;
         let link = AttachmentRow {
@@ -272,7 +282,7 @@ impl FileService {
         let attached = events::FileAttached(crate::attachments::snapshot(record.as_str(), file.id));
         self.outbox.record(&transaction, tenant, actor, subject(), &attached).await?;
         transaction.commit().await?;
-        Ok(None)
+        Ok(true)
     }
 
     /// Bỏ nội dung đã ghi của một file không có dòng, trả chỗ trong hạn mức. Chỉ khi chắc chắn không có dòng: lỗi ở lệnh

@@ -145,14 +145,33 @@ pub(crate) struct CountedRequest {
 }
 
 impl CountedRequest {
-    /// Do not count this request against its address. Call it once.
-    pub(crate) fn uncount(&self) {
+    /// Do not count this request against its address, once [`Exemption::settle`] says that another limit counted it. Call it
+    /// once.
+    pub(crate) fn uncount(&self) -> Exemption {
         self.limiter.cells.uncount(self.client);
+        Exemption(Some(self.clone()))
     }
+}
 
-    /// Count it after all, after [`uncount`](Self::uncount): the next request of the address may then be refused.
-    pub(crate) fn count_again(&self) {
-        let _ = self.limiter.cells.charge(self.client, 1, Instant::now());
+/// A request taken back from the limit per address, until dropped: it is then counted there after all, unless another limit
+/// did ([`settle`](Self::settle)). So a request no limit counted is impossible, whatever way it ends.
+//
+// `Drop` chạy ở mọi đường ra (trả lỗi, `?`, client ngắt giữa chừng nên future bị huỷ): không phải nhớ từng nhánh.
+#[must_use = "dropping it counts the request again"]
+pub(crate) struct Exemption(Option<CountedRequest>);
+
+impl Exemption {
+    /// Another limit counted the request.
+    pub(crate) fn settle(&mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for Exemption {
+    fn drop(&mut self) {
+        if let Some(counted) = &self.0 {
+            let _ = counted.limiter.cells.charge(counted.client, 1, Instant::now());
+        }
     }
 }
 
