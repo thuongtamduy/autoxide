@@ -19,6 +19,11 @@ impl RawBody {
         &self.0
     }
 
+    // Lấy bộ đệm ra, không chép (webhook nhận vào giữ nó trong `InboundRequest`).
+    pub(crate) fn into_bytes(self) -> bytes::Bytes {
+        self.0
+    }
+
     /// A body made of `bytes` (tests, or a module that builds one to pass on).
     pub fn from_bytes(bytes: impl Into<Vec<u8>>) -> Self {
         RawBody(axum::body::Bytes::from(bytes.into()))

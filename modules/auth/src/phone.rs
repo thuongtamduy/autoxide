@@ -288,10 +288,7 @@ impl PhoneService {
         };
         let typed = code.trim();
         let hash = hash_with(&code_key, user_id, &pending, typed);
-        let matches = autoxide_kernel::unstable::provider::constant_time_eq(
-            hash.as_bytes(),
-            stored.as_bytes(),
-        );
+        let matches = autoxide_kernel::secret::constant_time_eq(hash.as_bytes(), stored.as_bytes());
         if !matches || expires <= now {
             return Err(wrong_code());
         }
@@ -588,7 +585,7 @@ impl PhoneService {
 }
 
 fn hash_with(key: &[u8; 32], user_id: Uuid, number: &str, code: &str) -> String {
-    use autoxide_kernel::unstable::provider::{hex, hmac_sha256};
+    use autoxide_kernel::secret::{hex, hmac_sha256};
     hex(&hmac_sha256(key, format!("{user_id}:{number}:{code}").as_bytes()))
 }
 

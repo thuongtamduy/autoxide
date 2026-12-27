@@ -6366,6 +6366,14 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "expires_at": {
+                "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export. `null`: it stays until someone deletes it.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "id": {
                 "format": "uuid",
                 "type": "string"
@@ -6377,7 +6385,7 @@
                 "x-autoxide-untrusted": true
               },
               "owner_id": {
-                "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
+                "description": "The user who uploaded the file; `null` when the system stored it for a record of another module, or their account was\ndeleted and the file was kept because such a record holds it.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -14798,6 +14806,14 @@
             "format": "date-time",
             "type": "string"
           },
+          "expires_at": {
+            "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export. `null`: it stays until someone deletes it.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -14809,7 +14825,7 @@
             "x-autoxide-untrusted": true
           },
           "owner_id": {
-            "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
+            "description": "The user who uploaded the file; `null` when the system stored it for a record of another module, or their account was\ndeleted and the file was kept because such a record holds it.",
             "format": "uuid",
             "type": [
               "string",
@@ -22925,6 +22941,14 @@
                   "format": "date-time",
                   "type": "string"
                 },
+                "expires_at": {
+                  "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export. `null`: it stays until someone deletes it.",
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "id": {
                   "format": "uuid",
                   "type": "string"
@@ -22936,7 +22960,7 @@
                   "x-autoxide-untrusted": true
                 },
                 "owner_id": {
-                  "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
+                  "description": "The user who uploaded the file; `null` when the system stored it for a record of another module, or their account was\ndeleted and the file was kept because such a record holds it.",
                   "format": "uuid",
                   "type": [
                     "string",

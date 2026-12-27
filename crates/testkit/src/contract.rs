@@ -67,7 +67,10 @@ pub fn check(
     let responses = operation.get("responses").and_then(Value::as_object);
     let response = responses
         .and_then(|responses| {
-            responses.get(&status.to_string()).or_else(|| responses.get("default"))
+            responses
+                .get(&status.to_string())
+                .or_else(|| responses.get(&format!("{}XX", status / 100)))
+                .or_else(|| responses.get("default"))
         })
         .ok_or_else(|| format!("{label}: this status is not documented"))?;
     let response = deref(document, response);
@@ -77,6 +80,10 @@ pub fn check(
     let Some(content) = response.get("content").and_then(Value::as_object) else {
         return Err(format!("{label}: the response has a body but the document declares none"));
     };
+    // `*/*`: nội dung do phía gọi quy định (câu trả lời của webhook nhận vào), tài liệu không hứa khuôn nào.
+    if content.contains_key("*/*") {
+        return Ok(());
+    }
     let media = content_type
         .map(|value| value.split(';').next().unwrap_or_default().trim().to_ascii_lowercase())
         .unwrap_or_default();

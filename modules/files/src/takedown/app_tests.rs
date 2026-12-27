@@ -504,7 +504,7 @@ async fn files_turned_off(owner_on: bool) {
         let held = files.hold_evidence(&tenant, actor, &record, Which::All, &record, None).await;
         let released = files.release_evidence(&tenant, actor, &record, Which::All).await;
         for error in [held.unwrap_err(), released.unwrap_err()] {
-            assert_eq!(error.code(), "files.evidence_unavailable");
+            assert_eq!(error.code(), "files.not_running");
         }
         let result = files.withdraw(&tenant, actor, &record, Which::All).await.unwrap();
         assert_eq!(result.stopped, [file]);

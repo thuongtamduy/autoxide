@@ -59,7 +59,7 @@ impl RecordFiles {
     /// Copies the content, which takes time for a large file: call it from a job, retried until it succeeds. An error means
     /// some file could not be copied; the others are held.
     ///
-    /// Needs the `files` module running, like every call about evidence: `503 files.evidence_unavailable` otherwise.
+    /// Needs the `files` module running, like every call about evidence: `503 files.not_running` otherwise.
     pub async fn hold_evidence(
         &self,
         tenant: &TenantContext,
@@ -119,8 +119,9 @@ impl RecordFiles {
         self.running(tenant, case).await?.evidence.release(tenant, actor, case, files).await
     }
 
-    /// `files` đang chạy và `record` là của module này. Chứng cứ cần nơi lưu, nên `files` tắt thì không làm được gì.
-    async fn running(
+    /// `files` đang chạy và `record` là của module này. Chứng cứ và file module tự lưu cần nơi lưu, nên `files` tắt thì không
+    /// làm được gì.
+    pub(crate) async fn running(
         &self,
         tenant: &TenantContext,
         record: &RecordKey,
@@ -129,8 +130,8 @@ impl RecordFiles {
         self.ready(tenant, record, true).await?;
         running.ok_or_else(|| {
             Error::unavailable(
-                "files.evidence_unavailable",
-                "Evidence needs the `files` module, which is not running on this server.",
+                "files.not_running",
+                "This needs the `files` module, which is not running on this server.",
             )
         })
     }

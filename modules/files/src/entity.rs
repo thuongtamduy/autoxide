@@ -54,6 +54,8 @@ pub(crate) struct FileRow {
     /// ảnh thu nhỏ). Không trả ở API của file nên ghi cột này không đổi `updated_at`.
     pub width: Option<i64>,
     pub height: Option<i64>,
+    /// Lúc file tự bị xoá hẳn (`stored.rs`); `None`: không tự xoá. Đặt lúc lưu, không đổi.
+    pub expires_at: Option<Timestamp>,
 }
 
 impl FileRow {
@@ -250,6 +252,9 @@ pub(crate) struct AttachmentRow {
     /// mượn. Gộp về nơi file còn người tải lên thì lại là mượn (`relocation.rs`). Còn dấu này trên một liên kết mượn: lúc gộp
     /// bản ghi đang đọc được file mà file không mở công khai, nên nó đọc tiếp được ([`Self::reads`]) tới khi chủ thôi công khai file. `None` là "không".
     pub lent_elsewhere: Option<bool>,
+    /// Khoá module đặt cho file nó tự lưu vào bản ghi này (`stored.rs`): gọi lại cùng khoá thì trả file này. `None`: file gắn
+    /// vào bằng `attach`.
+    pub stored_key: Option<String>,
 }
 
 impl AttachmentRow {

@@ -56,6 +56,8 @@ pub(crate) fn kernel_relocation() -> Relocation {
         .custom("kernel_org_units", Arc::new(OrgTreeTables))
         .handled_by("kernel_org_closure", "kernel_org_units")
         .by_org(&["kernel_job_runs"])
+        // Thông báo đã nhận từ nhà cung cấp: sau lượt tách, địa chỉ cũ được đưa tới cả hai khách, nên khách nào cũng phải nhớ.
+        .copy_on_split(&["kernel_inbound_deliveries"])
         // Lượt xuất: không đi theo, và lượt của khách nguồn cũng bị xoá (file có thể chứa dòng nay thuộc khách kia).
         .custom("kernel_exports", Arc::new(crate::ops::exports::ExportTable))
         // Cài đặt (có secret của đối tác) là của từng khách: tách thì ở lại khách nguồn, khách mới tự kết nối đối tác của

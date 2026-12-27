@@ -110,56 +110,62 @@ the tenant can test the account from the settings page. Report each use with
 
 ## 4. Receive webhooks
 
-Every tenant has its own webhook address. Its last part identifies the tenant and cannot be guessed;
-the receiving module finds the tenant from it first, and the adapter then checks the notification with
-**that tenant's** secret.
+Every tenant has its own address at your module, and it cannot be guessed. Declare the webhook; do not write a route. The
+kernel limits the size and the rate, finds the tenant, stores each notification once, follows the tenant through a split or a
+merge, and never logs the body. You write how to check a request and what to store.
 
 ```rust
-use autoxide_kernel::http::Headers;
-use autoxide_kernel::provider::{WebhookAck, WebhookEndpoint, constant_time_eq, hex, hmac_sha256};
+use autoxide_kernel::inbound::{
+    InboundAnswer, InboundCheck, InboundReceiver, InboundRequest, InboundWebhook,
+};
+use autoxide_kernel::secret::{constant_time_eq, hex, hmac_sha256};
+
+const EVENTS: InboundWebhook = InboundWebhook::new(
+    "acme.connection.api",
+    "/api/v1/acme/webhooks/events", // served as `…/events/{token}`
+    "Paste into Acme dashboard > Webhooks > Endpoint URL.",
+)
+.max_bytes(64 * 1024); // the provider's documented maximum
 
 // In `Module::start`: the tenant then finds its address in `GET /api/v1/kernel/connections/webhooks`.
-accounts.register_webhook(WebhookEndpoint::new(
-    "acme.connection.api",
-    "/api/v1/messaging/webhooks/acme",
-    "Paste into Acme dashboard > Webhooks > Endpoint URL.",
-));
+context.inbound_webhook(EVENTS, Arc::new(Events { accounts }))?;
 
-// In the trait:
-async fn verify_signed(&self, tenant: TenantId, headers: &Headers, body: &[u8])
-    -> Result<DeliveryReport, Error> {
-    let tenant = self.accounts.tenant(tenant).await?;
-    let secret = self.accounts.require(&tenant, &WEBHOOK_SECRET).await?;
-    let wanted = hex(&hmac_sha256(secret.as_str().as_bytes(), body)); // on the RAW body
-    let given = headers.get("x-acme-signature").unwrap_or("");
-    if !constant_time_eq(wanted.as_bytes(), given.as_bytes()) {
-        return Err(errors::signature_invalid());
+#[autoxide_kernel::async_trait]
+impl InboundReceiver for Events {
+    async fn check(&self, tenant: &TenantContext, request: &InboundRequest) -> Result<InboundCheck, Error> {
+        // Unset: `provider.not_configured`, which the kernel takes as "not this tenant".
+        let secret = self.accounts.require(tenant, &WEBHOOK_SECRET).await?;
+        let wanted = hex(&hmac_sha256(secret.as_str().as_bytes(), request.body())); // the RAW body
+        let given = request.headers().get("x-acme-signature").unwrap_or_default();
+        if !constant_time_eq(wanted.as_bytes(), given.as_bytes()) {
+            return Ok(InboundCheck::Refused);
+        }
+        Ok(InboundCheck::Delivery(request.json::<Event>()?.id)) // the provider's own id
     }
-    // …only now read the body…
-}
 
-fn webhook_ack(&self) -> Option<WebhookAck> {
-    Some(WebhookAck::json(200, r#"{"received":true}"#)) // what the partner's documentation asks for
+    async fn receive(&self, tenant: &TenantContext, transaction: &TenantTx, request: &InboundRequest)
+        -> Result<InboundAnswer, Error> {
+        // Store it, or queue a job, through `transaction`. No network call. Runs once for each id.
+        Ok(InboundAnswer::json(200, r#"{"received":true}"#)) // what the partner's documentation asks for
+    }
 }
 ```
 
-- Check the signature (or API key) in constant time, on the raw body, before reading anything.
-- Give every notification a stable id (`event_id`, `provider_txn_id`): the receiving module stores each
-  id once per tenant, so a notification sent again changes nothing.
-- The address alone proves nothing. A provider that offers no signature or key at all cannot be
-  connected safely; do not accept unauthenticated notifications.
+- **Check first**, in constant time, on the raw body. The address alone proves nothing: a provider that offers no signature or
+  key at all cannot be connected safely.
+- **The id is the provider's** (`event_id`, `transaction_id`), the same each time it sends the notification. One already
+  received gets the first answer again, for 30 days (`REMEMBERED_DAYS`). When the provider signs the time of sending, refuse an
+  old one in `check`.
+- **After a split** both tenants may hold the same secret. Also look for the record the request is about, and answer `Refused`
+  where it is not: the kernel then asks the other tenant. Settings do not travel: set the secret again at the new tenant.
+- **Errors make the provider send again**; a success is always `2xx`. `refusal()` replaces the `401` of a refused request for a
+  provider that expects its own wording.
+- A handshake or a test ping: `InboundCheck::Answer`. Notifications in the query string: `also_get()`.
+- The path is part of the addresses tenants pasted: never change it.
 
-The module that uses the contract owns the receiving route, of the shape
-`POST /api/v1/<module>/webhooks/{provider}/{hook}` (in the example above, a `messaging` module of your
-own), and resolves the tenant with `ProviderAccounts::resolve_webhook`.
-
-### The webhook address in a request
-
-Some providers want the address in every request (an `ipnUrl`, a `CallbackUrl`). Ask for the tenant's
-full address with `ProviderAccounts::webhook_url(&tenant, path)`: it is built from the server's
-`AUTOXIDE_HTTP_PUBLIC_URL` and fails with `public_url_missing` when that is not set. Never build it from
-the `Host` header of a request. `ProviderAccounts::webhook_token(&tenant, path)` gives only the last
-part.
+Some providers want the address in every request (an `ipnUrl`, a `CallbackUrl`): `InboundWebhooks::url(&tenant, &EVENTS)`, from
+`context.require::<InboundWebhooks>()`. It is built from `AUTOXIDE_HTTP_PUBLIC_URL` and fails with `public_url_missing` when
+that is not set. Never build it from the `Host` header of a request.
 
 ### Sandbox accounts
 

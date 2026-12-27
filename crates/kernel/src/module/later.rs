@@ -9,7 +9,9 @@
 
 use std::sync::{Arc, OnceLock, Weak};
 
+use crate::entitlement::EntitlementsHandle;
 use crate::error::Error;
+use crate::tenancy::TenantContext;
 
 /// A handle to the trait `T` (a `dyn Trait` type) that some module publishes with `provide`, including a
 /// module registered after the holder. If nobody publishes it (module disabled, not installed),
@@ -19,8 +21,25 @@ use crate::error::Error;
 //
 // `Arc<OnceLock<…>>`: kernel (bên điền) và module (bên đọc) giữ cùng một ô; `OnceLock` cho điền đúng
 // một lần mà không cần khoá khi đọc. `T: ?Sized` cho phép `T = dyn Trait`.
+//
+// `None` trong ô: không module nào công bố. Tên module công bố (`Plan`) đi kèm để `for_tenant` hỏi gói.
 pub struct Later<T: ?Sized> {
-    slot: Arc<OnceLock<Option<Held<T>>>>,
+    slot: Arc<OnceLock<Option<Provided<T>>>>,
+}
+
+/// The published trait, and the module behind it.
+type Provided<T> = (Held<T>, Plan);
+
+/// Which module a published or contributed trait comes from, and whom to ask whether a tenant's plan includes that module.
+/// `None`: a handle filled by hand (tests), no plan applies.
+type Plan = Option<(&'static str, EntitlementsHandle)>;
+
+/// Whether the plan of `tenant` includes the module of `plan`.
+async fn included(plan: &Plan, tenant: &TenantContext) -> Result<bool, Error> {
+    match plan {
+        Some((module, entitlements)) => entitlements.module_enabled(tenant.id(), module).await,
+        None => Ok(true),
+    }
 }
 
 /// What a filled [`Later`] points to. The kernel fills it with a `Weak`: the module registry owns the published
@@ -69,21 +88,49 @@ impl<T: ?Sized> Later<T> {
     /// A handle that is already filled (for tests or binaries that assemble services themselves).
     pub fn ready(api: Option<Arc<T>>) -> Self {
         let slot = OnceLock::new();
-        let _ = slot.set(api.map(Held::Owned));
+        let _ = slot.set(api.map(|api| (Held::Owned(api), None)));
         Later { slot: Arc::new(slot) }
     }
 
-    /// The published trait: `Ok(None)` when nobody publishes it, and always before every module has finished
-    /// starting. The error `shutting_down` (503) when it was published but the program that owned it has been
-    /// dropped: do not treat that as "not available".
+    /// The published trait for work done for `tenant`: `Ok(None)` when nobody publishes it **or the plan of `tenant` does
+    /// not include the module that does**, so a tenant without that module gets exactly what an installation without it
+    /// gets. The kernel looks the plan up: the publishing module has nothing to check. Errors as for [`get`](Self::get).
+    ///
+    /// ```
+    /// use autoxide_kernel::{error::Error, module::Later, tenancy::TenantContext};
+    ///
+    /// # #[autoxide_kernel::async_trait]
+    /// # trait Loyalty: Send + Sync { async fn points(&self, tenant: &TenantContext) -> Result<i64, Error>; }
+    /// async fn points(loyalty: &Later<dyn Loyalty>, tenant: &TenantContext) -> Result<Option<i64>, Error> {
+    ///     match loyalty.for_tenant(tenant).await? {
+    ///         Some(loyalty) => loyalty.points(tenant).await.map(Some),
+    ///         None => Ok(None), // not installed, or not in this tenant's plan
+    ///     }
+    /// }
+    /// ```
+    pub async fn for_tenant(&self, tenant: &TenantContext) -> Result<Option<Arc<T>>, Error> {
+        let Some((api, plan)) = self.slot.get().and_then(Option::as_ref) else { return Ok(None) };
+        if included(plan, tenant).await? { api.get().map(Some) } else { Ok(None) }
+    }
+
+    /// The published trait, **whatever the plan of a tenant includes**: `Ok(None)` when nobody publishes it, and always
+    /// before every module has finished starting. For what no plan may turn off (erasing a person's data, a consent, a
+    /// virus scan); otherwise use [`for_tenant`](Self::for_tenant). The error `shutting_down` (503) when it was published
+    /// but the program that owned it has been dropped: do not treat that as "not available".
     pub fn get(&self) -> Result<Option<Arc<T>>, Error> {
-        self.slot.get().and_then(Option::as_ref).map(Held::get).transpose()
+        self.slot.get().and_then(Option::as_ref).map(|(api, _)| api.get()).transpose()
     }
 
     /// Fills the slot (the kernel calls this exactly once after every module has started). Keeps only a `Weak`:
-    /// the module registry owns `api`.
-    pub(crate) fn fill(&self, api: Option<Arc<T>>) {
-        let _ = self.slot.set(api.map(|api| Held::Published(Arc::downgrade(&api))));
+    /// the module registry owns `api`. `module` publishes it.
+    pub(crate) fn fill(
+        &self,
+        api: Option<(&'static str, Arc<T>)>,
+        entitlements: &EntitlementsHandle,
+    ) {
+        let _ = self.slot.set(api.map(|(module, api)| {
+            (Held::Published(Arc::downgrade(&api)), Some((module, entitlements.clone())))
+        }));
     }
 }
 
@@ -95,8 +142,12 @@ pub struct LaterContributions<T: ?Sized> {
     slot: Arc<OnceLock<Named<T>>>,
 }
 
-/// Each contributing module with its contribution.
-type Named<T> = Vec<(&'static str, Held<T>)>;
+/// Each contributing module with its contribution, and whom to ask whether a plan includes the module (`None`: filled by
+/// hand, in tests).
+struct Named<T: ?Sized> {
+    from: Vec<(&'static str, Held<T>)>,
+    entitlements: Option<EntitlementsHandle>,
+}
 
 impl<T: ?Sized> Clone for LaterContributions<T> {
     fn clone(&self) -> Self {
@@ -106,7 +157,7 @@ impl<T: ?Sized> Clone for LaterContributions<T> {
 
 impl<T: ?Sized> std::fmt::Debug for LaterContributions<T> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let modules = self.slot.get().map(|found| found.iter().map(|(name, _)| *name));
+        let modules = self.slot.get().map(|found| found.from.iter().map(|(name, _)| *name));
         formatter
             .debug_struct("LaterContributions")
             .field("contract", &std::any::type_name::<T>())
@@ -124,29 +175,54 @@ impl<T: ?Sized> LaterContributions<T> {
     pub fn ready(contributed: impl IntoIterator<Item = (&'static str, Arc<T>)>) -> Self {
         let held = contributed.into_iter().map(|(module, api)| (module, Held::Owned(api)));
         let slot = OnceLock::new();
-        let _ = slot.set(held.collect());
+        let _ = slot.set(Named { from: held.collect(), entitlements: None });
         LaterContributions { slot: Arc::new(slot) }
     }
 
-    /// Every contribution with the module it comes from, in registration order: empty when there is none, and always
-    /// before every module has finished starting. The error `shutting_down` (503) once the program has been dropped.
+    /// The contributions for work done for `tenant`, with the module each comes from, in registration order: only those of
+    /// modules **the plan of `tenant` includes**. The kernel looks the plan up (once per call): a contributing module has
+    /// nothing to check. Errors as for [`all`](Self::all).
+    pub async fn for_tenant(
+        &self,
+        tenant: &TenantContext,
+    ) -> Result<Vec<(&'static str, Arc<T>)>, Error> {
+        let mut found = self.all()?;
+        let entitlements = self.slot.get().and_then(|named| named.entitlements.as_ref());
+        if let Some(entitlements) = entitlements.filter(|_| !found.is_empty()) {
+            let enabled = entitlements.enabled_modules(tenant.id()).await?;
+            found.retain(|(module, _)| enabled.includes(module));
+        }
+        Ok(found)
+    }
+
+    /// Every contribution with the module it comes from, in registration order, **whatever the plan of a tenant
+    /// includes**: empty when there is none, and always before every module has finished starting. For what no plan may turn
+    /// off (erasing a person's data); otherwise use [`for_tenant`](Self::for_tenant). The error `shutting_down` (503) once
+    /// the program has been dropped.
     pub fn all(&self) -> Result<Vec<(&'static str, Arc<T>)>, Error> {
-        let found = self.slot.get().into_iter().flatten();
+        let found = self.slot.get().into_iter().flat_map(|named| &named.from);
         found.map(|(module, api)| Ok((*module, api.get()?))).collect()
     }
 
-    /// The contribution of module `module`: `Ok(None)` when it made none (not installed, turned off), and always before
-    /// every module has finished starting. The error `shutting_down` (503) once the program has been dropped.
+    /// The contribution of module `module`, whatever the plan of a tenant includes: `Ok(None)` when it made none (not
+    /// installed, turned off), and always before every module has finished starting. The error `shutting_down` (503) once the
+    /// program has been dropped.
     pub fn of(&self, module: &str) -> Result<Option<Arc<T>>, Error> {
-        let found = self.slot.get().and_then(|all| all.iter().find(|(name, _)| *name == module));
+        let found =
+            self.slot.get().and_then(|all| all.from.iter().find(|(name, _)| *name == module));
         found.map(|(_, api)| api.get()).transpose()
     }
 
     /// Fills the slot, once, after every module has started; the module registry owns the contributions.
-    pub(crate) fn fill(&self, contributed: &[(&'static str, Arc<T>)]) {
+    pub(crate) fn fill(
+        &self,
+        contributed: &[(&'static str, Arc<T>)],
+        entitlements: &EntitlementsHandle,
+    ) {
         let held =
             contributed.iter().map(|(module, api)| (*module, Held::Published(Arc::downgrade(api))));
-        let _ = self.slot.set(held.collect());
+        let entitlements = Some(entitlements.clone());
+        let _ = self.slot.set(Named { from: held.collect(), entitlements });
     }
 }
 
@@ -217,10 +293,10 @@ mod tests {
         let copy = later.clone();
         assert!(matches!(later.get(), Ok(None)));
         let english: Arc<dyn Greeter> = Arc::new(English);
-        later.fill(Some(english.clone()));
+        later.fill(Some(("news", english.clone())), &EntitlementsHandle::default());
         assert_eq!(copy.get().ok().flatten().map(|api| api.hello()), Some("hello"));
         // Điền lần hai không đổi gì.
-        later.fill(None);
+        later.fill(None, &EntitlementsHandle::default());
         assert!(matches!(copy.get(), Ok(Some(_))));
         assert!(format!("{later:?}").contains("filled"));
         // Ô không giữ trait sống: chủ (sổ module) bỏ thì ô báo `shutting_down` — không lẫn với "không ai công bố" —
@@ -232,7 +308,7 @@ mod tests {
         );
         // Không ai công bố: `None`, không phải lỗi.
         let nobody: Later<dyn Greeter> = Later::empty();
-        nobody.fill(None);
+        nobody.fill(None, &EntitlementsHandle::default());
         assert!(matches!(nobody.get(), Ok(None)));
     }
 
@@ -258,7 +334,7 @@ mod tests {
         let copy = later.clone();
         assert!(matches!(later.of("news"), Ok(None)));
         let english: Arc<dyn Greeter> = Arc::new(English);
-        later.fill(&[("news", english.clone())]);
+        later.fill(&[("news", english.clone())], &EntitlementsHandle::default());
         assert_eq!(copy.of("news").ok().flatten().map(|api| api.hello()), Some("hello"));
         assert!(matches!(copy.of("orders"), Ok(None)));
         assert!(format!("{later:?}").contains("news"));

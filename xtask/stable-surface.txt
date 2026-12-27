@@ -303,6 +303,9 @@ autoxide_kernel::mail::Rendered
 autoxide_kernel::mail::DELIVERY_FAILED
 autoxide_kernel::public_url::PublicUrl
 
+# ---- webhook nhà cung cấp của khách gửi tới module ----
+autoxide_kernel::inbound
+
 # ---- dữ liệu cá nhân, phiên bản (ETag), thời gian, tiền, secret ----
 autoxide_kernel::privacy::PersonalData
 autoxide_kernel::privacy::PeoplePage
@@ -360,6 +363,9 @@ autoxide_kernel::secret::sha256
 autoxide_kernel::secret::Sealer
 autoxide_kernel::secret::Plaintext
 autoxide_kernel::secret::is_sealed
+autoxide_kernel::secret::hmac_sha256
+autoxide_kernel::secret::hex
+autoxide_kernel::secret::constant_time_eq
 # Chống spam form công khai và giới hạn số lần (dựng `SpamGuard` bằng tay, thay đề, `Throttle::take`… ở `unstable`).
 autoxide_kernel::antispam::SpamGuard
 autoxide_kernel::antispam::Submission
@@ -446,6 +452,7 @@ autoxide_files::api::PublicThumbnail
 autoxide_files::api::Attachments
 autoxide_files::api::RecordKey
 autoxide_files::api::RecordFiles
+autoxide_files::api::NewFile
 autoxide_files::api::Which
 autoxide_files::api::Stopped
 autoxide_files::api::Shown

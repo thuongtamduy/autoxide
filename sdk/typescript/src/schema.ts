@@ -2431,12 +2431,17 @@ export type Data_FileResponse = {
      */
     content_type: string;
     created_at: string;
+    /**
+     * When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,
+     * such as an export. `null`: it stays until someone deletes it.
+     */
+    expires_at?: string | null;
     id: string;
     /** File name given at upload. */
     name: string;
     /**
-     * The user who uploaded the file; `null` when their account was deleted and the file was kept because a record
-     * of another module holds it.
+     * The user who uploaded the file; `null` when the system stored it for a record of another module, or their account was
+     * deleted and the file was kept because such a record holds it.
      */
     owner_id?: string | null;
     /**
@@ -5525,12 +5530,17 @@ export type FileResponse = {
    */
   content_type: string;
   created_at: string;
+  /**
+   * When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,
+   * such as an export. `null`: it stays until someone deletes it.
+   */
+  expires_at?: string | null;
   id: string;
   /** File name given at upload. */
   name: string;
   /**
-   * The user who uploaded the file; `null` when their account was deleted and the file was kept because a record
-   * of another module holds it.
+   * The user who uploaded the file; `null` when the system stored it for a record of another module, or their account was
+   * deleted and the file was kept because such a record holds it.
    */
   owner_id?: string | null;
   /**
@@ -8375,12 +8385,17 @@ export type Page_FileResponse = {
      */
     content_type: string;
     created_at: string;
+    /**
+     * When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,
+     * such as an export. `null`: it stays until someone deletes it.
+     */
+    expires_at?: string | null;
     id: string;
     /** File name given at upload. */
     name: string;
     /**
-     * The user who uploaded the file; `null` when their account was deleted and the file was kept because a record
-     * of another module holds it.
+     * The user who uploaded the file; `null` when the system stored it for a record of another module, or their account was
+     * deleted and the file was kept because such a record holds it.
      */
     owner_id?: string | null;
     /**

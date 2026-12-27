@@ -163,6 +163,9 @@ module code is the same either way. Classify every table:
 - **Settings per tenant**: `Manifest::tenant_settings` (`<module>.<key>`), read with
   `context.require::<dyn TenantSettings>()`; partner accounts go in `CONNECTION_GROUP`, stored encrypted
   ([provider adapters](guides/provider-adapters.md)).
+- **Webhooks a tenant's provider sends you**: declare an `inbound::InboundWebhook` with `context.inbound_webhook(webhook,
+  receiver)`; write no route. The kernel gives every tenant its address, limits size and rate, and stores each notification
+  once, through splits and merges ([how](guides/provider-adapters.md#4-receive-webhooks)).
 - **Check a new setting value against the tenant's data** ("the default section must exist"): contribute a
   `tenancy::SettingGuard` for settings your module declares, per tenant or per unit. It runs on every save and removal
   (REST, GraphQL, MCP, platform staff), sees the value about to be stored and the tenant's other settings, and its
@@ -722,8 +725,19 @@ and starts before the user whatever the registration order (a module from anothe
 Neither names the other in `depends_on`. Example: a virus scanner for `files` (`autoxide_files::api::Scanner`).
 A module that declares `provides` must publish the trait in every `start` (not depending on its configuration):
 leave the module out with `AUTOXIDE_MODULES` instead. Do not write `context.require::<…>().ok()` for a trait you can
-do without: if a module publishes it after you asked and found nothing, the start fails. `context.later::<dyn
-Trait>()` is only for a handle read while serving, between two modules that need each other.
+do without: if a module publishes it after you asked and found nothing, the start fails.
+
+**When a tenant's plan may leave the other module out**, take `context.later::<dyn Trait>()` in `start` and, while serving,
+`handle.for_tenant(&tenant).await?`: `None` when nobody publishes the trait **or this tenant's plan does not include the
+module that does**. One check, one meaning: "this tenant does not have it". The provider checks nothing.
+`context.later_contributions::<dyn Trait>()` has the same `for_tenant`. `get()` and `all()` ignore plans: only for what no plan
+may turn off (erasing a person's data, a consent, a virus scan). `require` and `optional` ignore plans too: use them for a
+module every tenant has (`always_enabled`), or when your own module is useless without it and is sold with it. `later` also
+serves two modules that need each other: neither can start first.
+
+The kernel already refuses your own routes, tools, jobs, events and inbound webhooks for a tenant whose plan leaves your
+module out. Only a public endpoint that finds the tenant from a link's token asks itself:
+`TenantDirectory::module_enabled(&tenant)`.
 
 **Records others attach things to** (`autoxide_kernel::unstable::resource`): `context.resource_type("shop.item",
 resolver)` (exists, public, title, path, `Resource::image`; `resolve_many`, `has_children`, `children` have defaults);
@@ -744,6 +758,7 @@ must come down, detaching is not enough: a public file stays open at its address
 | The record goes to the trash; it is restored | `hide(…)`; `show(…)`, unless something else still hides the record. Its files come back as they were |
 | The order covers a file another record also shows, or one the record only borrowed | `hide(…, Which::Only(&result.still_public))` |
 | The record cannot do without the file (a sold download, an accounting document) | `keep(…)`; `unkeep(…)` when it no longer needs it |
+| The module makes the file itself (an invoice, a picture fetched from a partner) | `store(&tenant, actor, &record, NewFile::new(key, name, content_type, bytes))` |
 | Proof of what was there must outlive the file (a reported picture, a published version) | `hold_evidence(&tenant, actor, &record, which, &case, until)`, before `withdraw`; `release_evidence(…)` |
 
 - It needs no permission on the files and works on your module's own records only: check the caller's right to the record
@@ -771,6 +786,12 @@ must come down, detaching is not enough: a public file stays open at its address
 - **`keep`** makes `DELETE /files/{id}` and the purge answer `409 files.file_kept`, for the uploader and `files.manage` too.
   Read `Kept`: a borrowed file, or one already in the trash, is not kept. It ends with the link (`detach`, `withdraw`, a
   `Removed` event).
+- **`store`** follows the rules of an upload (size and type limits, quota, virus scan, thumbnails, events) without a user's
+  upload. The file belongs to the record from the start, so it needs no organization unit: it goes where the record goes.
+  `key` names it on the record: calling again, from a job that retries, returns the first file. `.uploaded_by(user)` makes it a
+  person's own file; `.delete_after(instant)` deletes it for good at a date, unless a record keeps it by then.
+- **Public or not, to decide something**: `Files::public_now(&tenant, &ids)` answers from what was committed last. Ask it right
+  before writing or sending the file out of the system; `public_files` may lag and is only for showing addresses.
 - **Evidence** is a copy only your module reads (`evidence`, `open_evidence`: check first that the caller may). The file
   itself lives on as if nothing happened: its uploader deletes it and it is gone from every list and address. Hold it from a
   job (it copies the content), with a date whenever the law or your terms give one; `None` means until you release it, and
@@ -1220,6 +1241,7 @@ let client = app.mcp("ada").await.unwrap();              // a real MCP client
 - Domains: `.domain(tenant, host)` / `.domain_on(tenant, host, org)` ([One site per unit](#one-site-per-unit)).
 - Read-only plan: keep a `FakePlans`, pass it with `.plans(&plans)`, then `plans.set_read_only(tenant_id, true)`. Use a
   tenant declared with `.tenant(…)`: the platform tenant and `always_enabled` modules are never restricted by a plan.
+  `plans.set_modules(tenant_id, &["shop"])` gives a tenant only those modules: test what yours does without the others.
 - Events and jobs run only when the test asks: `app.deliver_events()` is one delivery round, `app.run_jobs()` one round
   of due jobs (schedules queued first), **at most one job per module** (and per database). To finish everything, call
   both until they return 0.

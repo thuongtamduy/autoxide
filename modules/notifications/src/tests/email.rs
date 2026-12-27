@@ -65,6 +65,14 @@ impl Files for FakeFiles {
     ) -> Result<HashMap<Uuid, autoxide_files::api::PublicFile>, Error> {
         Ok(HashMap::new())
     }
+
+    async fn public_now(
+        &self,
+        _tenant: &TenantContext,
+        _ids: &[Uuid],
+    ) -> Result<std::collections::HashSet<Uuid>, Error> {
+        Ok(std::collections::HashSet::new())
+    }
 }
 
 pub(super) struct Email {

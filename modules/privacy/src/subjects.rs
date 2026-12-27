@@ -14,10 +14,10 @@ use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx, is_unique_violation
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::privacy::Subject as Person;
+use autoxide_kernel::secret::{hex, hmac_sha256};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Date;
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::provider::{hex, hmac_sha256};
 use uuid::Uuid;
 
 use crate::entity::{ConsentState, Subject};

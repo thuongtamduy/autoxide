@@ -366,7 +366,11 @@ impl FileService {
 
     // Sau khi dòng của file đã xoá vĩnh viễn (đã commit): trả hạn mức, xoá nội dung. Xoá nội dung hỏng chỉ để lại
     // một file mồ côi (job dọn mồ côi xoá sau).
-    async fn forget_content(&self, tenant: &TenantContext, file: &FileRecord) -> Result<(), Error> {
+    pub(crate) async fn forget_content(
+        &self,
+        tenant: &TenantContext,
+        file: &FileRecord,
+    ) -> Result<(), Error> {
         self.entitlements.release(tenant.id(), &STORAGE_LIMIT, &storage_reference(file.id)).await?;
         if let Err(error) = self.store(tenant).delete(&file.storage_key()).await {
             tracing::warn!(file_id = %file.id, error = %error, "file deleted but its content remains");
@@ -461,6 +465,14 @@ impl crate::api::Files for FileService {
         ids: &[Uuid],
     ) -> Result<std::collections::HashMap<Uuid, crate::api::PublicFile>, Error> {
         FileService::public_files(self, tenant, ids).await
+    }
+
+    async fn public_now(
+        &self,
+        tenant: &TenantContext,
+        ids: &[Uuid],
+    ) -> Result<std::collections::HashSet<Uuid>, Error> {
+        FileService::public_now(self, tenant, ids).await
     }
 }
 

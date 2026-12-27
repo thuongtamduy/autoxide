@@ -263,40 +263,41 @@ async fn khoa_dan_xuat_giu_khoa_cu_khi_xoay() {
     .unwrap();
 }
 
-/// URL webhook đã dán ở trang nhà cung cấp (định danh ký bằng khoá gốc cũ) vẫn mở đúng khách trong lúc xoay khoá
+/// Địa chỉ webhook đã dán ở trang nhà cung cấp (token ký bằng khoá gốc cũ) vẫn mở đúng khách trong lúc xoay khoá
 /// (khoá cũ trong `AUTOXIDE_SECRET_KEY_PREVIOUS`); bỏ khoá cũ thì không còn.
 #[tokio::test]
-async fn url_webhook_cu_dung_duoc_khi_xoay_khoa() {
+async fn dia_chi_webhook_cu_dung_duoc_khi_xoay_khoa() {
+    use autoxide_kernel::secret::hmac_sha256;
     use autoxide_kernel::tenancy::link_token;
-    use autoxide_kernel::unstable::provider::{ProviderAccounts, WebhookEndpoint, hmac_sha256};
     use base64::Engine as _;
 
     TestDatabase::run(async |test| {
-        let app = autoxide_testkit::TestApp::builder(test)
-            .setting("AUTOXIDE_SECRET_KEY", KEY)
-            .setting("AUTOXIDE_SECRET_KEY_PREVIOUS", OLD_KEY)
-            .build()
-            .await
-            .unwrap();
-        let accounts = app.api::<ProviderAccounts>().unwrap();
-        const HOOK: &str = "/api/v1/demo/hooks/partner";
-        accounts.register_webhook(WebhookEndpoint::new("demo.connection.partner", HOOK, "Paste."));
+        const HOOK: &str = "/api/v1/pay/hooks/partner";
+        let build = async |previous: Option<&str>| {
+            let mut builder = autoxide_testkit::TestApp::builder(test)
+                .setting("AUTOXIDE_SECRET_KEY", KEY)
+                .module(crate::inbound::Pay::default());
+            if let Some(previous) = previous {
+                builder = builder.setting("AUTOXIDE_SECRET_KEY_PREVIOUS", previous);
+            }
+            builder.build().await.unwrap()
+        };
+        let app = build(Some(OLD_KEY)).await;
         let tenant = app.default_tenant();
-        let current = accounts.webhook_token(&tenant, HOOK).await.unwrap();
-
-        // Định danh cũ: cùng cách tính, dưới khoá dẫn xuất từ khoá gốc cũ.
+        // Token cũ: cùng cách tính, dưới khoá dẫn xuất từ khoá gốc cũ.
         let old = SecretKey::new(app.database().clone(), Some(OLD_KEY.into()));
         let key = old.derive_for(tenant.id(), "kernel.provider_webhook").await.unwrap();
         let mut raw = base64::engine::general_purpose::URL_SAFE_NO_PAD
             .encode(hmac_sha256(&key, HOOK.as_bytes()));
         raw.truncate(32);
-        let before = link_token(&tenant, &raw);
-        assert_ne!(before, current);
-        assert_eq!(current.len(), before.len());
-        assert_eq!(accounts.resolve_webhook(HOOK, &before).await.unwrap().id(), tenant.id());
-        assert_eq!(accounts.resolve_webhook(HOOK, &current).await.unwrap().id(), tenant.id());
-        let other = accounts.resolve_webhook("/api/v1/demo/hooks/other", &before).await;
-        assert_eq!(other.unwrap_err().code(), "provider.webhook_unknown");
+        let before = format!("{HOOK}/{}", link_token(&tenant, &raw));
+        // Đúng địa chỉ, chưa ký: tới được module và bị module từ chối; địa chỉ lạ thì 404.
+        let code = async |app: &autoxide_testkit::TestApp| {
+            let answer = app.post(&before).json(serde_json::json!({})).send().await.unwrap();
+            answer.json()["code"].as_str().unwrap().to_owned()
+        };
+        assert_eq!(code(&app).await, "inbound.refused");
+        assert_eq!(code(&build(None).await).await, "inbound.webhook_unknown");
     })
     .await
     .unwrap();

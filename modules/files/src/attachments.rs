@@ -81,6 +81,7 @@ impl FileService {
             kept: None,
             borrowed: borrowed.then_some(true),
             lent_elsewhere: None,
+            stored_key: None,
         };
         let inserted = transaction
             .insert(row)

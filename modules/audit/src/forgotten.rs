@@ -21,9 +21,9 @@ use std::collections::HashSet;
 use autoxide_kernel::db::{AcceptedBy, Access, Handle, Queries as _, Tenant, TenantKey, Tx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::privacy::USER_DELETED;
+use autoxide_kernel::secret::{constant_time_eq, hex, hmac_sha256};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::{TimeUnit, Timestamp};
-use autoxide_kernel::unstable::provider::{constant_time_eq, hex, hmac_sha256};
 use autoxide_kernel::unstable::security::{DataKey, DataKeysOn};
 use uuid::Uuid;
 

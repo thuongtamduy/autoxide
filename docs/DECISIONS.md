@@ -129,6 +129,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   feature `bench-seed` cho `bench_seed`.
 - **`later_contributions` là hạng ổn định** (27/12/2026, theo yêu cầu của module ở repo riêng, do AI chọn): cùng nghĩa với `later` đã ổn định, `mail`
   dùng thật; trước khi lên thì thêm đọc mọi đóng góp (`all`) và dựng tay cho test (`ready`).
+- **Gói của khách không có module cung cấp thì bên dùng nhận `None`** (27/12/2026, do AI chọn, theo yêu cầu của module ở repo riêng):
+  `Later::for_tenant(&tenant)` và `LaterContributions::for_tenant(&tenant)`; kernel tra gói, bên cung cấp không kiểm gì. `get` / `all` / `of`
+  bỏ qua gói, chỉ cho việc không gói nào được tắt (xoá dữ liệu cá nhân, đồng ý, quét virus).
+  Vì: `require` / `optional` trả thẳng con trỏ `Arc<dyn T>`, kernel không chen được vào từng lời gọi và nhiều lời gọi không mang khách; hỏi ở tay
+  cầm là chỗ duy nhất có đủ hai thứ (module nào cung cấp, khách nào). "Không cài" và "không có trong gói" cùng một nghĩa nên bên dùng chỉ phải
+  xử lý một nhánh `None` vốn đã có. Bắt từng bên cung cấp tự hỏi "tôi có bật không" thì quên một hàm là lộ.
+  `TenantDirectory::module_enabled` (hỏi về chính module mình) chỉ cho endpoint công khai lấy khách từ token của link: route, tool, job, event,
+  webhook nhận vào đã do kernel chặn.
+  Giới hạn: `require` / `optional` không theo gói; hỏi rồi mà gói đổi ngay sau đó thì việc đang làm vẫn chạy nốt.
 - **Dịch vụ "có thì dùng":** module cung cấp khai `Manifest::provides::<dyn T>()` (start mà không `provide` là lỗi);
   module dùng khai `Manifest::optional::<dyn T>()` rồi đọc bằng `StartContext::optional` (`None` = chạy không có). Kernel
   start bên cung cấp trước bên dùng dù đăng ký sau (module ở repo khác ghép bằng `.module(…)`); chương trình không dùng
@@ -367,8 +376,16 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Tài khoản nhà cung cấp là của từng khách** (chủ dự án): khách tự cấu hình nhóm cài đặt `connection` (secret mã hoá,
   không ra API / log, chỉ đặt qua REST), cần `kernel.settings.manage` + step-up; thiếu thì `provider.not_configured`,
   không rơi về tài khoản khác. Địa chỉ API là cấu hình người vận hành; khách chỉ chọn `production` | `sandbox`.
-- **Webhook theo khách:** URL kết thúc bằng định danh HMAC dẫn xuất (không lưu); tìm khách trước rồi kiểm chữ ký bằng
-  secret của khách đó. Không nhận webhook không xác thực, không đặt key trong URL.
+- **Webhook nhận vào theo khách** (`autoxide_kernel::inbound`, hạng ổn định; 27/12/2026, do AI chọn, theo yêu cầu của module ở repo riêng): URL
+  kết thúc bằng định danh HMAC dẫn xuất (không lưu); tìm khách trước rồi kiểm chữ ký bằng secret của khách đó. Không nhận webhook không
+  xác thực, không đặt key trong URL. Module khai `InboundWebhook` và `InboundReceiver` (`check` rồi `receive`), không tự viết route.
+  - Kernel giữ phần ai cũng phải làm và dễ quên: trần cỡ thân, tần suất theo địa chỉ gọi, không log thân, gói và chỉ đọc, và **nhận một lần**.
+    Mã thông báo ghi vào `kernel_inbound_deliveries` cùng transaction với dữ liệu của module: hai máy chủ nhận chồng nhau vẫn một lần, `receive`
+    hỏng thì gửi lại được nhận. Câu trả lời cũng lưu (≤ 4 KiB) vì có nhà cung cấp gửi lại tới khi đọc đúng câu họ chờ.
+  - Nhớ 30 ngày (`REMEMBERED_DAYS`): dài hơn thời gian gửi lại thường gặp; không giữ mãi vì bảng lớn theo số thông báo.
+  - Tách / gộp: hỏi lần lượt khách cấp địa chỉ rồi những khách giữ dữ liệu của nó, mỗi khách bằng secret của mình; một khách đang dời thì 503
+    để nhà cung cấp gửi lại, không bao giờ 401 cho thông báo thật. Dấu đã nhận được chép sang khách mới, vì địa chỉ cũ tới cả hai khách.
+  Giới hạn: sau khi tách hai khách có thể giữ cùng secret: `check` phải tìm bản ghi mà thông báo nói tới. Khách nhận sau khi gộp phải đặt lại secret.
 
 ## Database, dữ liệu, job, event
 
@@ -1372,8 +1389,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
     (NĐ 147/2024 Điều 23 khoản 3 điểm đ, Điều 27 khoản 3 điểm a: mạng xã hội lưu họ tên, ngày sinh, số di động hay số định
     danh lúc đăng ký; thông tin người bán ở thương mại điện tử) là việc của module sản phẩm, core không làm.
   Giới hạn: hai nhân viên ghi cho nhau, hay một nhân viên ghi cho tài khoản thứ hai của mình bằng email khác, kỹ thuật
-  không chặn được: ít người giữ permission, xem audit. Tách khách chép cả ID nhân viên đã ghi sang khách mới (chỉ UUID,
-  như `invited_by`), xoá nhân viên ở khách nguồn không dọn được bản đó. Core tin module ghi (chữ ký của nhà cung cấp, gắn câu trả lời với đúng tài khoản, không phát lại câu trả lời
+  không chặn được: ít người giữ permission, xem audit. Tách khách thì ID nhân viên đã ghi mà ở lại khách nguồn không sang
+  khách mới (`forget_strangers`). Core tin module ghi (chữ ký của nhà cung cấp, gắn câu trả lời với đúng tài khoản, không phát lại câu trả lời
   cũ là việc của module đó). Sau tách / gộp, hay khi khoá gốc cũ bị bỏ, mã tham chiếu không đối soát được nữa. Lịch sử
   khai thác phải cung cấp cho cơ quan quản lý (Điều 18 khoản 6, sửa) do người vận hành thoả thuận với nhà cung cấp.
 - **Email trong core** (chủ dự án): SMTP qua job queue, đặt lại mật khẩu, xác minh email. Xác minh email không chặn
@@ -3165,6 +3182,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   là hai đường cho một việc. Rộng / cao lưu ở `files_file` (đã xoay theo EXIF), job ảnh thu nhỏ ghi từ header ảnh; không đổi `updated_at`
   vì API của file không trả hai số này. Giới hạn: ảnh lưu trước đó, ảnh trên 64 MiB và khi tắt ảnh thu nhỏ thì để trống,
   không giải mã ảnh lúc trả lời hay lúc nâng cấp.
+- **Hỏi "đang công khai không" để quyết một việc: `Files::public_now`** (27/12/2026, do AI chọn, theo yêu cầu của module ở repo riêng), đọc bản
+  vừa commit. Hàm riêng, không phải tham số hay trường của `FileInfo`: `public_files` để hiện địa chỉ nên được đọc bản sao trễ, và `FileInfo` do
+  `find` trả thì đòi người gọi có quyền trên file. Trait bắt buộc cài, không có mặc định "không": bản giả quên cài mà trả "không" thì test xanh sai.
+- **File module tự lưu: `RecordFiles::store`** (27/12/2026, do AI chọn, theo yêu cầu của module ở repo riêng). File thuộc MỘT bản ghi của module
+  ngay từ đầu, nên không có tham số đơn vị tổ chức: bản ghi đã có đơn vị, module kiểm quyền trên bản ghi, file đi theo bản ghi khi tách / gộp.
+  Một cột đơn vị trên `files_file` là câu trả lời thứ hai cho cùng câu hỏi, và sai ngay khi bản ghi đổi đơn vị.
+  - Cùng đường kiểm với tải lên (tên, cỡ, loại thật, hạn mức, quét, event). Khoá do module đặt trên bản ghi chống lưu hai lần khi job chạy lại.
+  - Hạn tự xoá (`files_file.expires_at`) xoá hẳn, bỏ qua thùng rác; file một bản ghi phải giữ thì chờ tới khi thôi giữ.
 - **Module chủ bản ghi làm file thôi công khai qua `api::RecordFiles`** (23/12/2026, do AI chọn, theo yêu cầu của
   module ở repo riêng; hợp đồng ổn định): `withdraw` bỏ hẳn, `hide` / `show` ẩn rồi mở lại. Kiểu cụ thể dựng từ
   `StartContext` / `DormantContext`, không phải thêm hàm vào trait `Attachments`: context nêu tên module nên khoá bản
@@ -4006,7 +4031,8 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   - **Tài khoản tạo trong 24 giờ chưa xét**, đọc giờ từ chính ID (UUIDv7): module có thể ghi trước khi transaction tạo tài khoản commit. Không
     dựa vào giờ của dòng: như vậy mỗi module phải có cột giờ và nhớ lọc theo nó.
   - Người còn event xoá mà một module chưa xử lý xong thì không ghi thêm event (`unstable::event::unfinished_about`); module không nêu được
-    danh sách thì bỏ qua nó, dọn người của module khác, rồi job báo hỏng để chạy lại.
+    danh sách (trả lỗi hay panic) thì bỏ qua nó, dọn người của module khác, rồi job báo hỏng để chạy lại; số đo `kernel_people_failures_total` nêu
+    tên module, cảnh báo `AutoxidePersonalDataSweepIncomplete`.
 - **Nhân sự ghi thay người có tài khoản ở khách khác**: được khi người đó đang có quyền vào, hay khi khách này đang giữ dữ liệu của họ — hết quyền
   vào không làm mất quyền yêu cầu về dữ liệu của mình.
 - **Hỏi đồng ý theo lô** (`Consents::has_consent_many`): cùng quy tắc, bốn câu mỗi 1000 người; hàm mặc định của trait
@@ -4146,7 +4172,8 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   khoảng nhắc dài nhất. Hạn phản hồi hai ngày làm việc có khi chỉ dài đúng 48 giờ (nhận Chủ nhật tới thứ Tư), nhắc theo mốc đó là nhắc ngay lúc vừa
   nhận. Một quy tắc cho mọi loại hạn; việc ghi trễ đã quá nửa hạn thì vẫn nhắc ngay.
 - **Lời nhắc nêu mọi hạn có mốc từ lần nhắc đang chờ tới lúc job chạy** (`service::due_since`; do AI chọn, 27/12/2026), mỗi hạn một event. Không đoán
-  một hạn: đoán thì job nghỉ lâu làm một hạn quá mà không ai được báo. Khi hạn đổi, chỉ hạn mới hay vừa đổi được nhắc bù (`reminder_after`).
+  một hạn: đoán thì job nghỉ lâu làm một hạn quá mà không ai được báo. Khi hạn đổi, chỉ hạn mới hay vừa đổi được nhắc bù (`reminder_after`);
+  lời nhắc đang chờ mà mọi hạn nó nói tới vừa dời ra xa thì bỏ.
 - **Hồ sơ theo luật là dữ liệu có ngày hiệu lực.** Ba loại (`processing_activities`, `processing_impact`,
   `transfer_impact`) trong `modules/privacy/rules/vn.json` mục `dossiers`: trường, bắt buộc hay không, căn cứ, nguồn điền
   sẵn (mục đích của chính module, `DataProcessorRegistry`, `RetentionCatalog`). Phiên bản không sửa: bản đã lập / đã nộp

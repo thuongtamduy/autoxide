@@ -115,8 +115,8 @@ impl KernelModule {
             routes =
                 routes.merge(crate::tenancy::settings::routes(settings.clone(), registry.clone()));
         }
-        if let Some(accounts) = &self.accounts {
-            routes = routes.merge(crate::provider::routes(accounts.clone()));
+        if let Some(inbound) = &self.inbound {
+            routes = routes.merge(crate::inbound::routes(inbound.clone()));
         }
         if let Some(admin) = &self.admin {
             routes = routes.merge(crate::tenancy::admin::routes(admin.clone()));
@@ -169,8 +169,8 @@ impl KernelModule {
             }
             tools.extend(crate::ops::connections::tools(self.catalog.connection_probes()));
         }
-        if let Some(accounts) = &self.accounts {
-            tools.extend(crate::provider::tools(accounts.clone()));
+        if let Some(inbound) = &self.inbound {
+            tools.extend(crate::inbound::tools(inbound.clone()));
         }
 
         if let Some(admin) = &self.admin {

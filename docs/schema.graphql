@@ -3317,14 +3317,19 @@ type FileResponse {
 	"""
 	content_type: String
 	created_at: String
+	"""
+	When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,
+	such as an export. `null`: it stays until someone deletes it.
+	"""
+	expires_at: String
 	id: ID
 	"""
 	File name given at upload.
 	"""
 	name: String
 	"""
-	The user who uploaded the file; `null` when their account was deleted and the file was kept because a record
-	of another module holds it.
+	The user who uploaded the file; `null` when the system stored it for a record of another module, or their account was
+	deleted and the file was kept because such a record holds it.
 	"""
 	owner_id: ID
 	"""

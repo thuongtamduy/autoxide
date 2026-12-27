@@ -15,9 +15,9 @@ use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::privacy::{CurrentNotice, Subject as Person, SubjectConsent, SubjectConsents};
+use autoxide_kernel::secret::{constant_time_eq, hex, hmac_sha256};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::provider::{constant_time_eq, hex, hmac_sha256};
 use uuid::Uuid;
 
 use crate::consent::{ConsentInput, Guardian, LINK_CHANNEL, Party, Recorder};

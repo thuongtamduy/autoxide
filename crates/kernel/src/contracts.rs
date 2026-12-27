@@ -3,6 +3,7 @@
 
 pub mod accounts;
 pub mod content;
+pub mod inbound;
 pub mod mail;
 pub mod privacy;
 pub mod provider;

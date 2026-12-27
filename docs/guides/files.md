@@ -122,7 +122,7 @@ curl -sS "$API$DOWNLOAD"
 
 ## Delete
 
-`DELETE /api/v1/files/{id}` moves a file to the trash (`POST …/restore` brings it back), `DELETE /api/v1/files/trash/{id}` deletes it for good. `409 files.file_kept`: a record of another module needs the file (a sold download, an accounting document) and nobody can delete it, `files.manage` included, until that record lets it go; the message names the kind of the record. A module may hold its own copy of a file as evidence (a reported picture): the file is deleted as usual, and only that module reads the copy until its date.
+`DELETE /api/v1/files/{id}` moves a file to the trash (`POST …/restore` brings it back), `DELETE /api/v1/files/trash/{id}` deletes it for good. `409 files.file_kept`: a record of another module needs the file (a sold download, an accounting document) and nobody can delete it, `files.manage` included, until that record lets it go; the message names the kind of the record. A module may hold its own copy of a file as evidence (a reported picture): the file is deleted as usual, and only that module reads the copy until its date. A file a module stored itself may have `expires_at`: it is deleted for good then, by an hourly job, unless a record still keeps it.
 
 ## List, filter and rename
 

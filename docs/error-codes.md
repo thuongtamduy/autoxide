@@ -45,7 +45,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="api_docs_disabled"></a>`api_docs_disabled` | [404](#status-404) | The interactive API reference is turned off. Set AUTOXIDE_HTTP_API_DOCS=true and restart to turn it on; the OpenAPI document is always at /api/v1/openapi.json. |
 | <a id="approval_required"></a>`approval_required` | [403](#status-403) | Tool `{tool}` needs a person's approval when an agent calls it: call its REST endpoint instead, which answers 202 with an approval request. |
 | <a id="background_failed"></a>`background_failed` | [409](#status-409) | The background work of `{tool}` ended as `{state}`: {reason} |
-| <a id="bad_request"></a>`bad_request` | [400](#status-400) | The request body is missing.<br>{detail}<br>The request could not be processed. |
+| <a id="bad_request"></a>`bad_request` | [400](#status-400) | The body of the webhook is not the JSON expected (line {line}, column {column}).<br>The request body is missing.<br>{detail}<br>The request could not be processed. |
 | <a id="conflict"></a>`conflict` | [409](#status-409) | _Varies with the cause._ The request conflicts with the current state. |
 | <a id="credential_revoked"></a>`credential_revoked` | [403](#status-403) | The API key or OAuth grant this work was started with was revoked. Start it again with a credential in force. |
 | <a id="currency_unknown"></a>`currency_unknown` | [422](#status-422) | `{code}` is not an ISO 4217 currency code in circulation; use a three-letter code such as `USD`, `EUR` or `VND`. |
@@ -114,6 +114,9 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="import_too_many_rows"></a>`import_too_many_rows` | [409](#status-409) | The file has more than {max} rows (`AUTOXIDE_IMPORT_MAX_ROWS`): split it into smaller files. |
 | <a id="import_unreadable_file"></a>`import_unreadable_file` | [422](#status-422) | The file cannot be read: {problem}. |
 | <a id="import_upload_interrupted"></a>`import_upload_interrupted` | [400](#status-400) | The upload was cut off before the whole file arrived. Send it again. |
+| <a id="inbound.rate_limited"></a>`inbound.rate_limited` | [429](#status-429) | Too many requests to this webhook. Send again in {seconds} seconds. |
+| <a id="inbound.refused"></a>`inbound.refused` | [401](#status-401) | The webhook was refused: its signature or key does not match the account set for this address. |
+| <a id="inbound.webhook_unknown"></a>`inbound.webhook_unknown` | [404](#status-404) | This webhook address is not known. Copy it again from `GET /api/v1/kernel/connections/webhooks`. |
 | <a id="input_declined"></a>`input_declined` | [400](#status-400) | The user did not give the input `{tool}` asked for, so it did not run. |
 | <a id="internal_error"></a>`internal_error` | [500](#status-500) | An internal error occurred. Retry later; if it persists, report the request id.<br>The server could not answer this field. |
 | <a id="invalid_body"></a>`invalid_body` | [422](#status-422) | The request body is invalid: {detail} |
@@ -218,7 +221,6 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="precondition_failed"></a>`precondition_failed` | [412](#status-412) | The record changed since you read it (its `ETag` is different). Get it again, reapply your change, and send the new `ETag` in `If-Match`. |
 | <a id="precondition_required"></a>`precondition_required` | [428](#status-428) | Send the `ETag` you read in an `If-Match` header, so that the change is not made over someone else's (`If-Match: *` to change it whatever its version). |
 | <a id="provider.not_configured"></a>`provider.not_configured` | [422](#status-422) | This tenant has not set `{setting}`. Set it with `PUT /api/v1/kernel/settings/{setting}`; `GET /api/v1/kernel/settings?group=connection` lists what a connection needs. |
-| <a id="provider.webhook_unknown"></a>`provider.webhook_unknown` | [404](#status-404) | This webhook address is not known. Copy it again from `GET /api/v1/kernel/connections/webhooks`. |
 | <a id="public_url_missing"></a>`public_url_missing` | [503](#status-503) | This needs the public address of the API: set AUTOXIDE_HTTP_PUBLIC_URL (for example `https://api.example.com`) and restart. |
 | <a id="quota_exhausted"></a>`quota_exhausted` | [429](#status-429) | The `{limit}` of this period is used up; a new period starts in {retry_after} seconds. |
 | <a id="range_not_satisfiable"></a>`range_not_satisfiable` | [416](#status-416) | The requested range is outside the content, which is {size} bytes long. |
@@ -516,12 +518,12 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | --- | --- | --- |
 | <a id="files.download_link_expired"></a>`files.download_link_expired` | [403](#status-403) | This download address has expired. Get a fresh one with `GET /api/v1/files/{id}/download-url`. |
 | <a id="files.download_link_invalid"></a>`files.download_link_invalid` | [403](#status-403) | This download address is not valid. Get a fresh one with `GET /api/v1/files/{id}/download-url`. |
-| <a id="files.evidence_unavailable"></a>`files.evidence_unavailable` | [503](#status-503) | Evidence needs the `files` module, which is not running on this server. |
 | <a id="files.file_kept"></a>`files.file_kept` | [409](#status-409) | File `{id}` cannot be deleted: it is needed by a record of kind {kinds}. It can be deleted once that record no longer needs it. |
 | <a id="files.file_not_found"></a>`files.file_not_found` | [404](#status-404) | File `{id}` does not exist. |
 | <a id="files.file_unowned"></a>`files.file_unowned` | [409](#status-409) | File `{id}` cannot be restored: its uploader's account was deleted and no record holds it any more. It stays in the trash until it is deleted for good. |
 | <a id="files.file_withheld"></a>`files.file_withheld` | [409](#status-409) | File `{id}` cannot be made public or shared by link now: a record it is attached to is hidden (for example after a complaint). It can be again once that record is shown. |
 | <a id="files.infected"></a>`files.infected` | [409](#status-409) | File `{id}` contains a virus and is quarantined: it cannot be downloaded. |
+| <a id="files.not_running"></a>`files.not_running` | [503](#status-503) | This needs the `files` module, which is not running on this server. |
 | <a id="files.part_mismatch"></a>`files.part_mismatch` | [422](#status-422) | Part {number} does not match: {detail}. Send it again to the same address. |
 | <a id="files.part_too_large"></a>`files.part_too_large` | [413](#status-413) | The part is larger than {max} bytes, the largest part this server accepts. |
 | <a id="files.public_file_not_found"></a>`files.public_file_not_found` | [404](#status-404) | There is no public file at this address. |

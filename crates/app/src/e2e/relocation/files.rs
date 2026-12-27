@@ -18,6 +18,7 @@ use super::*;
 
 mod again;
 mod held;
+mod stored;
 
 #[derive(Clone, Default)]
 struct Blog(Arc<Mutex<Option<RecordFiles>>>);

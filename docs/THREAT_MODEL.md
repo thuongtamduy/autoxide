@@ -323,7 +323,7 @@ modules, money flows (the core never holds end users' money), shipment state, ta
 **Entry points:**
 
 - **Inbound:** the core ships no provider connector, so no inbound provider route. The kernel gives your modules the
-  pieces (`kernel/contracts/provider.rs`: per-tenant webhook addresses, signature helpers; bodies as `RawBody` under the
+  pieces (`kernel/contracts/inbound.rs`: per-tenant webhook addresses, body and rate limits; `kernel/security/secret.rs`: signature helpers; bodies as `RawBody` under the
   route's body limit, `kernel/http/raw_body.rs`).
 - **Outbound:** mail (`modules/mail`, tenant SMTP), outbound webhooks (`modules/webhooks`, Standard Webhooks
   signatures), OIDC discovery, OAuth client metadata documents, web and mobile push (`WebPushSender`,
@@ -340,8 +340,8 @@ modules, money flows (the core never holds end users' money), shipment state, ta
 
 | STRIDE | Threat | Control | Residual risk | Level |
 | ------ | ------ | ------- | ------------- | ----- |
-| S | Forged provider callbacks | Tenant found first from an unguessable per-tenant URL identifier (`ProviderAccounts::resolve_webhook`); helpers check the provider signature with that tenant's secret in constant time (`kernel/contracts/provider.rs`) | Each connector of yours must use them; none ships with the core | Low |
-| T | Replayed callbacks | A module stores each callback before processing under a unique key (tenant, provider, provider event id) and processes it in a job; outbound webhooks carry a unique id per delivery | Signatures bind no time: an old callback with a new event id would pass if the provider ever signed one; per-connector review **(to verify)** | Low |
+| S | Forged provider callbacks | Tenant found first from an unguessable per-tenant token in the address; the module's `InboundReceiver::check` verifies the signature with that tenant's secret before anything is stored; after a split or a merge each tenant the address leads to is asked with its own secret (`kernel/contracts/inbound/`) | `check` is written by each connector of yours; none ships with the core | Low |
+| T | Replayed callbacks | The kernel remembers each callback (address, provider's id) for 30 days in the transaction that stores it, on every tenant after a split; a repeat gets the first answer and stores nothing. Outbound webhooks carry a unique id per delivery | A callback older than 30 days is new again unless `check` refuses an old signing time: per-connector review | Low |
 | I | Provider secrets leak | Secret settings sealed per tenant and row, write-only via the settings API (`kernel/contracts/provider.rs`) | None known | Low |
 | I | Open redirect after an outside flow (payment, identity check) | None needed in the core: no core route takes a `return_url` | Your modules taking a `return_url` must allow only `https://` on a verified tenant domain or a listed origin | Low |
 | I | SSRF: the server calls internal addresses | Shared filter `kernel/security/net.rs`: non-public IPs refused at save; names resolved through `PublicOnly` at connect time (DNS rebinding); `PublicPeer` checks the address each connection reached, IP literals included, before a byte is sent (providers for tenant-chosen addresses, outbound webhooks); redirects off; system proxy ignored; used by outbound webhooks, mail transport, OIDC, OAuth client metadata, providers; non-HTTP protocols resolve once and connect to that IP | Webhooks keep the first 2048 bytes of the receiver's answer and show them to `webhooks.manage` (`GET /api/v1/webhooks/deliveries/{id}`): with `AUTOXIDE_WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true`, an endpoint aimed at an internal service lets its manager read the start of that service's answers to a signed `POST` | Low |

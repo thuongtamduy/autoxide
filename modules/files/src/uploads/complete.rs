@@ -256,6 +256,7 @@ impl FileService {
             copied_from: None,
             width: None,
             height: None,
+            expires_at: None,
             id,
             tenant_id: TenantKey::new(tenant.id()),
             owner_id: upload.owner_id,
@@ -482,7 +483,7 @@ fn check_parts(upload: &UploadRow, parts: &[UploadedPart], count: u64) -> Result
 }
 
 /// Lỗi của loại thật không nhận được.
-fn type_refused(refusal: Refusal) -> Error {
+pub(crate) fn type_refused(refusal: Refusal) -> Error {
     match refusal {
         Refusal::NotAllowed { real } => Error::new(
             ErrorKind::UnsupportedMediaType,

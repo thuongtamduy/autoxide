@@ -23,10 +23,10 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change};
+use autoxide_kernel::secret::{constant_time_eq, hex, hmac_sha256};
 use autoxide_kernel::tenancy::{TenantContext, TenantSetting};
 use autoxide_kernel::throttle::Throttle;
 use autoxide_kernel::time::{Duration, Timestamp};
-use autoxide_kernel::unstable::provider::{constant_time_eq, hex, hmac_sha256};
 use uuid::Uuid;
 
 use crate::entity::Request;
