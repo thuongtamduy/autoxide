@@ -131,6 +131,33 @@ async fn phan_hoi_truoc_khi_job_chay_thi_khong_nhac_han_con_xa() {
     .unwrap();
 }
 
+/// Gia hạn đúng lúc lời nhắc "sắp tới hạn" đã tới mốc mà job chưa chạy: hạn cũ không còn, không nhắc lời nào — kể cả nhắc
+/// lại hạn phản hồi đã nhắc từ đầu. Tới mốc của hạn mới thì nhắc đúng hạn mới.
+#[tokio::test]
+async fn gia_han_khi_loi_nhac_dang_cho_thi_khong_nhac_thua() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let (path, respond_by, due) = request(&app).await;
+        days(&app, 5).await;
+        let told = vec![(respond_by, false), (respond_by, true)];
+        assert_eq!(announced(&app).await, told);
+        let left = due.as_unix_seconds() - Timestamp::now().as_unix_seconds();
+        app.clock().advance(Duration::from_secs(left - 3600));
+        let extend = json!({"days": 10, "reason": "Archive on tape."});
+        let (status, answer) =
+            rest(&app, "POST", &format!("{path}/extend"), "dpo", Some(extend)).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        let extended = instant(&answer["data"]["due_at"]);
+        assert!(extended > due);
+        app.clock().advance(Duration::from_hours(2));
+        assert_eq!(announced(&app).await, told);
+        days(&app, 11).await;
+        assert_eq!(announced(&app).await[2..], [(extended, false), (extended, true)]);
+    })
+    .await
+    .unwrap();
+}
+
 /// Bản 0.8.0 đặt lần nhắc của dòng ghi trễ bằng lúc ghi, không bằng mốc của hạn: sau khi nâng cấp vẫn được nhắc.
 #[tokio::test]
 async fn dong_ghi_tre_cua_ban_truoc_van_duoc_nhac() {

@@ -214,6 +214,9 @@ pub(crate) fn keep_due(
 
 /// Lần nhắc sau khi các hạn đổi từ `before` thành `after`. Hạn mới, hay hạn vừa đổi, mà mốc nhắc đã qua (ghi trễ, hạn bị
 /// rút ngắn) thì lấy chính mốc đã qua đó: lượt job kế nhắc bù. Hạn không đổi thì đã nhắc rồi, không nhắc lại.
+///
+/// Lời nhắc đang chờ job (`current` đã tới) mà mọi hạn nó nói tới vừa được dời ra xa (gia hạn) hay xong rồi thì bỏ: giữ lại thì
+/// lượt job kế không tìm thấy hạn nào của nó và nêu lại những hạn khác đã nhắc từ trước.
 pub(crate) fn reminder_after(
     current: Option<Timestamp>,
     before: &[Due],
@@ -224,6 +227,11 @@ pub(crate) fn reminder_after(
         .iter()
         .filter(|due| !before.iter().any(|old| old.task == due.task && old.at == due.at));
     let missed = changed.filter_map(|due| due.last_point(now)).min();
+    let current = current.filter(|waiting| {
+        // Mốc không phải của hạn nào (bản 0.8.0 đặt bằng lúc ghi cho dòng ghi trễ): không biết nó nói về hạn nào, giữ.
+        let known = before.iter().any(|due| [due.at, due.warn_at].contains(waiting));
+        !known || !due_from(after, *waiting, now).is_empty()
+    });
     keep_due(current, missed.or_else(|| next_reminder(after, now)), now)
 }
 
@@ -231,22 +239,22 @@ pub(crate) fn reminder_after(
 /// lần, theo thứ tự. Job chạy trễ thì khoảng dài và có thể nhiều hạn. Rỗng khi mốc đang chờ là của một hạn không còn nữa
 /// (đã phản hồi, đã gia hạn) và các hạn khác còn xa.
 pub(crate) fn due_since(deadlines: &[Due], since: Timestamp, now: Timestamp) -> Vec<Timestamp> {
-    let reached = |from: Option<Timestamp>| {
-        let mut due: Vec<Timestamp> = deadlines
-            .iter()
-            .filter(|due| {
-                due.last_point(now).is_some_and(|point| from.is_none_or(|from| point >= from))
-            })
-            .map(|due| due.at)
-            .collect();
-        due.sort_unstable();
-        due.dedup();
-        due
-    };
-    let due = reached(Some(since));
+    let due = due_from(deadlines, since, now);
     // `since` không phải lúc nào cũng là mốc của một hạn: bản 0.8.0 đặt bằng lúc ghi cho dòng ghi trễ. Khi đó nêu mọi hạn đã
     // tới mốc: thừa một lời nhắc còn hơn im lặng về một hạn đã quá.
-    if due.is_empty() { reached(None) } else { due }
+    if due.is_empty() { due_from(deadlines, Timestamp::MIN, now) } else { due }
+}
+
+/// Các hạn có mốc nhắc gần nhất trong khoảng từ `since` tới `now`, mỗi thời điểm một lần, theo thứ tự.
+fn due_from(deadlines: &[Due], since: Timestamp, now: Timestamp) -> Vec<Timestamp> {
+    let mut due: Vec<Timestamp> = deadlines
+        .iter()
+        .filter(|due| due.last_point(now).is_some_and(|point| point >= since))
+        .map(|due| due.at)
+        .collect();
+    due.sort_unstable();
+    due.dedup();
+    due
 }
 
 /// Dữ liệu của người dùng mà module giữ: sổ đồng ý và yêu cầu của họ (bản xuất `GET /auth/me/export`).

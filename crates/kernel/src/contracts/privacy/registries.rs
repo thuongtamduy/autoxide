@@ -3,9 +3,11 @@
 //! ([`PersonalDataExport::subjects`]) and every module's retention periods ([`RetentionCatalog`]). Experimental tier (`autoxide_kernel::unstable::privacy`).
 
 use std::collections::BTreeMap;
+use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 
+use futures_util::FutureExt as _;
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -147,8 +149,9 @@ impl PersonalDataExport {
     }
 
     /// The users any module holds data about in tenant `tenant` ([`PersonalData::people`]), one page: walk on with
-    /// [`PeoplePage::next`] after the last id until a page is empty. A module that fails, or does not answer in two minutes, is
-    /// left out of the rest of the walk and named, so one broken module does not hide the people of the others.
+    /// [`PeoplePage::next`] after the last id until a page is empty. A module that fails, panics, or does not answer in two
+    /// minutes is left out of the rest of the walk, named, and counted in `kernel_people_failures_total{module}`, so one broken
+    /// module does not hide the people of the others.
     pub async fn people(
         &self,
         tenant: &TenantContext,
@@ -161,8 +164,15 @@ impl PersonalDataExport {
                 failed.push(module);
                 continue;
             }
-            let answer = tokio::time::timeout(PEOPLE_LIMIT, part.people(tenant, page)).await;
-            match answer.unwrap_or_else(|_| Err(Error::internal("no answer in time"))) {
+            // Panic của một module cũng chỉ là lỗi của module đó. `AssertUnwindSafe`: sau panic không ai dùng lại thứ dở dang của
+            // nó; lượt quét chỉ giữ `page` (đánh dấu qua khoá riêng) và danh sách của các module khác.
+            let asked = AssertUnwindSafe(part.people(tenant, page)).catch_unwind();
+            let answer = match tokio::time::timeout(PEOPLE_LIMIT, asked).await {
+                Ok(Ok(answer)) => answer,
+                Ok(Err(_)) => Err(Error::internal("the module panicked")),
+                Err(_) => Err(Error::internal("no answer in time")),
+            };
+            match answer {
                 Ok(ids) => parts.push(ids),
                 Err(error) => {
                     // Như `failed` dưới đây: không ghi câu lỗi của module.
@@ -173,6 +183,8 @@ impl PersonalDataExport {
                         database_code,
                         "a module failed to list the people it holds data about"
                     );
+                    metrics::counter!("kernel_people_failures_total", "module" => module)
+                        .increment(1);
                     page.failed(module);
                     failed.push(module);
                 }

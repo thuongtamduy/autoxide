@@ -35,6 +35,7 @@ annotation. Thresholds are starting points: tune them after a few weeks.
 | `AutoxideRateLimitedClients` | rate-limited requests above 1/s for 15 min | [Mass revocation](#mass-revocation-of-api-keys-and-sessions) |
 | `AutoxideWebhooksFailing` | over 20% of webhook deliveries failing for 30 min | [Webhooks failing](#webhooks-failing) |
 | `AutoxideMailHardBounces` | over 20 hard bounces per hour | [Mail bouncing](#mail-bouncing) |
+| `AutoxidePersonalDataSweepIncomplete` | a module failed in the nightly sweep for deleted accounts | [Personal data left behind](#personal-data-left-behind) |
 
 Worth a panel without an alert: `database_write_retries_total`, `kernel_request_log_dropped_total`,
 `entitlement_denials_total`, `mcp_tool_calls_total`, `jobs_retried_total`, `backup_size_bytes`,
@@ -120,6 +121,17 @@ answer. `/health/ready` still follows the main database only, so the instance ke
 from the replica fail until it is back. Check the replica server and that `DATABASE_READ_URL` is right; to run without
 it, unset `DATABASE_READ_URL` and restart (reads then use the main database). `autoxide doctor` reports the same as
 `read_replica`.
+
+## Personal data left behind
+
+`AutoxidePersonalDataSweepIncomplete`: every night the job `privacy.forget_gone` asks each module whose data it holds, then
+has the data of people without an account erased. A module that returned an error, panicked or gave no answer in two minutes
+was left out (`kernel_people_failures_total`, by `module`); the people of every other module were still handled.
+
+- **Find it:** the warning `a module failed to list the people it holds data about` names the `module`, the error `code` and
+  the `database_code`. The job itself is in `autoxide jobs failed privacy` once its retries ran out.
+- **Fix** that module, then `autoxide jobs retry privacy <id>`, or wait for the next night: nothing is lost, only later. The
+  law sets a deadline for a request to delete, so do not leave it for weeks.
 
 ## Stuck queue and dead-letter queue
 

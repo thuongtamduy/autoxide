@@ -15,9 +15,12 @@ use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-/// Module không nêu được danh sách; đếm số lần bị hỏi.
+/// Module không nêu được danh sách; đếm số lần bị hỏi. `panics`: hỏng bằng panic thay vì trả lỗi.
 #[derive(Default)]
-struct Broken(AtomicUsize);
+struct Broken {
+    asked: AtomicUsize,
+    panics: bool,
+}
 
 #[async_trait::async_trait]
 impl PersonalData for Broken {
@@ -26,20 +29,21 @@ impl PersonalData for Broken {
     }
 
     async fn people(&self, _: &TenantContext, _: &PeoplePage) -> Result<Vec<Uuid>, Error> {
-        self.0.fetch_add(1, Ordering::SeqCst);
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        assert!(!self.panics, "this module has a bug");
         Err(Error::internal("no list"))
     }
 }
 
-struct BrokenModule(Arc<Broken>);
+struct BrokenModule(&'static str, Arc<Broken>);
 
 impl Module for BrokenModule {
     fn manifest(&self) -> Manifest {
-        Manifest::new("broken", "")
+        Manifest::new(self.0, "")
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        context.contribute::<dyn PersonalData>(self.0.clone())
+        context.contribute::<dyn PersonalData>(self.1.clone())
     }
 }
 
@@ -47,7 +51,10 @@ impl Module for BrokenModule {
 async fn di_qua_moi_nguoi_moi_bang_doc_mot_lan() {
     TestDatabase::run(async |test| {
         let broken = Arc::new(Broken::default());
-        let mut builder = TestApp::builder(test).module(BrokenModule(broken.clone()));
+        let panicking = Arc::new(Broken { panics: true, ..Broken::default() });
+        let mut builder = TestApp::builder(test)
+            .module(BrokenModule("broken", broken.clone()))
+            .module(BrokenModule("panicking", panicking.clone()));
         for id in 1..=5 {
             builder = builder.user(&format!("user-{id}"), id, &[]);
         }
@@ -67,13 +74,14 @@ async fn di_qua_moi_nguoi_moi_bang_doc_mot_lan() {
         for expected in [vec![id(1), id(2)], vec![id(3), id(4)], vec![id(5)], vec![]] {
             let (found, statements) = test.statements(parts.people(&tenant, &page)).await;
             let found = found.unwrap();
-            assert_eq!((&found.ids, &found.failed), (&expected, &vec!["broken"]));
+            assert_eq!((&found.ids, &found.failed), (&expected, &vec!["broken", "panicking"]));
             asked.push(statements.iter().filter(|sql| !sql.contains("approval")).count());
             page = page.next(expected.last().copied().unwrap_or_default());
         }
         // Trang đầu: cờ, chia sẻ, lượt nhập, lượt xuất. Ba bảng trống không bị hỏi lại; bảng cờ hết ở trang ba.
         assert_eq!(asked, [4, 1, 1, 0]);
-        assert_eq!(broken.0.load(Ordering::SeqCst), 1, "module lỗi không bị hỏi lại trong lượt");
+        // Module lỗi hay panic không bị hỏi lại trong lượt, và không làm mất người của module nào khác.
+        assert_eq!([&broken, &panicking].map(|one| one.asked.load(Ordering::SeqCst)), [1, 1]);
         // Lượt mới bắt đầu giữa chừng: chỉ những người sau đó.
         let rest = parts.people(&tenant, &PeoplePage::new(id(3), 9)).await.unwrap();
         assert_eq!(rest.ids, [id(4), id(5)]);
