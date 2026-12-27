@@ -453,8 +453,13 @@ impl FileService {
             true
         } else if let Some(mut row) = copy {
             row.held_until = until;
-            if let Some(current) = current {
-                row.scan_status = current.scan_status;
+            match current {
+                Some(current) => row.scan_status = current.scan_status,
+                // File vừa bị xoá hẳn trong lúc ta chép: job quét của nó có thể đã chạy xong mà chưa thấy dòng này.
+                None if row.scan_status == SCAN_PENDING => {
+                    self.queue_evidence_scan(&transaction, tenant, file).await?;
+                }
+                None => {}
             }
             transaction.insert(row.clone()).exec().await?;
             self.note(&transaction, tenant, actor, file, &events::EvidenceHeld(snapshot(&row)))
@@ -602,6 +607,42 @@ pub(crate) async fn record_scan(
         update = update.filter(EvidenceRow::SCAN_STATUS.eq(SCAN_PENDING.to_owned()));
     }
     update.exec().await.map(drop)
+}
+
+/// Một bản giữ từ file `file` còn chờ kết quả quét; mọi bản của một file cùng nội dung.
+pub(crate) async fn unscanned(
+    tenant: &TenantContext,
+    file: Uuid,
+) -> Result<Option<EvidenceRow>, Error> {
+    let read = tenant.db().read_latest();
+    read.find::<EvidenceRow>()
+        .filter(EvidenceRow::FILE_ID.eq(file))
+        .filter(EvidenceRow::SCAN_STATUS.eq(SCAN_PENDING.to_owned()))
+        .order_asc(EvidenceRow::ID)
+        .limit(1)
+        .one()
+        .await
+}
+
+/// Kết quả quét `status` của file `file` không ghi được vào dòng file: dòng đã mất thì chứng cứ còn chờ nhận nó, không thì chúng chờ
+/// mãi. Dòng còn đó thì đây là kết quả của một lần quét cũ: không làm gì.
+pub(crate) async fn scanned_alone(
+    transaction: &TenantTx,
+    file: Uuid,
+    status: &str,
+) -> Result<(), Error> {
+    let row = transaction.find::<FileRow>().with_deleted().filter(FileRow::ID.eq(file));
+    if row.exists().await? {
+        return Ok(());
+    }
+    transaction
+        .update::<EvidenceRow>()
+        .set(EvidenceRow::SCAN_STATUS, status.to_owned())
+        .filter(EvidenceRow::FILE_ID.eq(file))
+        .filter(EvidenceRow::SCAN_STATUS.eq(SCAN_PENDING.to_owned()))
+        .exec()
+        .await
+        .map(drop)
 }
 
 /// Gộp khách, trong transaction ở khách nhận sau khi mọi dòng đã sang. `came`: chứng cứ của khách bị gộp. Bản hai bên cùng

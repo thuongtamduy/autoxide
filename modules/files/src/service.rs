@@ -308,7 +308,11 @@ impl FileService {
             }
         };
         // File không còn chủ (tài khoản người tải đã xoá) chỉ sống khi một bản ghi giữ nó: khôi phục khi không bản ghi
-        // nào giữ sẽ để lại file sống không ai dọn.
+        // nào giữ sẽ để lại file sống không ai dọn. File đang bị xoá hẳn cùng tài khoản thì nội dung có thể đã mất.
+        if crate::stored::is_erased(&file) {
+            transaction.rollback().await?;
+            return Err(file_unowned(id));
+        }
         if file.owner_id == NO_OWNER {
             let held = transaction
                 .find::<AttachmentRow>()

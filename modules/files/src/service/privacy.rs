@@ -593,6 +593,14 @@ async fn claim_erasable(
             .filter(FileRow::ID.is_in(erasable.clone()))
             .exec()
             .await?;
+        // Từ đây file chỉ còn chờ xoá hẳn: không event nào nêu tên nó nữa, không ai khôi phục được, và lượt dọn mỗi giờ xoá nốt.
+        transaction
+            .update::<FileRow>()
+            .with_deleted()
+            .set(FileRow::EXPIRES_AT, Some(erased_with_account()))
+            .filter(FileRow::ID.is_in(erasable.clone()))
+            .exec()
+            .await?;
         // Như mọi lần vào thùng rác: thôi công khai, thu hồi link — xoá nội dung hỏng giữa chừng hay người quản lý khôi
         // phục trước khi xoá xong thì file không công khai trở lại.
         for id in &erasable {

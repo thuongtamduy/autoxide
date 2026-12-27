@@ -124,7 +124,20 @@ impl FileService {
         self.jobs.enqueue(transaction, tenant, &job, options).await.map(drop)
     }
 
-    /// Thân job [`SCAN_FILE`]: quét file `id` nếu nó còn chờ đúng lần quét `scan_id`. `Err`: thử lại sau.
+    /// Đẩy job quét chứng cứ giữ từ file `file` mà dòng file đã mất trước khi quét xong (`evidence.rs`).
+    pub(crate) async fn queue_evidence_scan(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        file: Uuid,
+    ) -> Result<(), Error> {
+        let options = EnqueueOptions::default().max_attempts(SCAN_ATTEMPTS);
+        let job = ScanFileJob { file_id: file, scan_id: Uuid::now_v7() };
+        self.jobs.enqueue(transaction, tenant, &job, options).await.map(drop)
+    }
+
+    /// Thân job [`SCAN_FILE`]: quét file `id` nếu nó còn chờ đúng lần quét `scan_id`; file đã bị xoá hẳn thì quét bản giữ làm chứng cứ
+    /// đang chờ kết quả, nếu có. `Err`: thử lại sau.
     pub(crate) async fn scan_file(
         &self,
         tenant: &TenantContext,
@@ -149,10 +162,15 @@ impl FileService {
             .await?;
         let current =
             |file: &FileRow| file.scan_status == SCAN_PENDING && file.scan_id == Some(scan_id);
-        let Some(file) = file.filter(current) else {
+        let key = match &file {
+            Some(file) if current(file) => Some(file.storage_key()),
+            Some(_) => None,
+            None => crate::evidence::unscanned(tenant, id).await?.map(|row| row.storage_key()),
+        };
+        let Some(key) = key else {
             return Ok(());
         };
-        let stored = self.store(tenant).get(&file.storage_key()).await?.ok_or_else(|| {
+        let stored = self.store(tenant).get(&key).await?.ok_or_else(|| {
             Error::internal(format!("the content of file {id} is missing from storage"))
         })?;
         let started = std::time::Instant::now();
@@ -178,15 +196,15 @@ impl FileService {
             Ok(Ok(verdict)) => verdict,
         };
         metrics::histogram!("files_scan_seconds").record(started.elapsed().as_secs_f64());
-        self.record_verdict(tenant, &file, scan_id, verdict).await
+        self.record_verdict(tenant, id, scan_id, verdict).await
     }
 
-    /// Ghi kết quả lần quét `scan_id` của `file`, chỉ khi file còn chờ đúng lần quét đó; file nhiễm kèm event
-    /// `files.file_infected`.
+    /// Ghi kết quả lần quét `scan_id` của file `id`, chỉ khi file còn chờ đúng lần quét đó; file nhiễm kèm event
+    /// `files.file_infected`. File đã bị xoá hẳn thì kết quả là của bản giữ làm chứng cứ.
     async fn record_verdict(
         &self,
         tenant: &TenantContext,
-        file: &FileRow,
+        id: Uuid,
         scan_id: Uuid,
         verdict: Verdict,
     ) -> Result<(), Error> {
@@ -203,15 +221,15 @@ impl FileService {
             .set(FileRow::SCAN_THREAT, threat.clone())
             .set(FileRow::SCANNED_AT, Some(Timestamp::now()))
             .set(FileRow::UPDATED_AT, Timestamp::now())
-            .filter(FileRow::ID.eq(file.id))
+            .filter(FileRow::ID.eq(id))
             .filter(FileRow::SCAN_STATUS.eq(SCAN_PENDING.to_owned()))
             .filter(FileRow::SCAN_ID.eq(Some(scan_id)))
             .returning()
             .await?;
         let Some(file) = updated.pop() else {
-            // Quét lại, hay file đã bị xoá hẳn, chen giữa: kết quả này cũ.
-            transaction.rollback().await?;
-            return Ok(());
+            // Quét lại chen giữa thì kết quả này cũ; file đã bị xoá hẳn thì không.
+            crate::evidence::scanned_alone(&transaction, id, status).await?;
+            return transaction.commit().await;
         };
         crate::evidence::record_scan(&transaction, file.id, status).await?;
         if let Some(threat) = threat {
@@ -262,8 +280,9 @@ impl FileService {
             .exec()
             .await?;
         if failed == 0 {
-            // Quét lại, hay file đã bị xoá hẳn, chen giữa: kết quả này cũ, không báo gì.
-            return transaction.rollback().await;
+            // Quét lại chen giữa thì kết quả này cũ, không báo gì; file đã bị xoá hẳn thì chỉ còn chứng cứ nhận nó.
+            crate::evidence::scanned_alone(&transaction, id, SCAN_FAILED).await?;
+            return transaction.commit().await;
         }
         crate::evidence::record_scan(&transaction, id, SCAN_FAILED).await?;
         let event = events::ScanFailed { file_id: id };
