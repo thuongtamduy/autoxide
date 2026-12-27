@@ -124,6 +124,38 @@ async fn job_don_luot_qua_han_va_ket() {
     .unwrap();
 }
 
+/// Một khách không mở được (không còn trong sổ) được đếm là lỗi và không giữ phần dọn của khách khác lại.
+#[tokio::test]
+async fn khach_khong_mo_duoc_khong_chan_khach_khac() {
+    use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
+    TestDatabase::run(async |test| {
+        let (files, database) = service_on(test, no_limits(), Arc::new(MemoryStorage::new())).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let lost = |id: u128| {
+            let (id, status) = (TenantId::from_uuid(Uuid::from_u128(id)), TenantStatus::Active);
+            TenantContext::new(id, "lost", "Lost", status, MAIN_PLACEMENT, database.clone())
+        };
+        let past = Timestamp::now() - Duration::from_hours(24 * 30);
+        // ID nhỏ nhất và lớn nhất: hỏi khách nào trước cũng gặp khách lỗi ở một đầu.
+        for tenant in [&lost(1), &tenant, &lost(u128::MAX)] {
+            for status in ["completed", "pending"] {
+                let started = files.start_upload(tenant, &uploader(), input(b"abc")).await.unwrap();
+                set(tenant, started.upload.id, status, past).await;
+            }
+        }
+        let registry = crate::testing::tenants(&database);
+        let all = autoxide_testkit::all_tenants(&database);
+        assert_eq!(files.sweep_ended(&registry, &all, Timestamp::now()).await.unwrap(), 2);
+        assert_eq!(files.sweep_uploads(&registry, all, Timestamp::now()).await.unwrap(), 1);
+        let left = async |tenant: &TenantContext| {
+            tenant.db().read_latest().find::<UploadRow>().all().await.unwrap().len()
+        };
+        assert_eq!((left(&tenant).await, left(&lost(1)).await), (0, 2));
+    })
+    .await
+    .unwrap();
+}
+
 /// Job `files.sweep_uploads` chạy qua đúng đường job (`JobContext` của cả database, lý do nạp từ manifest của module):
 /// lý do `files.sweep_uploads` đã khai thì quét được và dọn lượt quá hạn; ngữ cảnh job chưa nạp manifest (không lý do
 /// nào) thì bị từ chối, không dọn gì.

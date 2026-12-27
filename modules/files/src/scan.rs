@@ -166,7 +166,8 @@ impl FileService {
         let current =
             |file: &FileRow| file.scan_status == SCAN_PENDING && file.scan_id == Some(scan_id);
         let stored = match &file {
-            Some(file) if !current(file) => return Ok(()),
+            // Job quét chứng cứ xếp khi file chưa có ở khách này, nay file đã sang; hay chỉ là job cũ của file (không còn gì chờ).
+            Some(file) if !current(file) => return self.settle_waiting(tenant, id).await,
             Some(file) if !crate::stored::is_erased(file) => {
                 let stored = self.store(tenant).get(&file.storage_key()).await?;
                 stored.ok_or_else(|| {
@@ -323,8 +324,25 @@ impl FileService {
             transaction.rollback().await?;
             return Ok(locked);
         }
+        let Some(file) = self.scan_again(&transaction, tenant, id).await? else {
+            transaction.rollback().await?;
+            return Err(file_not_found(id));
+        };
+        transaction.commit().await?;
+        tracing::info!(file_id = %id, "virus scan requested again");
+        Ok(file)
+    }
+
+    /// Trong `transaction`: file `id` (kể cả trong thùng rác) về `pending_scan` với một lần quét mới, và job của nó. `None`: không có file.
+    pub(crate) async fn scan_again(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        id: Uuid,
+    ) -> Result<Option<FileRow>, Error> {
         let updated = transaction
             .update::<FileRow>()
+            .with_deleted()
             .set(FileRow::SCAN_STATUS, SCAN_PENDING.to_owned())
             .set(FileRow::SCAN_THREAT, None::<String>)
             .set(FileRow::SCANNED_AT, None::<Timestamp>)
@@ -333,14 +351,9 @@ impl FileService {
             .filter(FileRow::ID.eq(id))
             .returning()
             .await?;
-        let Some(file) = updated.into_iter().next() else {
-            transaction.rollback().await?;
-            return Err(file_not_found(id));
-        };
-        self.queue_scan(&transaction, tenant, &file).await?;
-        transaction.commit().await?;
-        tracing::info!(file_id = %id, "virus scan requested again");
-        Ok(file)
+        let Some(file) = updated.into_iter().next() else { return Ok(None) };
+        self.queue_scan(transaction, tenant, &file).await?;
+        Ok(Some(file))
     }
 
     /// Lâu nhất một lần quét chờ được, tính từ lúc xin quét: mọi lượt thử của job (mỗi lượt tới hạn quét cộng một phút
@@ -395,7 +408,7 @@ impl FileService {
                 let Some(scan_id) = scan_id else { continue };
                 after = Some(scan_id);
                 let tenant_id = TenantId::from_uuid(tenant_id.as_uuid());
-                let Some(tenant) = open_to_sweep(tenants, tenant_id).await else { continue };
+                let Ok(Some(tenant)) = open_to_sweep(tenants, tenant_id).await else { continue };
                 // Một file lỗi (database của khách bận) không chặn file khác: lần chạy sau thử lại.
                 match self.mark_scan_failed(&tenant, id, scan_id, STALE_REASON).await {
                     Ok(()) => {

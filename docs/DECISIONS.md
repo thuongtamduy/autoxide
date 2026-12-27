@@ -3310,9 +3310,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   không đặt hạn thay. Hạn lưu khai ở `files.evidence` (`Manifest::retention`).
   Giới hạn: xoá hẳn khách xoá cả file phải giữ và chứng cứ. File gốc mất rồi thì job quét virus quét
   chính bản giữ, kết quả nhiễm áp cho mọi bản của file đó, và `POST /files/scan` quét lại được chúng. Tách / gộp khách mà file gốc không đi
-  cùng thì chứng cứ chờ quét mất job; lượt dọn mỗi giờ xếp lại sau khoảng một ngày, trong lúc đó không mở được (đóng khi nghi ngờ). Gộp khách
-  mà file gốc có mặt ở khách nhận thì chứng cứ đang chờ quét theo kết quả đã biết của file, và lượt quét lại đang chờ (kể cả đang chờ thử lại)
-  bị bỏ: nhiễm ở bên nào cũng thắng, nên file nhiễm vừa được yêu cầu quét lại thì vào lại khu cách ly; cần thì quét lại sau khi gộp. Bản giữ
+  cùng thì chứng cứ chờ quét mất job; lượt dọn mỗi giờ xếp lại sau khoảng một ngày, trong lúc đó không mở được (đóng khi nghi ngờ). Gộp khách:
+  kết quả nhiễm bên nào còn ghi cũng thắng, nên file nhiễm vừa được yêu cầu quét lại mà còn bản giữ mang kết quả nhiễm thì vào lại khu cách
+  ly. Chứng cứ chưa rõ kết quả (chờ quét, quét hỏng) có thể đã từng bị báo nhiễm: kết quả sạch của file vừa sang không mở nó; job quét của nó
+  hay lượt dọn mỗi giờ quét lại chính file đó (`settle_waiting`), cả hai đóng tới khi có kết quả. Từ lúc gộp tới lúc đó, nhiều nhất khoảng
+  một giờ, file vừa sang vẫn tải được như ở khách cũ. Máy chủ không có máy quét thì chứng cứ đóng mãi, file để yên. Bản giữ
   không nhớ mã lần quét: file gốc đã mất mà hai lần quét chồng nhau thì kết quả sạch cũ về muộn có thể mở bản đang chờ quét lại. Bản xuất dữ liệu của người tải lên không nêu chứng cứ (không lưu ai tải
   lên): module nêu ở phần của mình.
 - **Ảnh thu nhỏ**: crate `image` chỉ bật `gif`, `jpeg`, `png`, `webp` (không `rayon`); ảnh là dữ liệu không tin cậy

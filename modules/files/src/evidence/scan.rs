@@ -15,6 +15,9 @@ use crate::entity::{EvidenceRow, FileRow, SCAN_CLEAN, SCAN_FAILED, SCAN_INFECTED
 use crate::service::FileService;
 use crate::uploads::cleanup::open_to_sweep;
 
+/// Kết quả chưa cho biết nội dung sạch hay nhiễm: chứng cứ đóng, và có thể trước đó đã bị báo nhiễm.
+const UNRESOLVED: [&str; 2] = [SCAN_PENDING, SCAN_FAILED];
+
 impl FileService {
     /// Nội dung một bản giữ bất kỳ của file `file` (mọi bản cùng nội dung); `None`: không giữ bản nào. Bản mất nội dung ở nơi lưu không
     /// che bản còn nguyên.
@@ -71,8 +74,9 @@ impl FileService {
         Ok(rows.last().filter(|_| rows.len() as u64 == limit).map(|(id, _)| *id))
     }
 
-    /// Chứng cứ giữ trước `before` trên database của `sweep` (mọi khách) còn chờ quét mà file gốc không có ở khách này: job quét của nó đã
-    /// mất (tách / gộp khách chép job theo dòng file, tiến trình chết) thì xếp lại, một job cho mỗi file. Job của chính file có thể còn đó: quét thừa một lần thì vô hại.
+    /// Chứng cứ chưa rõ kết quả ([`UNRESOLVED`]) trên database của `sweep` (mọi khách) mà không lượt quét nào sẽ tới: file gốc không có ở
+    /// khách này và bản giữ có từ trước `before` (job quét của nó đã mất: tách / gộp khách chép job theo dòng file, tiến trình chết), hay
+    /// file gốc có mặt với một kết quả khác (vừa sang theo một lượt gộp). Job của chính file có thể còn đó: quét thừa một lần thì vô hại.
     pub(crate) async fn sweep_unscanned_evidence(
         &self,
         tenants: &TenantDirectory,
@@ -82,37 +86,80 @@ impl FileService {
         let read = sweep.read_latest();
         let mut after = Uuid::nil();
         loop {
-            // tenant-scope: job dọn tìm chứng cứ chờ quét quá lâu của mọi khách trên database này. Không index: bảng nhỏ, mỗi giờ
-            // một lần.
-            let stale: Vec<(TenantKey, Uuid, Uuid)> = read
+            // tenant-scope: job dọn tìm chứng cứ chờ quét của mọi khách trên database này. Không index: bảng nhỏ, mỗi giờ một lần.
+            let waiting: Vec<(TenantKey, Uuid, Uuid, Timestamp, String)> = read
                 .find::<EvidenceRow>()
-                .filter(EvidenceRow::SCAN_STATUS.eq(SCAN_PENDING.to_owned()))
-                .filter(EvidenceRow::CREATED_AT.lt(before))
+                .filter(EvidenceRow::SCAN_STATUS.is_in(UNRESOLVED.map(str::to_owned)))
                 .filter(EvidenceRow::ID.gt(after))
                 .order_asc(EvidenceRow::ID)
-                .select((EvidenceRow::TENANT_ID, EvidenceRow::ID, EvidenceRow::FILE_ID))
+                .select((
+                    EvidenceRow::TENANT_ID,
+                    EvidenceRow::ID,
+                    EvidenceRow::FILE_ID,
+                    EvidenceRow::CREATED_AT,
+                    EvidenceRow::SCAN_STATUS,
+                ))
                 .limit(SWEEP_BATCH)
                 .all()
                 .await?;
-            for (tenant, id, file) in &stale {
+            // tenant-scope: dòng file của các chứng cứ đó, so theo từng khách ở dưới.
+            let files: Vec<(TenantKey, Uuid, String)> = read
+                .find::<FileRow>()
+                .with_deleted()
+                .filter(FileRow::ID.is_in(waiting.iter().map(|(_, _, file, ..)| *file)))
+                .select((FileRow::TENANT_ID, FileRow::ID, FileRow::SCAN_STATUS))
+                .all()
+                .await?;
+            for (tenant, id, file, held_at, status) in &waiting {
                 after = *id;
+                let there = files.iter().find(|(of, id, _)| of == tenant && id == file);
+                let left_behind = match there {
+                    Some((_, _, of_file)) => of_file != SCAN_PENDING && of_file != status,
+                    // Quét hỏng thì chờ người quản lý quét lại.
+                    None => status == SCAN_PENDING && *held_at < before,
+                };
+                if !left_behind {
+                    continue;
+                }
                 let tenant = TenantId::from_uuid(tenant.as_uuid());
-                let Some(tenant) = open_to_sweep(tenants, tenant).await else { continue };
-                if let Err(error) = self.queue_lone_scan(&tenant, *file).await {
+                let Ok(Some(tenant)) = open_to_sweep(tenants, tenant).await else { continue };
+                if let Err(error) = self.settle_waiting(&tenant, *file).await {
                     tracing::warn!(file_id = %file, error = %error, "cannot queue the virus scan of evidence");
                 }
             }
-            if (stale.len() as u64) < SWEEP_BATCH {
+            if (waiting.len() as u64) < SWEEP_BATCH {
                 return Ok(());
             }
         }
     }
 
-    /// Đẩy job quét chứng cứ của file `file` nếu file không còn dòng ở khách này.
-    async fn queue_lone_scan(&self, tenant: &TenantContext, file: Uuid) -> Result<(), Error> {
+    /// Chứng cứ của file `file` chưa rõ kết quả thì có một lượt quét sẽ tới nó. File không còn dòng: quét bản giữ. File sạch hay chưa từng
+    /// quét: quét lại chính file, chứng cứ chờ cùng và nhận cùng kết quả — kết quả cũ không mở chứng cứ, vì nó có thể đã bị báo nhiễm rồi
+    /// được yêu cầu quét lại; file cũng không mở trong lúc đó, vì cùng một nội dung. Máy chủ không có máy quét thì để yên cả hai.
+    pub(crate) async fn settle_waiting(
+        &self,
+        tenant: &TenantContext,
+        file: Uuid,
+    ) -> Result<(), Error> {
         let transaction = tenant.db().begin_write().await?;
-        for file in without_file(&transaction, [file]).await? {
-            self.queue_evidence_scan(&transaction, tenant, file).await?;
+        // Khoá dòng file trước chứng cứ, như lúc ghi kết quả quét.
+        let row = transaction.find::<FileRow>().with_deleted().filter(FileRow::ID.eq(file));
+        let row = row.for_update().one().await?;
+        let waiting = transaction.find::<EvidenceRow>().filter(EvidenceRow::FILE_ID.eq(file));
+        let waiting = waiting.filter(EvidenceRow::SCAN_STATUS.is_in(UNRESOLVED.map(str::to_owned)));
+        if !waiting.exists().await? {
+            return transaction.rollback().await;
+        }
+        match row {
+            None => self.queue_evidence_scan(&transaction, tenant, file).await?,
+            Some(row) => match row.scan_status.as_str() {
+                SCAN_PENDING => {}
+                SCAN_INFECTED | SCAN_FAILED => {
+                    record_scan(&transaction, file, &row.scan_status).await?;
+                }
+                _ if self.scanning.is_none() => {}
+                _ => drop(self.scan_again(&transaction, tenant, file).await?),
+            },
         }
         transaction.commit().await
     }
@@ -146,56 +193,19 @@ pub(crate) async fn scanned_alone(
     if row.exists().await? {
         return Ok(());
     }
-    result_of(transaction, file, status).await
-}
-
-/// Chứng cứ của file `file` nhận kết quả `status` của nội dung đó: nhiễm áp cho mọi bản, sạch cho bản chưa rõ, quét hỏng cho bản đang chờ.
-async fn result_of(transaction: &TenantTx, file: Uuid, status: &str) -> Result<(), Error> {
-    if status == SCAN_FAILED {
-        return record_scan(transaction, file, status).await;
-    }
-    catch_up(transaction, file, status).await
-}
-
-/// Chứng cứ của file `file` nhận kết quả `status` mà lần ghi của máy quét không tới được. Kết quả này có thể cũ hơn của chứng
-/// cứ (mỗi khách quét một lần), nên sạch không xoá nhiễm: chỉ một lần quét lại thật làm việc đó ([`record_scan`]).
-pub(super) async fn catch_up(
-    transaction: &TenantTx,
-    file: Uuid,
-    status: &str,
-) -> Result<(), Error> {
-    if status == SCAN_INFECTED {
-        return record_scan(transaction, file, status).await;
-    }
     if status != SCAN_CLEAN {
-        return Ok(());
+        return record_scan(transaction, file, status).await;
     }
+    // Kết quả này có thể cũ hơn của chứng cứ (mỗi khách quét một lần), nên sạch không xoá nhiễm: chỉ một lần quét lại thật làm việc đó
+    // ([`record_scan`]).
     transaction
         .update::<EvidenceRow>()
         .set(EvidenceRow::SCAN_STATUS, status.to_owned())
         .filter(EvidenceRow::FILE_ID.eq(file))
-        .filter(EvidenceRow::SCAN_STATUS.is_in([SCAN_PENDING.to_owned(), SCAN_FAILED.to_owned()]))
+        .filter(EvidenceRow::SCAN_STATUS.is_in(UNRESOLVED.map(str::to_owned)))
         .exec()
         .await
         .map(drop)
-}
-
-/// Gộp khách: chứng cứ ở khách nhận của `files` (dòng ở khách nhận) mang kết quả quét của chính file đó. Chứng cứ còn chờ quét riêng vì ở
-/// khách của nó không có file, nay file có mặt thì job và lượt quét lại đó bỏ qua nó: không theo file thì nó chờ mãi. File còn chờ quét thì
-/// kết quả của file sẽ tới cả chứng cứ.
-pub(crate) async fn follow_files(transaction: &TenantTx, files: &[FileRow]) -> Result<(), Error> {
-    let held = transaction
-        .find::<EvidenceRow>()
-        .filter(EvidenceRow::FILE_ID.is_in(files.iter().map(|file| file.id)))
-        .select((EvidenceRow::FILE_ID, EvidenceRow::SCAN_STATUS))
-        .all()
-        .await?;
-    for file in files {
-        if held.iter().any(|(of, status)| *of == file.id && *status != file.scan_status) {
-            result_of(transaction, file.id, &file.scan_status).await?;
-        }
-    }
-    Ok(())
 }
 
 /// Trong `files`, những ID không còn dòng file nào ở khách này, mỗi ID một lần.

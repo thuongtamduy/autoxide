@@ -357,7 +357,7 @@ impl FileService {
             for (tenant, id) in due {
                 after = Some(id);
                 let tenant = TenantId::from_uuid(tenant.as_uuid());
-                let Some(tenant) = open_to_sweep(tenants, tenant).await else { continue };
+                let Ok(Some(tenant)) = open_to_sweep(tenants, tenant).await else { continue };
                 match self.expire(&tenant, id, now).await {
                     Ok(true) => removed += 1,
                     Ok(false) => {}

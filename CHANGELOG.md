@@ -42,8 +42,8 @@ release may contain breaking changes, which are always listed under **Changed** 
 - `files`: while a file is being erased with an account (the storage failed half way), nobody can restore it and no event names
   it any more, whatever deletes or scans it meanwhile.
 - `files`: evidence whose original is deleted for good is still scanned for viruses, and `POST /api/v1/files/scan` scans it again
-  too. What a scan finds in one copy of a file counts for the file and every copy of it, also when tenants are merged; evidence
-  still waiting for its own scan takes the result of the file that arrives.
+  too. What a scan finds in one copy of a file counts for the file and every copy of it, also when tenants are merged. Evidence
+  not cleared yet when its file arrives with a merge stays closed, and the file is scanned again: both wait for that result.
 - `files`: the hourly cleanup leaves a tenant alone while it is split, merged or moved. Before, it could change the number of rows
   between the copy and the check, and the run had to copy again.
 - `auth`, `notifications`: a tenant whose plan does not include the module that sends SMS or push no longer sends through it:

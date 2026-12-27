@@ -37,8 +37,7 @@ use crate::takedown::missing;
 use crate::uploads::cleanup::open_to_sweep;
 
 mod scan;
-use scan::catch_up;
-pub(crate) use scan::{follow_files, record_scan, scanned_alone};
+pub(crate) use scan::{record_scan, scanned_alone};
 
 /// Số dòng đọc mỗi lượt khi dọn chứng cứ quá ngày.
 const SWEEP_BATCH: u64 = 100;
@@ -426,11 +425,12 @@ impl FileService {
             .for_update()
             .all()
             .await?;
-        // Bản đã giữ theo kết quả quét mới nhất của file, nếu lần ghi kết quả ấy không tới được nó.
-        if let Some(current) = &current
-            && known.iter().any(|row| row.scan_status != current.scan_status)
+        // File đã bị báo nhiễm thì bản đã giữ cũng vậy, nếu lần ghi kết quả ấy không tới được nó. Kết quả sạch thì không mở bản còn chờ
+        // quét: xem `merge`.
+        if current.as_ref().is_some_and(|current| current.scan_status == SCAN_INFECTED)
+            && known.iter().any(|row| row.scan_status != SCAN_INFECTED)
         {
-            catch_up(&transaction, file, &current.scan_status).await?;
+            record_scan(&transaction, file, SCAN_INFECTED).await?;
         }
         let mut unused = None;
         let mut saved = None;
@@ -575,7 +575,7 @@ impl FileService {
             for (tenant, id) in due {
                 after = Some(id);
                 let tenant = TenantId::from_uuid(tenant.as_uuid());
-                let Some(tenant) = open_to_sweep(tenants, tenant).await else { continue };
+                let Ok(Some(tenant)) = open_to_sweep(tenants, tenant).await else { continue };
                 // Module vừa gia hạn thì dòng không còn khớp.
                 let which = Cond::all()
                     .with(EvidenceRow::ID.eq(id))
@@ -627,7 +627,11 @@ pub(crate) async fn merge(receiving: &TenantTx, came: &[EvidenceRow]) -> Result<
         .filter(FileRow::ID.is_in(here.iter().map(|row| row.file_id)))
         .all()
         .await?;
-    follow_files(receiving, &files).await?;
+    // Kết quả sạch của file thì không mở chứng cứ đang chờ quét: nó có thể vừa bị báo nhiễm và đang được quét lại. `settle_waiting` xếp lượt
+    // quét mới.
+    for file in files.iter().filter(|file| file.scan_status == SCAN_INFECTED) {
+        record_scan(receiving, file.id, SCAN_INFECTED).await?;
+    }
     // Bản nào của một file, ở khách nào, đã bị báo nhiễm thì file gốc và mọi bản bị chặn: cùng một nội dung. Kể cả bản chỉ khách nhận có, và bản
     // mà dòng của khách nhận vừa thắng dòng bị báo nhiễm. (File của khách bị gộp: `relocation.rs`.)
     let theirs = came.iter().filter(|row| row.scan_status == SCAN_INFECTED).map(|row| row.file_id);
