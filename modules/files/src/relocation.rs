@@ -345,23 +345,9 @@ impl RelocationCheck for FilesFollowRecords {
                 let file = &take_back(receiving, file, (came, theirs), own).await?;
                 let links = links.get(&file.id).map(Vec::as_slice).unwrap_or_default();
                 // Nội dung như nhau: máy quét của khách bị gộp đã thấy virus thì bản ở đây cũng vậy.
-                if came.scan_status == SCAN_INFECTED && file.scan_status != SCAN_INFECTED {
-                    crate::share::close_public_access(receiving, file.id).await?;
-                    receiving
-                        .update::<FileRow>()
-                        .with_deleted()
-                        .set(FileRow::SCAN_STATUS, SCAN_INFECTED.to_owned())
-                        .set(FileRow::SCAN_THREAT, came.scan_threat.clone())
-                        .set(FileRow::SCANNED_AT, came.scanned_at)
-                        .set(FileRow::SCAN_ID, None)
-                        .set(FileRow::UPDATED_AT, Timestamp::now())
-                        .filter(FileRow::ID.eq(file.id))
-                        .exec()
-                        .await?;
-                }
-                // Cả khi khách nhận không còn dòng file mà chỉ còn bản giữ.
                 if came.scan_status == SCAN_INFECTED {
-                    crate::evidence::record_scan(receiving, file.id, SCAN_INFECTED).await?;
+                    let threat = came.scan_threat.clone();
+                    crate::scan::quarantine(receiving, file.id, threat, came.scanned_at).await?;
                 }
                 // Nội dung như nhau: bên kia đã biết kích thước ảnh thì bên này cũng biết.
                 if file.width.is_none() && came.width.is_some() {

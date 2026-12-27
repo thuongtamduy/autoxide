@@ -162,9 +162,13 @@ impl InboundReceiver for Events {
 - **Settings do not travel** in a split or a merge (the plan names the partner accounts). Until the receiving tenant sets the
   provider's secret, the provider gets `503 inbound.not_accepted` and sends again. One tenant holds one account per connection:
   after merging two tenants with an account each, move the second one's webhook to the first at the provider.
-- **Two accounts, one tenant**: after a merge the addresses of both tenants lead to the receiving one, and both accounts may
-  number their records alike. `request.issued_by()` is the tenant whose address was called; it never changes. Store it beside
-  the provider's id from the start and make the two unique together. Do not show it to people: it may be another tenant.
+- **Which address was called**: `request.issued_by()`, the tenant the address was made for. After a merge the addresses of both
+  tenants lead to the receiving one. With one account per tenant, as above, you do not need it: keep the provider's id unique
+  on its own. A module that keeps the secrets of several accounts itself tells them apart by it, since both may number their
+  records alike: store it with each record and make it unique together with the provider's id. Then do not move an account's
+  webhook to another address: its notifications would look like another account's. For a record you make yourself before the
+  provider answers, store the tenant of the address the provider has, which after a split may be the tenant the branch left.
+  It may be another tenant: never show it to people.
 - **Errors make the provider send again**; a success is always `2xx`. `refusal()` replaces the `401` of a refused request for a
   provider that expects its own wording.
 - A handshake or a test ping: `InboundCheck::Answer`. Notifications in the query string: `also_get()`.

@@ -3310,7 +3310,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   không đặt hạn thay. Hạn lưu khai ở `files.evidence` (`Manifest::retention`).
   Giới hạn: xoá hẳn khách xoá cả file phải giữ và chứng cứ. File gốc mất rồi thì job quét virus quét
   chính bản giữ, kết quả nhiễm áp cho mọi bản của file đó, và `POST /files/scan` quét lại được chúng. Tách / gộp khách mà file gốc không đi
-  cùng thì chứng cứ chờ quét mất job; lượt dọn mỗi giờ xếp lại sau khoảng một ngày, trong lúc đó không mở được (đóng khi nghi ngờ). Bản xuất dữ liệu của người tải lên không nêu chứng cứ (không lưu ai tải
+  cùng thì chứng cứ chờ quét mất job; lượt dọn mỗi giờ xếp lại sau khoảng một ngày, trong lúc đó không mở được (đóng khi nghi ngờ). Bản giữ
+  không nhớ mã lần quét: file gốc đã mất mà hai lần quét chồng nhau thì kết quả sạch cũ về muộn có thể mở bản đang chờ quét lại. Bản xuất dữ liệu của người tải lên không nêu chứng cứ (không lưu ai tải
   lên): module nêu ở phần của mình.
 - **Ảnh thu nhỏ**: crate `image` chỉ bật `gif`, `jpeg`, `png`, `webp` (không `rayon`); ảnh là dữ liệu không tin cậy
   (giới hạn pixel / bộ nhớ trước khi giải mã, `spawn_blocking` có timeout). Ảnh thu nhỏ TÍNH vào hạn mức

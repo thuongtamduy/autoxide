@@ -647,8 +647,15 @@ async fn lose_files(tenant: &TenantContext) {
 /// bên có cùng một dòng chứng cứ (hồ sơ dùng chung, chép lúc tách).
 #[tokio::test]
 async fn a_virus_known_on_one_side_closes_every_copy_after_a_merge() {
-    TestDatabase::run(async |test| {
-        for (at_branch, branch_has_file) in [(true, false), (true, true), (false, false)] {
+    // Bên nào biết, và bên nào còn file gốc.
+    for (at_branch, a_has_file, branch_has_file) in [
+        (true, false, false),
+        (true, false, true),
+        (true, true, false),
+        (false, false, false),
+        (false, false, true),
+    ] {
+        TestDatabase::run(async |test| {
             let site = Site::new(test).await;
             let a = site.tenant("a").await;
             let topic = Uuid::now_v7();
@@ -675,11 +682,14 @@ async fn a_virus_known_on_one_side_closes_every_copy_after_a_merge() {
             }
             site.split().await;
             let north = site.tenant("a-north").await;
-            lose_files(&a).await;
-            if branch_has_file {
-                mark_infected(&north, "files_file").await;
-            } else {
+            // File gốc còn lại thì chưa ai báo nhiễm, trừ khi chính bên biết còn giữ nó.
+            if !a_has_file {
+                lose_files(&a).await;
+            }
+            if !branch_has_file {
                 lose_files(&north).await;
+            } else if at_branch {
+                mark_infected(&north, "files_file").await;
             }
             mark_infected(if at_branch { &north } else { &a }, "files_evidence").await;
             let clean = if at_branch { ("a", &site.staying) } else { ("a-north", &site.going) };
@@ -687,11 +697,16 @@ async fn a_virus_known_on_one_side_closes_every_copy_after_a_merge() {
             site.merge().await;
             for case in cases {
                 let opened = evidence(&site, "a", case, file).await;
-                let context = format!("{case}, branch: {at_branch}, file: {branch_has_file}");
+                let context = format!("{case}, {at_branch}, {a_has_file}, {branch_has_file}");
                 assert_eq!(opened, Err("files.infected".to_owned()), "{context}");
             }
-        }
-    })
-    .await
-    .unwrap();
+            if a_has_file || branch_has_file {
+                let content = site.app.get(&format!("/api/v1/files/{file}/content"));
+                let answer = site.send(content).await;
+                assert_eq!(answer.json()["code"], "files.infected", "{at_branch}");
+            }
+        })
+        .await
+        .unwrap();
+    }
 }

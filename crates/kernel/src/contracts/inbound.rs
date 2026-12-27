@@ -225,9 +225,10 @@ impl InboundRequest {
     /// is the tenant given to [`check`](InboundReceiver::check) and [`receive`](InboundReceiver::receive), except after a split
     /// or a merge, when the address leads to the tenant that has the data now.
     ///
-    /// It tells two accounts at one provider apart: once two tenants are merged, both addresses lead to the same tenant, and
-    /// each account may number its records alike. Store it beside the provider's id, from the first notification on, as part
-    /// of what makes a record unique. It stays the same through splits, merges and moves.
+    /// For a module that keeps several accounts at one provider for a tenant: once two tenants are merged, both addresses lead
+    /// to the same tenant, and each account may number its records alike. Store it with a record, unique together with the
+    /// provider's id. An address keeps its tenant through splits, merges and moves; an account whose webhook is moved to
+    /// another address does not. With one account per tenant, keep the provider's id unique on its own instead.
     ///
     /// Known from the address, not from the sender: it says nothing about whether the request is genuine. It may be a tenant
     /// that no longer exists, or one the tenant given has no right to see: compare it and store it, never open that tenant
