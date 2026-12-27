@@ -142,7 +142,7 @@ impl<K: Eq + std::hash::Hash + Copy> Gcra<K> {
         let Ok(mut clients) = self.clients.lock() else { return };
         let tat = clients.get(&client).copied().unwrap_or(now).max(now);
         let latest = now + self.tolerance + Duration::from_secs(60);
-        clients.insert(client, (tat + self.interval).min(latest));
+        clients.insert(client, (tat + self.interval).min(latest).max(tat));
     }
 }
 
@@ -589,6 +589,12 @@ mod tests {
             assert!(matches!(limiter.check(client, after(blocked)), Decision::Deny(_)), "{sent}");
             assert_eq!(limiter.check(client, after(free)), Decision::Allow, "{sent}");
         }
+        // Mốc đã xa hơn thế (request nặng ở trần rất thấp) thì không bị kéo gần lại.
+        let slow = limiter(1, 12);
+        assert_eq!(slow.check(client, start), Decision::Allow);
+        assert_eq!(slow.cells.charge(client, 19, start), Decision::Allow);
+        slow.cells.recount(client, start);
+        assert!(matches!(slow.check(client, after(120_000)), Decision::Deny(_)));
     }
 
     #[test]
