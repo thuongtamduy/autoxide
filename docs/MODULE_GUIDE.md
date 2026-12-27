@@ -775,7 +775,8 @@ must come down, detaching is not enough: a public file stays open at its address
   why, and someone who still may can make a withdrawn file public again.
 - A record whose id is a user's own id is withdrawn by `files` when the account is deleted, kept files and evidence
   included: leave it out of your account-deletion handler, and put what you must keep about a person on a record with its
-  own id.
+  own id. A file your module stored on it (`store`) is deleted for good at once, not after its time in the trash, unless
+  another record holds it.
 - **Someone else's public file**: `attach` takes a file that is public now from a caller who may not view it (a translator,
   an editor with no permission of `files`). The record *borrows* it: the uploader may still stop publishing it or delete it, and
   the record then no longer reads it; hiding or deleting the record leaves it public. While your record shows it, it stays public even if
@@ -789,7 +790,8 @@ must come down, detaching is not enough: a public file stays open at its address
 - **`store`** follows the rules of an upload (size and type limits, quota, virus scan, thumbnails, events) without a user's
   upload. The file belongs to the record from the start, so it needs no organization unit: it goes where the record goes.
   `key` names it on the record: calling again, from a job that retries, returns the first file. `.uploaded_by(user)` makes it a
-  person's own file; `.delete_after(instant)` deletes it for good at a date, unless a record keeps it by then.
+  person's own file: the user of the request, never an id only typed by a caller (`422 files.uploader_unknown` without an
+  account that belongs to the tenant); `.delete_after(instant)` deletes it for good at a date, unless a record keeps it by then.
 - **Public or not, to decide something**: `Files::public_now(&tenant, &ids)` answers from what was committed last. Ask it right
   before writing or sending the file out of the system; `public_files` may lag and is only for showing addresses.
 - **Evidence** is a copy only your module reads (`evidence`, `open_evidence`: check first that the caller may). The file

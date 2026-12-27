@@ -45878,7 +45878,7 @@
                 }
               }
             },
-            "description": "The server cannot send SMS (no SMS provider installed; code `auth.sms_unavailable`), or the SMS provider failed (its own code): nothing was kept, try again later."
+            "description": "SMS cannot be sent for this tenant (no SMS provider installed, or not in its plan; code `auth.sms_unavailable`), or the SMS provider failed (its own code): nothing was kept, try again later."
           },
           "default": {
             "$ref": "#/components/responses/Problem"

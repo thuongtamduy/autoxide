@@ -4,6 +4,9 @@
 use autoxide_kernel::privacy::PeoplePage;
 
 use super::*;
+use autoxide_kernel::unstable::entitlement::EntitlementsHandle;
+
+use crate::stored::erased_with_account;
 use crate::takedown::{Cause, Writing, settle};
 
 /// Số file xoá mỗi lượt khi dọn file của một tài khoản đã xoá.
@@ -143,7 +146,7 @@ async fn erase_deleted_user(
     event: &Delivered,
     outbox: Option<&Outbox>,
     storage: Option<&Arc<dyn Storage>>,
-    entitlements: Option<&autoxide_kernel::unstable::entitlement::EntitlementsHandle>,
+    entitlements: Option<&EntitlementsHandle>,
 ) -> Result<(), Error> {
     let Some(user_id) = deleted_user(event) else {
         return Ok(());
@@ -159,12 +162,12 @@ async fn erase_deleted_user(
     };
     let store = TenantStorage::new(storage.clone(), tenant);
     forget_user_marks(tenant, outbox, user_id).await?;
+    let mut removed = erase_about(tenant, &store, entitlements).await?;
     crate::evidence::erase_about(tenant, &store, entitlements, user_id).await?;
     let mut kept: u64 = 0;
     // Lượt tải lên TRƯỚC file: một lệnh hoàn tất chạy song song thì hoặc thấy lượt đã mất (bỏ file chép dở), hoặc đã
     // tạo file trước đó — file ấy bị xoá ở vòng dưới.
     let uploads = crate::uploads::erase_user_uploads(tenant, &store, entitlements, user_id).await?;
-    let mut removed: u64 = 0;
     loop {
         // `read_latest()`: thấy ngay lượt xoá trước (không qua bản sao đọc) mà không chiếm khoá ghi. Kể cả file
         // trong thùng rác: nội dung của nó còn ở nơi lưu.
@@ -192,69 +195,8 @@ async fn erase_deleted_user(
         }
         let files: Vec<FileRecord> =
             files.into_iter().filter(|file| ids.contains(&file.id)).collect();
-        // Xoá nội dung TRƯỚC, dòng sau: xoá nội dung lỗi thì trả lỗi khi dòng còn nguyên, event được thử lại và
-        // lần sau xoá trọn (nội dung đã mất thì `delete` coi là xong). Xoá dòng trước thì lỗi giữa chừng để lại
-        // nội dung không còn ai trỏ tới — khi module tắt không có job dọn file mồ côi.
-        let variants = tenant
-            .db()
-            .read_latest()
-            .find::<crate::entity::VariantRow>()
-            .filter(crate::entity::VariantRow::FILE_ID.is_in(ids.clone()))
-            .all()
-            .await?;
-        for key in variants.iter().map(crate::entity::VariantRow::storage_key) {
-            store.delete(&key).await?;
-        }
-        for file in &files {
-            store.delete(&file.storage_key()).await?;
-        }
-        let transaction = tenant.db().begin_write().await?;
-        // Mọi dòng của lô còn mang người đó làm chủ, trong hay ngoài thùng rác: nội dung đã xoá ở trên, nên một file
-        // người quản lý vừa khôi phục (và có thể vừa gắn vào bản ghi) cũng xoá dòng — không để lại dòng không nội dung,
-        // không giữ dữ liệu của người đã xoá; cả khi module vừa đánh dấu phải giữ (`keep.rs`) — không còn gì để giữ. Khoá theo ID tăng dần như mọi đường khác.
-        let still = transaction
-            .find::<FileRow>()
-            .with_deleted()
-            .filter(FileRow::ID.is_in(ids.clone()))
-            .filter(FileRow::OWNER_ID.eq(user_id))
-            .order_asc(FileRow::ID)
-            .for_update()
-            .all()
-            .await?;
-        let ids: Vec<Uuid> = still.iter().map(|file| file.id).collect();
-        let dropped = crate::variants::drop_dependents(&transaction, &ids).await?;
-        // `delete` xoá cả dòng trong thùng rác (khác `update` / `find`).
-        transaction.delete::<FileRow>().filter(FileRow::ID.is_in(ids.clone())).exec().await?;
-        // Sau dòng file (như `purge`): liên kết không bao giờ trỏ tới file đã mất.
-        crate::attachments::drop_links(&transaction, &ids).await?;
-        transaction.commit().await?;
-        // Ảnh thu nhỏ một job vừa lưu giữa lần đọc trên và transaction này: xoá nội dung sau commit (lỗi chỉ ghi log —
-        // dòng đã mất, job dọn mồ côi xoá sau). Trả hạn mức của mọi ảnh đã xoá; lỗi chỉ ghi log (bộ đếm đối soát sửa).
-        for variant in dropped.iter().filter(|row| !variants.iter().any(|seen| seen.id == row.id)) {
-            if let Err(error) = store.delete(&variant.storage_key()).await {
-                tracing::warn!(file_id = %variant.file_id, error = %error, "thumbnail deleted but its content remains");
-            }
-        }
-        if let Some(entitlements) = entitlements {
-            // Hạn mức của chính các file, trả ngay như xoá vĩnh viễn, không chờ bộ đếm đối soát.
-            for id in &ids {
-                let reference = storage_reference(*id);
-                if let Err(error) =
-                    entitlements.release(tenant.id(), &STORAGE_LIMIT, &reference).await
-                {
-                    tracing::warn!(file_id = %id, error = %error, "cannot release a file's quota");
-                }
-            }
-            for variant in &dropped {
-                let reference = crate::variants::variant_reference(variant);
-                if let Err(error) =
-                    entitlements.release(tenant.id(), &STORAGE_LIMIT, &reference).await
-                {
-                    tracing::warn!(file_id = %variant.file_id, error = %error, "cannot release a thumbnail's quota");
-                }
-            }
-        }
-        removed += ids.len() as u64;
+        let theirs = FileRow::OWNER_ID.eq(user_id);
+        removed += erase_files(tenant, &store, entitlements, &files, theirs).await?;
     }
     // Link chia sẻ người đó tạo cho file của người khác: cũng là dữ liệu về họ. Khoá file của các link đó theo ID
     // trước (như mọi đường chạm file rồi link), rồi mới xoá link.
@@ -290,10 +232,84 @@ async fn erase_deleted_user(
     // không còn ai giữ vào thùng rác. Lệnh gắn tới SAU khi xoá xong thì `files` không chặn được: module chủ không gắn
     // vào bản ghi của người đã xoá (xem `api::Attachments`).
     forget_user_marks(tenant, outbox, user_id).await?;
+    removed += erase_about(tenant, &store, entitlements).await?;
     // Cũng vậy với chứng cứ mà một job giữ đang chép dở lúc lần dọn đầu chạy.
     crate::evidence::erase_about(tenant, &store, entitlements, user_id).await?;
     tracing::info!(user_id = %user_id, files = removed, kept, uploads, "files of a deleted user removed");
     Ok(())
+}
+
+/// Xoá hẳn `files` cùng ảnh thu nhỏ, liên kết và link chia sẻ của chúng, nếu lúc xoá dòng chúng còn khớp `still`; trả số file đã
+/// xoá. Không event: payload mang tên file, là dữ liệu của người đã xoá tài khoản.
+async fn erase_files(
+    tenant: &TenantContext,
+    store: &TenantStorage,
+    entitlements: Option<&EntitlementsHandle>,
+    files: &[FileRecord],
+    still: autoxide_kernel::db::Cond<FileRow>,
+) -> Result<u64, Error> {
+    let ids: Vec<Uuid> = files.iter().map(|file| file.id).collect();
+    // Xoá nội dung TRƯỚC, dòng sau: xoá nội dung lỗi thì trả lỗi khi dòng còn nguyên, event được thử lại và
+    // lần sau xoá trọn (nội dung đã mất thì `delete` coi là xong). Xoá dòng trước thì lỗi giữa chừng để lại
+    // nội dung không còn ai trỏ tới — khi module tắt không có job dọn file mồ côi.
+    let variants = tenant
+        .db()
+        .read_latest()
+        .find::<crate::entity::VariantRow>()
+        .filter(crate::entity::VariantRow::FILE_ID.is_in(ids.clone()))
+        .all()
+        .await?;
+    for key in variants.iter().map(crate::entity::VariantRow::storage_key) {
+        store.delete(&key).await?;
+    }
+    for file in files {
+        store.delete(&file.storage_key()).await?;
+    }
+    let transaction = tenant.db().begin_write().await?;
+    // Mọi dòng của lô còn khớp `still` (còn mang người đó làm chủ), trong hay ngoài thùng rác: nội dung đã xoá ở trên, nên một file
+    // người quản lý vừa khôi phục (và có thể vừa gắn vào bản ghi) cũng xoá dòng — không để lại dòng không nội dung,
+    // không giữ dữ liệu của người đã xoá; cả khi module vừa đánh dấu phải giữ (`keep.rs`) — không còn gì để giữ. Khoá theo ID tăng dần như mọi đường khác.
+    let still = transaction
+        .find::<FileRow>()
+        .with_deleted()
+        .filter(FileRow::ID.is_in(ids.clone()))
+        .filter(still)
+        .order_asc(FileRow::ID)
+        .for_update()
+        .all()
+        .await?;
+    let ids: Vec<Uuid> = still.iter().map(|file| file.id).collect();
+    let dropped = crate::variants::drop_dependents(&transaction, &ids).await?;
+    // `delete` xoá cả dòng trong thùng rác (khác `update` / `find`).
+    transaction.delete::<FileRow>().filter(FileRow::ID.is_in(ids.clone())).exec().await?;
+    // Sau dòng file (như `purge`): liên kết không bao giờ trỏ tới file đã mất.
+    crate::attachments::drop_links(&transaction, &ids).await?;
+    transaction.commit().await?;
+    // Ảnh thu nhỏ một job vừa lưu giữa lần đọc trên và transaction này: xoá nội dung sau commit (lỗi chỉ ghi log —
+    // dòng đã mất, job dọn mồ côi xoá sau). Trả hạn mức của mọi ảnh đã xoá; lỗi chỉ ghi log (bộ đếm đối soát sửa).
+    for variant in dropped.iter().filter(|row| !variants.iter().any(|seen| seen.id == row.id)) {
+        if let Err(error) = store.delete(&variant.storage_key()).await {
+            tracing::warn!(file_id = %variant.file_id, error = %error, "thumbnail deleted but its content remains");
+        }
+    }
+    if let Some(entitlements) = entitlements {
+        // Hạn mức của chính các file, trả ngay như xoá vĩnh viễn, không chờ bộ đếm đối soát.
+        for id in &ids {
+            let reference = storage_reference(*id);
+            if let Err(error) = entitlements.release(tenant.id(), &STORAGE_LIMIT, &reference).await
+            {
+                tracing::warn!(file_id = %id, error = %error, "cannot release a file's quota");
+            }
+        }
+        for variant in &dropped {
+            let reference = crate::variants::variant_reference(variant);
+            if let Err(error) = entitlements.release(tenant.id(), &STORAGE_LIMIT, &reference).await
+            {
+                tracing::warn!(file_id = %variant.file_id, error = %error, "cannot release a thumbnail's quota");
+            }
+        }
+    }
+    Ok(ids.len() as u64)
 }
 
 /// Bước đầu khi xoá tài khoản `user_id`: gỡ liên kết tới mọi bản ghi mang chính ID người đó (bất kể loại:
@@ -447,8 +463,10 @@ async fn forget_marks_batch(
     own.retain(|id| !held.contains(id));
     // File vừa mất bản ghi về người này (ảnh chân dung do nhân sự tải lên) mà không bản ghi nào khác giữ: thôi công khai,
     // như module chủ gọi `RecordFiles::withdraw` — lệnh đó tới sau thì không còn thấy liên kết nào.
-    let (mine, others): (Vec<AttachmentRow>, Vec<AttachmentRow>) =
-        lost.into_iter().partition(|link| own.contains(&link.file_id));
+    let doomed = stored_about(&transaction, &files, &lost).await?;
+    let (mine, others): (Vec<AttachmentRow>, Vec<AttachmentRow>) = lost
+        .into_iter()
+        .partition(|link| own.contains(&link.file_id) || doomed.contains(&link.file_id));
     for (links, outbox) in [(&mine, None), (&others, outbox)] {
         let writing = Writing { transaction: &transaction, tenant, outbox, actor: Actor::system() };
         settle(&writing, links, Cause::AccountDeleted, true).await?;
@@ -456,9 +474,69 @@ async fn forget_marks_batch(
     // Ảnh các bản ghi khác đang mượn thành của chúng.
     crate::attachments::trash_unowned(&transaction, tenant, outbox, &held).await?;
     // File (của người khác, đã bỏ dấu chủ) chỉ còn gắn vào bản ghi của người này: không ai giữ nữa — vào thùng rác.
+    linked.retain(|id| !doomed.contains(id));
     crate::attachments::trash_unowned(&transaction, tenant, outbox, &linked).await?;
+    // File module tự lưu về người này: vào thùng rác để không ai dùng được nữa, mang hạn đã qua để bị xoá hẳn ngay sau đây
+    // (`erase_about`), hay ở lượt dọn mỗi giờ nếu tiến trình chết trước đó. Không event: payload mang tên file.
+    crate::attachments::trash_unowned(&transaction, tenant, None, &doomed).await?;
+    if !doomed.is_empty() {
+        transaction
+            .update::<FileRow>()
+            .with_deleted()
+            .set(FileRow::EXPIRES_AT, Some(erased_with_account()))
+            .filter(FileRow::ID.is_in(doomed))
+            .exec()
+            .await?;
+    }
     transaction.commit().await?;
     Ok(Some(last))
+}
+
+/// Trong `files`, những file module tự lưu (`stored.rs`) vừa mất liên kết `lost` tới bản ghi về một người, không có chủ và không
+/// bản ghi nào khác giữ: dữ liệu về người đó mà không ai khác có phần.
+async fn stored_about(
+    transaction: &autoxide_kernel::db::TenantTx,
+    files: &[FileRecord],
+    lost: &[AttachmentRow],
+) -> Result<Vec<Uuid>, Error> {
+    let stored: Vec<&FileRecord> = files
+        .iter()
+        .filter(|file| file.owner_id == NO_OWNER)
+        .filter(|file| lost.iter().any(|link| link.file_id == file.id && link.stored_key.is_some()))
+        .collect();
+    let ids: Vec<Uuid> = stored.iter().map(|file| file.id).collect();
+    if ids.is_empty() {
+        return Ok(ids);
+    }
+    let links = crate::takedown::links_of(transaction, &ids).await?;
+    // Như `settle_unowned`: bản ghi được giao file giữ nó; bản ghi mượn chỉ giữ khi file đang công khai.
+    let held = |file: &FileRecord| {
+        links.get(&file.id).is_some_and(|links| {
+            links.iter().any(|link| !link.is_borrowed())
+                || (!links.is_empty() && file.published_at.is_some())
+        })
+    };
+    Ok(stored.into_iter().filter(|file| !held(file)).map(|file| file.id).collect())
+}
+
+/// Xoá hẳn những file [`forget_marks_batch`] đánh dấu (hạn tự xoá là [`erased_with_account`]), cả những file một lượt trước hỏng
+/// giữa chừng để lại: event được giao lại thì làm nốt.
+async fn erase_about(
+    tenant: &TenantContext,
+    store: &TenantStorage,
+    entitlements: Option<&EntitlementsHandle>,
+) -> Result<u64, Error> {
+    let marked = || FileRow::EXPIRES_AT.eq(Some(erased_with_account()));
+    let mut removed = 0;
+    loop {
+        let read = tenant.db().read_latest();
+        let files = read.find::<FileRow>().with_deleted().filter(marked());
+        let files = files.order_asc(FileRow::ID).limit(ERASE_BATCH).all().await?;
+        if files.is_empty() {
+            return Ok(removed);
+        }
+        removed += erase_files(tenant, store, entitlements, &files, marked()).await?;
+    }
 }
 
 /// Giữ chỗ lô `files` của người vừa xoá tài khoản (xem vòng trong `erase_deleted_user`): khoá các dòng theo ID, đọc

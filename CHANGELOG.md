@@ -71,7 +71,9 @@ What `cargo semver-checks` finds in the paths that were public before. The moves
   `scripts/test-at.sh "2027-12-31 23:59:30" --workspace` runs a whole suite as if the machine were at that instant.
 - `autoxide_files::api::RecordFiles::store` (stable): a module stores a file made of bytes it already has (`NewFile`) on its
   own record, under the same limits, quota, virus scan and events as an upload. Calling again with the same key gives the
-  same file; `NewFile::delete_after` deletes it for good at a date. File answers have `expires_at`.
+  same file; `NewFile::delete_after` deletes it for good at a date. File answers have `expires_at`. `NewFile::uploaded_by` takes
+  a user with an account that belongs to the tenant (`files.uploader_unknown` otherwise). A file stored on a record about a
+  person is deleted for good with that person's account, unless another record holds it.
 - `autoxide_files::api::Files::public_now` (stable): which files are public at this moment, from what was committed last, for
   a decision to write or to send data out.
 - `PersonalData::people` (optional): a module lists the users it holds data about, one page at a time. The nightly job
@@ -111,6 +113,8 @@ What `cargo semver-checks` finds in the paths that were public before. The moves
 - `files`: deleting the account of someone who trashed files or revoked links on thousands of files works in batches.
 - `auth`: after a split, the new tenant no longer keeps the id of a staff member of the other tenant who recorded an identity
   verification.
+- `auth`, `notifications`: a tenant whose plan does not include the module that sends SMS or push no longer sends through it:
+  verifying a phone number answers `503 auth.sms_unavailable`, and notifications skip the channel (`channel_disabled`).
 - Test kit: the check against `docs/openapi.json` accepts a status range (`2XX`) and the media type `*/*`.
 - `privacy`: a request recorded from Sunday to Wednesday is no longer announced as due soon the moment it arrives. A
   reminder never comes before half of the time allowed has passed.

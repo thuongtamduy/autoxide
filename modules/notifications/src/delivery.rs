@@ -317,7 +317,7 @@ impl NotificationsService {
         rendered: &Rendered,
         tenant: &TenantContext,
     ) -> Result<Sent, Error> {
-        let Some(sender) = &self.sms else {
+        let Some(sender) = self.sms.for_tenant(tenant).await? else {
             return Ok(Sent::Skipped(SkipReason::ChannelDisabled));
         };
         // Địa chỉ đã lưu ở dạng E.164 (chuẩn hoá lúc nhận tin).
@@ -358,7 +358,8 @@ impl NotificationsService {
         row: &Message,
         rendered: &Rendered,
     ) -> Result<Sent, Error> {
-        let (Some(sender), Some(secret)) = (&self.web_push, &self.secret) else {
+        let sender = self.web_push.for_tenant(tenant).await?;
+        let (Some(sender), Some(secret)) = (sender, &self.secret) else {
             return Ok(Sent::Skipped(SkipReason::ChannelDisabled));
         };
         let Some(user) = row.user_id else {
@@ -490,7 +491,8 @@ impl NotificationsService {
         row: &Message,
         rendered: &Rendered,
     ) -> Result<Sent, Error> {
-        let (Some(sender), Some(secret)) = (&self.mobile_push, &self.secret) else {
+        let sender = self.mobile_push.for_tenant(tenant).await?;
+        let (Some(sender), Some(secret)) = (sender, &self.secret) else {
             return Ok(Sent::Skipped(SkipReason::ChannelDisabled));
         };
         let Some(user) = row.user_id else {

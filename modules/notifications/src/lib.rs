@@ -193,11 +193,9 @@ impl Module for NotificationsModule {
             permissions: context.permissions().clone(),
             tenants: context.require::<autoxide_kernel::unstable::tenancy::TenantAdmin>().ok(),
             mailer: context.require::<dyn autoxide_kernel::mail::Mailer>().ok(),
-            sms: context.require::<dyn autoxide_kernel::unstable::sms::SmsSender>().ok(),
-            web_push: context.require::<dyn autoxide_kernel::unstable::push::WebPushSender>().ok(),
-            mobile_push: context
-                .require::<dyn autoxide_kernel::unstable::push::MobilePushSender>()
-                .ok(),
+            sms: context.later(),
+            web_push: context.later(),
+            mobile_push: context.later(),
             files: context.require::<dyn autoxide_files::api::Files>().ok(),
             mail_check: context.require::<dyn autoxide_mail::api::MailCheck>().ok(),
             consents: context.later::<dyn autoxide_privacy::api::Consents>(),

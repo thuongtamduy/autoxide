@@ -161,7 +161,8 @@ impl PhoneService {
         {
             return Err(already_verified());
         }
-        let sender = self.sms.get()?.ok_or_else(sms_unavailable)?;
+        // Theo gói: bộ nối SMS là một module, khách không có nó trong gói thì như máy chủ chưa cắm bộ nối nào.
+        let sender = self.sms.for_tenant(tenant).await?.ok_or_else(sms_unavailable)?;
         // Việc có thể lỗi mà không cần lượt (sinh mã, khoá băm, ngôn ngữ) làm TRƯỚC khi đếm: lỗi ở đây không tốn lượt.
         let code = crate::view_as::six_digits()?;
         let hash = self.code_hash(tenant, user_id, number.as_str(), &code).await?;
@@ -735,7 +736,7 @@ fn already_verified() -> Error {
 fn sms_unavailable() -> Error {
     Error::unavailable(
         "auth.sms_unavailable",
-        "This server cannot send SMS (no SMS provider module is installed), so a phone number cannot be verified. \
-         Ask the server operator to install one.",
+        "SMS cannot be sent for this tenant (no SMS provider module is installed, or the plan does not include it), so a \
+         phone number cannot be verified. Ask the server operator.",
     )
 }

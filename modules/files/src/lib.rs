@@ -216,6 +216,7 @@ impl Module for FilesModule {
         service.thumbnails = config.thumbnails.clone();
         service.trash = context.kernel()?;
         service.settings = Some(context.require::<dyn autoxide_kernel::tenancy::TenantSettings>()?);
+        service.accounts = Some(context.later());
         if let Some(scanner) =
             scan::choose_scanner(context.optional::<dyn api::Scanner>()?, &config.scan)?
         {

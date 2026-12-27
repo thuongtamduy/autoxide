@@ -359,7 +359,9 @@ impl std::fmt::Display for RecordKey {
 /// - A file attached to a record is kept when its uploader's account is deleted: it belongs to the record's
 ///   owner. Its `owner_id` is cleared (the file no longer points to the deleted person). Links to any record whose
 ///   id is the deleted user's id (`auth.user:<id>`, `hr.employee:<id>`) are removed first: a file held only there is
-///   personal data and is deleted. Keep an organization's documents about a person on a record with its own id.
+///   personal data. The user's own, and one the module stored itself ([`RecordFiles::store`]), is deleted for good at once;
+///   one another person uploaded stays that person's, or goes to the trash when it has no owner any more. Keep an
+///   organization's documents about a person on a record with its own id.
 #[autoxide_kernel::async_trait]
 pub trait Attachments: Send + Sync {
     /// Attaches file `file_id` to `record`, if `principal` may view the file or the file is public now (see above).
@@ -525,6 +527,10 @@ impl NewFile {
     /// The file is user `user`'s as if they had uploaded it: it is in their files, they may rename and delete it, and it
     /// counts as their personal data. Once their account is deleted, the record keeps it. Without this it has no owner, and
     /// outside the module only `files.manage` sees it.
+    ///
+    /// The user of the request or job that makes the file, **never an id only typed by a caller**: `files` lists the owners of
+    /// files among the people it holds data about, and what every module holds under an id without an account is erased. So
+    /// [`RecordFiles::store`] refuses a user who has no account in the tenant and no access to it: `files.uploader_unknown`.
     pub fn uploaded_by(mut self, user: Uuid) -> Self {
         self.uploaded_by = Some(user);
         self

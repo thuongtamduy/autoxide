@@ -7,13 +7,15 @@ use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::Queries as _;
-use autoxide_kernel::error::Error;
-use autoxide_kernel::event::Actor;
-use autoxide_kernel::module::{Manifest, Module, StartContext};
+use autoxide_kernel::error::{Error, ErrorKind};
+use autoxide_kernel::event::{Actor, Delivered, EventHandler as _};
+use autoxide_kernel::module::{Later, Manifest, Module, StartContext};
 use autoxide_kernel::pagination::{Order, PageRequest};
+use autoxide_kernel::privacy::PersonalData as _;
 use autoxide_kernel::stream::ByteStream;
-use autoxide_kernel::tenancy::TenantId;
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::accounts::AccountPresence;
 use autoxide_kernel::unstable::entitlement::{
     Entitlements, EntitlementsHandle, Limit, TenantEntitlements, limit_exceeded,
 };
@@ -21,7 +23,7 @@ use autoxide_kernel::unstable::storage::Storage as _;
 use autoxide_testkit::{FakeTenantSettings, MemoryStorage, TestApp, TestDatabase};
 use uuid::Uuid;
 
-use super::{store, sweep, text};
+use super::{Broken, store, sweep, text};
 use crate::api::{NewFile, RecordKey, Which};
 use crate::entity::{AttachmentRow, FileRow, ShareLinkRow, VariantRow};
 use crate::takedown::tests::{Fixture, article, owned_by};
@@ -164,7 +166,7 @@ async fn gioi_han_cua_khach_va_anh_thu_nho() {
         );
         service.settings = Some(Arc::new(settings));
         let blog = owned_by(&files, "blog");
-        let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
+        let tenant = TenantContext::default_on(database.clone());
         let ada = crate::takedown::tests::uploader();
         let fx = Fixture { files, database, tenant, ada, blog };
         let post = article("1");
@@ -229,7 +231,7 @@ async fn slow(test: &TestDatabase) -> (Fixture, Arc<Slow>) {
     });
     let (files, database) =
         crate::testing::service_on(test, crate::testing::no_limits(), storage.clone()).await;
-    let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
+    let tenant = TenantContext::default_on(database.clone());
     let blog = owned_by(&files, "blog");
     let fx = Fixture { files, database, tenant, ada: crate::takedown::tests::uploader(), blog };
     (fx, storage)
@@ -478,7 +480,7 @@ async fn khach_khong_con() {
         let fx = Fixture::new(test).await;
         let mut seen = Vec::new();
         for status in [TenantStatus::Merged, TenantStatus::Deleted, TenantStatus::Suspended] {
-            let tenant = autoxide_kernel::tenancy::TenantContext::new(
+            let tenant = TenantContext::new(
                 TenantId::from_uuid(Uuid::now_v7()),
                 "gone",
                 "Gone",
@@ -537,6 +539,155 @@ async fn han_cua_chinh_minh() {
         assert_eq!(first.unwrap_err().fields()[0].field, "delete_after");
         assert!(rows(&fx).await.is_empty());
         assert!(storage.inner.keys().await.unwrap().is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+async fn delete_account(fx: &Fixture, user: Uuid) -> Result<(), Error> {
+    let name = autoxide_kernel::privacy::USER_DELETED.to_owned();
+    let body = serde_json::json!({"before": {"id": user}});
+    fx.files.handle(&Delivered::new(fx.tenant.clone(), "auth", name, body)).await
+}
+
+/// File module tự lưu trên bản ghi mang ID một người, khi tài khoản người đó bị xoá: mất hẳn cả dòng, nội dung, dù bản ghi ấy "phải
+/// giữ", dù đang nằm trong thùng rác, dù có bài mượn; không event nào nêu tên file. Chỉ bản ghi khác được giao file giữ được nó, và
+/// file người khác tải lên thì vẫn là của họ.
+#[tokio::test]
+async fn file_ve_nguoi_da_xoa_tai_khoan_mat_han() {
+    TestDatabase::run(async |test| {
+        let fx = Fixture::new(test).await;
+        let gone = Uuid::now_v7();
+        let about = RecordKey::new("blog.author", gone).unwrap();
+        let bill = article("bill");
+        let system = Actor::system();
+        let boss = Principal::with_all_permissions(Uuid::now_v7());
+        let named = |key: &str| NewFile::new(key, format!("secret-{key}.txt"), "text/plain", "x");
+
+        store(&fx, &about, named("plain")).await.unwrap();
+        let kept = store(&fx, &about, named("kept")).await.unwrap();
+        fx.blog.keep(&fx.tenant, system, &about, Which::Only(&[kept])).await.unwrap();
+        let binned = store(&fx, &about, named("binned")).await.unwrap();
+        fx.files.delete(&fx.tenant, &boss, binned).await.unwrap();
+        let lent = store(&fx, &about, named("lent")).await.unwrap();
+        fx.files.publish(&fx.tenant, &boss, lent).await.unwrap();
+        let writer = Principal::new(Uuid::now_v7(), []);
+        fx.attachments().attach(&fx.tenant, &writer, &article("2"), lent).await.unwrap();
+        // Hoá đơn của bán hàng cũng giữ: ở lại, và vẫn phải giữ.
+        let shared = store(&fx, &about, named("shared")).await.unwrap();
+        fx.attachments().attach(&fx.tenant, &boss, &bill, shared).await.unwrap();
+        fx.blog.keep(&fx.tenant, system, &bill, Which::Only(&[shared])).await.unwrap();
+        let hers = store(&fx, &about, named("hers").uploaded_by(fx.ada.user_id())).await.unwrap();
+
+        let before = fx.events(&[]).await.len();
+        delete_account(&fx, gone).await.unwrap();
+        let mut left: Vec<Uuid> = rows(&fx).await.into_iter().map(|file| file.id).collect();
+        left.sort();
+        assert_eq!(left, [shared, hers]);
+        assert_eq!(fx.files.storage().keys().await.unwrap().len(), 2);
+        assert_eq!(listed(&fx, &bill).await, [shared]);
+        assert!(fx.files.get(&fx.tenant, &fx.ada, hers).await.is_ok());
+        assert!(listed(&fx, &article("2")).await.is_empty());
+        for (name, body) in &fx.events(&[]).await[before..] {
+            for key in ["plain", "kept", "binned", "lent"] {
+                assert!(!body.to_string().contains(&format!("secret-{key}")), "{name}: {body}");
+            }
+        }
+        // Giao lại event: không còn gì để làm.
+        delete_account(&fx, gone).await.unwrap();
+        assert_eq!(rows(&fx).await.len(), 2);
+    })
+    .await
+    .unwrap();
+}
+
+/// Nơi lưu hỏng đúng lúc xoá: lượt xoá báo lỗi, không ai dùng được file nữa; event giao lại thì xoá nốt, không thì lượt dọn mỗi giờ.
+#[tokio::test]
+async fn xoa_file_ve_nguoi_do_hong_giua_chung_thi_lam_not() {
+    for by_sweep in [false, true] {
+        TestDatabase::run(async |test| {
+            let broken =
+                Arc::new(Broken { inner: MemoryStorage::new(), down: AtomicBool::new(false) });
+            let limits = crate::testing::no_limits();
+            let (files, database) = crate::testing::service_on(test, limits, broken.clone()).await;
+            let tenant = TenantContext::default_on(database.clone());
+            let blog = owned_by(&files, "blog");
+            let ada = crate::takedown::tests::uploader();
+            let fx = Fixture { files, database, tenant, ada, blog };
+            let gone = Uuid::now_v7();
+            let about = RecordKey::new("blog.author", gone).unwrap();
+            let id = store(&fx, &about, text("k", "x")).await.unwrap();
+            broken.down.store(true, Atomic::SeqCst);
+            assert!(delete_account(&fx, gone).await.is_err());
+            let boss = Principal::with_all_permissions(Uuid::now_v7());
+            assert!(fx.files.get(&fx.tenant, &boss, id).await.is_err());
+            broken.down.store(false, Atomic::SeqCst);
+            if by_sweep {
+                assert_eq!(sweep(&fx).await, 1);
+                assert!(fx.events(&["files.file_purged"]).await.is_empty());
+            } else {
+                delete_account(&fx, gone).await.unwrap();
+            }
+            assert!(rows(&fx).await.is_empty());
+            assert!(broken.inner.keys().await.unwrap().is_empty());
+        })
+        .await
+        .unwrap();
+    }
+}
+
+/// Module tài khoản giả: chỉ những ID này thuộc về khách.
+struct Members(Vec<Uuid>);
+
+#[autoxide_kernel::async_trait]
+impl AccountPresence for Members {
+    async fn gone(&self, _: &TenantContext, ids: &[Uuid]) -> Result<Vec<Uuid>, Error> {
+        Ok(ids.iter().copied().filter(|id| !self.0.contains(id)).collect())
+    }
+
+    async fn forget_gone(&self, _: &TenantContext, _: &[Uuid]) -> Result<Vec<Uuid>, Error> {
+        Ok(Vec::new())
+    }
+
+    async fn still_signed_in(
+        &self,
+        _: &autoxide_kernel::db::TenantTx,
+        _: &TenantContext,
+        _: &Principal,
+    ) -> Result<(), Error> {
+        Ok(())
+    }
+
+    async fn belongs(&self, _: &TenantContext, id: Uuid) -> Result<bool, Error> {
+        Ok(self.0.contains(&id))
+    }
+}
+
+/// `uploaded_by` nêu một ID không phải tài khoản của khách: từ chối, không để lại gì, và lượt quét người giữ dữ liệu không nêu ID đó.
+#[tokio::test]
+async fn nguoi_tai_len_phai_la_tai_khoan() {
+    TestDatabase::run(async |test| {
+        let mut fx = Fixture::new(test).await;
+        let ada = fx.ada.user_id();
+        let (mut files, _) = crate::testing::service(test, crate::testing::no_limits()).await;
+        let accounts: Arc<dyn AccountPresence> = Arc::new(Members(vec![ada]));
+        Arc::get_mut(&mut files).unwrap().accounts = Some(Later::ready(Some(accounts)));
+        fx.blog = owned_by(&files, "blog");
+        fx.files = files;
+        let post = article("1");
+        let typed = Uuid::now_v7();
+        let refused = store(&fx, &post, text("k", "x").uploaded_by(typed)).await.unwrap_err();
+        assert_eq!(
+            (refused.code(), refused.kind()),
+            ("files.uploader_unknown", ErrorKind::Validation)
+        );
+        assert!(rows(&fx).await.is_empty());
+        assert!(fx.files.storage().keys().await.unwrap().is_empty());
+        let owned = store(&fx, &post, text("k", "x").uploaded_by(ada)).await.unwrap();
+        assert_eq!(fx.row(owned).await.owner_id, ada);
+        store(&fx, &post, text("nobody", "x")).await.unwrap();
+        let page = autoxide_kernel::privacy::PeoplePage::new(Uuid::nil(), 100);
+        assert_eq!(fx.files.people(&fx.tenant, &page).await.unwrap(), [ada]);
     })
     .await
     .unwrap();

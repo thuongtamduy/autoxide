@@ -165,7 +165,7 @@ async fn cung_gioi_han_nhu_tai_len() {
     .unwrap();
 }
 
-/// Nơi lưu từ chối ghi khi `down`.
+/// Nơi lưu từ chối ghi và xoá khi `down`.
 struct Broken {
     inner: MemoryStorage,
     down: AtomicBool,
@@ -188,6 +188,9 @@ impl autoxide_kernel::unstable::storage::Storage for Broken {
     }
 
     async fn delete(&self, key: &str) -> Result<(), Error> {
+        if self.down.load(Atomic::SeqCst) {
+            return Err(Error::internal("the storage is away"));
+        }
         self.inner.delete(key).await
     }
 
@@ -251,7 +254,7 @@ async fn cho_quet_va_cach_ly_khach() {
 }
 
 /// Người tải lên nêu trong `uploaded_by`: file là của họ; xoá tài khoản thì bản ghi giữ file mà không còn ID của họ. File của
-/// bản ghi mang chính ID người đó thì không ai giữ.
+/// bản ghi mang chính ID người đó thì không ai giữ: xoá hẳn ngay (`stored_faults_tests.rs`).
 #[tokio::test]
 async fn nguoi_tai_len_va_xoa_tai_khoan() {
     TestDatabase::run(async |test| {
@@ -268,7 +271,7 @@ async fn nguoi_tai_len_va_xoa_tai_khoan() {
         fx.files.handle(&event).await.unwrap();
         assert_eq!(fx.row(own).await.owner_id, NO_OWNER);
         assert_eq!(content(&fx, &post, own).await.unwrap(), b"x");
-        assert!(fx.row(portrait).await.deleted_at.is_some());
+        assert_eq!(rows(&fx).await, 1, "{portrait} không chờ trong thùng rác");
         assert!(listed(&fx, &fx.tenant, &about).await.is_empty());
     })
     .await

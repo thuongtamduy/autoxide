@@ -13,6 +13,7 @@ use autoxide_kernel::event::Outbox;
 use autoxide_kernel::i18n::{Language, Translations};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobQueue};
 use autoxide_kernel::mail::Mailer;
+use autoxide_kernel::module::Later;
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::tenancy::TenantDirectory;
@@ -98,9 +99,10 @@ pub(crate) struct NotificationsService {
     pub permissions: autoxide_kernel::unstable::access::PermissionCatalog,
     pub tenants: Option<Arc<TenantAdmin>>,
     pub mailer: Option<Arc<dyn Mailer>>,
-    pub sms: Option<Arc<dyn SmsSender>>,
-    pub web_push: Option<Arc<dyn WebPushSender>>,
-    pub mobile_push: Option<Arc<dyn MobilePushSender>>,
+    /// Bên gửi của các kênh ngoài email là module cắm thêm: đọc theo gói của khách (`Later::for_tenant`).
+    pub sms: Later<dyn SmsSender>,
+    pub web_push: Later<dyn WebPushSender>,
+    pub mobile_push: Later<dyn MobilePushSender>,
     /// File của module `files` (đính kèm email gửi tay); không có thì email gửi tay không đính kèm được.
     pub files: Option<Arc<dyn autoxide_files::api::Files>>,
     /// Kiểm trước một thư theo luật của module `mail` (giới hạn, file) lúc nhận yêu cầu email gửi tay.
@@ -410,15 +412,19 @@ impl NotificationsService {
             .collect())
     }
 
-    /// Kênh `channel` có bên gửi trên máy chủ này không.
-    pub(crate) fn channel_available(&self, channel: Channel) -> bool {
-        match channel {
+    /// Kênh `channel` có bên gửi cho khách `tenant` không: máy chủ có cắm, và gói của khách gồm module đó.
+    pub(crate) async fn channel_available(
+        &self,
+        tenant: &TenantContext,
+        channel: Channel,
+    ) -> Result<bool, Error> {
+        Ok(match channel {
             Channel::Email => self.mailer.is_some(),
-            Channel::Sms => self.sms.is_some(),
-            Channel::WebPush => self.web_push.is_some(),
-            Channel::MobilePush => self.mobile_push.is_some(),
+            Channel::Sms => self.sms.for_tenant(tenant).await?.is_some(),
+            Channel::WebPush => self.web_push.for_tenant(tenant).await?.is_some(),
+            Channel::MobilePush => self.mobile_push.for_tenant(tenant).await?.is_some(),
             Channel::InApp => true,
-        }
+        })
     }
 
     async fn has_push(
@@ -550,10 +556,10 @@ impl NotificationsService {
         for channel in
             kind.channels.iter().copied().filter(|c| extras.is_none() || *c == Channel::Email)
         {
-            // Kênh có thể gửi nếu có địa chỉ: đã đồng ý, tuỳ chọn không tắt, máy chủ có bên gửi.
-            let may_send = consented
-                && preferences.get(channel.as_str()) != Some(&false)
-                && self.channel_available(channel);
+            // Kênh có thể gửi nếu có địa chỉ: đã đồng ý, tuỳ chọn không tắt, có bên gửi cho khách này.
+            let available = self.channel_available(tenant, channel).await?;
+            let may_send =
+                consented && preferences.get(channel.as_str()) != Some(&false) && available;
             // Số của tài khoản: số đã xác minh ở `auth`, chỉ tra khi kênh SMS thật sự sẽ gửi (không tốn query, không
             // ghi số vào dòng bị bỏ); job gửi còn kiểm lại ngay trước khi gửi.
             let account_sms = channel == Channel::Sms && who.user_id.is_some();
@@ -582,7 +588,7 @@ impl NotificationsService {
                 Some(SkipReason::PreferenceOff)
             } else if !reachable {
                 Some(SkipReason::NoAddress)
-            } else if !self.channel_available(channel) {
+            } else if !available {
                 Some(SkipReason::ChannelDisabled)
             } else {
                 None

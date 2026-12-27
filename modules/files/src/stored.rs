@@ -13,8 +13,9 @@
 //!   trừ khi một bản ghi phải giữ nó (`keep.rs`).
 
 use autoxide_kernel::db::{AllTenants, Cond, Queries as _, TenantKey, TenantTx};
-use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Change};
+use autoxide_kernel::module::Later;
 use autoxide_kernel::stream::ByteStream;
 use autoxide_kernel::tenancy::{TenantContext, TenantDirectory, TenantId};
 use autoxide_kernel::time::Timestamp;
@@ -52,12 +53,16 @@ impl RecordFiles {
     /// moved to the trash still counts ([`open`](crate::api::Attachments::open) then answers `files.file_not_found`): use another
     /// key to store it anew. Detached, then attached again, it is no longer known by its key.
     ///
-    /// For the file of a record whose id is a user's own id, the rules of [`Attachments`](crate::api::Attachments) hold: it
-    /// is personal data and goes with the account. Read the record again after storing, as after
+    /// The file of a record whose id is a user's own id (`hr.employee:<user id>`) is personal data and goes with the account:
+    /// once the account is deleted it is deleted for good, content included, without waiting in the trash, whatever
+    /// [`keep`](Self::keep) says on that record. It stays only while another record holds it: put what the law makes you
+    /// keep about a person on a record with its own id. A file stored as someone else's
+    /// ([`uploaded_by`](NewFile::uploaded_by)) stays that person's. Read the record again after storing, as after
     /// [`attach`](crate::api::Attachments::attach): deleted meanwhile, `withdraw`.
     ///
     /// Writes to the storage and commits a transaction of its own: never call it inside a write transaction of the module.
-    /// Refused content: a validation error, `files.type_not_allowed` or `files.type_mismatch`; storage full:
+    /// Refused content: a validation error, `files.type_not_allowed` or `files.type_mismatch`; an uploader without an account:
+    /// `files.uploader_unknown`; storage full:
     /// `limit_exceeded`. When the `files` module is turned off: `503 files.not_running`. While the tenant is being split, merged
     /// or moved: `503 tenant_maintenance`; try again. Only work that is not a request or a job of the tenant can meet this, and
     /// it must open the tenant right before calling: a [`TenantContext`] kept from before the split does not know of it.
@@ -118,6 +123,7 @@ impl FileService {
         new: &NewFile,
     ) -> Result<Option<FileRow>, Error> {
         let (file, content) = self.checked(tenant, new.clone()).await?;
+        self.require_uploader(tenant, new.uploaded_by).await?;
         let reference = storage_reference(file.id);
         self.entitlements.reserve(tenant.id(), &STORAGE_LIMIT, file.size, &reference).await?;
         let key = storage_key(file.id);
@@ -184,6 +190,28 @@ impl FileService {
                 return Ok(Some(kept));
             }
         }
+    }
+
+    /// Người tải lên mà module nêu phải là tài khoản thuộc khách này (có ở đây, hay đang có quyền vào từ khách khác). `files` nêu chủ
+    /// file cho lượt quét người đã mất tài khoản: một ID gõ sai sẽ bị coi là tài khoản đã xoá, và MỌI module xoá thứ mang ID đó.
+    async fn require_uploader(
+        &self,
+        tenant: &TenantContext,
+        user: Option<Uuid>,
+    ) -> Result<(), Error> {
+        let Some(user) = user else { return Ok(()) };
+        let accounts = self.accounts.as_ref().map(Later::get).transpose()?.flatten();
+        let Some(accounts) = accounts else { return Ok(()) };
+        if accounts.belongs(tenant, user).await? {
+            return Ok(());
+        }
+        Err(Error::new(
+            ErrorKind::Validation,
+            "files.uploader_unknown",
+            "User `{user}` has no account that belongs to this tenant, so the file cannot be stored as theirs. Store it without \
+             an uploader.",
+        )
+        .with_param("user", user))
     }
 
     /// Dòng file mới và nội dung của `new`, sau khi kiểm như một lượt tải lên; mọi lỗi của các trường báo một lần.
@@ -399,11 +427,20 @@ impl FileService {
         transaction.delete::<FileRow>().filter(FileRow::ID.eq(file.id)).exec().await?;
         let variants = crate::variants::drop_dependents(transaction, &[file.id]).await?;
         crate::attachments::drop_links(transaction, &[file.id]).await?;
-        let event = events::FilePurged(Change::deleted(details(file)));
-        let subject = events::file_subject(file.id);
-        self.outbox.record(transaction, tenant, Actor::system(), subject, &event).await?;
+        // File về một người đã xoá tài khoản (`privacy.rs`, lượt đó hỏng giữa chừng): tên file là dữ liệu của họ, không event.
+        if file.expires_at != Some(erased_with_account()) {
+            let event = events::FilePurged(Change::deleted(details(file)));
+            let subject = events::file_subject(file.id);
+            self.outbox.record(transaction, tenant, Actor::system(), subject, &event).await?;
+        }
         Ok(variants)
     }
+}
+
+/// Hạn tự xoá của file về một người đã xoá tài khoản: từ lâu rồi, nên lượt dọn mỗi giờ xoá nốt nếu lượt xoá tài khoản hỏng giữa
+/// chừng. Module không đặt được hạn đã qua, nên không file nào khác mang giá trị này.
+pub(crate) fn erased_with_account() -> Timestamp {
+    Timestamp::from_unix_seconds(0).unwrap_or(Timestamp::MIN)
 }
 
 /// Lỗi của hạn tự xoá đã qua.
