@@ -710,3 +710,41 @@ async fn a_virus_known_on_one_side_closes_every_copy_after_a_merge() {
         .unwrap();
     }
 }
+
+/// Khách nhận chỉ còn bản giữ của file, đã biết nhiễm; nhánh còn file, đang công khai, và không giữ chứng cứ nào: file sang thì bị cách ly.
+#[tokio::test]
+async fn a_virus_known_only_by_evidence_closes_the_file_that_comes() {
+    TestDatabase::run(async |test| {
+        let site = Site::new(test).await;
+        let a = site.tenant("a").await;
+        let file = site.file("proof", &[&site.staying, &site.going]).await;
+        let other = site.file("other", &[&site.going]).await;
+        for id in [file, other] {
+            site.publish(id).await;
+        }
+        let (files, which) = (site.blog.files(), Which::Only(&[file]));
+        let case = &site.staying;
+        files.hold_evidence(&a, Actor::system(), case, which, case, None).await.unwrap();
+        site.split().await;
+        assert!(site.public_at("a-north", file).await);
+        lose_files(&a).await;
+        mark_infected(&a, "files_evidence").await;
+        site.merge().await;
+        assert_eq!(evidence(&site, "a", case, file).await, Err("files.infected".to_owned()));
+        assert!(!site.public_at("a", file).await && site.public_at("a", other).await);
+        for (id, code) in [(file, json!("files.infected")), (other, Value::Null)] {
+            let answer = site.send(site.app.get(&format!("/api/v1/files/{id}/content"))).await;
+            let found = if answer.status_code() == 200 {
+                Value::Null
+            } else {
+                answer.json()["code"].clone()
+            };
+            assert_eq!(found, code);
+        }
+        let shown = site.send(site.app.get(&format!("/api/v1/files/{file}"))).await;
+        let threat = "found in a copy of this file held as evidence";
+        assert_eq!(shown.json()["data"]["scan_threat"], threat);
+    })
+    .await
+    .unwrap();
+}

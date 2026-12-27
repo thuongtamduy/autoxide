@@ -338,14 +338,18 @@ impl RelocationCheck for FilesFollowRecords {
             let theirs = links_of(&source, ids).await?;
             keep_marks(receiving, &mut links, &theirs).await?;
             let mut withheld = Vec::new();
+            let infected = crate::evidence::infected_among(receiving, here.keys().copied()).await?;
             for came in &merged {
                 let Some(file) = here.get(&came.id) else { continue };
                 let own = links.entry(file.id).or_default();
                 let theirs = theirs.get(&file.id).map(Vec::as_slice).unwrap_or_default();
                 let file = &take_back(receiving, file, (came, theirs), own).await?;
                 let links = links.get(&file.id).map(Vec::as_slice).unwrap_or_default();
-                // Nội dung như nhau: máy quét của khách bị gộp đã thấy virus thì bản ở đây cũng vậy.
-                if came.scan_status == SCAN_INFECTED {
+                // Nội dung như nhau: khách nào đã thấy virus, ở file hay chỉ còn ở một bản giữ làm chứng cứ, thì file ở đây cũng vậy.
+                if came.scan_status == SCAN_INFECTED
+                    || file.scan_status == SCAN_INFECTED
+                    || infected.contains(&file.id)
+                {
                     let threat = came.scan_threat.clone();
                     crate::scan::quarantine(receiving, file.id, threat, came.scanned_at).await?;
                 }

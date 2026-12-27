@@ -634,20 +634,29 @@ pub(crate) async fn merge(receiving: &TenantTx, came: &[EvidenceRow]) -> Result<
         }
     }
     // Bản nào của một file, ở khách nào, đã bị báo nhiễm thì file gốc và mọi bản bị chặn: cùng một nội dung. Kể cả bản chỉ khách nhận có, và bản
-    // mà dòng của khách nhận vừa thắng dòng bị báo nhiễm.
-    let known = receiving
-        .find::<EvidenceRow>()
-        .filter(EvidenceRow::FILE_ID.is_in(came.iter().map(|row| row.file_id)))
-        .filter(EvidenceRow::SCAN_STATUS.eq(SCAN_INFECTED.to_owned()))
-        .select((EvidenceRow::FILE_ID,))
-        .all()
-        .await?;
+    // mà dòng của khách nhận vừa thắng dòng bị báo nhiễm. (File của khách bị gộp: `relocation.rs`.)
     let theirs = came.iter().filter(|row| row.scan_status == SCAN_INFECTED).map(|row| row.file_id);
-    let infected: HashSet<Uuid> = known.into_iter().map(|(file,)| file).chain(theirs).collect();
+    let mut infected = infected_among(receiving, came.iter().map(|row| row.file_id)).await?;
+    infected.extend(theirs);
     for file in infected {
         crate::scan::quarantine(receiving, file, None, None).await?;
     }
     Ok(())
+}
+
+/// Trong `files`, những file có một bản giữ đã bị báo nhiễm.
+pub(crate) async fn infected_among(
+    transaction: &TenantTx,
+    files: impl IntoIterator<Item = Uuid>,
+) -> Result<HashSet<Uuid>, Error> {
+    let rows = transaction
+        .find::<EvidenceRow>()
+        .filter(EvidenceRow::FILE_ID.is_in(files))
+        .filter(EvidenceRow::SCAN_STATUS.eq(SCAN_INFECTED.to_owned()))
+        .select((EvidenceRow::FILE_ID,))
+        .all()
+        .await?;
+    Ok(rows.into_iter().map(|(file,)| file).collect())
 }
 
 /// Tài khoản `user_id` bị xoá: xoá chứng cứ của mọi bản ghi mang chính ID người đó, như liên kết tới chúng

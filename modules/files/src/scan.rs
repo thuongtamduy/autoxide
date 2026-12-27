@@ -470,18 +470,19 @@ async fn record<E: autoxide_kernel::event::Event>(
 }
 
 /// Gộp khách: một bản của file `id` ở khách kia đã bị báo nhiễm, nên file ở đây (nếu còn dòng) vào khu cách ly, thôi công khai, và mọi bản
-/// giữ làm chứng cứ bị chặn. Không event: khách kia đã báo. File đã bị báo nhiễm sẵn thì giữ kết quả của nó.
+/// giữ làm chứng cứ bị chặn. Không event: đây không phải một lần quét; người quản lý thấy file ở khu cách ly. File đã bị báo nhiễm sẵn thì giữ
+/// kết quả của nó, chỉ thu hồi link vừa sang.
 pub(crate) async fn quarantine(
     transaction: &TenantTx,
     id: Uuid,
     threat: Option<String>,
     scanned_at: Option<Timestamp>,
 ) -> Result<(), Error> {
-    let changed = transaction
+    transaction
         .update::<FileRow>()
         .with_deleted()
         .set(FileRow::SCAN_STATUS, SCAN_INFECTED.to_owned())
-        .set(FileRow::SCAN_THREAT, threat)
+        .set(FileRow::SCAN_THREAT, Some(threat.unwrap_or_else(|| FOUND_IN_COPY.to_owned())))
         .set(FileRow::SCANNED_AT, scanned_at)
         .set(FileRow::SCAN_ID, None)
         .set(FileRow::UPDATED_AT, Timestamp::now())
@@ -489,11 +490,12 @@ pub(crate) async fn quarantine(
         .filter(FileRow::SCAN_STATUS.ne(SCAN_INFECTED.to_owned()))
         .exec()
         .await?;
-    if changed > 0 {
-        crate::share::close_public_access(transaction, id).await?;
-    }
+    crate::share::close_public_access(transaction, id).await?;
     crate::evidence::record_scan(transaction, id, SCAN_INFECTED).await
 }
+
+/// `scan_threat` của file bị cách ly vì một bản giữ của nó: bản giữ không nhớ tên virus.
+const FOUND_IN_COPY: &str = "found in a copy of this file held as evidence";
 
 /// Tên mẫu / lý do, cắt cho vừa cột.
 fn threat_name(name: &str) -> String {

@@ -228,7 +228,8 @@ impl InboundRequest {
     /// For a module that keeps several accounts at one provider for a tenant: once two tenants are merged, both addresses lead
     /// to the same tenant, and each account may number its records alike. Store it with a record, unique together with the
     /// provider's id. An address keeps its tenant through splits, merges and moves; an account whose webhook is moved to
-    /// another address does not. With one account per tenant, keep the provider's id unique on its own instead.
+    /// another address does not. With one account per tenant, keep the provider's id unique on its own instead, if no
+    /// two accounts of that provider share an id.
     ///
     /// Known from the address, not from the sender: it says nothing about whether the request is genuine. It may be a tenant
     /// that no longer exists, or one the tenant given has no right to see: compare it and store it, never open that tenant
