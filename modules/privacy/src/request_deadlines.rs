@@ -5,7 +5,7 @@ use autoxide_kernel::time::{Duration, Timestamp};
 
 use crate::entity::Request;
 use crate::rules::{RequestRule, RuleVersion, add_working_days};
-use crate::service::{Due, first_reminder, keep_due, next_reminder};
+use crate::service::{Due, reminder_after};
 
 /// Đặt hạn phản hồi, hạn thực hiện (theo loại, bên thứ ba, gia hạn) và lần nhắc kế tiếp của `request`.
 pub(crate) fn plan(
@@ -14,7 +14,8 @@ pub(crate) fn plan(
     now: Timestamp,
 ) -> Result<(), Error> {
     let rule = rule_of(rules, &request.kind)?;
-    let due_before = request.due_at;
+    // Dòng mới có hai hạn bằng lúc nhận (chưa tính): mọi hạn tính ra đều là hạn mới.
+    let before = pending(request, rules);
     request.respond_by = add_working_days(request.received_at, rule.respond_working_days);
     let days = if request.third_parties { rule.third_party_days } else { rule.complete_days };
     request.due_at =
@@ -22,14 +23,7 @@ pub(crate) fn plan(
     request.remind_at = if request.closed_at.is_some() {
         None
     } else {
-        let deadlines = pending(request, rules);
-        // Hạn bị rút ngắn (thôi có bên thứ ba) có thể đã tới mốc nhắc hay đã qua: nhắc ngay, như việc ghi trễ.
-        let next = if request.due_at < due_before {
-            first_reminder(&deadlines, now)
-        } else {
-            next_reminder(&deadlines, now)
-        };
-        keep_due(request.remind_at, next, now)
+        reminder_after(request.remind_at, &before, &pending(request, rules), now)
     };
     Ok(())
 }

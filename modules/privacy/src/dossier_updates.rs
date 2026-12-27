@@ -22,7 +22,7 @@ use uuid::Uuid;
 use crate::dossiers::SUBMITTED;
 use crate::entity::Dossier;
 use crate::events::{self, DossierSnapshot};
-use crate::service::{Due, PrivacyService, first_reminder, keep_due, next_reminder};
+use crate::service::{Due, PrivacyService, keep_due, next_reminder};
 
 /// Thay đổi đặt hạn cập nhật.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,7 +80,7 @@ impl PrivacyService {
             after.update_due_at = Some(due);
             after.update_reason = Some(reason.as_str().to_owned());
             let lead = Duration::from_hours(rules.reminders.dossier_hours_before);
-            let first = first_reminder(&[Due::new(at, due, lead)], at);
+            let first = next_reminder(&[Due::new(at, due, lead)], at);
             after.remind_at = keep_due(before.remind_at, first, at);
             after.updated_at = at;
             transaction

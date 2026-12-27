@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 use crate::entity::{Breach, Dossier, Request};
 use crate::events::{self, Deadline};
-use crate::service::{Due, PrivacyService, next_reminder};
+use crate::service::{PrivacyService, due_since, next_reminder};
 
 /// Loại job (cũng là tên lịch).
 pub(crate) const REMIND: &str = "privacy.remind";
@@ -307,7 +307,7 @@ impl PrivacyService {
             transaction.rollback().await?;
             return Ok(false);
         };
-        let fired_at = request.remind_at;
+        let since = request.remind_at.unwrap_or(at);
         let deadlines =
             crate::request_deadlines::pending(&request, self.rules.at(request.received_at));
         let next = next_reminder(&deadlines, at);
@@ -317,17 +317,15 @@ impl PrivacyService {
             .filter(Request::ID.eq(id))
             .exec()
             .await?;
-        let fired = match deadline(id, &deadlines, fired_at, at) {
-            Some(deadline) => {
-                let event = events::RequestDeadline(deadline);
-                let subject = events::request_subject(id);
-                self.outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
-                true
-            }
-            None => false,
-        };
+        let due = due_since(&deadlines, since, at);
+        for due_at in &due {
+            let deadline = Deadline { id, due_at: *due_at, overdue: *due_at <= at };
+            let event = events::RequestDeadline(deadline);
+            let subject = events::request_subject(id);
+            self.outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
+        }
         transaction.commit().await?;
-        Ok(fired)
+        Ok(!due.is_empty())
     }
 
     /// Nhắc việc báo sự cố `id` nếu tới mốc; `true` khi đã ghi event.
@@ -349,7 +347,7 @@ impl PrivacyService {
             transaction.rollback().await?;
             return Ok(false);
         };
-        let fired_at = breach.remind_at;
+        let since = breach.remind_at.unwrap_or(at);
         let deadlines = if breach.closed_at.is_some() {
             Vec::new()
         } else {
@@ -362,34 +360,16 @@ impl PrivacyService {
             .filter(Breach::ID.eq(id))
             .exec()
             .await?;
-        let fired = match deadline(id, &deadlines, fired_at, at) {
-            Some(deadline) => {
-                let event = events::BreachDeadline(deadline);
-                let subject = events::breach_subject(id);
-                self.outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
-                true
-            }
-            None => false,
-        };
+        let due = due_since(&deadlines, since, at);
+        for due_at in &due {
+            let deadline = Deadline { id, due_at: *due_at, overdue: *due_at <= at };
+            let event = events::BreachDeadline(deadline);
+            let subject = events::breach_subject(id);
+            self.outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
+        }
         transaction.commit().await?;
-        Ok(fired)
+        Ok(!due.is_empty())
     }
-}
-
-/// Nội dung lời nhắc: hạn ứng với mốc vừa tới (sắp tới hạn, hay đúng hạn); mốc không ứng với hạn nào (nhắc ngay khi ghi
-/// trễ, hạn bị rút ngắn, mốc bản cũ đặt) thì hạn đã qua muộn nhất, hay hạn gần nhất chưa tới. Không còn hạn nào thì không nhắc.
-fn deadline(
-    id: Uuid,
-    deadlines: &[Due],
-    fired_at: Option<Timestamp>,
-    at: Timestamp,
-) -> Option<Deadline> {
-    let matched = fired_at
-        .and_then(|point| deadlines.iter().find(|due| due.at == point || due.warn_at == point));
-    // Không ứng với mốc nào: hạn muộn nhất đã qua (việc phải làm đã trễ, không chỉ câu trả lời đầu), chưa hạn nào qua thì hạn gần nhất.
-    let passed = || deadlines.iter().filter(|due| due.at <= at).max_by_key(|due| due.at);
-    let due_at = matched.or_else(passed).or_else(|| deadlines.iter().min_by_key(|due| due.at))?.at;
-    Some(Deadline { id, due_at, overdue: due_at <= at })
 }
 
 #[cfg(test)]

@@ -30,9 +30,9 @@ use crate::intake::{Submitter, check_representative};
 use crate::permissions::{REQUESTS_EXPORT, REQUESTS_MANAGE, REQUESTS_READ};
 use crate::purposes::purpose_not_found;
 use crate::request_contact::Contact;
-use crate::request_deadlines::{pending, plan, rule_of};
+use crate::request_deadlines::{plan, rule_of};
 use crate::rules::KINDS;
-use crate::service::{PrivacyService, first_reminder, invalid, one_of, past_moment, staff, text};
+use crate::service::{PrivacyService, invalid, one_of, past_moment, staff, text};
 
 /// Kênh của yêu cầu chính chủ gửi khi đã đăng nhập.
 const SELF_CHANNEL: &str = "self";
@@ -285,7 +285,6 @@ impl PrivacyService {
             }
         }
         plan(&mut request, rules, Timestamp::now())?;
-        request.remind_at = first_reminder(&pending(&request, rules), Timestamp::now());
         transaction.insert(request.clone()).exec().await?;
         let event = events::RequestSubmitted(Change::created(RequestSnapshot::from(&request)));
         let subject = events::request_subject(request.id);

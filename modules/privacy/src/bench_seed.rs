@@ -434,6 +434,10 @@ async fn write_requests(
         if let Err(error) = crate::request_deadlines::plan(&mut request, rules.at(received), now) {
             failed.get_or_insert(error);
         }
+        if request.closed_at.is_none() {
+            let deadlines = crate::request_deadlines::pending(&request, rules.at(received));
+            request.remind_at = crate::service::next_reminder(&deadlines, now);
+        }
         if sample.len() < 100 && (index.is_multiple_of(ADMIN_EVERY) || sample.len() < 50) {
             sample.push(request.id);
         }

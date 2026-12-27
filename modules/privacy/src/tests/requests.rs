@@ -287,7 +287,7 @@ async fn xoa_tai_khoan_dong_yeu_cau() {
     .unwrap();
 }
 
-/// Yêu cầu ghi trễ đã quá hạn: job nhắc ghi event `privacy.request_deadline` một lần.
+/// Yêu cầu ghi trễ đã quá cả hạn phản hồi và hạn thực hiện: job nhắc ghi event `privacy.request_deadline` cho mỗi hạn, một lần.
 #[tokio::test]
 async fn nhac_han_yeu_cau() {
     TestDatabase::run(async |test| {
@@ -298,9 +298,9 @@ async fn nhac_han_yeu_cau() {
         assert_eq!(status, StatusCode::CREATED, "{created}");
         while app.run_jobs().await.unwrap() > 0 {}
         let reminders = |names: Vec<String>| names.iter().filter(|name| *name == "privacy.request_deadline").count();
-        assert_eq!(reminders(events(app.database()).await), 1);
+        assert_eq!(reminders(events(app.database()).await), 2);
         while app.run_jobs().await.unwrap() > 0 {}
-        assert_eq!(reminders(events(app.database()).await), 1);
+        assert_eq!(reminders(events(app.database()).await), 2);
     })
     .await
     .unwrap();
@@ -497,7 +497,7 @@ async fn khong_lui_han_khi_da_qua_han_va_giu_loi_nhac() {
         assert_eq!(status, StatusCode::OK);
         while app.run_jobs().await.unwrap() > 0 {}
         let reminders = events(app.database()).await.into_iter().filter(|name| name == "privacy.request_deadline").count();
-        assert_eq!(reminders, 1);
+        assert_eq!(reminders, 2, "hạn phản hồi và hạn thực hiện");
     })
     .await
     .unwrap();

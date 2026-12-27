@@ -519,7 +519,9 @@ are not given, here or under `/me`.
 Hourly job `privacy.remind` records `privacy.request_deadline` / `privacy.breach_deadline` / `privacy.dossier_deadline`
 events before a deadline (48 hours for requests, 24 for breaches, 72 for dossier updates; never before half of the time
 allowed has passed, so a request due in two days is reminded of after one, not on arrival) and when it passes
-(`overdue: true`); they reach the audit log, webhooks and
+(`overdue: true`). Each deadline is reminded of on its own: a request recorded late, or a job that did not run for a
+while, gives one event per deadline whose moment has passed; a deadline moved closer is reminded of again only if its
+moment has already come. The events reach the audit log, webhooks and
 other listeners, and `notifications` sends the request and breach ones to the holders of `privacy.requests.manage` /
 `privacy.breaches.manage`, or to tenant admins when nobody holds them
 ([built-in notifications](NOTIFICATIONS.md#built-in-notifications)). `privacy.dossier_deadline` goes to the holders of `privacy.dossiers.manage`, or to tenant admins when nobody holds it.

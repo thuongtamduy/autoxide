@@ -185,6 +185,11 @@ impl Due {
         let half = Duration::from_secs((at.as_unix_seconds() - since.as_unix_seconds()).max(0) / 2);
         Due { at, warn_at: at - lead.min(half) }
     }
+
+    /// Mốc nhắc gần nhất đã tới: đúng hạn, hay sắp tới hạn.
+    fn last_point(&self, now: Timestamp) -> Option<Timestamp> {
+        [self.at, self.warn_at].into_iter().find(|point| *point <= now)
+    }
 }
 
 /// Điểm nhắc kế tiếp sau `now`: với mỗi hạn chưa xong, lúc sắp tới hạn và lúc đúng hạn (quá hạn).
@@ -205,14 +210,31 @@ pub(crate) fn keep_due(
     }
 }
 
-/// Lần nhắc đầu tiên của một dòng mới: ghi trễ (nhận / phát hiện từ trước) mà đã tới mốc nhắc hay quá hạn thì nhắc
-/// ngay ở lượt job kế; không thì như [`next_reminder`].
-pub(crate) fn first_reminder(deadlines: &[Due], now: Timestamp) -> Option<Timestamp> {
-    if deadlines.iter().any(|due| due.warn_at <= now) {
-        Some(now)
-    } else {
-        next_reminder(deadlines, now)
-    }
+/// Lần nhắc sau khi các hạn đổi từ `before` thành `after`. Hạn mới, hay hạn vừa đổi, mà mốc nhắc đã qua (ghi trễ, hạn bị
+/// rút ngắn) thì lấy chính mốc đã qua đó: lượt job kế nhắc bù. Hạn không đổi thì đã nhắc rồi, không nhắc lại.
+pub(crate) fn reminder_after(
+    current: Option<Timestamp>,
+    before: &[Due],
+    after: &[Due],
+    now: Timestamp,
+) -> Option<Timestamp> {
+    let changed = after.iter().filter(|due| !before.iter().any(|old| old.at == due.at));
+    let missed = changed.filter_map(|due| due.last_point(now)).min();
+    keep_due(current, missed.or_else(|| next_reminder(after, now)), now)
+}
+
+/// Những hạn phải nêu ở lần nhắc đặt từ `since` và chạy lúc `now`: mọi hạn có mốc trong khoảng đó, mỗi hạn một lần, theo
+/// thứ tự. Job chạy trễ thì khoảng dài và có thể nhiều hạn. Rỗng khi mốc đang chờ là của một hạn không còn nữa (đã phản
+/// hồi, đã gia hạn).
+pub(crate) fn due_since(deadlines: &[Due], since: Timestamp, now: Timestamp) -> Vec<Timestamp> {
+    let mut due: Vec<Timestamp> = deadlines
+        .iter()
+        .filter(|due| due.last_point(now).is_some_and(|point| point >= since))
+        .map(|due| due.at)
+        .collect();
+    due.sort_unstable();
+    due.dedup();
+    due
 }
 
 /// Dữ liệu của người dùng mà module giữ: sổ đồng ý và yêu cầu của họ (bản xuất `GET /auth/me/export`).

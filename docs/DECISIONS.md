@@ -4145,6 +4145,8 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **Nhắc "sắp tới hạn" không sớm hơn nửa thời hạn** (`service::Due`; do AI chọn, 27/12/2026): mốc trong `vn.json` (48 giờ với yêu cầu) là
   khoảng nhắc dài nhất. Hạn phản hồi hai ngày làm việc có khi chỉ dài đúng 48 giờ (nhận Chủ nhật tới thứ Tư), nhắc theo mốc đó là nhắc ngay lúc vừa
   nhận. Một quy tắc cho mọi loại hạn; việc ghi trễ đã quá nửa hạn thì vẫn nhắc ngay.
+- **Lời nhắc nêu mọi hạn có mốc từ lần nhắc đang chờ tới lúc job chạy** (`service::due_since`; do AI chọn, 27/12/2026), mỗi hạn một event. Không đoán
+  một hạn: đoán thì job nghỉ lâu làm một hạn quá mà không ai được báo. Khi hạn đổi, chỉ hạn mới hay vừa đổi được nhắc bù (`reminder_after`).
 - **Hồ sơ theo luật là dữ liệu có ngày hiệu lực.** Ba loại (`processing_activities`, `processing_impact`,
   `transfer_impact`) trong `modules/privacy/rules/vn.json` mục `dossiers`: trường, bắt buộc hay không, căn cứ, nguồn điền
   sẵn (mục đích của chính module, `DataProcessorRegistry`, `RetentionCatalog`). Phiên bản không sửa: bản đã lập / đã nộp

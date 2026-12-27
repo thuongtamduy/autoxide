@@ -37,6 +37,7 @@ mod representative;
 mod request_contact;
 mod request_handling;
 mod request_links;
+mod request_reminders;
 mod requests;
 mod restrictions;
 mod subject_data;
