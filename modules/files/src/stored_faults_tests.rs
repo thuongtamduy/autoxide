@@ -519,3 +519,25 @@ async fn nguoi_thang_da_qua_han() {
     .await
     .unwrap();
 }
+
+/// Hạn của CHÍNH file mới qua trong lúc ghi nội dung.
+#[tokio::test]
+async fn han_cua_chinh_minh() {
+    TestDatabase::run(async |test| {
+        let (fx, storage) = slow(test).await;
+        let post = article("1");
+        storage.hold.store(true, Atomic::SeqCst);
+        let soon = Timestamp::now() + Duration::from_mins(1);
+        let (first, ()) =
+            tokio::join!(store(&fx, &post, text("k", "a").delete_after(soon)), async {
+                storage.waiting.notified().await;
+                test.clock().advance(Duration::from_mins(2));
+                storage.go.notify_one();
+            });
+        assert_eq!(first.unwrap_err().fields()[0].field, "delete_after");
+        assert!(rows(&fx).await.is_empty());
+        assert!(storage.inner.keys().await.unwrap().is_empty());
+    })
+    .await
+    .unwrap();
+}

@@ -134,6 +134,16 @@ impl<K: Eq + std::hash::Hash + Copy> Gcra<K> {
             *tat = tat.checked_sub(self.interval).unwrap_or(*tat);
         }
     }
+
+    /// Counts a request that was already served, whatever is left: unlike [`charge`](Self::charge) nothing is refused here, so
+    /// nothing may go uncounted either. Requests served at once can add up to more than the burst; the client then waits at most
+    /// a minute more.
+    fn recount(&self, client: K, now: Instant) {
+        let Ok(mut clients) = self.clients.lock() else { return };
+        let tat = clients.get(&client).copied().unwrap_or(now).max(now);
+        let latest = now + self.tolerance + Duration::from_secs(60);
+        clients.insert(client, (tat + self.interval).min(latest));
+    }
 }
 
 /// In the extensions of a request the limit per address let through: lets the route take it back, when the route has a
@@ -170,7 +180,7 @@ impl Exemption {
 impl Drop for Exemption {
     fn drop(&mut self) {
         if let Some(counted) = &self.0 {
-            let _ = counted.limiter.cells.charge(counted.client, 1, Instant::now());
+            counted.limiter.cells.recount(counted.client, Instant::now());
         }
     }
 }

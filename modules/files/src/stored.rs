@@ -206,9 +206,7 @@ impl FileService {
             );
         }
         let now = Timestamp::now();
-        if new.expires_at.is_some_and(|at| at <= now) {
-            problems.push(FieldError::new("delete_after", "invalid", "must be in the future"));
-        }
+        problems.extend(past_date(new.expires_at, now));
         let Some(declared) = declared.filter(|_| problems.is_empty()) else {
             return Err(Error::validation(problems));
         };
@@ -258,6 +256,11 @@ impl FileService {
         if transaction.find::<AttachmentRow>().filter(stored_as(record, &new.key)).exists().await? {
             transaction.rollback().await?;
             return Ok(false);
+        }
+        // Ghi nội dung lâu hơn hạn: lưu bây giờ thì lượt dọn kế xoá ngay, mà module tưởng đã có file.
+        if let Some(problem) = past_date(file.expires_at, Timestamp::now()) {
+            transaction.rollback().await?;
+            return Err(Error::validation(vec![problem]));
         }
         transaction.insert(file.clone()).exec().await?;
         let link = AttachmentRow {
@@ -401,6 +404,12 @@ impl FileService {
         self.outbox.record(transaction, tenant, Actor::system(), subject, &event).await?;
         Ok(variants)
     }
+}
+
+/// Lỗi của hạn tự xoá đã qua.
+fn past_date(at: Option<Timestamp>, now: Timestamp) -> Option<FieldError> {
+    at.filter(|at| *at <= now)
+        .map(|_| FieldError::new("delete_after", "invalid", "must be in the future"))
 }
 
 fn stored_as(record: &RecordKey, key: &str) -> Cond<AttachmentRow> {

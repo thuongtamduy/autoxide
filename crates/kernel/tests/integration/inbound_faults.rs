@@ -359,6 +359,15 @@ async fn dia_chi_that_khong_phai_duong_vuot_tran() {
             status(&app, &a, state).await;
             assert_eq!(flood(ip).await, "rate_limited", "{state}");
         }
+        // Gửi 600 request CÙNG LÚC: chúng vào trước khi biết kết cục, nhưng không cái nào thoát đếm, nên đợt sau bị chặn hết.
+        let wave = async || {
+            let sent =
+                (0..600).map(|_| send_from(&app, "198.51.100.4", &polite, "wrong", json!({}), &[]));
+            let answers = futures_util::future::join_all(sent).await;
+            answers.iter().filter(|answer| code(answer).1 != "rate_limited").count()
+        };
+        wave().await;
+        assert_eq!(wave().await, 0);
     })
     .await
     .unwrap();
