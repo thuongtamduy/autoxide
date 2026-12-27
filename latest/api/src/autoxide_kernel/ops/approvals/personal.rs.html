@@ -14,7 +14,7 @@
 <a href=#14 id=14 data-nosnippet>14</a></span><span class="kw">use super</span>::<span class="kw-2">*</span>;
 <a href=#15 id=15 data-nosnippet>15</a><span class="kw">use </span><span class="kw">crate</span>::event::{Delivered, EventHandler};
 <a href=#16 id=16 data-nosnippet>16</a><span class="kw">use </span><span class="kw">crate</span>::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
-<a href=#17 id=17 data-nosnippet>17</a><span class="kw">use </span><span class="kw">crate</span>::privacy::{DataCategory, Keep, PersonalData, RetentionPolicy};
+<a href=#17 id=17 data-nosnippet>17</a><span class="kw">use </span><span class="kw">crate</span>::privacy::{DataCategory, Keep, PeoplePage, PersonalData, RetentionPolicy};
 <a href=#18 id=18 data-nosnippet>18</a>
 <a href=#19 id=19 data-nosnippet>19</a><span class="doccomment">/// The tenant's cleanup job of old details.
 <a href=#20 id=20 data-nosnippet>20</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">const </span>CLEAN_APPROVALS: <span class="kw-2">&amp;</span>str = <span class="string">"kernel.clean_approvals"</span>;
@@ -174,5 +174,30 @@
 <a href=#174 id=174 data-nosnippet>174</a>        object.insert(<span class="string">"approval_requests_about"</span>.to_owned(), about.into());
 <a href=#175 id=175 data-nosnippet>175</a>        <span class="prelude-val">Ok</span>(part)
 <a href=#176 id=176 data-nosnippet>176</a>    }
-<a href=#177 id=177 data-nosnippet>177</a>}
+<a href=#177 id=177 data-nosnippet>177</a>
+<a href=#178 id=178 data-nosnippet>178</a>    <span class="doccomment">/// Whoever asked for something the handler above still has to clear or expire; not the rows it is done with, nor the
+<a href=#179 id=179 data-nosnippet>179</a>    /// people other requests name (`people.rs`: found by reading the content, so only when something else lists them).
+<a href=#180 id=180 data-nosnippet>180</a>    </span><span class="kw">async fn </span>people(<span class="kw-2">&amp;</span><span class="self">self</span>, tenant: <span class="kw-2">&amp;</span>TenantContext, page: <span class="kw-2">&amp;</span>PeoplePage) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;Uuid&gt;, Error&gt; {
+<a href=#181 id=181 data-nosnippet>181</a>        <span class="kw">let </span>asker = || Expr::col(Alias::new(<span class="string">"requested_by"</span>));
+<a href=#182 id=182 data-nosnippet>182</a>        <span class="kw">let </span>open = Condition::all()
+<a href=#183 id=183 data-nosnippet>183</a>            .add(Expr::col(Alias::new(<span class="string">"status"</span>)).is_in([<span class="string">"pending"</span>, <span class="string">"approved"</span>]))
+<a href=#184 id=184 data-nosnippet>184</a>            .add(Expr::col(Alias::new(<span class="string">"kind"</span>)).is_null());
+<a href=#185 id=185 data-nosnippet>185</a>        <span class="kw">let </span>select = SqlQuery::select()
+<a href=#186 id=186 data-nosnippet>186</a>            .column(Alias::new(<span class="string">"requested_by"</span>))
+<a href=#187 id=187 data-nosnippet>187</a>            .from(Alias::new(TABLE))
+<a href=#188 id=188 data-nosnippet>188</a>            .and_where(Expr::col(Alias::new(<span class="string">"tenant_id"</span>)).eq(tenant.id().as_uuid()))
+<a href=#189 id=189 data-nosnippet>189</a>            .and_where(asker().gt(page.after()))
+<a href=#190 id=190 data-nosnippet>190</a>            .cond_where(
+<a href=#191 id=191 data-nosnippet>191</a>                Condition::any().add(Expr::col(Alias::new(<span class="string">"details"</span>)).is_not_null()).add(open),
+<a href=#192 id=192 data-nosnippet>192</a>            )
+<a href=#193 id=193 data-nosnippet>193</a>            .group_by_col(Alias::new(<span class="string">"requested_by"</span>))
+<a href=#194 id=194 data-nosnippet>194</a>            .order_by(Alias::new(<span class="string">"requested_by"</span>), Order::Asc)
+<a href=#195 id=195 data-nosnippet>195</a>            .limit(page.limit())
+<a href=#196 id=196 data-nosnippet>196</a>            .to_owned();
+<a href=#197 id=197 data-nosnippet>197</a>        <span class="kw">let </span>rows = tenant.database().write().query_all(<span class="kw-2">&amp;</span>select).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#198 id=198 data-nosnippet>198</a>        <span class="kw">let </span>asked =
+<a href=#199 id=199 data-nosnippet>199</a>            rows.iter().map(|row| row.try_get(<span class="string">""</span>, <span class="string">"requested_by"</span>)).collect::&lt;<span class="prelude-ty">Result</span>&lt;<span class="kw">_</span>, <span class="kw">_</span>&gt;&gt;()<span class="question-mark">?</span>;
+<a href=#200 id=200 data-nosnippet>200</a>        <span class="prelude-val">Ok</span>(page.merge([<span class="self">self</span>.<span class="number">0</span>.people(tenant, page).<span class="kw">await</span><span class="question-mark">?</span>, asked]))
+<a href=#201 id=201 data-nosnippet>201</a>    }
+<a href=#202 id=202 data-nosnippet>202</a>}
 </code></pre></div></section></main></body></html>

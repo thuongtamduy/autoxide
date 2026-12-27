@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["DatabaseBackend"],"fn":["parse_bool","parse_in_range"],"struct":["ConfigReader","Invalid","Setting"]};

@@ -1,0 +1,172 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `crates/kernel/src/contracts/privacy/people.rs`."><title>people.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../../../" data-static-root-path="../../../../static.files/" data-current-crate="autoxide_kernel" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../../static.files/src-script-813739b1.js"></script><script defer src="../../../../src-files.js"></script><script defer src="../../../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">autoxide_kernel/contracts/privacy/</div>people.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! Walking the people a module holds data about ([`PersonalData::people`](super::PersonalData::people)), in the order of their ids.
+<a href=#2 id=2 data-nosnippet>2</a>
+<a href=#3 id=3 data-nosnippet>3</a></span><span class="kw">use </span>std::collections::HashMap;
+<a href=#4 id=4 data-nosnippet>4</a><span class="kw">use </span>std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+<a href=#5 id=5 data-nosnippet>5</a>
+<a href=#6 id=6 data-nosnippet>6</a><span class="kw">use </span>uuid::Uuid;
+<a href=#7 id=7 data-nosnippet>7</a>
+<a href=#8 id=8 data-nosnippet>8</a><span class="kw">use </span><span class="kw">crate</span>::db::{Col, DbValue, Find, Handle, Record};
+<a href=#9 id=9 data-nosnippet>9</a><span class="kw">use </span><span class="kw">crate</span>::error::Error;
+<a href=#10 id=10 data-nosnippet>10</a>
+<a href=#11 id=11 data-nosnippet>11</a><span class="doccomment">/// One page of the walk over the people a module holds data about: the ids after [`after`](Self::after), at most
+<a href=#12 id=12 data-nosnippet>12</a>/// [`limit`](Self::limit) of them.
+<a href=#13 id=13 data-nosnippet>13</a></span><span class="attr">#[derive(Clone, Debug)]
+<a href=#14 id=14 data-nosnippet>14</a></span><span class="kw">pub struct </span>PeoplePage {
+<a href=#15 id=15 data-nosnippet>15</a>    after: Uuid,
+<a href=#16 id=16 data-nosnippet>16</a>    limit: u64,
+<a href=#17 id=17 data-nosnippet>17</a>    walk: Arc&lt;Mutex&lt;Walk&gt;&gt;,
+<a href=#18 id=18 data-nosnippet>18</a>}
+<a href=#19 id=19 data-nosnippet>19</a>
+<a href=#20 id=20 data-nosnippet>20</a><span class="doccomment">/// What the pages of one walk share, so that each table is gone through once however many pages the walk has.
+<a href=#21 id=21 data-nosnippet>21</a></span><span class="comment">//
+<a href=#22 id=22 data-nosnippet>22</a>// Không có nó thì mỗi trang hỏi lại mọi bảng, mà một bảng có bộ lọc ít dòng khớp (nhật ký gửi đã bỏ nội dung) phải đọc tới hết ở MỖI trang.
+<a href=#23 id=23 data-nosnippet>23</a></span><span class="attr">#[derive(Debug, Default)]
+<a href=#24 id=24 data-nosnippet>24</a></span><span class="kw">struct </span>Walk {
+<a href=#25 id=25 data-nosnippet>25</a>    <span class="doccomment">/// By the statement that reads the source.
+<a href=#26 id=26 data-nosnippet>26</a>    </span>sources: HashMap&lt;String, Source&gt;,
+<a href=#27 id=27 data-nosnippet>27</a>    failed: Vec&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;,
+<a href=#28 id=28 data-nosnippet>28</a>}
+<a href=#29 id=29 data-nosnippet>29</a>
+<a href=#30 id=30 data-nosnippet>30</a><span class="doccomment">/// The ids of one source read ahead of the page.
+<a href=#31 id=31 data-nosnippet>31</a></span><span class="attr">#[derive(Debug, Default)]
+<a href=#32 id=32 data-nosnippet>32</a></span><span class="kw">struct </span>Source {
+<a href=#33 id=33 data-nosnippet>33</a>    <span class="doccomment">/// `ahead` holds every id of the source after this one, up to its last.
+<a href=#34 id=34 data-nosnippet>34</a>    </span>since: Uuid,
+<a href=#35 id=35 data-nosnippet>35</a>    ahead: Vec&lt;Uuid&gt;,
+<a href=#36 id=36 data-nosnippet>36</a>    <span class="doccomment">/// Nothing comes after `ahead`.
+<a href=#37 id=37 data-nosnippet>37</a>    </span>ended: bool,
+<a href=#38 id=38 data-nosnippet>38</a>}
+<a href=#39 id=39 data-nosnippet>39</a>
+<a href=#40 id=40 data-nosnippet>40</a><span class="kw">impl </span>PeoplePage {
+<a href=#41 id=41 data-nosnippet>41</a>    <span class="doccomment">/// The page of at most `limit` ids after `after`; the nil id starts the walk.
+<a href=#42 id=42 data-nosnippet>42</a>    </span><span class="kw">pub fn </span>new(after: Uuid, limit: u64) -&gt; <span class="self">Self </span>{
+<a href=#43 id=43 data-nosnippet>43</a>        PeoplePage { after, limit, walk: Arc::default() }
+<a href=#44 id=44 data-nosnippet>44</a>    }
+<a href=#45 id=45 data-nosnippet>45</a>
+<a href=#46 id=46 data-nosnippet>46</a>    <span class="doccomment">/// The page after this one, whose last id was `last`.
+<a href=#47 id=47 data-nosnippet>47</a>    </span><span class="kw">pub fn </span>next(<span class="kw-2">&amp;</span><span class="self">self</span>, last: Uuid) -&gt; <span class="self">Self </span>{
+<a href=#48 id=48 data-nosnippet>48</a>        PeoplePage { after: last, limit: <span class="self">self</span>.limit, walk: Arc::clone(<span class="kw-2">&amp;</span><span class="self">self</span>.walk) }
+<a href=#49 id=49 data-nosnippet>49</a>    }
+<a href=#50 id=50 data-nosnippet>50</a>
+<a href=#51 id=51 data-nosnippet>51</a>    <span class="doccomment">/// Only ids greater than this one belong to the page.
+<a href=#52 id=52 data-nosnippet>52</a>    </span><span class="kw">pub fn </span>after(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Uuid {
+<a href=#53 id=53 data-nosnippet>53</a>        <span class="self">self</span>.after
+<a href=#54 id=54 data-nosnippet>54</a>    }
+<a href=#55 id=55 data-nosnippet>55</a>
+<a href=#56 id=56 data-nosnippet>56</a>    <span class="doccomment">/// The most ids the page holds.
+<a href=#57 id=57 data-nosnippet>57</a>    </span><span class="kw">pub fn </span>limit(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; u64 {
+<a href=#58 id=58 data-nosnippet>58</a>        <span class="self">self</span>.limit
+<a href=#59 id=59 data-nosnippet>59</a>    }
+<a href=#60 id=60 data-nosnippet>60</a>
+<a href=#61 id=61 data-nosnippet>61</a>    <span class="doccomment">/// The page read from `column` of the rows `find` selects: each id once, in order, `NULL` left out. An index starting
+<a href=#62 id=62 data-nosnippet>62</a>    /// with (`tenant_id`, `column`) serves it; on a table with a trash whose indexes are partial, ask once for the live rows
+<a href=#63 id=63 data-nosnippet>63</a>    /// and once for `only_deleted`, then [`merge`](Self::merge). The pages of a walk go through a source once: keep
+<a href=#64 id=64 data-nosnippet>64</a>    /// `find` the same from page to page.
+<a href=#65 id=65 data-nosnippet>65</a>    </span><span class="kw">pub async fn </span>read&lt;H: Handle, R: Record, T: PersonColumn&gt;(
+<a href=#66 id=66 data-nosnippet>66</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#67 id=67 data-nosnippet>67</a>        <span class="kw-2">mut </span>find: Find&lt;<span class="lifetime">'_</span>, H, R&gt;,
+<a href=#68 id=68 data-nosnippet>68</a>        column: Col&lt;R, T&gt;,
+<a href=#69 id=69 data-nosnippet>69</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;Uuid&gt;, Error&gt; {
+<a href=#70 id=70 data-nosnippet>70</a>        <span class="kw">let </span>key = <span class="macro">format!</span>(<span class="string">"{} {}"</span>, column.name(), find.fingerprint());
+<a href=#71 id=71 data-nosnippet>71</a>        <span class="comment">// Lấy hẳn ra rồi cất lại: không giữ khoá qua `await`.
+<a href=#72 id=72 data-nosnippet>72</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>source = <span class="self">self</span>.walk().sources.remove(<span class="kw-2">&amp;</span>key).unwrap_or_default();
+<a href=#73 id=73 data-nosnippet>73</a>        <span class="kw">if </span><span class="self">self</span>.after &lt; source.since {
+<a href=#74 id=74 data-nosnippet>74</a>            source = Source::default();
+<a href=#75 id=75 data-nosnippet>75</a>        }
+<a href=#76 id=76 data-nosnippet>76</a>        source.ahead.retain(|id| <span class="kw-2">*</span>id &gt; <span class="self">self</span>.after);
+<a href=#77 id=77 data-nosnippet>77</a>        source.since = <span class="self">self</span>.after;
+<a href=#78 id=78 data-nosnippet>78</a>        <span class="kw">let </span>limit = usize::try_from(<span class="self">self</span>.limit).unwrap_or(usize::MAX);
+<a href=#79 id=79 data-nosnippet>79</a>        <span class="comment">// Còn đủ một trang thì chưa hỏi. Thiếu thì phải đọc tiếp dù còn vài ID: trả trang ngắn khi nguồn chưa hết là làm trang gộp bỏ sót.
+<a href=#80 id=80 data-nosnippet>80</a>        </span><span class="kw">if </span>!source.ended &amp;&amp; source.ahead.len() &lt; limit {
+<a href=#81 id=81 data-nosnippet>81</a>            <span class="kw">let </span>from = source.ahead.last().copied().unwrap_or(<span class="self">self</span>.after);
+<a href=#82 id=82 data-nosnippet>82</a>            <span class="kw">let </span>rows = find
+<a href=#83 id=83 data-nosnippet>83</a>                .filter(column.gt(T::holding(from)))
+<a href=#84 id=84 data-nosnippet>84</a>                .select((column,))
+<a href=#85 id=85 data-nosnippet>85</a>                .group_by(column)
+<a href=#86 id=86 data-nosnippet>86</a>                .order_asc(column)
+<a href=#87 id=87 data-nosnippet>87</a>                .limit(<span class="self">self</span>.limit)
+<a href=#88 id=88 data-nosnippet>88</a>                .all()
+<a href=#89 id=89 data-nosnippet>89</a>                .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#90 id=90 data-nosnippet>90</a>            source.ended = rows.len() &lt; limit;
+<a href=#91 id=91 data-nosnippet>91</a>            source.ahead.extend(rows.into_iter().filter_map(|(id,)| id.person()));
+<a href=#92 id=92 data-nosnippet>92</a>        }
+<a href=#93 id=93 data-nosnippet>93</a>        <span class="kw">let </span>page = source.ahead.iter().take(limit).copied().collect();
+<a href=#94 id=94 data-nosnippet>94</a>        <span class="self">self</span>.walk().sources.insert(key, source);
+<a href=#95 id=95 data-nosnippet>95</a>        <span class="prelude-val">Ok</span>(page)
+<a href=#96 id=96 data-nosnippet>96</a>    }
+<a href=#97 id=97 data-nosnippet>97</a>
+<a href=#98 id=98 data-nosnippet>98</a>    <span class="doccomment">/// Modules that failed earlier in the walk are not asked again.
+<a href=#99 id=99 data-nosnippet>99</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>has_failed(<span class="kw-2">&amp;</span><span class="self">self</span>, module: <span class="kw-2">&amp;</span>str) -&gt; bool {
+<a href=#100 id=100 data-nosnippet>100</a>        <span class="self">self</span>.walk().failed.contains(<span class="kw-2">&amp;</span>module)
+<a href=#101 id=101 data-nosnippet>101</a>    }
+<a href=#102 id=102 data-nosnippet>102</a>
+<a href=#103 id=103 data-nosnippet>103</a>    <span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>failed(<span class="kw-2">&amp;</span><span class="self">self</span>, module: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str) {
+<a href=#104 id=104 data-nosnippet>104</a>        <span class="self">self</span>.walk().failed.push(module);
+<a href=#105 id=105 data-nosnippet>105</a>    }
+<a href=#106 id=106 data-nosnippet>106</a>
+<a href=#107 id=107 data-nosnippet>107</a>    <span class="kw">fn </span>walk(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; MutexGuard&lt;<span class="lifetime">'_</span>, Walk&gt; {
+<a href=#108 id=108 data-nosnippet>108</a>        <span class="self">self</span>.walk.lock().unwrap_or_else(PoisonError::into_inner)
+<a href=#109 id=109 data-nosnippet>109</a>    }
+<a href=#110 id=110 data-nosnippet>110</a>
+<a href=#111 id=111 data-nosnippet>111</a>    <span class="doccomment">/// The page of several sources: the first ids of all `parts`, each part being this same page of one source.
+<a href=#112 id=112 data-nosnippet>112</a>    </span><span class="comment">//
+<a href=#113 id=113 data-nosnippet>113</a>    // Mỗi phần có những ID nhỏ nhất của nguồn đó, nên `limit` ID nhỏ nhất của hợp chắc chắn nằm trong các phần. Lọc lại `after`: nguồn trả ID
+<a href=#114 id=114 data-nosnippet>114</a>    // đã qua thì lượt đi không bao giờ dừng.
+<a href=#115 id=115 data-nosnippet>115</a>    </span><span class="kw">pub fn </span>merge(<span class="kw-2">&amp;</span><span class="self">self</span>, parts: <span class="kw">impl </span>IntoIterator&lt;Item = Vec&lt;Uuid&gt;&gt;) -&gt; Vec&lt;Uuid&gt; {
+<a href=#116 id=116 data-nosnippet>116</a>        <span class="kw">let </span><span class="kw-2">mut </span>ids: Vec&lt;Uuid&gt; =
+<a href=#117 id=117 data-nosnippet>117</a>            parts.into_iter().flatten().filter(|id| <span class="kw-2">*</span>id &gt; <span class="self">self</span>.after).collect();
+<a href=#118 id=118 data-nosnippet>118</a>        ids.sort_unstable();
+<a href=#119 id=119 data-nosnippet>119</a>        ids.dedup();
+<a href=#120 id=120 data-nosnippet>120</a>        ids.truncate(usize::try_from(<span class="self">self</span>.limit).unwrap_or(usize::MAX));
+<a href=#121 id=121 data-nosnippet>121</a>        ids
+<a href=#122 id=122 data-nosnippet>122</a>    }
+<a href=#123 id=123 data-nosnippet>123</a>}
+<a href=#124 id=124 data-nosnippet>124</a>
+<a href=#125 id=125 data-nosnippet>125</a><span class="doccomment">/// A column that holds the id of a user: `Uuid` or `Option&lt;Uuid&gt;`. Sealed.
+<a href=#126 id=126 data-nosnippet>126</a></span><span class="kw">pub trait </span>PersonColumn: DbValue + sealed::Sealed {
+<a href=#127 id=127 data-nosnippet>127</a>    <span class="attr">#[doc(hidden)]
+<a href=#128 id=128 data-nosnippet>128</a>    </span><span class="kw">fn </span>holding(id: Uuid) -&gt; <span class="self">Self</span>;
+<a href=#129 id=129 data-nosnippet>129</a>    <span class="attr">#[doc(hidden)]
+<a href=#130 id=130 data-nosnippet>130</a>    </span><span class="kw">fn </span>person(<span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;Uuid&gt;;
+<a href=#131 id=131 data-nosnippet>131</a>}
+<a href=#132 id=132 data-nosnippet>132</a>
+<a href=#133 id=133 data-nosnippet>133</a><span class="kw">mod </span>sealed {
+<a href=#134 id=134 data-nosnippet>134</a>    <span class="kw">pub trait </span>Sealed {}
+<a href=#135 id=135 data-nosnippet>135</a>    <span class="kw">impl </span>Sealed <span class="kw">for </span>uuid::Uuid {}
+<a href=#136 id=136 data-nosnippet>136</a>    <span class="kw">impl </span>Sealed <span class="kw">for </span><span class="prelude-ty">Option</span>&lt;uuid::Uuid&gt; {}
+<a href=#137 id=137 data-nosnippet>137</a>}
+<a href=#138 id=138 data-nosnippet>138</a>
+<a href=#139 id=139 data-nosnippet>139</a><span class="kw">impl </span>PersonColumn <span class="kw">for </span>Uuid {
+<a href=#140 id=140 data-nosnippet>140</a>    <span class="kw">fn </span>holding(id: Uuid) -&gt; <span class="self">Self </span>{
+<a href=#141 id=141 data-nosnippet>141</a>        id
+<a href=#142 id=142 data-nosnippet>142</a>    }
+<a href=#143 id=143 data-nosnippet>143</a>
+<a href=#144 id=144 data-nosnippet>144</a>    <span class="kw">fn </span>person(<span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;Uuid&gt; {
+<a href=#145 id=145 data-nosnippet>145</a>        <span class="prelude-val">Some</span>(<span class="self">self</span>)
+<a href=#146 id=146 data-nosnippet>146</a>    }
+<a href=#147 id=147 data-nosnippet>147</a>}
+<a href=#148 id=148 data-nosnippet>148</a>
+<a href=#149 id=149 data-nosnippet>149</a><span class="kw">impl </span>PersonColumn <span class="kw">for </span><span class="prelude-ty">Option</span>&lt;Uuid&gt; {
+<a href=#150 id=150 data-nosnippet>150</a>    <span class="kw">fn </span>holding(id: Uuid) -&gt; <span class="self">Self </span>{
+<a href=#151 id=151 data-nosnippet>151</a>        <span class="prelude-val">Some</span>(id)
+<a href=#152 id=152 data-nosnippet>152</a>    }
+<a href=#153 id=153 data-nosnippet>153</a>
+<a href=#154 id=154 data-nosnippet>154</a>    <span class="kw">fn </span>person(<span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;Uuid&gt; {
+<a href=#155 id=155 data-nosnippet>155</a>        <span class="self">self
+<a href=#156 id=156 data-nosnippet>156</a>    </span>}
+<a href=#157 id=157 data-nosnippet>157</a>}
+<a href=#158 id=158 data-nosnippet>158</a>
+<a href=#159 id=159 data-nosnippet>159</a><span class="attr">#[cfg(test)]
+<a href=#160 id=160 data-nosnippet>160</a></span><span class="kw">mod </span>tests {
+<a href=#161 id=161 data-nosnippet>161</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
+<a href=#162 id=162 data-nosnippet>162</a>
+<a href=#163 id=163 data-nosnippet>163</a>    <span class="attr">#[test]
+<a href=#164 id=164 data-nosnippet>164</a>    </span><span class="kw">fn </span>gop_trang_cua_nhieu_nguon() {
+<a href=#165 id=165 data-nosnippet>165</a>        <span class="kw">let </span>id = Uuid::from_u128;
+<a href=#166 id=166 data-nosnippet>166</a>        <span class="kw">let </span>page = PeoplePage::new(id(<span class="number">2</span>), <span class="number">3</span>);
+<a href=#167 id=167 data-nosnippet>167</a>        <span class="kw">let </span>parts = [<span class="macro">vec!</span>[id(<span class="number">3</span>), id(<span class="number">5</span>), id(<span class="number">9</span>)], <span class="macro">vec!</span>[], <span class="macro">vec!</span>[id(<span class="number">1</span>), id(<span class="number">2</span>), id(<span class="number">5</span>), id(<span class="number">4</span>)]];
+<a href=#168 id=168 data-nosnippet>168</a>        <span class="macro">assert_eq!</span>(page.merge(parts), [id(<span class="number">3</span>), id(<span class="number">4</span>), id(<span class="number">5</span>)]);
+<a href=#169 id=169 data-nosnippet>169</a>        <span class="macro">assert!</span>(page.merge([<span class="macro">vec!</span>[id(<span class="number">1</span>)], <span class="macro">vec!</span>[id(<span class="number">2</span>)]]).is_empty(), <span class="string">"không quay lại ID đã qua"</span>);
+<a href=#170 id=170 data-nosnippet>170</a>    }
+<a href=#171 id=171 data-nosnippet>171</a>}
+</code></pre></div></section></main></body></html>

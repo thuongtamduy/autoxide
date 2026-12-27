@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Writing a module - Autoxide documentation v0.8.0</title>
+        <title>Writing a module - Autoxide documentation v0.9.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-8b5669b7.js";
+            window.path_to_searchindex_js = "../searchindex-df8f7f4f.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-9d883031.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.8.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.9.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -191,9 +191,9 @@ Working examples, built and tested by CI on both databases:</p>
 <tr><th>Example</th><th>Shows</th></tr>
 </thead>
 <tbody>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.8.0/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.8.0/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.8.0/modules/notes"><code>modules/notes</code></a></td><td>a tenant-scoped, shareable record end to end (tenants, units, sync, trash, plans, import, a setting); the <a href="#what-notes-leaves-out">parts it leaves out</a> point to other examples</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.9.0/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.9.0/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.9.0/modules/notes"><code>modules/notes</code></a></td><td>a tenant-scoped, shareable record end to end (tenants, units, sync, trash, plans, import, a setting); the <a href="#what-notes-leaves-out">parts it leaves out</a> point to other examples</td></tr>
 </tbody>
 </table>
 </div>
@@ -259,7 +259,7 @@ made, and a Vietnamese text in <code>locales/vi.json</code>.</li>
 <tr><th>Function</th><th>Holds</th></tr>
 </thead>
 <tbody>
-<tr><td><code>manifest</code></td><td>Plain data known before start, read without starting anything (migrations, <code>.env.example</code>, module selection, docs). One <code>Manifest</code> builder function per concept: <code>stability</code>, <code>essential</code>, <code>always_enabled</code>, <code>depends_on</code>, <code>migrations</code>, <code>upgrades</code>, <code>records</code>, <code>tenant_settings</code>, <code>org_settings</code>, <code>retained_tables</code>, <code>secret_columns</code>, <code>unexported_tables</code>, <code>retention</code>, <code>control_plane_tables</code>, <code>cross_tenant</code>, <code>features</code>, <code>limits</code>, <code>flags</code>, <code>importers</code>, <code>exporters</code>, <code>permissions</code>, <code>events</code>, <code>resource_events</code>, <code>schedules</code>, <code>deprecations</code>, <code>graphql</code>, <code>translation</code>, <code>error_docs</code>, <code>navigation</code>, <code>relocation</code>; experimental ones under <code>unstable(…)</code> (<code>sync_resources</code>)</td></tr>
+<tr><td><code>manifest</code></td><td>Plain data known before start, read without starting anything (migrations, <code>.env.example</code>, module selection, docs). One <code>Manifest</code> builder function per concept: <code>stability</code>, <code>essential</code>, <code>always_enabled</code>, <code>depends_on</code>, <code>migrations</code>, <code>upgrades</code>, <code>records</code>, <code>tenant_settings</code>, <code>org_settings</code>, <code>retained_tables</code>, <code>secret_columns</code>, <code>unexported_tables</code>, <code>retention</code>, <code>control_plane_tables</code>, <code>cross_tenant</code>, <code>features</code>, <code>limits</code>, <code>flags</code>, <code>importers</code>, <code>exporters</code>, <code>permissions</code>, <code>events</code>, <code>resource_events</code>, <code>schedules</code>, <code>deprecations</code>, <code>cors_request_headers</code>, <code>cors_response_headers</code>, <code>graphql</code>, <code>translation</code>, <code>error_docs</code>, <code>navigation</code>, <code>relocation</code>; experimental ones under <code>unstable(…)</code> (<code>sync_resources</code>)</td></tr>
 <tr><td><code>configure</code></td><td>Reads the module’s settings (<code>ConfigReader</code>)</td></tr>
 <tr><td><code>start</code></td><td>Builds the services and registers on <code>StartContext</code> what needs them: <code>subscribe</code>, <code>routes</code>, <code>tools</code>, <code>job</code>, <code>task</code>, <code>check</code>, <code>prompt</code>, <code>mcp_resource</code>, <code>client_config</code>, <code>usage_counter</code>, <code>resource_type</code>, <code>badge_source</code>, <code>shareable</code>, <code>import_handler</code>, <code>export_handler</code>; <code>provide</code> / <code>require</code> traits between modules</td></tr>
 <tr><td><code>dormant</code></td><td>Personal-data duties of a module that is compiled in but turned off (<a href="#personal-data">below</a>)</td></tr>
@@ -372,6 +372,10 @@ run again (<code>autoxide tenant provision</code> repeats a stopped creation).</
 (<a href="guides/provider-adapters.html">provider adapters</a>).</p>
 </li>
 <li>
+<p><strong>Webhooks a tenant’s provider sends you</strong>: declare an <code>inbound::InboundWebhook</code> with <code>context.inbound_webhook(webhook, receiver)</code>; write no route. The kernel gives every tenant its address, limits size and rate, and stores each notification
+once, through splits and merges (<a href="guides/provider-adapters.html#4-receive-webhooks">how</a>).</p>
+</li>
+<li>
 <p><strong>Check a new setting value against the tenant’s data</strong> (“the default section must exist”): contribute a
 <code>tenancy::SettingGuard</code> for settings your module declares, per tenant or per unit. It runs on every save and removal
 (REST, GraphQL, MCP, platform staff), sees the value about to be stored and the tenant’s other settings, and its
@@ -445,7 +449,8 @@ owner column; <code>own</code> then means <code>unit</code>).</li>
 <li><strong>Write</strong>: <code>principal.require_write_at(&amp;transaction, &amp;NOTES_WRITE, target)</code> inside the write transaction; it also
 refuses a unit that is pending, suspended or archived (<code>org_frozen</code>). Before the transaction (an upload) use
 <code>require_write_at_unlocked(&amp;tenant.db().read(), …)</code>, never <code>require_at</code>. Jobs and event handlers call
-<code>OrgTree::ensure_writable(&amp;transaction, tenant.id(), org)</code>.</li>
+<code>OrgTree::ensure_writable(&amp;transaction, tenant.id(), org)</code>. To show which of many units are closed, one call:
+<code>OrgTree::frozen_among(&amp;read, tenant.id(), &amp;units)</code>.</li>
 <li><strong>Create</strong>: the caller names <code>org_id</code>, or <code>principal.default_unit(&amp;tenant.db().read_latest(), &amp;NOTES_WRITE).await?</code>
 picks their only unit (422 <code>org_required</code> when they have several; for a unit-bound API key only the part of each
 grant inside the key’s unit counts, 403 <code>org_out_of_scope</code> when none does).</li>
@@ -885,7 +890,7 @@ the server at start.</li>
 <li>Breaking change: a new tool, the old one as <code>Deprecation::tool(…).successor(…)</code> in <code>Manifest::deprecations</code>.</li>
 </ul>
 <p>Everything a module declares is listed at <code>GET /api/v1/kernel/modules</code>; GraphQL fields come from the REST handlers
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.8.0/docs/openapi.json">graphql</a>). After changing the API or settings run <code>cargo xtask regen</code> (this repository) —
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.9.0/docs/openapi.json">graphql</a>). After changing the API or settings run <code>cargo xtask regen</code> (this repository) —
 <code>docs/openapi.json</code>, <code>docs/mcp-tools.json</code>, <code>docs/events.json</code>, <code>.env.example</code>.</p>
 <h2 id="input-size-and-cost"><a class="header" href="#input-size-and-cost">Input size and cost</a></h2>
 <p>A request must not cost far more than its size. The kernel caps what it can; per-item work is the module’s budget.</p>
@@ -951,7 +956,17 @@ and starts before the user whatever the registration order (a module from anothe
 Neither names the other in <code>depends_on</code>. Example: a virus scanner for <code>files</code> (<code>autoxide_files::api::Scanner</code>).
 A module that declares <code>provides</code> must publish the trait in every <code>start</code> (not depending on its configuration):
 leave the module out with <code>AUTOXIDE_MODULES</code> instead. Do not write <code>context.require::&lt;…&gt;().ok()</code> for a trait you can
-do without: if a module publishes it after you asked and found nothing, the start fails. <code>context.later::&lt;dyn Trait&gt;()</code> is only for a handle read while serving, between two modules that need each other.</p>
+do without: if a module publishes it after you asked and found nothing, the start fails.</p>
+<p><strong>When a tenant’s plan may leave the other module out</strong>, take <code>context.later::&lt;dyn Trait&gt;()</code> in <code>start</code> and, while serving,
+<code>handle.for_tenant(&amp;tenant).await?</code>: <code>None</code> when nobody publishes the trait <strong>or this tenant’s plan does not include the
+module that does</strong>. One check, one meaning: “this tenant does not have it”. The provider checks nothing.
+<code>context.later_contributions::&lt;dyn Trait&gt;()</code> has the same <code>for_tenant</code>. <code>get()</code> and <code>all()</code> ignore plans: only for what no plan
+may turn off (erasing a person’s data, a consent, a virus scan). <code>require</code> and <code>optional</code> ignore plans too: use them for a
+module every tenant has (<code>always_enabled</code>), or when your own module is useless without it and is sold with it. <code>later</code> also
+serves two modules that need each other: neither can start first.</p>
+<p>The kernel already refuses your own routes, tools, jobs, events and inbound webhooks for a tenant whose plan leaves your
+module out. Only a public endpoint that finds the tenant from a link’s token asks itself:
+<code>TenantDirectory::module_enabled(&amp;tenant)</code>.</p>
 <p><strong>Records others attach things to</strong> (<code>autoxide_kernel::unstable::resource</code>): <code>context.resource_type("shop.item", resolver)</code> (exists, public, title, path, <code>Resource::image</code>; <code>resolve_many</code>, <code>has_children</code>, <code>children</code> have defaults);
 <code>Manifest::resource_events</code> maps your events to <code>ResourceChange::Closed</code> / <code>Removed</code>;
 <code>context.badge_source(kind, &amp;["seller"], resolver)</code> gives author badges (stable codes).</p>
@@ -972,6 +987,7 @@ must come down, detaching is not enough: a public file stays open at its address
 <tr><td>The record goes to the trash; it is restored</td><td><code>hide(…)</code>; <code>show(…)</code>, unless something else still hides the record. Its files come back as they were</td></tr>
 <tr><td>The order covers a file another record also shows, or one the record only borrowed</td><td><code>hide(…, Which::Only(&amp;result.still_public))</code></td></tr>
 <tr><td>The record cannot do without the file (a sold download, an accounting document)</td><td><code>keep(…)</code>; <code>unkeep(…)</code> when it no longer needs it</td></tr>
+<tr><td>The module makes the file itself (an invoice, a picture fetched from a partner)</td><td><code>store(&amp;tenant, actor, &amp;record, NewFile::new(key, name, content_type, bytes))</code></td></tr>
 <tr><td>Proof of what was there must outlive the file (a reported picture, a published version)</td><td><code>hold_evidence(&amp;tenant, actor, &amp;record, which, &amp;case, until)</code>, before <code>withdraw</code>; <code>release_evidence(…)</code></td></tr>
 </tbody>
 </table>
@@ -1002,6 +1018,12 @@ orders: it closes the file for its uploader too. For an author who hides or dele
 <li><strong><code>keep</code></strong> makes <code>DELETE /files/{id}</code> and the purge answer <code>409 files.file_kept</code>, for the uploader and <code>files.manage</code> too.
 Read <code>Kept</code>: a borrowed file, or one already in the trash, is not kept. It ends with the link (<code>detach</code>, <code>withdraw</code>, a
 <code>Removed</code> event).</li>
+<li><strong><code>store</code></strong> follows the rules of an upload (size and type limits, quota, virus scan, thumbnails, events) without a user’s
+upload. The file belongs to the record from the start, so it needs no organization unit: it goes where the record goes.
+<code>key</code> names it on the record: calling again, from a job that retries, returns the first file. <code>.uploaded_by(user)</code> makes it a
+person’s own file; <code>.delete_after(instant)</code> deletes it for good at a date, unless a record keeps it by then.</li>
+<li><strong>Public or not, to decide something</strong>: <code>Files::public_now(&amp;tenant, &amp;ids)</code> answers from what was committed last. Ask it right
+before writing or sending the file out of the system; <code>public_files</code> may lag and is only for showing addresses.</li>
 <li><strong>Evidence</strong> is a copy only your module reads (<code>evidence</code>, <code>open_evidence</code>: check first that the caller may). The file
 itself lives on as if nothing happened: its uploader deletes it and it is gone from every list and address. Hold it from a
 job (it copies the content), with a date whenever the law or your terms give one; <code>None</code> means until you release it, and
@@ -1011,13 +1033,13 @@ erasure, tell them what you keep and why.</li>
 <li>Mark the route or job that takes content down <code>allowed_while_read_only()</code> (<a href="#work-that-must-run-while-a-tenant-is-read-only">below</a>),
 not the one that shows it again.</li>
 <li>This server refuses the file at once; a CDN and signed download addresses take a little longer. Limits and the rest of
-the rules: the documentation of <code>RecordFiles</code> (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.8.0/modules/files/src/api.rs">modules/files/src/api.rs</a>).</li>
+the rules: the documentation of <code>RecordFiles</code> (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.9.0/modules/files/src/api.rs">modules/files/src/api.rs</a>).</li>
 </ul>
 <p><strong>Telling people</strong> (<code>autoxide_notifications::api</code>, stable). Declare each kind in <code>start</code> with <code>Notifier::declare</code>, then call
 <code>notify</code> from a job or an event receiver, never inside your write transaction. <code>Recipient::Holders</code> reaches everyone who
 holds a permission at a unit; <code>Recipient::HoldersAcross</code> sends one message per person about several units
 (<a href="NOTIFICATIONS.html#one-message-about-several-units">NOTIFICATIONS</a>). Take <code>dyn Notifier</code> as used-if-present (above). Tests
-use <code>api::testing::FakeNotifier</code>: <code>autoxide-notifications</code> with <code>features = ["testing"]</code> in <code>[dev-dependencies]</code>.</p>
+use <code>api::testing::FakeNotifier</code>, always available.</p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
 </span><span class="boring">fn main() {
 </span>const WAITING: NotificationKind = NotificationKind::new(
@@ -1082,6 +1104,12 @@ Example: <code>crates/kernel/tests/integration/tenant_link_tokens.rs</code>.</li
 <li>
 <p>Implement <code>PersonalData</code> (the user’s data as JSON, no secrets) and contribute it: it appears in
 <code>GET /api/v1/auth/me/export</code>.</p>
+</li>
+<li>
+<p>Implement <code>PersonalData::people</code> too: the ids of the users whose data that handler deletes, one page (<code>page.read(find, column)</code> per table, <code>page.merge([…])</code>). The person’s account may be in another tenant (staff of the parent tenant), whose
+deletion sends no event here: the nightly check of <code>privacy</code> finds them through this list
+(<a href="PRIVACY.html#people-whose-account-is-gone">PRIVACY</a>). List only ids known to be user accounts (never one a caller typed
+and nobody checked), and only while something is left to delete. Example: <code>modules/notes/src/service/privacy.rs</code>.</p>
 </li>
 <li>
 <p>Subscribe to <code>privacy::USER_DELETED</code> and delete the user’s rows (<code>privacy::deleted_user(event)</code>); it may arrive
@@ -1458,17 +1486,23 @@ let client = app.mcp("ada").await.unwrap();              // a real MCP client
 <li>Also: <code>app.database()</code>, <code>app.api::&lt;dyn Trait&gt;()</code>, <code>app.module_names()</code>, <code>app.control_plane_tables()</code>.</li>
 <li>Domains: <code>.domain(tenant, host)</code> / <code>.domain_on(tenant, host, org)</code> (<a href="#one-site-per-unit">One site per unit</a>).</li>
 <li>Read-only plan: keep a <code>FakePlans</code>, pass it with <code>.plans(&amp;plans)</code>, then <code>plans.set_read_only(tenant_id, true)</code>. Use a
-tenant declared with <code>.tenant(…)</code>: the platform tenant and <code>always_enabled</code> modules are never restricted by a plan.</li>
+tenant declared with <code>.tenant(…)</code>: the platform tenant and <code>always_enabled</code> modules are never restricted by a plan.
+<code>plans.set_modules(tenant_id, &amp;["shop"])</code> gives a tenant only those modules: test what yours does without the others.</li>
 <li>Events and jobs run only when the test asks: <code>app.deliver_events()</code> is one delivery round, <code>app.run_jobs()</code> one round
 of due jobs (schedules queued first), <strong>at most one job per module</strong> (and per database). To finish everything, call
 both until they return 0.</li>
 <li>Personal data: <code>app.personal_data_modules()</code> / <code>app.subject_data_modules()</code> name the modules that registered
-<code>PersonalData</code> / <code>SubjectData</code>. Assert yours is there, also with <code>.module_turned_off(…)</code>.</li>
+<code>PersonalData</code> / <code>SubjectData</code>. Assert yours is there, also with <code>.module_turned_off(…)</code>.
+<code>app.people_with_data(&amp;tenant)</code> lists whom the modules say they hold data about (<code>PersonalData::people</code>): assert the
+person is listed once they leave data, and no longer after <code>auth.user_deleted</code> was delivered.</li>
 <li>Time: each test has its own clock, <code>test.clock()</code> / <code>app.clock()</code> (<code>TestClock</code>). <code>set(at)</code> stops it, <code>advance(d)</code>
 moves it; <code>Timestamp::now()</code> in services, handlers and jobs reads it, and <code>app.run_jobs()</code> runs a job once its
 <code>run_at</code> has passed by it. A schedule of the manifest is queued when the clock enters a new period of its <code>every</code>.
 Set a fixed instant first, so the test never compares against the real time. Other tests in the process are not
-affected. Examples: <code>crates/testkit/tests/integration/module_probes.rs</code>,
+affected. A rule about days or hours runs at every instant likely to break it: <code>TestDatabase::run_at(edge_instants(), …)</code>.
+To find tests that depend on the moment they run, run the suite as if the machine were at another instant (SQLite,
+needs libfaketime): <code>scripts/test-at.sh "2027-12-31 23:59:30" --workspace</code>. Also try a date ten years on: a birth
+date or an expiry written as a constant stops being true. Examples: <code>crates/testkit/tests/integration/module_probes.rs</code>,
 <code>crates/kernel/tests/integration/scheduled_work.rs</code>.</li>
 <li><strong>Statement count</strong> (catch N+1): <code>let (answer, statements) = test.statements(work).await;</code> returns every SQL
 statement <code>work</code> itself ran through a <code>Database</code> opened from <code>test</code> (<code>test.connect()</code> or a <code>TestApp</code> built on it),
@@ -1499,10 +1533,10 @@ concurrently (unique values, single-use tokens, counters), a tenant leak test, t
 </ol>
 <p>Dependencies are <code>&lt;library&gt;.workspace = true</code>, with <code>license.workspace = true</code> and <code>[lints] workspace = true</code>. Done
 means <code>./gate.sh --quick</code> green before each commit and the full <code>./gate.sh</code> (both databases) before a release
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.8.0/AGENTS.md"><code>AGENTS.md</code></a>).</p>
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.9.0/AGENTS.md"><code>AGENTS.md</code></a>).</p>
 <h2 id="a-module-in-its-own-repository"><a class="header" href="#a-module-in-its-own-repository">A module in its own repository</a></h2>
 <p><code>cargo autoxide new &lt;module&gt;</code> writes a workspace with the module, a server, <code>check.sh</code>, CI, a README and <code>AGENTS.md</code>
-for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.8.0/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
+for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.9.0/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
 (when the singular is not the name without its final <code>s</code>), <code>--dir</code>, <code>--db postgres</code> (for <code>.env.example</code>),
 <code>--core-path &lt;checkout&gt;</code> (a local Autoxide instead of the tag; the way to build on a version that has no release yet:
 <a href="GETTING-STARTED.html#3-your-own-module-cargo-autoxide-new">Getting started</a>).</p>

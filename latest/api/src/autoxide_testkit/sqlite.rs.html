@@ -106,26 +106,27 @@
 <a href=#106 id=106 data-nosnippet>106</a>    </span><span class="attr">#[test]
 <a href=#107 id=107 data-nosnippet>107</a>    </span><span class="kw">fn </span>thu_muc_tam_ten_cu_dang_ghi_thi_giu() {
 <a href=#108 id=108 data-nosnippet>108</a>        <span class="kw">let </span>(parent, <span class="kw">_</span>) = create_directory(<span class="kw-2">&amp;</span>std::env::temp_dir()).unwrap();
-<a href=#109 id=109 data-nosnippet>109</a>        <span class="kw">let </span>now = SystemTime::now();
-<a href=#110 id=110 data-nosnippet>110</a>        <span class="kw">let </span>old = uuid_created_at(now - STALE_AFTER - Duration::from_secs(<span class="number">60</span>));
-<a href=#111 id=111 data-nosnippet>111</a>        <span class="kw">let </span>busy = parent.join(<span class="macro">format!</span>(<span class="string">"autoxide-backup-{old}"</span>));
-<a href=#112 id=112 data-nosnippet>112</a>        std::fs::create_dir_all(busy.join(<span class="string">"files"</span>)).unwrap();
-<a href=#113 id=113 data-nosnippet>113</a>        std::fs::write(busy.join(<span class="string">"files"</span>).join(<span class="string">"database.sqlite"</span>), <span class="string">b"x"</span>).unwrap();
-<a href=#114 id=114 data-nosnippet>114</a>
-<a href=#115 id=115 data-nosnippet>115</a>        <span class="macro">assert_eq!</span>(remove_stale_directories(<span class="kw-2">&amp;</span>parent, now), <span class="number">0</span>);
-<a href=#116 id=116 data-nosnippet>116</a>        <span class="macro">assert!</span>(busy.exists());
-<a href=#117 id=117 data-nosnippet>117</a>        <span class="comment">// Một giờ sau không còn ai ghi: rác.
-<a href=#118 id=118 data-nosnippet>118</a>        </span><span class="macro">assert_eq!</span>(remove_stale_directories(<span class="kw-2">&amp;</span>parent, now + STALE_AFTER * <span class="number">2</span>), <span class="number">1</span>);
-<a href=#119 id=119 data-nosnippet>119</a>        <span class="macro">assert!</span>(!busy.exists());
-<a href=#120 id=120 data-nosnippet>120</a>        std::fs::remove_dir_all(<span class="kw-2">&amp;</span>parent).unwrap();
-<a href=#121 id=121 data-nosnippet>121</a>    }
-<a href=#122 id=122 data-nosnippet>122</a>
-<a href=#123 id=123 data-nosnippet>123</a>    <span class="attr">#[test]
-<a href=#124 id=124 data-nosnippet>124</a>    </span><span class="kw">fn </span>thu_muc_cha_khong_ton_tai_thi_khong_loi() {
-<a href=#125 id=125 data-nosnippet>125</a>        <span class="comment">// Tên riêng cho mỗi lần chạy: tên cố định thì lần chạy khác (hay ai đó) có thể đã tạo nó.
-<a href=#126 id=126 data-nosnippet>126</a>        </span><span class="kw">let </span>missing = std::env::temp_dir()
-<a href=#127 id=127 data-nosnippet>127</a>            .join(<span class="macro">format!</span>(<span class="string">"autoxide-missing-parent-directory-{}"</span>, Uuid::now_v7()));
-<a href=#128 id=128 data-nosnippet>128</a>        <span class="macro">assert_eq!</span>(remove_stale_directories(<span class="kw-2">&amp;</span>missing, SystemTime::now()), <span class="number">0</span>);
-<a href=#129 id=129 data-nosnippet>129</a>    }
-<a href=#130 id=130 data-nosnippet>130</a>}
+<a href=#109 id=109 data-nosnippet>109</a>        <span class="comment">// Giờ của hệ thống file, không phải của tiến trình: `scripts/test-at.sh` dời giờ tiến trình, không dời giờ file.
+<a href=#110 id=110 data-nosnippet>110</a>        </span><span class="kw">let </span>now = std::fs::metadata(<span class="kw-2">&amp;</span>parent).unwrap().modified().unwrap();
+<a href=#111 id=111 data-nosnippet>111</a>        <span class="kw">let </span>old = uuid_created_at(now - STALE_AFTER - Duration::from_secs(<span class="number">60</span>));
+<a href=#112 id=112 data-nosnippet>112</a>        <span class="kw">let </span>busy = parent.join(<span class="macro">format!</span>(<span class="string">"autoxide-backup-{old}"</span>));
+<a href=#113 id=113 data-nosnippet>113</a>        std::fs::create_dir_all(busy.join(<span class="string">"files"</span>)).unwrap();
+<a href=#114 id=114 data-nosnippet>114</a>        std::fs::write(busy.join(<span class="string">"files"</span>).join(<span class="string">"database.sqlite"</span>), <span class="string">b"x"</span>).unwrap();
+<a href=#115 id=115 data-nosnippet>115</a>
+<a href=#116 id=116 data-nosnippet>116</a>        <span class="macro">assert_eq!</span>(remove_stale_directories(<span class="kw-2">&amp;</span>parent, now), <span class="number">0</span>);
+<a href=#117 id=117 data-nosnippet>117</a>        <span class="macro">assert!</span>(busy.exists());
+<a href=#118 id=118 data-nosnippet>118</a>        <span class="comment">// Một giờ sau không còn ai ghi: rác.
+<a href=#119 id=119 data-nosnippet>119</a>        </span><span class="macro">assert_eq!</span>(remove_stale_directories(<span class="kw-2">&amp;</span>parent, now + STALE_AFTER * <span class="number">2</span>), <span class="number">1</span>);
+<a href=#120 id=120 data-nosnippet>120</a>        <span class="macro">assert!</span>(!busy.exists());
+<a href=#121 id=121 data-nosnippet>121</a>        std::fs::remove_dir_all(<span class="kw-2">&amp;</span>parent).unwrap();
+<a href=#122 id=122 data-nosnippet>122</a>    }
+<a href=#123 id=123 data-nosnippet>123</a>
+<a href=#124 id=124 data-nosnippet>124</a>    <span class="attr">#[test]
+<a href=#125 id=125 data-nosnippet>125</a>    </span><span class="kw">fn </span>thu_muc_cha_khong_ton_tai_thi_khong_loi() {
+<a href=#126 id=126 data-nosnippet>126</a>        <span class="comment">// Tên riêng cho mỗi lần chạy: tên cố định thì lần chạy khác (hay ai đó) có thể đã tạo nó.
+<a href=#127 id=127 data-nosnippet>127</a>        </span><span class="kw">let </span>missing = std::env::temp_dir()
+<a href=#128 id=128 data-nosnippet>128</a>            .join(<span class="macro">format!</span>(<span class="string">"autoxide-missing-parent-directory-{}"</span>, Uuid::now_v7()));
+<a href=#129 id=129 data-nosnippet>129</a>        <span class="macro">assert_eq!</span>(remove_stale_directories(<span class="kw-2">&amp;</span>missing, SystemTime::now()), <span class="number">0</span>);
+<a href=#130 id=130 data-nosnippet>130</a>    }
+<a href=#131 id=131 data-nosnippet>131</a>}
 </code></pre></div></section></main></body></html>

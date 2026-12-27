@@ -57,7 +57,7 @@
 <a href=#57 id=57 data-nosnippet>57</a>
 <a href=#58 id=58 data-nosnippet>58</a>    <span class="doccomment">/// For the dormant part of a turned-off module (`Module::dormant`). Works while `files` is turned off too: the files
 <a href=#59 id=59 data-nosnippet>59</a>    /// are then not public when it is turned on again; no event is recorded, because nobody would deliver it. Except the
-<a href=#60 id=60 data-nosnippet>60</a>    /// calls about evidence, `release_evidence` included: they answer `files.evidence_unavailable`, and evidence past its
+<a href=#60 id=60 data-nosnippet>60</a>    /// calls about evidence, `release_evidence` included: they answer `files.not_running`, and evidence past its
 <a href=#61 id=61 data-nosnippet>61</a>    /// date is not given out but deleted only once `files` runs again.
 <a href=#62 id=62 data-nosnippet>62</a>    </span><span class="kw">pub fn </span>dormant(context: <span class="kw-2">&amp;</span>DormantContext&lt;<span class="lifetime">'_</span>&gt;) -&gt; <span class="self">Self </span>{
 <a href=#63 id=63 data-nosnippet>63</a>        RecordFiles { module: context.module(), files: Later::ready(context.api::&lt;RunningFiles&gt;()) }

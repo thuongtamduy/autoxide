@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Runbook - Autoxide documentation v0.8.0</title>
+        <title>Runbook - Autoxide documentation v0.9.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-8b5669b7.js";
+            window.path_to_searchindex_js = "../searchindex-df8f7f4f.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-9d883031.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.8.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.9.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -192,7 +192,7 @@ backups copied off their storage and a restore practised (<a href="OPERATIONS.ht
 can sign in as platform staff and one can run <code>autoxide</code> on the server; <code>AUTOXIDE_SECRET_KEY</code> and
 <code>AUTOXIDE_AUTH_TOKEN_SECRET</code> stored outside the repository and the backups.</p>
 <h2 id="alerts"><a class="header" href="#alerts">Alerts</a></h2>
-<p>Each rule in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.8.0/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a> has an <code>action</code>
+<p>Each rule in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.9.0/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a> has an <code>action</code>
 annotation. Thresholds are starting points: tune them after a few weeks.</p>
 <div class="table-wrapper">
 <table>
@@ -212,6 +212,7 @@ annotation. Thresholds are starting points: tune them after a few weeks.</p>
 <tr><td><code>AutoxideRateLimitedClients</code></td><td>rate-limited requests above 1/s for 15 min</td><td><a href="#mass-revocation-of-api-keys-and-sessions">Mass revocation</a></td></tr>
 <tr><td><code>AutoxideWebhooksFailing</code></td><td>over 20% of webhook deliveries failing for 30 min</td><td><a href="#webhooks-failing">Webhooks failing</a></td></tr>
 <tr><td><code>AutoxideMailHardBounces</code></td><td>over 20 hard bounces per hour</td><td><a href="#mail-bouncing">Mail bouncing</a></td></tr>
+<tr><td><code>AutoxidePersonalDataSweepIncomplete</code></td><td>a module failed in the nightly sweep for deleted accounts</td><td><a href="#personal-data-left-behind">Personal data left behind</a></td></tr>
 </tbody>
 </table>
 </div>
@@ -293,6 +294,16 @@ answer. <code>/health/ready</code> still follows the main database only, so the 
 from the replica fail until it is back. Check the replica server and that <code>DATABASE_READ_URL</code> is right; to run without
 it, unset <code>DATABASE_READ_URL</code> and restart (reads then use the main database). <code>autoxide doctor</code> reports the same as
 <code>read_replica</code>.</p>
+<h2 id="personal-data-left-behind"><a class="header" href="#personal-data-left-behind">Personal data left behind</a></h2>
+<p><code>AutoxidePersonalDataSweepIncomplete</code>: every night the job <code>privacy.forget_gone</code> asks each module whose data it holds, then
+has the data of people without an account erased. A module that returned an error, panicked or gave no answer in two minutes
+was left out (<code>kernel_people_failures_total</code>, by <code>module</code>); the people of every other module were still handled.</p>
+<ul>
+<li><strong>Find it:</strong> the warning <code>a module failed to list the people it holds data about</code> names the <code>module</code>, the error <code>code</code> and
+the <code>database_code</code>. The job itself is in <code>autoxide jobs failed privacy</code> once its retries ran out.</li>
+<li><strong>Fix</strong> that module, then <code>autoxide jobs retry privacy &lt;id&gt;</code>, or wait for the next night: nothing is lost, only later. The
+law sets a deadline for a request to delete, so do not leave it for weeks.</li>
+</ul>
 <h2 id="stuck-queue-and-dead-letter-queue"><a class="header" href="#stuck-queue-and-dead-letter-queue">Stuck queue and dead-letter queue</a></h2>
 <ol>
 <li><strong>A worker runs?</strong> At least one process with <code>AUTOXIDE_PROCESS_ROLE</code> <code>all</code> or <code>worker</code>: its <code>/health/ready</code> and logs.</li>
@@ -457,7 +468,7 @@ process. Find what was reached with the audit log
 <h2 id="after-the-incident"><a class="header" href="#after-the-incident">After the incident</a></h2>
 <p>Within a week: what happened and when, how it was found, what was done, the cost, what changes (an alert, a check, a
 step here). Fix this page where reality differed. A vulnerability in Autoxide goes through
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.8.0/.github/SECURITY.md"><code>SECURITY.md</code></a>, not a public issue.</p>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.9.0/.github/SECURITY.md"><code>SECURITY.md</code></a>, not a public issue.</p>
 
                     </main>
 

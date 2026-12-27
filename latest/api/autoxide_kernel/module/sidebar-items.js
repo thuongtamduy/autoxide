@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["Stability"],"struct":["DormantContext","Later","Manifest","StartContext"],"trait":["Module"]};
+window.SIDEBAR_ITEMS = {"enum":["Stability"],"struct":["DormantContext","Later","LaterContributions","Manifest","StartContext"],"trait":["Module"]};

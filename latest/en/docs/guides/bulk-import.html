@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Bulk import: CSV and Excel files - Autoxide documentation v0.8.0</title>
+        <title>Bulk import: CSV and Excel files - Autoxide documentation v0.9.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-8b5669b7.js";
+            window.path_to_searchindex_js = "../../searchindex-df8f7f4f.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../../toc-9d883031.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.8.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.9.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -200,6 +200,12 @@ who started the import is checked again before each batch.</li>
 <li><strong><code>dry_run=true</code>:</strong> check and report errors, write nothing.</li>
 <li><strong>Crash-safe:</strong> a stopped server resumes after the last saved batch; no row is written twice. A batch refused for
 one row is retried row by row, so only that row fails.</li>
+<li><strong>Rows that belong together:</strong> when the importer has <code>grouped_by</code> (a column, see <code>GET …/importers</code>), rows with the same
+value there are one group, e.g. the lines of one document: all are written in one transaction or none is. One bad row
+refuses its whole group: that row has its own error, the others <code>import_group_refused</code> naming it. Keep the rows of a
+group next to each other, at most 1000; values are compared as text (<code>1</code> and <code>01</code> are two groups). The whole file is checked before anything is written: a row without the value
+(<code>import_group_missing</code>), a group in two places (<code>import_group_split</code>) or too long (<code>import_group_too_large</code>) fails the
+import.</li>
 <li><strong>Files:</strong> CSV in UTF-8 (BOM optional), <code>,</code> or <code>;</code>, names in the first row; <code>.xlsx</code> first sheet, names in the first
 non-empty row. Empty rows skipped. Headers match columns case-insensitively; otherwise pass <code>mapping</code>
 (URL-encoded JSON <code>{"Your header":"column"}</code>; an unknown column answers <code>422</code>).</li>
@@ -268,6 +274,9 @@ server at startup.</li>
 name), or another error for the whole row. A 5xx makes the job retry later. The core keeps the English
 template with its <code>with_param</code> values and translates it when someone reads it (<code>field:&lt;template&gt;</code>, or the error code, in
 <code>locales/vi.json</code>): never build the sentence with <code>format!</code>.</li>
+<li>Rows that must be saved together (a document with several lines): <code>Importer::new(…).grouped_by("document")</code>, a required
+column. <code>write</code> then always receives whole groups (several per batch), in file order: group them by that column.
+<code>check_group</code> checks one group as a whole (the lines add up), also in a dry run.</li>
 <li><code>write</code> runs in the kernel’s transaction: don’t commit it, don’t call the network; write through the same service
 functions as the endpoints, and re-check the permission at the row’s unit.</li>
 <li><code>context.principal()</code> is the starter, with the permissions they had then and still have (checked again before

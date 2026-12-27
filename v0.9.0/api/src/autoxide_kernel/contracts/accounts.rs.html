@@ -1,0 +1,115 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `crates/kernel/src/contracts/accounts.rs`."><title>accounts.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../../" data-static-root-path="../../../static.files/" data-current-crate="autoxide_kernel" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../static.files/src-script-813739b1.js"></script><script defer src="../../../src-files.js"></script><script defer src="../../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">autoxide_kernel/contracts/</div>accounts.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! Events about user accounts that other modules react to without depending on the module that owns accounts
+<a href=#2 id=2 data-nosnippet>2</a>//! (`auth`), like [`crate::privacy::USER_DELETED`].
+<a href=#3 id=3 data-nosnippet>3</a>//!
+<a href=#4 id=4 data-nosnippet>4</a>//! [`ACCESS_REVOKED`]: every way into an account was cut — the account was locked out (a stranger may have had it,
+<a href=#5 id=5 data-nosnippet>5</a>//! e.g. the owner said "this was not me", or the email changed through SCIM), recovered by email, had every session
+<a href=#6 id=6 data-nosnippet>6</a>//! revoked with a password change, was disabled, or was deleted. Something the account set up to act on its behalf
+<a href=#7 id=7 data-nosnippet>7</a>//! later (an automation rule, a token) must stop until a person checks it.
+<a href=#8 id=8 data-nosnippet>8</a>//!
+<a href=#9 id=9 data-nosnippet>9</a>//! [`AccountLockOut`]: what another module does in the very transaction that locks an account out, when the order against
+<a href=#10 id=10 data-nosnippet>10</a>//! its own writes matters.
+<a href=#11 id=11 data-nosnippet>11</a>//!
+<a href=#12 id=12 data-nosnippet>12</a>//! [`AccountPresence`]: whether a person still has an account, here or in another tenant, and whether a caller's way in is
+<a href=#13 id=13 data-nosnippet>13</a>//! still open.
+<a href=#14 id=14 data-nosnippet>14</a>//!
+<a href=#15 id=15 data-nosnippet>15</a>//! [`API_KEY_REVOKED`] and [`OAUTH_REVOKED`]: one credential that acts for an account was revoked; what it set up
+<a href=#16 id=16 data-nosnippet>16</a>//! (an automation rule saved with an API key) must stop. [`revoked_credential`] reads its id.
+<a href=#17 id=17 data-nosnippet>17</a>
+<a href=#18 id=18 data-nosnippet>18</a></span><span class="kw">use </span>uuid::Uuid;
+<a href=#19 id=19 data-nosnippet>19</a>
+<a href=#20 id=20 data-nosnippet>20</a><span class="kw">use </span><span class="kw">crate</span>::access::Principal;
+<a href=#21 id=21 data-nosnippet>21</a><span class="kw">use </span><span class="kw">crate</span>::db::TenantTx;
+<a href=#22 id=22 data-nosnippet>22</a><span class="kw">use </span><span class="kw">crate</span>::error::Error;
+<a href=#23 id=23 data-nosnippet>23</a><span class="kw">use </span><span class="kw">crate</span>::event::Delivered;
+<a href=#24 id=24 data-nosnippet>24</a><span class="kw">use </span><span class="kw">crate</span>::tenancy::TenantContext;
+<a href=#25 id=25 data-nosnippet>25</a>
+<a href=#26 id=26 data-nosnippet>26</a><span class="doccomment">/// Called by the module that owns accounts inside the transaction that locks an account out because a stranger may have
+<a href=#27 id=27 data-nosnippet>27</a>/// had it (an [`ACCESS_REVOKED`] event with reason `locked_out` follows). For what must be undone up to exactly that
+<a href=#28 id=28 data-nosnippet>28</a>/// point: a write committed before the lock-out is seen here, one committed after it is not. One module publishes it
+<a href=#29 id=29 data-nosnippet>29</a>/// (`privacy`: consents recorded until then are void); anything else reacts to the event.
+<a href=#30 id=30 data-nosnippet>30</a></span><span class="comment">//
+<a href=#31 id=31 data-nosnippet>31</a>// Trong transaction chứ không qua event: event chỉ mang giờ của máy đã ghi nó, so với giờ của máy khác thì có thể ngược thứ tự.
+<a href=#32 id=32 data-nosnippet>32</a></span><span class="attr">#[async_trait::async_trait]
+<a href=#33 id=33 data-nosnippet>33</a></span><span class="kw">pub trait </span>AccountLockOut: Send + Sync {
+<a href=#34 id=34 data-nosnippet>34</a>    <span class="doccomment">/// Account `user_id` of `tenant` is being locked out in `transaction`. An error undoes the lock-out: only write to
+<a href=#35 id=35 data-nosnippet>35</a>    /// the module's own tables here, call nothing outside the database.
+<a href=#36 id=36 data-nosnippet>36</a>    </span><span class="kw">async fn </span>locked_out(
+<a href=#37 id=37 data-nosnippet>37</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#38 id=38 data-nosnippet>38</a>        transaction: <span class="kw-2">&amp;</span>TenantTx,
+<a href=#39 id=39 data-nosnippet>39</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#40 id=40 data-nosnippet>40</a>        user_id: Uuid,
+<a href=#41 id=41 data-nosnippet>41</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt;;
+<a href=#42 id=42 data-nosnippet>42</a>}
+<a href=#43 id=43 data-nosnippet>43</a>
+<a href=#44 id=44 data-nosnippet>44</a><span class="doccomment">/// Where a person still has an account, answered by the module that owns accounts. For a module that keeps data about
+<a href=#45 id=45 data-nosnippet>45</a>/// people under their user id and must know whether that person is still there: an account may live in another tenant
+<a href=#46 id=46 data-nosnippet>46</a>/// than the data (staff of a parent tenant or of the platform, who work here through a delegation or a support grant, and
+<a href=#47 id=47 data-nosnippet>47</a>/// staff of the tenant a sandbox was copied from).
+<a href=#48 id=48 data-nosnippet>48</a></span><span class="attr">#[async_trait::async_trait]
+<a href=#49 id=49 data-nosnippet>49</a></span><span class="kw">pub trait </span>AccountPresence: Send + Sync {
+<a href=#50 id=50 data-nosnippet>50</a>    <span class="doccomment">/// Which of `user_ids` have no account in any tenant of the installation. Reads the last commit of every database a
+<a href=#51 id=51 data-nosnippet>51</a>    /// tenant lives on: one that does not answer is an error, never "gone", and so is a tenant being moved, split or merged
+<a href=#52 id=52 data-nosnippet>52</a>    /// meanwhile (`503 kernel.tenants_moving`: ask again later). Ask in batches (up to about a thousand), outside a
+<a href=#53 id=53 data-nosnippet>53</a>    /// transaction.
+<a href=#54 id=54 data-nosnippet>54</a>    </span><span class="kw">async fn </span>gone(<span class="kw-2">&amp;</span><span class="self">self</span>, tenant: <span class="kw-2">&amp;</span>TenantContext, user_ids: <span class="kw-2">&amp;</span>[Uuid]) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;Uuid&gt;, Error&gt;;
+<a href=#55 id=55 data-nosnippet>55</a>
+<a href=#56 id=56 data-nosnippet>56</a>    <span class="doccomment">/// Has every module of `tenant` delete what it keeps about those of `user_ids` who have no account in any tenant any
+<a href=#57 id=57 data-nosnippet>57</a>    /// more, and returns them: records [`USER_DELETED`](crate::privacy::USER_DELETED) in `tenant` for each, exactly as
+<a href=#58 id=58 data-nosnippet>58</a>    /// when an account of `tenant` itself is deleted. That event reaches only the tenant that had the account; this is for
+<a href=#59 id=59 data-nosnippet>59</a>    /// the other tenants the person worked in. The modules delete when the event reaches them, after this returns
+<a href=#60 id=60 data-nosnippet>60</a>    /// (`unstable::event::finished_everywhere` tells when all are done). Fails like [`gone`](Self::gone), then nothing is
+<a href=#61 id=61 data-nosnippet>61</a>    /// recorded.
+<a href=#62 id=62 data-nosnippet>62</a>    </span><span class="kw">async fn </span>forget_gone(
+<a href=#63 id=63 data-nosnippet>63</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#64 id=64 data-nosnippet>64</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#65 id=65 data-nosnippet>65</a>        user_ids: <span class="kw-2">&amp;</span>[Uuid],
+<a href=#66 id=66 data-nosnippet>66</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;Uuid&gt;, Error&gt;;
+<a href=#67 id=67 data-nosnippet>67</a>
+<a href=#68 id=68 data-nosnippet>68</a>    <span class="doccomment">/// Fails (401) when the way in `principal` came by (its session, API key or OAuth grant) was cut since the request
+<a href=#69 id=69 data-nosnippet>69</a>    /// was let in. Read inside `transaction`, the caller's write: after taking the lock that
+<a href=#70 id=70 data-nosnippet>70</a>    /// [`AccountLockOut::locked_out`] takes too, a lock-out that committed before is always seen, and one that commits
+<a href=#71 id=71 data-nosnippet>71</a>    /// later sees what the caller wrote. A caller whose account is in another tenant is not checked: a lock-out there
+<a href=#72 id=72 data-nosnippet>72</a>    /// takes no lock here.
+<a href=#73 id=73 data-nosnippet>73</a>    </span><span class="kw">async fn </span>still_signed_in(
+<a href=#74 id=74 data-nosnippet>74</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#75 id=75 data-nosnippet>75</a>        transaction: <span class="kw-2">&amp;</span>TenantTx,
+<a href=#76 id=76 data-nosnippet>76</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#77 id=77 data-nosnippet>77</a>        principal: <span class="kw-2">&amp;</span>Principal,
+<a href=#78 id=78 data-nosnippet>78</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt;;
+<a href=#79 id=79 data-nosnippet>79</a>
+<a href=#80 id=80 data-nosnippet>80</a>    <span class="doccomment">/// Whether `user_id` belongs in `tenant` now: they have an account in it, or may enter it with an account of another
+<a href=#81 id=81 data-nosnippet>81</a>    /// tenant (a delegation or a support grant in force).
+<a href=#82 id=82 data-nosnippet>82</a>    </span><span class="kw">async fn </span>belongs(<span class="kw-2">&amp;</span><span class="self">self</span>, tenant: <span class="kw-2">&amp;</span>TenantContext, user_id: Uuid) -&gt; <span class="prelude-ty">Result</span>&lt;bool, Error&gt;;
+<a href=#83 id=83 data-nosnippet>83</a>}
+<a href=#84 id=84 data-nosnippet>84</a>
+<a href=#85 id=85 data-nosnippet>85</a><span class="doccomment">/// Name of the event emitted when every way into a user account was cut. `payload.after.user_id` is the
+<a href=#86 id=86 data-nosnippet>86</a>/// account's id and `payload.after.reason` says why (`locked_out`, `recovered`, `sessions_revoked`, `disabled`,
+<a href=#87 id=87 data-nosnippet>87</a>/// `deleted`).
+<a href=#88 id=88 data-nosnippet>88</a></span><span class="kw">pub const </span>ACCESS_REVOKED: <span class="kw-2">&amp;</span>str = <span class="string">"auth.access_revoked"</span>;
+<a href=#89 id=89 data-nosnippet>89</a>
+<a href=#90 id=90 data-nosnippet>90</a><span class="doccomment">/// User id of an [`ACCESS_REVOKED`] event; `None` if the event is different or has the wrong shape.
+<a href=#91 id=91 data-nosnippet>91</a></span><span class="kw">pub fn </span>revoked_user(event: <span class="kw-2">&amp;</span>Delivered) -&gt; <span class="prelude-ty">Option</span>&lt;Uuid&gt; {
+<a href=#92 id=92 data-nosnippet>92</a>    <span class="kw">if </span>event.name != ACCESS_REVOKED {
+<a href=#93 id=93 data-nosnippet>93</a>        <span class="kw">return </span><span class="prelude-val">None</span>;
+<a href=#94 id=94 data-nosnippet>94</a>    }
+<a href=#95 id=95 data-nosnippet>95</a>    event.payload.get(<span class="string">"after"</span>)<span class="question-mark">?</span>.get(<span class="string">"user_id"</span>)<span class="question-mark">?</span>.as_str()<span class="question-mark">?</span>.parse().ok()
+<a href=#96 id=96 data-nosnippet>96</a>}
+<a href=#97 id=97 data-nosnippet>97</a>
+<a href=#98 id=98 data-nosnippet>98</a><span class="doccomment">/// Name of the event emitted when an API key was revoked; its subject is `auth.api_key:&lt;id&gt;`.
+<a href=#99 id=99 data-nosnippet>99</a></span><span class="kw">pub const </span>API_KEY_REVOKED: <span class="kw-2">&amp;</span>str = <span class="string">"auth.api_key_revoked"</span>;
+<a href=#100 id=100 data-nosnippet>100</a>
+<a href=#101 id=101 data-nosnippet>101</a><span class="doccomment">/// Name of the event emitted when an OAuth grant (an approved MCP / OAuth client) was revoked; its subject is
+<a href=#102 id=102 data-nosnippet>102</a>/// `auth.oauth_grant:&lt;id&gt;`.
+<a href=#103 id=103 data-nosnippet>103</a></span><span class="kw">pub const </span>OAUTH_REVOKED: <span class="kw-2">&amp;</span>str = <span class="string">"auth.oauth_revoked"</span>;
+<a href=#104 id=104 data-nosnippet>104</a>
+<a href=#105 id=105 data-nosnippet>105</a><span class="doccomment">/// Id of the credential (API key or OAuth grant, as [`Principal::credential_id`](crate::access::Principal::credential_id)
+<a href=#106 id=106 data-nosnippet>106</a>/// gives it) an [`API_KEY_REVOKED`] or [`OAUTH_REVOKED`] event names; `None` for another event or a wrong subject.
+<a href=#107 id=107 data-nosnippet>107</a></span><span class="kw">pub fn </span>revoked_credential(event: <span class="kw-2">&amp;</span>Delivered) -&gt; <span class="prelude-ty">Option</span>&lt;Uuid&gt; {
+<a href=#108 id=108 data-nosnippet>108</a>    <span class="kw">let </span>prefix = <span class="kw">match </span>event.name.as_str() {
+<a href=#109 id=109 data-nosnippet>109</a>        API_KEY_REVOKED =&gt; <span class="string">"auth.api_key:"</span>,
+<a href=#110 id=110 data-nosnippet>110</a>        OAUTH_REVOKED =&gt; <span class="string">"auth.oauth_grant:"</span>,
+<a href=#111 id=111 data-nosnippet>111</a>        <span class="kw">_ </span>=&gt; <span class="kw">return </span><span class="prelude-val">None</span>,
+<a href=#112 id=112 data-nosnippet>112</a>    };
+<a href=#113 id=113 data-nosnippet>113</a>    event.subject.as_deref()<span class="question-mark">?</span>.strip_prefix(prefix)<span class="question-mark">?</span>.parse().ok()
+<a href=#114 id=114 data-nosnippet>114</a>}
+</code></pre></div></section></main></body></html>

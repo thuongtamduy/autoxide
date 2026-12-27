@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MAX_ATTEMPTS"],"enum":["PayloadReaders"],"fn":["finished_everywhere","unfinished_about"],"struct":["Dispatcher","EventCatalog","StreamHub"]};

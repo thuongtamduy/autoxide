@@ -637,7 +637,7 @@
 <a href=#637 id=637 data-nosnippet>637</a>        <span class="comment">// So mã băm theo thời gian hằng: thời gian trả lời không lộ bao nhiêu ký tự đầu khớp.
 <a href=#638 id=638 data-nosnippet>638</a>        </span><span class="kw">let </span>hashed = <span class="kw">crate</span>::secret::sha256(raw);
 <a href=#639 id=639 data-nosnippet>639</a>        <span class="kw">let </span>valid = row.link_hash.as_deref().is_some_and(|stored| {
-<a href=#640 id=640 data-nosnippet>640</a>            <span class="kw">crate</span>::provider::constant_time_eq(stored.as_bytes(), hashed.as_bytes())
+<a href=#640 id=640 data-nosnippet>640</a>            <span class="kw">crate</span>::secret::constant_time_eq(stored.as_bytes(), hashed.as_bytes())
 <a href=#641 id=641 data-nosnippet>641</a>        }) &amp;&amp; row.link_expires_at.is_some_and(|until| until &gt; Timestamp::now())
 <a href=#642 id=642 data-nosnippet>642</a>            &amp;&amp; origin.is_none_or(|owner| owner.as_uuid() == row.tenant_id.as_uuid());
 <a href=#643 id=643 data-nosnippet>643</a>        <span class="kw">if </span>!valid {

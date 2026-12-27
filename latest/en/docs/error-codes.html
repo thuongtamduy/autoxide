@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Error codes - Autoxide documentation v0.8.0</title>
+        <title>Error codes - Autoxide documentation v0.9.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-8b5669b7.js";
+            window.path_to_searchindex_js = "../searchindex-df8f7f4f.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-9d883031.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.8.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.9.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -225,7 +225,7 @@
 <tr><td><a id="api_docs_disabled"></a><code>api_docs_disabled</code></td><td><a href="#status-404">404</a></td><td>The interactive API reference is turned off. Set AUTOXIDE_HTTP_API_DOCS=true and restart to turn it on; the OpenAPI document is always at /api/v1/openapi.json.</td></tr>
 <tr><td><a id="approval_required"></a><code>approval_required</code></td><td><a href="#status-403">403</a></td><td>Tool <code>{tool}</code> needs a person’s approval when an agent calls it: call its REST endpoint instead, which answers 202 with an approval request.</td></tr>
 <tr><td><a id="background_failed"></a><code>background_failed</code></td><td><a href="#status-409">409</a></td><td>The background work of <code>{tool}</code> ended as <code>{state}</code>: {reason}</td></tr>
-<tr><td><a id="bad_request"></a><code>bad_request</code></td><td><a href="#status-400">400</a></td><td>The request body is missing.<br>{detail}<br>The request could not be processed.</td></tr>
+<tr><td><a id="bad_request"></a><code>bad_request</code></td><td><a href="#status-400">400</a></td><td>The body of the webhook is not the JSON expected (line {line}, column {column}).<br>The request body is missing.<br>{detail}<br>The request could not be processed.</td></tr>
 <tr><td><a id="conflict"></a><code>conflict</code></td><td><a href="#status-409">409</a></td><td><em>Varies with the cause.</em> The request conflicts with the current state.</td></tr>
 <tr><td><a id="credential_revoked"></a><code>credential_revoked</code></td><td><a href="#status-403">403</a></td><td>The API key or OAuth grant this work was started with was revoked. Start it again with a credential in force.</td></tr>
 <tr><td><a id="currency_unknown"></a><code>currency_unknown</code></td><td><a href="#status-422">422</a></td><td><code>{code}</code> is not an ISO 4217 currency code in circulation; use a three-letter code such as <code>USD</code>, <code>EUR</code> or <code>VND</code>.</td></tr>
@@ -281,6 +281,10 @@
 <tr><td><a id="import_cancelled"></a><code>import_cancelled</code></td><td><a href="#status-409">409</a></td><td>Import <code>{id}</code> was cancelled while its file was uploading; nothing will be imported.</td></tr>
 <tr><td><a id="import_duplicate_column"></a><code>import_duplicate_column</code></td><td><a href="#status-409">409</a></td><td>Column <code>{column}</code> appears twice in the header of the file.</td></tr>
 <tr><td><a id="import_empty_file"></a><code>import_empty_file</code></td><td><a href="#status-409">409</a></td><td>The file has no header row: put the column names in the first row.</td></tr>
+<tr><td><a id="import_group_missing"></a><code>import_group_missing</code></td><td><a href="#status-409">409</a></td><td>Row {row} has no value in <code>{column}</code>, which says which rows belong together: nothing was imported.</td></tr>
+<tr><td><a id="import_group_refused"></a><code>import_group_refused</code></td><td><a href="#status-409">409</a></td><td>Not imported: row {row}, which belongs to the same group, has an error.</td></tr>
+<tr><td><a id="import_group_split"></a><code>import_group_split</code></td><td><a href="#status-409">409</a></td><td>Row {row} belongs to a group (the same value in <code>{column}</code>) whose other rows are further up, apart from it: sort the file by <code>{column}</code>. Nothing was imported.</td></tr>
+<tr><td><a id="import_group_too_large"></a><code>import_group_too_large</code></td><td><a href="#status-409">409</a></td><td>The group of rows that starts at row {row} (the same value in <code>{column}</code>) has more than {max} rows: nothing was imported.</td></tr>
 <tr><td><a id="import_importer_not_found"></a><code>import_importer_not_found</code></td><td><a href="#status-404">404</a></td><td>No installed module offers importer <code>{key}</code>; list them with <code>GET /api/v1/kernel/imports/importers</code>.</td></tr>
 <tr><td><a id="import_job_failed"></a><code>import_job_failed</code></td><td><a href="#status-503">503</a></td><td>The import stopped after repeated errors on the server; start it again.</td></tr>
 <tr><td><a id="import_missing_columns"></a><code>import_missing_columns</code></td><td><a href="#status-409">409</a></td><td>The header of the file has no column {columns}: name the columns in the first row, or map them with <code>mapping</code>.</td></tr>
@@ -290,6 +294,10 @@
 <tr><td><a id="import_too_many_rows"></a><code>import_too_many_rows</code></td><td><a href="#status-409">409</a></td><td>The file has more than {max} rows (<code>AUTOXIDE_IMPORT_MAX_ROWS</code>): split it into smaller files.</td></tr>
 <tr><td><a id="import_unreadable_file"></a><code>import_unreadable_file</code></td><td><a href="#status-422">422</a></td><td>The file cannot be read: {problem}.</td></tr>
 <tr><td><a id="import_upload_interrupted"></a><code>import_upload_interrupted</code></td><td><a href="#status-400">400</a></td><td>The upload was cut off before the whole file arrived. Send it again.</td></tr>
+<tr><td><a id="inbound.not_accepted"></a><code>inbound.not_accepted</code></td><td><a href="#status-503">503</a></td><td>No tenant accepted the webhook. The tenant of this address was split or merged: set the provider’s secret again at the tenant that has its data now. Send the webhook again later.</td></tr>
+<tr><td><a id="inbound.rate_limited"></a><code>inbound.rate_limited</code></td><td><a href="#status-429">429</a></td><td>Too many requests to this webhook. Send again in {seconds} seconds.</td></tr>
+<tr><td><a id="inbound.refused"></a><code>inbound.refused</code></td><td><a href="#status-401">401</a></td><td>The webhook was refused: its signature or key does not match the account set for this address.</td></tr>
+<tr><td><a id="inbound.webhook_unknown"></a><code>inbound.webhook_unknown</code></td><td><a href="#status-404">404</a></td><td>This webhook address is not known. Copy it again from <code>GET /api/v1/kernel/connections/webhooks</code>.</td></tr>
 <tr><td><a id="input_declined"></a><code>input_declined</code></td><td><a href="#status-400">400</a></td><td>The user did not give the input <code>{tool}</code> asked for, so it did not run.</td></tr>
 <tr><td><a id="internal_error"></a><code>internal_error</code></td><td><a href="#status-500">500</a></td><td>An internal error occurred. Retry later; if it persists, report the request id.<br>The server could not answer this field.</td></tr>
 <tr><td><a id="invalid_body"></a><code>invalid_body</code></td><td><a href="#status-422">422</a></td><td>The request body is invalid: {detail}</td></tr>
@@ -394,7 +402,6 @@
 <tr><td><a id="precondition_failed"></a><code>precondition_failed</code></td><td><a href="#status-412">412</a></td><td>The record changed since you read it (its <code>ETag</code> is different). Get it again, reapply your change, and send the new <code>ETag</code> in <code>If-Match</code>.</td></tr>
 <tr><td><a id="precondition_required"></a><code>precondition_required</code></td><td><a href="#status-428">428</a></td><td>Send the <code>ETag</code> you read in an <code>If-Match</code> header, so that the change is not made over someone else’s (<code>If-Match: *</code> to change it whatever its version).</td></tr>
 <tr><td><a id="provider.not_configured"></a><code>provider.not_configured</code></td><td><a href="#status-422">422</a></td><td>This tenant has not set <code>{setting}</code>. Set it with <code>PUT /api/v1/kernel/settings/{setting}</code>; <code>GET /api/v1/kernel/settings?group=connection</code> lists what a connection needs.</td></tr>
-<tr><td><a id="provider.webhook_unknown"></a><code>provider.webhook_unknown</code></td><td><a href="#status-404">404</a></td><td>This webhook address is not known. Copy it again from <code>GET /api/v1/kernel/connections/webhooks</code>.</td></tr>
 <tr><td><a id="public_url_missing"></a><code>public_url_missing</code></td><td><a href="#status-503">503</a></td><td>This needs the public address of the API: set AUTOXIDE_HTTP_PUBLIC_URL (for example <code>https://api.example.com</code>) and restart.</td></tr>
 <tr><td><a id="quota_exhausted"></a><code>quota_exhausted</code></td><td><a href="#status-429">429</a></td><td>The <code>{limit}</code> of this period is used up; a new period starts in {retry_after} seconds.</td></tr>
 <tr><td><a id="range_not_satisfiable"></a><code>range_not_satisfiable</code></td><td><a href="#status-416">416</a></td><td>The requested range is outside the content, which is {size} bytes long.</td></tr>
@@ -712,12 +719,12 @@
 <tbody>
 <tr><td><a id="files.download_link_expired"></a><code>files.download_link_expired</code></td><td><a href="#status-403">403</a></td><td>This download address has expired. Get a fresh one with <code>GET /api/v1/files/{id}/download-url</code>.</td></tr>
 <tr><td><a id="files.download_link_invalid"></a><code>files.download_link_invalid</code></td><td><a href="#status-403">403</a></td><td>This download address is not valid. Get a fresh one with <code>GET /api/v1/files/{id}/download-url</code>.</td></tr>
-<tr><td><a id="files.evidence_unavailable"></a><code>files.evidence_unavailable</code></td><td><a href="#status-503">503</a></td><td>Evidence needs the <code>files</code> module, which is not running on this server.</td></tr>
 <tr><td><a id="files.file_kept"></a><code>files.file_kept</code></td><td><a href="#status-409">409</a></td><td>File <code>{id}</code> cannot be deleted: it is needed by a record of kind {kinds}. It can be deleted once that record no longer needs it.</td></tr>
 <tr><td><a id="files.file_not_found"></a><code>files.file_not_found</code></td><td><a href="#status-404">404</a></td><td>File <code>{id}</code> does not exist.</td></tr>
 <tr><td><a id="files.file_unowned"></a><code>files.file_unowned</code></td><td><a href="#status-409">409</a></td><td>File <code>{id}</code> cannot be restored: its uploader’s account was deleted and no record holds it any more. It stays in the trash until it is deleted for good.</td></tr>
 <tr><td><a id="files.file_withheld"></a><code>files.file_withheld</code></td><td><a href="#status-409">409</a></td><td>File <code>{id}</code> cannot be made public or shared by link now: a record it is attached to is hidden (for example after a complaint). It can be again once that record is shown.</td></tr>
 <tr><td><a id="files.infected"></a><code>files.infected</code></td><td><a href="#status-409">409</a></td><td>File <code>{id}</code> contains a virus and is quarantined: it cannot be downloaded.</td></tr>
+<tr><td><a id="files.not_running"></a><code>files.not_running</code></td><td><a href="#status-503">503</a></td><td>This needs the <code>files</code> module, which is not running on this server.</td></tr>
 <tr><td><a id="files.part_mismatch"></a><code>files.part_mismatch</code></td><td><a href="#status-422">422</a></td><td>Part {number} does not match: {detail}. Send it again to the same address.</td></tr>
 <tr><td><a id="files.part_too_large"></a><code>files.part_too_large</code></td><td><a href="#status-413">413</a></td><td>The part is larger than {max} bytes, the largest part this server accepts.</td></tr>
 <tr><td><a id="files.public_file_not_found"></a><code>files.public_file_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no public file at this address.</td></tr>

@@ -353,7 +353,7 @@
 <a href=#353 id=353 data-nosnippet>353</a>        <span class="macro">assert_eq!</span>(warnings.len(), <span class="number">1</span>);
 <a href=#354 id=354 data-nosnippet>354</a>        <span class="kw">let </span>(old, new, message) = <span class="kw-2">&amp;</span>warnings[<span class="number">0</span>];
 <a href=#355 id=355 data-nosnippet>355</a>        <span class="macro">assert_eq!</span>((<span class="kw-2">*</span>old, <span class="kw-2">*</span>new), (<span class="string">"AUTOXIDE_HELLO_MAX"</span>, <span class="string">"AUTOXIDE_HELLO_LIMIT"</span>));
-<a href=#356 id=356 data-nosnippet>356</a>        <span class="macro">assert!</span>(!message.contains(<span class="string">"31337"</span>), <span class="string">"{message}"</span>);
+<a href=#356 id=356 data-nosnippet>356</a>        <span class="macro">assert!</span>(!message.contains(char::is_numeric), <span class="string">"{message}"</span>);
 <a href=#357 id=357 data-nosnippet>357</a>        <span class="comment">// Không đặt tên cũ thì không cảnh báo.
 <a href=#358 id=358 data-nosnippet>358</a>        </span><span class="kw">let </span>source = ConfigSource::from_pairs([(<span class="string">"AUTOXIDE_HELLO_LIMIT"</span>, <span class="string">"1"</span>)]);
 <a href=#359 id=359 data-nosnippet>359</a>        <span class="kw">let </span><span class="kw-2">mut </span>reader = ConfigReader::new(<span class="kw-2">&amp;</span>source);

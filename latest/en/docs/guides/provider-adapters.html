@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Writing a provider adapter - Autoxide documentation v0.8.0</title>
+        <title>Writing a provider adapter - Autoxide documentation v0.9.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-8b5669b7.js";
+            window.path_to_searchindex_js = "../../searchindex-df8f7f4f.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../../toc-9d883031.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.8.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.9.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -283,54 +283,66 @@ reference, so a retried call does not send a second message or create a second r
 the tenant can test the account from the settings page. Report each use with
 <code>context.kernel::&lt;ConnectionStatus&gt;()?.record(…)</code>; the message must not contain a secret.</p>
 <h2 id="4-receive-webhooks"><a class="header" href="#4-receive-webhooks">4. Receive webhooks</a></h2>
-<p>Every tenant has its own webhook address. Its last part identifies the tenant and cannot be guessed;
-the receiving module finds the tenant from it first, and the adapter then checks the notification with
-<strong>that tenant’s</strong> secret.</p>
+<p>Every tenant has its own address at your module, and it cannot be guessed. Declare the webhook; do not write a route. The
+kernel limits the size and the rate, finds the tenant, stores each notification once, follows the tenant through a split or a
+merge, and never logs the body. You write how to check a request and what to store.</p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
 </span><span class="boring">fn main() {
-</span>use autoxide_kernel::http::Headers;
-use autoxide_kernel::provider::{WebhookAck, WebhookEndpoint, constant_time_eq, hex, hmac_sha256};
+</span>use autoxide_kernel::inbound::{
+    InboundAnswer, InboundCheck, InboundReceiver, InboundRequest, InboundWebhook,
+};
+use autoxide_kernel::secret::{constant_time_eq, hex, hmac_sha256};
+
+const EVENTS: InboundWebhook = InboundWebhook::new(
+    "acme.connection.api",
+    "/api/v1/acme/webhooks/events", // served as `…/events/{token}`
+    "Paste into Acme dashboard &gt; Webhooks &gt; Endpoint URL.",
+)
+.max_bytes(64 * 1024); // the provider's documented maximum
 
 // In `Module::start`: the tenant then finds its address in `GET /api/v1/kernel/connections/webhooks`.
-accounts.register_webhook(WebhookEndpoint::new(
-    "acme.connection.api",
-    "/api/v1/messaging/webhooks/acme",
-    "Paste into Acme dashboard &gt; Webhooks &gt; Endpoint URL.",
-));
+context.inbound_webhook(EVENTS, Arc::new(Events { accounts }))?;
 
-// In the trait:
-async fn verify_signed(&amp;self, tenant: TenantId, headers: &amp;Headers, body: &amp;[u8])
-    -&gt; Result&lt;DeliveryReport, Error&gt; {
-    let tenant = self.accounts.tenant(tenant).await?;
-    let secret = self.accounts.require(&amp;tenant, &amp;WEBHOOK_SECRET).await?;
-    let wanted = hex(&amp;hmac_sha256(secret.as_str().as_bytes(), body)); // on the RAW body
-    let given = headers.get("x-acme-signature").unwrap_or("");
-    if !constant_time_eq(wanted.as_bytes(), given.as_bytes()) {
-        return Err(errors::signature_invalid());
+#[autoxide_kernel::async_trait]
+impl InboundReceiver for Events {
+    async fn check(&amp;self, tenant: &amp;TenantContext, request: &amp;InboundRequest) -&gt; Result&lt;InboundCheck, Error&gt; {
+        // Unset: `provider.not_configured`, which the kernel takes as "not this tenant".
+        let secret = self.accounts.require(tenant, &amp;WEBHOOK_SECRET).await?;
+        let wanted = hex(&amp;hmac_sha256(secret.as_str().as_bytes(), request.body())); // the RAW body
+        let given = request.headers().get("x-acme-signature").unwrap_or_default();
+        if !constant_time_eq(wanted.as_bytes(), given.as_bytes()) {
+            return Ok(InboundCheck::Refused);
+        }
+        Ok(InboundCheck::Delivery(request.json::&lt;Event&gt;()?.id)) // the provider's own id
     }
-    // …only now read the body…
-}
 
-fn webhook_ack(&amp;self) -&gt; Option&lt;WebhookAck&gt; {
-    Some(WebhookAck::json(200, r#"{"received":true}"#)) // what the partner's documentation asks for
+    async fn receive(&amp;self, tenant: &amp;TenantContext, transaction: &amp;TenantTx, request: &amp;InboundRequest)
+        -&gt; Result&lt;InboundAnswer, Error&gt; {
+        // Store it, or queue a job, through `transaction`. No network call. Runs once for each id.
+        Ok(InboundAnswer::json(200, r#"{"received":true}"#)) // what the partner's documentation asks for
+    }
 }
 <span class="boring">}</span></code></pre>
 <ul>
-<li>Check the signature (or API key) in constant time, on the raw body, before reading anything.</li>
-<li>Give every notification a stable id (<code>event_id</code>, <code>provider_txn_id</code>): the receiving module stores each
-id once per tenant, so a notification sent again changes nothing.</li>
-<li>The address alone proves nothing. A provider that offers no signature or key at all cannot be
-connected safely; do not accept unauthenticated notifications.</li>
+<li><strong>Check first</strong>, in constant time, on the raw body. The address alone proves nothing: a provider that offers no signature or
+key at all cannot be connected safely.</li>
+<li><strong>The id is the provider’s</strong> (<code>event_id</code>, <code>transaction_id</code>), the same each time it sends the notification. One already
+received gets the first answer again, for 30 days (<code>REMEMBERED_DAYS</code>). It is remembered per address: when a tenant may paste a
+second address for the same account (after a merge), also keep the provider’s id unique in your own table. When the provider
+signs the time of sending, refuse an old one in <code>check</code>.</li>
+<li><strong>After a split</strong> both tenants may hold the same secret, and the tenant that issued the address is asked first. When the
+request is about a record you have, look for it and answer <code>Refused</code> where it is not: the kernel then asks the other tenant.</li>
+<li><strong>Settings do not travel</strong> in a split or a merge (the plan names the partner accounts). Until the receiving tenant sets the
+provider’s secret, the provider gets <code>503 inbound.not_accepted</code> and sends again. One tenant holds one account per connection:
+after merging two tenants with an account each, move the second one’s webhook to the first at the provider.</li>
+<li><strong>Errors make the provider send again</strong>; a success is always <code>2xx</code>. <code>refusal()</code> replaces the <code>401</code> of a refused request for a
+provider that expects its own wording.</li>
+<li>A handshake or a test ping: <code>InboundCheck::Answer</code>. Notifications in the query string: <code>also_get()</code>.</li>
+<li>The path is part of the addresses tenants pasted: never change it.</li>
 </ul>
-<p>The module that uses the contract owns the receiving route, of the shape
-<code>POST /api/v1/&lt;module&gt;/webhooks/{provider}/{hook}</code> (in the example above, a <code>messaging</code> module of your
-own), and resolves the tenant with <code>ProviderAccounts::resolve_webhook</code>.</p>
-<h3 id="the-webhook-address-in-a-request"><a class="header" href="#the-webhook-address-in-a-request">The webhook address in a request</a></h3>
-<p>Some providers want the address in every request (an <code>ipnUrl</code>, a <code>CallbackUrl</code>). Ask for the tenant’s
-full address with <code>ProviderAccounts::webhook_url(&amp;tenant, path)</code>: it is built from the server’s
-<code>AUTOXIDE_HTTP_PUBLIC_URL</code> and fails with <code>public_url_missing</code> when that is not set. Never build it from
-the <code>Host</code> header of a request. <code>ProviderAccounts::webhook_token(&amp;tenant, path)</code> gives only the last
-part.</p>
+<p>Some providers want the address in every request (an <code>ipnUrl</code>, a <code>CallbackUrl</code>): <code>InboundWebhooks::url(&amp;tenant, &amp;EVENTS)</code>, from
+<code>context.require::&lt;InboundWebhooks&gt;()</code>. It is built from <code>AUTOXIDE_HTTP_PUBLIC_URL</code> and fails with <code>public_url_missing</code> when
+that is not set. Never build it from the <code>Host</code> header of a request.</p>
 <h3 id="sandbox-accounts"><a class="header" href="#sandbox-accounts">Sandbox accounts</a></h3>
 <p>A provider’s test account usually works only against the provider’s sandbox address. When the provider
 has one, declare a tenant setting <code>&lt;module&gt;.connection.&lt;kind&gt;.environment</code> checked with

@@ -1,0 +1,258 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `crates/kernel/src/security/access/share_sync.rs`."><title>share_sync.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../../../" data-static-root-path="../../../../static.files/" data-current-crate="autoxide_kernel" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../../static.files/src-script-813739b1.js"></script><script defer src="../../../../src-files.js"></script><script defer src="../../../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">autoxide_kernel/security/access/</div>share_sync.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! The share-aware scope as a raw condition, for the change feed of offline sync (`crate::sync`), which reads a
+<a href=#2 id=2 data-nosnippet>2</a>//! module's change table by hand. Kept out of `share.rs` by responsibility.
+<a href=#3 id=3 data-nosnippet>3</a>
+<a href=#4 id=4 data-nosnippet>4</a></span><span class="kw">use </span>sea_orm::sea_query::{
+<a href=#5 id=5 data-nosnippet>5</a>    Alias, Asterisk, Condition, Expr, ExprTrait <span class="kw">as _</span>, Order, Query, SelectStatement, UnionType,
+<a href=#6 id=6 data-nosnippet>6</a>};
+<a href=#7 id=7 data-nosnippet>7</a>
+<a href=#8 id=8 data-nosnippet>8</a><span class="kw">use </span><span class="kw">super</span>::share::{TABLE, shared_ids};
+<a href=#9 id=9 data-nosnippet>9</a><span class="kw">use super</span>::{Permission, Principal, ShareKind, ShareSubject};
+<a href=#10 id=10 data-nosnippet>10</a><span class="kw">use </span><span class="kw">crate</span>::error::Error;
+<a href=#11 id=11 data-nosnippet>11</a><span class="kw">use </span><span class="kw">crate</span>::tenancy::TenantId;
+<a href=#12 id=12 data-nosnippet>12</a><span class="kw">use </span><span class="kw">crate</span>::time::Timestamp;
+<a href=#13 id=13 data-nosnippet>13</a>
+<a href=#14 id=14 data-nosnippet>14</a><span class="kw">impl </span>Principal {
+<a href=#15 id=15 data-nosnippet>15</a>    <span class="doccomment">/// `scope_on` over raw columns, for a query the kernel writes by hand on the tenant's database
+<a href=#16 id=16 data-nosnippet>16</a>    /// (the change feed of offline sync): `id` is the record id column, `org` / `owner` its unit and owner columns.
+<a href=#17 id=17 data-nosnippet>17</a>    /// The same rule: the caller's scope OR a live share of the record, within the unit fence; for an API key for
+<a href=#18 id=18 data-nosnippet>18</a>    /// selected records, only what is shared with the key.
+<a href=#19 id=19 data-nosnippet>19</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>scope_condition_on_shared(
+<a href=#20 id=20 data-nosnippet>20</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#21 id=21 data-nosnippet>21</a>        tenant: TenantId,
+<a href=#22 id=22 data-nosnippet>22</a>        permission: <span class="kw-2">&amp;</span>Permission,
+<a href=#23 id=23 data-nosnippet>23</a>        kind: <span class="kw-2">&amp;</span>ShareKind,
+<a href=#24 id=24 data-nosnippet>24</a>        id: Expr,
+<a href=#25 id=25 data-nosnippet>25</a>        org: Expr,
+<a href=#26 id=26 data-nosnippet>26</a>        owner: <span class="prelude-ty">Option</span>&lt;Expr&gt;,
+<a href=#27 id=27 data-nosnippet>27</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Condition, Error&gt; {
+<a href=#28 id=28 data-nosnippet>28</a>        <span class="kw">let </span>reach = <span class="self">self</span>.reach(permission).ok_or_else(|| <span class="self">self</span>.refuse(permission))<span class="question-mark">?</span>;
+<a href=#29 id=29 data-nosnippet>29</a>        <span class="self">self</span>.fresh_for(permission)<span class="question-mark">?</span>;
+<a href=#30 id=30 data-nosnippet>30</a>        <span class="kw">let </span>relations = kind.relations_giving(permission);
+<a href=#31 id=31 data-nosnippet>31</a>        <span class="kw">let </span>now = Timestamp::now();
+<a href=#32 id=32 data-nosnippet>32</a>        <span class="comment">// Câu con đọc `kernel_shares` của đúng khách (cùng database với bảng của module).
+<a href=#33 id=33 data-nosnippet>33</a>        </span><span class="kw">let </span>shared = |subjects: <span class="kw-2">&amp;</span>[ShareSubject]| {
+<a href=#34 id=34 data-nosnippet>34</a>            <span class="kw">let </span><span class="kw-2">mut </span>statement = shared_ids(kind, <span class="kw-2">&amp;</span>relations, subjects, now);
+<a href=#35 id=35 data-nosnippet>35</a>            statement.and_where(
+<a href=#36 id=36 data-nosnippet>36</a>                Expr::col((Alias::new(TABLE), Alias::new(<span class="string">"tenant_id"</span>))).eq(tenant.as_uuid()),
+<a href=#37 id=37 data-nosnippet>37</a>            );
+<a href=#38 id=38 data-nosnippet>38</a>            statement
+<a href=#39 id=39 data-nosnippet>39</a>        };
+<a href=#40 id=40 data-nosnippet>40</a>        <span class="kw">let </span>base = reach.condition_on(org.clone(), owner);
+<a href=#41 id=41 data-nosnippet>41</a>        <span class="kw">let </span><span class="kw-2">mut </span>condition = <span class="kw">if </span>reach.everywhere() || relations.is_empty() {
+<a href=#42 id=42 data-nosnippet>42</a>            Condition::all().add(base)
+<a href=#43 id=43 data-nosnippet>43</a>        } <span class="kw">else </span>{
+<a href=#44 id=44 data-nosnippet>44</a>            Condition::all().add(
+<a href=#45 id=45 data-nosnippet>45</a>                Condition::any()
+<a href=#46 id=46 data-nosnippet>46</a>                    .add(base)
+<a href=#47 id=47 data-nosnippet>47</a>                    .add(id.clone().in_subquery(shared(<span class="kw-2">&amp;</span><span class="self">self</span>.share_subjects()))),
+<a href=#48 id=48 data-nosnippet>48</a>            )
+<a href=#49 id=49 data-nosnippet>49</a>        };
+<a href=#50 id=50 data-nosnippet>50</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(fence) = <span class="self">self</span>.fence() {
+<a href=#51 id=51 data-nosnippet>51</a>            condition = condition.add(<span class="kw">super</span>::branch::condition_on(<span class="self">self</span>.tenant_id(), <span class="kw-2">&amp;</span>[fence], org));
+<a href=#52 id=52 data-nosnippet>52</a>        }
+<a href=#53 id=53 data-nosnippet>53</a>        <span class="kw">if </span><span class="self">self</span>.has_record_fence() {
+<a href=#54 id=54 data-nosnippet>54</a>            <span class="kw">let </span>key: Vec&lt;ShareSubject&gt; =
+<a href=#55 id=55 data-nosnippet>55</a>                <span class="self">self</span>.api_key_id().map(ShareSubject::ApiKey).into_iter().collect();
+<a href=#56 id=56 data-nosnippet>56</a>            condition = <span class="kw">if </span>relations.is_empty() {
+<a href=#57 id=57 data-nosnippet>57</a>                Condition::any()
+<a href=#58 id=58 data-nosnippet>58</a>            } <span class="kw">else </span>{
+<a href=#59 id=59 data-nosnippet>59</a>                condition.add(id.in_subquery(shared(<span class="kw-2">&amp;</span>key)))
+<a href=#60 id=60 data-nosnippet>60</a>            };
+<a href=#61 id=61 data-nosnippet>61</a>        }
+<a href=#62 id=62 data-nosnippet>62</a>        <span class="prelude-val">Ok</span>(condition)
+<a href=#63 id=63 data-nosnippet>63</a>    }
+<a href=#64 id=64 data-nosnippet>64</a>
+<a href=#65 id=65 data-nosnippet>65</a>    <span class="doccomment">/// Which of `units` (of tenant `tenant`) lie inside the caller's unit fence — all of them when there is none — with
+<a href=#66 id=66 data-nosnippet>66</a>    /// one query per 500 units.
+<a href=#67 id=67 data-nosnippet>67</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>units_in_fence&lt;D: <span class="kw">crate</span>::db::Executor&gt;(
+<a href=#68 id=68 data-nosnippet>68</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#69 id=69 data-nosnippet>69</a>        db: <span class="kw-2">&amp;</span>D,
+<a href=#70 id=70 data-nosnippet>70</a>        tenant: TenantId,
+<a href=#71 id=71 data-nosnippet>71</a>        units: <span class="kw-2">&amp;</span>[<span class="kw">crate</span>::tenancy::OrgId],
+<a href=#72 id=72 data-nosnippet>72</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;std::collections::HashSet&lt;<span class="kw">crate</span>::tenancy::OrgId&gt;, Error&gt; {
+<a href=#73 id=73 data-nosnippet>73</a>        <span class="kw">match </span><span class="self">self</span>.fence() {
+<a href=#74 id=74 data-nosnippet>74</a>            <span class="prelude-val">None </span>=&gt; <span class="prelude-val">Ok</span>(units.iter().copied().collect()),
+<a href=#75 id=75 data-nosnippet>75</a>            <span class="prelude-val">Some</span>(fence) =&gt; <span class="kw">super</span>::branch::within_many(db, tenant, units, <span class="kw-2">&amp;</span>[fence]).<span class="kw">await</span>,
+<a href=#76 id=76 data-nosnippet>76</a>        }
+<a href=#77 id=77 data-nosnippet>77</a>    }
+<a href=#78 id=78 data-nosnippet>78</a>
+<a href=#79 id=79 data-nosnippet>79</a>    <span class="doccomment">/// The caller's unit fence as a condition on the raw unit column `org` (`None`: no fence), for entries the change
+<a href=#80 id=80 data-nosnippet>80</a>    /// feed adds outside the module's scope filter.
+<a href=#81 id=81 data-nosnippet>81</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>fence_condition_on(<span class="kw-2">&amp;</span><span class="self">self</span>, org: Expr) -&gt; <span class="prelude-ty">Option</span>&lt;Condition&gt; {
+<a href=#82 id=82 data-nosnippet>82</a>        <span class="self">self</span>.fence().map(|fence| <span class="kw">super</span>::branch::condition_on(<span class="self">self</span>.tenant_id(), <span class="kw-2">&amp;</span>[fence], org))
+<a href=#83 id=83 data-nosnippet>83</a>    }
+<a href=#84 id=84 data-nosnippet>84</a>
+<a href=#85 id=85 data-nosnippet>85</a>    <span class="doccomment">/// Runs [`shares_ended_after`](Self::shares_ended_after) on `connection` and merges its statements: at most `take`
+<a href=#86 id=86 data-nosnippet>86</a>    /// shares as `(record, (end, share id))`, in keyset order. Empty when nothing can match.
+<a href=#87 id=87 data-nosnippet>87</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>shares_ended&lt;C: sea_orm::ConnectionTrait&gt;(
+<a href=#88 id=88 data-nosnippet>88</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#89 id=89 data-nosnippet>89</a>        connection: <span class="kw-2">&amp;</span>C,
+<a href=#90 id=90 data-nosnippet>90</a>        (tenant, permission, kind): (TenantId, <span class="kw-2">&amp;</span>Permission, <span class="kw-2">&amp;</span>ShareKind),
+<a href=#91 id=91 data-nosnippet>91</a>        (after, until): ((Timestamp, uuid::Uuid), Timestamp),
+<a href=#92 id=92 data-nosnippet>92</a>        take: u64,
+<a href=#93 id=93 data-nosnippet>93</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;(uuid::Uuid, (Timestamp, uuid::Uuid))&gt;, Error&gt; {
+<a href=#94 id=94 data-nosnippet>94</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(statements) =
+<a href=#95 id=95 data-nosnippet>95</a>            <span class="self">self</span>.shares_ended_after(tenant, permission, kind, after, until, take)
+<a href=#96 id=96 data-nosnippet>96</a>        <span class="kw">else </span>{
+<a href=#97 id=97 data-nosnippet>97</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(Vec::new());
+<a href=#98 id=98 data-nosnippet>98</a>        };
+<a href=#99 id=99 data-nosnippet>99</a>        <span class="kw">let </span><span class="kw-2">mut </span>ended = Vec::new();
+<a href=#100 id=100 data-nosnippet>100</a>        <span class="kw">for </span>statement <span class="kw">in </span>statements {
+<a href=#101 id=101 data-nosnippet>101</a>            <span class="kw">for </span>row <span class="kw">in </span>connection.query_all(<span class="kw-2">&amp;</span>statement).<span class="kw">await</span><span class="question-mark">? </span>{
+<a href=#102 id=102 data-nosnippet>102</a>                <span class="kw">let </span>record = row.try_get_by_index::&lt;uuid::Uuid&gt;(<span class="number">0</span>)<span class="question-mark">?</span>;
+<a href=#103 id=103 data-nosnippet>103</a>                <span class="kw">let </span>at = row.try_get_by_index::&lt;Timestamp&gt;(<span class="number">1</span>)<span class="question-mark">?</span>;
+<a href=#104 id=104 data-nosnippet>104</a>                ended.push((record, (at, row.try_get_by_index::&lt;uuid::Uuid&gt;(<span class="number">2</span>)<span class="question-mark">?</span>)));
+<a href=#105 id=105 data-nosnippet>105</a>            }
+<a href=#106 id=106 data-nosnippet>106</a>        }
+<a href=#107 id=107 data-nosnippet>107</a>        <span class="comment">// Nhiều câu (rất nhiều người nhận): mỗi câu đã là top `take` của phần nó; gộp lại rồi cắt.
+<a href=#108 id=108 data-nosnippet>108</a>        </span>ended.sort_by_key(|(<span class="kw">_</span>, position)| <span class="kw-2">*</span>position);
+<a href=#109 id=109 data-nosnippet>109</a>        ended.truncate(usize::try_from(take).unwrap_or(usize::MAX));
+<a href=#110 id=110 data-nosnippet>110</a>        <span class="prelude-val">Ok</span>(ended)
+<a href=#111 id=111 data-nosnippet>111</a>    }
+<a href=#112 id=112 data-nosnippet>112</a>
+<a href=#113 id=113 data-nosnippet>113</a>    <span class="doccomment">/// The shares of kind `kind` to the caller (giving `permission`) that ended or expired after position `after`
+<a href=#114 id=114 data-nosnippet>114</a>    /// (the end time and the share's id, keyset order) and before `until`, at most `limit` per statement: the change
+<a href=#115 id=115 data-nosnippet>115</a>    /// feed of offline sync re-checks their records, so the devices of a former subject drop a record that is no
+<a href=#116 id=116 data-nosnippet>116</a>    /// longer shared with them (a share's end writes no change row of the module). One statement (more only for
+<a href=#117 id=117 data-nosnippet>117</a>    /// very many subjects) giving `(object_id, end, id)` in keyset order, two branches per subject (the person, each role,
+<a href=#118 id=118 data-nosnippet>118</a>    /// unit and API key): shares ended (revoked, withdrawn, record deleted), and shares still standing whose expiry
+<a href=#119 id=119 data-nosnippet>119</a>    /// passed. `None` when nothing can match.
+<a href=#120 id=120 data-nosnippet>120</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>shares_ended_after(
+<a href=#121 id=121 data-nosnippet>121</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#122 id=122 data-nosnippet>122</a>        tenant: TenantId,
+<a href=#123 id=123 data-nosnippet>123</a>        permission: <span class="kw-2">&amp;</span>Permission,
+<a href=#124 id=124 data-nosnippet>124</a>        kind: <span class="kw-2">&amp;</span>ShareKind,
+<a href=#125 id=125 data-nosnippet>125</a>        after: (Timestamp, uuid::Uuid),
+<a href=#126 id=126 data-nosnippet>126</a>        until: Timestamp,
+<a href=#127 id=127 data-nosnippet>127</a>        limit: u64,
+<a href=#128 id=128 data-nosnippet>128</a>    ) -&gt; <span class="prelude-ty">Option</span>&lt;Vec&lt;SelectStatement&gt;&gt; {
+<a href=#129 id=129 data-nosnippet>129</a>        <span class="kw">let </span>relations = kind.relations_giving(permission);
+<a href=#130 id=130 data-nosnippet>130</a>        <span class="comment">// Key "chỉ bản ghi đã chọn" chỉ từng thấy bản ghi chia cho chính key: không báo bản ghi của chủ key.
+<a href=#131 id=131 data-nosnippet>131</a>        </span><span class="kw">let </span>key: Vec&lt;ShareSubject&gt; =
+<a href=#132 id=132 data-nosnippet>132</a>            <span class="self">self</span>.api_key_id().map(ShareSubject::ApiKey).into_iter().collect();
+<a href=#133 id=133 data-nosnippet>133</a>        <span class="kw">let </span>subjects = <span class="kw">if </span><span class="self">self</span>.has_record_fence() {
+<a href=#134 id=134 data-nosnippet>134</a>            key
+<a href=#135 id=135 data-nosnippet>135</a>        } <span class="kw">else </span>{
+<a href=#136 id=136 data-nosnippet>136</a>            <span class="kw">let </span><span class="kw-2">mut </span>subjects = <span class="self">self</span>.share_subjects();
+<a href=#137 id=137 data-nosnippet>137</a>            subjects.extend(key);
+<a href=#138 id=138 data-nosnippet>138</a>            subjects
+<a href=#139 id=139 data-nosnippet>139</a>        };
+<a href=#140 id=140 data-nosnippet>140</a>        <span class="kw">if </span>relations.is_empty() || subjects.is_empty() {
+<a href=#141 id=141 data-nosnippet>141</a>            <span class="kw">return </span><span class="prelude-val">None</span>;
+<a href=#142 id=142 data-nosnippet>142</a>        }
+<a href=#143 id=143 data-nosnippet>143</a>        <span class="kw">let </span>column = |name: <span class="kw-2">&amp;</span>str| Expr::col((Alias::new(TABLE), Alias::new(name)));
+<a href=#144 id=144 data-nosnippet>144</a>        <span class="comment">// Mỗi người nhận hai nhánh (`subject_kind = ? AND subject_id = ?`), không một điều kiện OR / IN mọi người nhận: mỗi
+<a href=#145 id=145 data-nosnippet>145</a>        // nhánh là một khoảng index đã đúng thứ tự `(end, id)` nên dừng sau `limit` dòng (OR không chứa cột đầu index thì
+<a href=#146 id=146 data-nosnippet>146</a>        // SQLite không dùng index; IN nhiều id thì phải đọc hết rồi sắp). Mọi nhánh gửi chung MỘT câu `UNION ALL` (mỗi
+<a href=#147 id=147 data-nosnippet>147</a>        // nhánh bọc `SELECT * FROM (…)` vì SQLite không nhận ORDER BY / LIMIT trên một vế), câu ngoài chỉ sắp phần gộp
+<a href=#148 id=148 data-nosnippet>148</a>        // (tối đa `limit` dòng mỗi nhánh) — như `db::split`. Số câu không tăng theo số người nhận.
+<a href=#149 id=149 data-nosnippet>149</a>        </span><span class="kw">let </span>(at, id) = after;
+<a href=#150 id=150 data-nosnippet>150</a>        <span class="comment">// Keyset `(end, id) &gt; (at, id)`, end &lt; `until` (mốc ổn định là `(until, nil)`: mục đúng mốc thuộc phần sau
+<a href=#151 id=151 data-nosnippet>151</a>        // mốc), theo `(end, id)`: index (tenant_id, subject_kind, subject_id, object_kind, end, id).
+<a href=#152 id=152 data-nosnippet>152</a>        </span><span class="kw">let </span>branch = |end: <span class="kw-2">&amp;</span>str, extra: Condition, subject: <span class="kw-2">&amp;</span>ShareSubject| {
+<a href=#153 id=153 data-nosnippet>153</a>            <span class="kw">let </span>past = Condition::any().add(column(end).gt(sea_orm::Value::from(at))).add(
+<a href=#154 id=154 data-nosnippet>154</a>                Condition::all()
+<a href=#155 id=155 data-nosnippet>155</a>                    .add(column(end).eq(sea_orm::Value::from(at)))
+<a href=#156 id=156 data-nosnippet>156</a>                    .add(column(<span class="string">"id"</span>).gt(id)),
+<a href=#157 id=157 data-nosnippet>157</a>            );
+<a href=#158 id=158 data-nosnippet>158</a>            Query::select()
+<a href=#159 id=159 data-nosnippet>159</a>                .column((Alias::new(TABLE), Alias::new(<span class="string">"object_id"</span>)))
+<a href=#160 id=160 data-nosnippet>160</a>                .expr_as(column(end), Alias::new(ENDS))
+<a href=#161 id=161 data-nosnippet>161</a>                .column((Alias::new(TABLE), Alias::new(<span class="string">"id"</span>)))
+<a href=#162 id=162 data-nosnippet>162</a>                .from(Alias::new(TABLE))
+<a href=#163 id=163 data-nosnippet>163</a>                .and_where(column(<span class="string">"tenant_id"</span>).eq(tenant.as_uuid()))
+<a href=#164 id=164 data-nosnippet>164</a>                .and_where(column(<span class="string">"object_kind"</span>).eq(kind.name()))
+<a href=#165 id=165 data-nosnippet>165</a>                .and_where(column(<span class="string">"relation"</span>).is_in(relations.clone()))
+<a href=#166 id=166 data-nosnippet>166</a>                .and_where(column(<span class="string">"subject_kind"</span>).eq(subject.kind()))
+<a href=#167 id=167 data-nosnippet>167</a>                .and_where(column(<span class="string">"subject_id"</span>).eq(subject.id()))
+<a href=#168 id=168 data-nosnippet>168</a>                .cond_where(extra)
+<a href=#169 id=169 data-nosnippet>169</a>                .cond_where(past)
+<a href=#170 id=170 data-nosnippet>170</a>                <span class="comment">// Cận dưới riêng (như `db::page`): index bắt đầu quét từ vị trí, không từ dòng cũ nhất của khách — OR
+<a href=#171 id=171 data-nosnippet>171</a>                // ở trên không dùng làm điểm bắt đầu được.
+<a href=#172 id=172 data-nosnippet>172</a>                </span>.and_where(column(end).gte(sea_orm::Value::from(at)))
+<a href=#173 id=173 data-nosnippet>173</a>                .and_where(column(end).lt(sea_orm::Value::from(until)))
+<a href=#174 id=174 data-nosnippet>174</a>                .order_by_expr(column(end), Order::Asc)
+<a href=#175 id=175 data-nosnippet>175</a>                .order_by_expr(column(<span class="string">"id"</span>), Order::Asc)
+<a href=#176 id=176 data-nosnippet>176</a>                .limit(limit)
+<a href=#177 id=177 data-nosnippet>177</a>                .to_owned()
+<a href=#178 id=178 data-nosnippet>178</a>        };
+<a href=#179 id=179 data-nosnippet>179</a>        <span class="comment">// Rất nhiều người nhận: chia câu theo số giá trị bind (mỗi nhánh 10 + số quan hệ), không vượt trần tham số của
+<a href=#180 id=180 data-nosnippet>180</a>        // SQLite (32 766) — cùng trần với `db::newest`; người dùng bình thường một câu.
+<a href=#181 id=181 data-nosnippet>181</a>        </span><span class="kw">let </span>per_subject = <span class="number">2 </span>* (<span class="number">10 </span>+ relations.len());
+<a href=#182 id=182 data-nosnippet>182</a>        <span class="kw">let </span>size = (<span class="kw">crate</span>::db::BINDS_PER_STATEMENT / per_subject).clamp(<span class="number">1</span>, SUBJECTS_PER_STATEMENT);
+<a href=#183 id=183 data-nosnippet>183</a>        <span class="kw">let </span>statements = subjects
+<a href=#184 id=184 data-nosnippet>184</a>            .chunks(size)
+<a href=#185 id=185 data-nosnippet>185</a>            .filter_map(|chunk| {
+<a href=#186 id=186 data-nosnippet>186</a>                <span class="kw">let </span><span class="kw-2">mut </span>branches = Vec::with_capacity(chunk.len() * <span class="number">2</span>);
+<a href=#187 id=187 data-nosnippet>187</a>                <span class="kw">for </span>subject <span class="kw">in </span>chunk {
+<a href=#188 id=188 data-nosnippet>188</a>                    <span class="kw">let </span>ended = Condition::all().add(column(<span class="string">"ended_at"</span>).is_not_null());
+<a href=#189 id=189 data-nosnippet>189</a>                    branches.push(branch(<span class="string">"ended_at"</span>, ended, subject));
+<a href=#190 id=190 data-nosnippet>190</a>                    <span class="kw">let </span>standing = Condition::all().add(column(<span class="string">"ended_at"</span>).is_null());
+<a href=#191 id=191 data-nosnippet>191</a>                    branches.push(branch(<span class="string">"expires_at"</span>, standing, subject));
+<a href=#192 id=192 data-nosnippet>192</a>                }
+<a href=#193 id=193 data-nosnippet>193</a>                merged(branches, limit)
+<a href=#194 id=194 data-nosnippet>194</a>            })
+<a href=#195 id=195 data-nosnippet>195</a>            .collect();
+<a href=#196 id=196 data-nosnippet>196</a>        <span class="prelude-val">Some</span>(statements)
+<a href=#197 id=197 data-nosnippet>197</a>    }
+<a href=#198 id=198 data-nosnippet>198</a>}
+<a href=#199 id=199 data-nosnippet>199</a>
+<a href=#200 id=200 data-nosnippet>200</a><span class="comment">// Tên cột lúc kết thúc (`ended_at` hay `expires_at`) trong câu gộp.
+<a href=#201 id=201 data-nosnippet>201</a></span><span class="kw">const </span>ENDS: <span class="kw-2">&amp;</span>str = <span class="string">"ends_at"</span>;
+<a href=#202 id=202 data-nosnippet>202</a><span class="comment">// Số vế tối đa của một câu `UNION ALL` (SQLite: 500); nhiều hơn thì lồng thêm một tầng (`db::newest` thì chia câu,
+<a href=#203 id=203 data-nosnippet>203</a>// `BRANCHES_PER_STATEMENT`: ở đây một câu phải giữ được thứ tự gộp top-k).
+<a href=#204 id=204 data-nosnippet>204</a></span><span class="kw">const </span>BRANCHES: usize = <span class="number">200</span>;
+<a href=#205 id=205 data-nosnippet>205</a><span class="comment">// Số người nhận tối đa của một câu, kể cả khi ít quan hệ (ít giá trị bind mỗi nhánh): giữ câu dưới 2 000 nhánh (độ dài
+<a href=#206 id=206 data-nosnippet>206</a>// câu, thời gian lập kế hoạch) — kích thước lớn nhất có test kế hoạch. Câu còn bị chia sớm hơn khi vượt trần bind.
+<a href=#207 id=207 data-nosnippet>207</a></span><span class="kw">const </span>SUBJECTS_PER_STATEMENT: usize = <span class="number">1000</span>;
+<a href=#208 id=208 data-nosnippet>208</a>
+<a href=#209 id=209 data-nosnippet>209</a><span class="comment">// `SELECT * FROM (&lt;nhánh 1&gt; UNION ALL … ) AS ended ORDER BY ends_at, id LIMIT limit`: mỗi nhánh bọc trong câu con, lồng
+<a href=#210 id=210 data-nosnippet>210</a>// theo nhóm `BRANCHES` vế. `None` khi không có nhánh nào.
+<a href=#211 id=211 data-nosnippet>211</a></span><span class="kw">fn </span>merged(branches: Vec&lt;SelectStatement&gt;, limit: u64) -&gt; <span class="prelude-ty">Option</span>&lt;SelectStatement&gt; {
+<a href=#212 id=212 data-nosnippet>212</a>    <span class="kw">if </span>branches.is_empty() {
+<a href=#213 id=213 data-nosnippet>213</a>        <span class="kw">return </span><span class="prelude-val">None</span>;
+<a href=#214 id=214 data-nosnippet>214</a>    }
+<a href=#215 id=215 data-nosnippet>215</a>    <span class="kw">let </span><span class="kw-2">mut </span>level: Vec&lt;SelectStatement&gt; = branches;
+<a href=#216 id=216 data-nosnippet>216</a>    <span class="kw">let </span><span class="kw-2">mut </span>depth = <span class="number">0</span>;
+<a href=#217 id=217 data-nosnippet>217</a>    <span class="kw">loop </span>{
+<a href=#218 id=218 data-nosnippet>218</a>        <span class="kw">let </span>wrapped: Vec&lt;SelectStatement&gt; = level
+<a href=#219 id=219 data-nosnippet>219</a>            .into_iter()
+<a href=#220 id=220 data-nosnippet>220</a>            .enumerate()
+<a href=#221 id=221 data-nosnippet>221</a>            .map(|(index, inner)| {
+<a href=#222 id=222 data-nosnippet>222</a>                Query::select()
+<a href=#223 id=223 data-nosnippet>223</a>                    .column(Asterisk)
+<a href=#224 id=224 data-nosnippet>224</a>                    .from_subquery(inner, Alias::new(<span class="macro">format!</span>(<span class="string">"b{depth}_{index}"</span>)))
+<a href=#225 id=225 data-nosnippet>225</a>                    .to_owned()
+<a href=#226 id=226 data-nosnippet>226</a>            })
+<a href=#227 id=227 data-nosnippet>227</a>            .collect();
+<a href=#228 id=228 data-nosnippet>228</a>        <span class="kw">let </span><span class="kw-2">mut </span>groups = Vec::with_capacity(wrapped.len().div_ceil(BRANCHES));
+<a href=#229 id=229 data-nosnippet>229</a>        <span class="kw">let </span><span class="kw-2">mut </span>parts = wrapped.into_iter().peekable();
+<a href=#230 id=230 data-nosnippet>230</a>        <span class="kw">while </span>parts.peek().is_some() {
+<a href=#231 id=231 data-nosnippet>231</a>            <span class="kw">let </span><span class="kw-2">mut </span>group = parts.by_ref().take(BRANCHES);
+<a href=#232 id=232 data-nosnippet>232</a>            <span class="kw">let </span><span class="prelude-val">Some</span>(<span class="kw-2">mut </span>first) = group.next() <span class="kw">else </span>{ <span class="kw">break </span>};
+<a href=#233 id=233 data-nosnippet>233</a>            <span class="kw">for </span>part <span class="kw">in </span>group {
+<a href=#234 id=234 data-nosnippet>234</a>                first.union(UnionType::All, part);
+<a href=#235 id=235 data-nosnippet>235</a>            }
+<a href=#236 id=236 data-nosnippet>236</a>            groups.push(first);
+<a href=#237 id=237 data-nosnippet>237</a>        }
+<a href=#238 id=238 data-nosnippet>238</a>        depth += <span class="number">1</span>;
+<a href=#239 id=239 data-nosnippet>239</a>        <span class="kw">if </span>groups.len() &lt;= <span class="number">1 </span>{
+<a href=#240 id=240 data-nosnippet>240</a>            <span class="kw">let </span>union = groups.pop()<span class="question-mark">?</span>;
+<a href=#241 id=241 data-nosnippet>241</a>            <span class="kw">return </span><span class="prelude-val">Some</span>(
+<a href=#242 id=242 data-nosnippet>242</a>                Query::select()
+<a href=#243 id=243 data-nosnippet>243</a>                    .column(Asterisk)
+<a href=#244 id=244 data-nosnippet>244</a>                    .from_subquery(union, Alias::new(<span class="string">"ended"</span>))
+<a href=#245 id=245 data-nosnippet>245</a>                    .order_by(Alias::new(ENDS), Order::Asc)
+<a href=#246 id=246 data-nosnippet>246</a>                    .order_by(Alias::new(<span class="string">"id"</span>), Order::Asc)
+<a href=#247 id=247 data-nosnippet>247</a>                    .limit(limit)
+<a href=#248 id=248 data-nosnippet>248</a>                    .to_owned(),
+<a href=#249 id=249 data-nosnippet>249</a>            );
+<a href=#250 id=250 data-nosnippet>250</a>        }
+<a href=#251 id=251 data-nosnippet>251</a>        level = groups;
+<a href=#252 id=252 data-nosnippet>252</a>    }
+<a href=#253 id=253 data-nosnippet>253</a>}
+<a href=#254 id=254 data-nosnippet>254</a>
+<a href=#255 id=255 data-nosnippet>255</a><span class="attr">#[cfg(test)]
+<a href=#256 id=256 data-nosnippet>256</a>#[path = <span class="string">"share_sync_plan_tests.rs"</span>]
+<a href=#257 id=257 data-nosnippet>257</a></span><span class="kw">mod </span>plan_tests;
+</code></pre></div></section></main></body></html>

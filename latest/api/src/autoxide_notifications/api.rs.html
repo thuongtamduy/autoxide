@@ -19,7 +19,7 @@
 <a href=#19 id=19 data-nosnippet>19</a><span class="kw">use </span>uuid::Uuid;
 <a href=#20 id=20 data-nosnippet>20</a>
 <a href=#21 id=21 data-nosnippet>21</a><span class="comment">// Tài liệu ở đầu file `testing.rs`: thêm `///` ở đây thì link trong đó được dò từ `api`, thành link hỏng.
-<a href=#22 id=22 data-nosnippet>22</a></span><span class="attr">#[cfg(any(test, feature = <span class="string">"testing"</span>))]
+<a href=#22 id=22 data-nosnippet>22</a>// Không sau feature, như `autoxide_address::api::testing`: chỉ là dữ liệu trong bộ nhớ, không kéo thêm thư viện, binary không gọi thì linker bỏ.
 <a href=#23 id=23 data-nosnippet>23</a></span><span class="kw">pub mod </span>testing;
 <a href=#24 id=24 data-nosnippet>24</a><span class="kw">mod </span>units;
 <a href=#25 id=25 data-nosnippet>25</a><span class="kw">pub use </span>units::{HolderUnits, MAX_UNITS, UnitShare};
