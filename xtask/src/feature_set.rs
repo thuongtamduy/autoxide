@@ -243,19 +243,26 @@ cli v1.0.0 (/repo/crates/cli)|
         assert_eq!(tree.parents["cc v1.0.0"], ["kernel".to_owned()].into());
     }
 
-    // CI đặt `CARGO_TERM_COLOR=always`: cargo chèn mã màu cả vào phần thụt lề. Lệnh thật phải in chữ trơn dù có biến đó.
+    // CI đặt `CARGO_TERM_COLOR=always`: cargo chèn mã màu cả vào phần thụt lề. Lệnh phải in chữ trơn dù có biến đó.
+    //
+    // Chỉ xem câu lệnh, không chạy: `cargo tree` cần gói trong `~/.cargo`, mà máy CI chạy test từ archive thì không có —
+    // nó phải tải từ mạng, nên test từng đỏ lẻ tẻ theo mạng. Lệnh thật vẫn chạy trong `cargo xtask check` ở job lint, cũng
+    // với `CARGO_TERM_COLOR=always`; ở đó dòng có mã màu làm `parse` báo lỗi (dòng đầu của test này).
     #[test]
     fn doc_duoc_khi_moi_truong_bat_mau() {
         assert!(parse("app v1.0.0|\n\u{1b}[2m|--\u{1b}[0m syn v3.0.10|full\n").is_err());
-        let output = tree_command(&["-p", "autoxide-macros"], WITH_DEV)
-            .env("CARGO_TERM_COLOR", "always")
-            .output()
-            .unwrap();
-        let text = String::from_utf8(output.stdout).unwrap();
-        let errors = String::from_utf8_lossy(&output.stderr);
-        assert!(output.status.success(), "{}: {errors}", output.status);
-        assert!(!text.contains('\u{1b}'), "{text:?}");
-        assert!(parse(&text).unwrap().features.keys().any(|key| key.name() == "syn"), "{text}");
+        let command = tree_command(&["-p", "autoxide-macros"], WITH_DEV);
+        let arguments: Vec<_> = command.get_args().filter_map(|one| one.to_str()).collect();
+        // Cờ của `cargo` đứng trước lệnh con và thắng mọi biến môi trường.
+        assert_eq!(arguments[..3], ["--color", "never", "tree"]);
+        let removed: Vec<_> = command
+            .get_envs()
+            .filter(|(_, value)| value.is_none())
+            .filter_map(|(name, _)| name.to_str())
+            .collect();
+        for name in ["CARGO_TERM_COLOR", "CLICOLOR_FORCE", "FORCE_COLOR"] {
+            assert!(removed.contains(&name), "{name}: {removed:?}");
+        }
     }
 
     #[test]
