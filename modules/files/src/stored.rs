@@ -28,7 +28,7 @@ use crate::entity::{AttachmentRow, FileRow, NO_OWNER, storage_key};
 use crate::events;
 use crate::service::{FileService, STORAGE_LIMIT, check_name, details, info, storage_reference};
 use crate::sniff::Sniffer;
-use crate::uploads::cleanup::open_to_sweep;
+use crate::uploads::cleanup::{Swept, open_to_sweep};
 
 /// Số dòng đọc mỗi lượt khi dọn file quá hạn.
 const SWEEP_BATCH: u64 = 100;
@@ -337,9 +337,9 @@ impl FileService {
         tenants: &TenantDirectory,
         sweep: &AllTenants<'_>,
         now: Timestamp,
-    ) -> Result<u64, Error> {
+    ) -> Result<Swept, Error> {
         let read = sweep.read_latest();
-        let (mut removed, mut after) = (0, None::<Uuid>);
+        let (mut swept, mut after) = (Swept::default(), None::<Uuid>);
         loop {
             let mut page =
                 read.find::<FileRow>().with_deleted().filter(FileRow::EXPIRES_AT.lte(Some(now)));
@@ -357,17 +357,18 @@ impl FileService {
             for (tenant, id) in due {
                 after = Some(id);
                 let tenant = TenantId::from_uuid(tenant.as_uuid());
-                let Ok(Some(tenant)) = open_to_sweep(tenants, tenant).await else { continue };
-                match self.expire(&tenant, id, now).await {
-                    Ok(true) => removed += 1,
-                    Ok(false) => {}
-                    Err(error) => {
-                        tracing::warn!(file_id = %id, error = %error, "cannot delete a file past its date");
-                    }
+                let expired = async {
+                    let Some(tenant) = open_to_sweep(tenants, tenant).await? else {
+                        return Ok(false);
+                    };
+                    self.expire(&tenant, id, now).await
+                };
+                if let Err(error) = swept.count(expired.await) {
+                    tracing::warn!(file_id = %id, error = %error, "cannot delete a file past its date");
                 }
             }
             if !full {
-                return Ok(removed);
+                return Ok(swept);
             }
         }
     }

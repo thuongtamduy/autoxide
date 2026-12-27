@@ -190,19 +190,22 @@ impl FileService {
                 break;
             }
         }
-        failed += self.sweep_ended(tenants, &sweep, now).await?;
+        let ended = self.sweep_ended(tenants, &sweep, now).await?;
         let stale = self.sweep_stale_scans(tenants, &sweep, now).await?;
         let evidence = self.sweep_evidence(tenants, &sweep, now).await?;
-        let unscanned_before = now - self.scan_deadline();
-        self.sweep_unscanned_evidence(tenants, &sweep, unscanned_before).await?;
+        let unscanned = self.sweep_unscanned(tenants, &sweep, now - self.scan_deadline()).await?;
         let expired = self.sweep_expired(tenants, &sweep, now).await?;
-        if removed > 0 || failed > 0 || stale > 0 || evidence > 0 || expired > 0 {
+        let parts = [&ended, &stale, &evidence, &unscanned, &expired];
+        failed += parts.iter().map(|part| part.failed).sum::<u64>();
+        if removed > 0 || failed > 0 || parts.iter().any(|part| part.done > 0) {
             tracing::info!(
                 uploads = removed,
                 failed,
-                stale_scans = stale,
-                evidence,
-                expired,
+                ended_uploads = ended.done,
+                stale_scans = stale.done,
+                evidence = evidence.done,
+                scans = unscanned.done,
+                expired = expired.done,
                 "uploads swept"
             );
         }
@@ -210,13 +213,13 @@ impl FileService {
     }
 
     /// Xoá dòng của lượt đã kết thúc quá [`KEEP_ENDED`], mỗi khách một transaction: khách đang dời thì để lần sau ([`open_to_sweep`]), khách lỗi
-    /// không chặn khách khác. Trả số khách lỗi.
+    /// không chặn khách khác.
     async fn sweep_ended(
         &self,
         tenants: &TenantDirectory,
         sweep: &AllTenants<'_>,
         now: Timestamp,
-    ) -> Result<u64, Error> {
+    ) -> Result<Swept, Error> {
         let old = || {
             Cond::all()
                 .with(
@@ -229,21 +232,21 @@ impl FileService {
         let read = sweep.read_latest();
         let held = read.find::<UploadRow>().filter(old()).select((UploadRow::TENANT_ID,));
         let held: Vec<(TenantKey,)> = held.group_by(UploadRow::TENANT_ID).all().await?;
-        let mut failed = 0;
+        let mut swept = Swept::default();
         for (tenant,) in held {
             let id = TenantId::from_uuid(tenant.as_uuid());
             let removed = async {
-                let Some(tenant) = open_to_sweep(tenants, id).await? else { return Ok(()) };
+                let Some(tenant) = open_to_sweep(tenants, id).await? else { return Ok(false) };
                 let transaction = tenant.db().begin_write().await?;
                 transaction.delete::<UploadRow>().filter(old()).exec().await?;
-                transaction.commit().await
+                transaction.commit().await?;
+                Ok(true)
             };
-            if let Err(error) = removed.await {
-                failed += 1;
+            if let Err(error) = swept.count(removed.await) {
                 tracing::warn!(tenant_id = %id, error = %error, "cannot remove the ended uploads of a tenant");
             }
         }
-        Ok(failed)
+        Ok(swept)
     }
 
     /// Dọn lượt `id` của khách `tenant_id` nếu nó vẫn `pending` và quá hạn; `stuck`: lượt `completing` quá hạn hoàn
@@ -273,6 +276,27 @@ impl FileService {
         transaction.commit().await?;
         self.release_hold(&tenant, id).await;
         Ok(true)
+    }
+}
+
+/// Kết quả một phần của lượt dọn: số thứ đã xử lý, số thứ lỗi (lần chạy sau thử lại).
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Swept {
+    pub done: u64,
+    pub failed: u64,
+}
+
+impl Swept {
+    /// Đếm một thứ: `true` đã xử lý, `false` không còn gì phải làm. Trả lại lỗi để nơi gọi ghi log.
+    pub(crate) fn count(&mut self, outcome: Result<bool, Error>) -> Result<(), Error> {
+        match outcome {
+            Ok(done) => self.done += u64::from(done),
+            Err(error) => {
+                self.failed += 1;
+                return Err(error);
+            }
+        }
+        Ok(())
     }
 }
 

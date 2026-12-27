@@ -69,7 +69,7 @@ async fn rows(fx: &Fixture) -> usize {
 async fn sweep(fx: &Fixture) -> u64 {
     let tenants = crate::testing::tenants(&fx.database);
     let all = autoxide_testkit::all_tenants(&fx.database);
-    fx.files.sweep_expired(&tenants, &all, Timestamp::now()).await.unwrap()
+    fx.files.sweep_expired(&tenants, &all, Timestamp::now()).await.unwrap().done
 }
 
 #[tokio::test]

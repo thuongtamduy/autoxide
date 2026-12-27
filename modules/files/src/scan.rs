@@ -15,6 +15,8 @@
 //!   `DELETE /api/v1/files/{id}` như mọi file. Quét lại (`POST /api/v1/files/{id}/scan`) cho file quét hỏng, file tải
 //!   lên trước khi bật máy quét, hay khi mẫu virus mới ra; cả loạt theo trạng thái (`POST /api/v1/files/scan`,
 //!   `bulk`). Quét lại khi lần trước còn đang chờ (kể cả chờ thử lại theo backoff) không tạo job thứ hai; mỗi kết quả chỉ ghi cho đúng mã quét của nó (`scan_id`), không đè lần khác.
+//! - Gộp khách đóng một file mà hai bên biết khác nhau (`merge.rs`): `pending_scan` chưa có `scan_id`; job cũ của nó hay job dọn mỗi giờ xếp
+//!   lần quét.
 //! - Không bao giờ kẹt `pending_scan`: tiến trình chết đúng trước khi job kịp đánh dấu `scan_failed` thì file chờ quá
 //!   [`scan_deadline`](FileService::scan_deadline) (mọi lượt thử cộng backoff, ít nhất một ngày) bị job dọn mỗi giờ
 //!   đánh dấu `scan_failed` với lý do rõ, và quét lại được ngay cả khi còn `pending_scan` quá hạn.
@@ -23,6 +25,7 @@
 pub(crate) mod bulk;
 mod clamd;
 pub(crate) mod http;
+pub(crate) mod merge;
 
 use std::sync::Arc;
 
@@ -48,7 +51,7 @@ use crate::entity::{
 use crate::events;
 use crate::permissions::FILES_MANAGE;
 use crate::service::{FileRecord, FileService, details, file_not_found};
-use crate::uploads::cleanup::open_to_sweep;
+use crate::uploads::cleanup::{Swept, open_to_sweep};
 
 /// Job quét một file.
 pub(crate) const SCAN_FILE: &str = "files.scan_file";
@@ -167,7 +170,7 @@ impl FileService {
             |file: &FileRow| file.scan_status == SCAN_PENDING && file.scan_id == Some(scan_id);
         let stored = match &file {
             // Job quét chứng cứ xếp khi file chưa có ở khách này, nay file đã sang; hay chỉ là job cũ của file (không còn gì chờ).
-            Some(file) if !current(file) => return self.settle_waiting(tenant, id).await,
+            Some(file) if !current(file) => return self.settle_waiting(tenant, id).await.map(drop),
             Some(file) if !crate::stored::is_erased(file) => {
                 let stored = self.store(tenant).get(&file.storage_key()).await?;
                 stored.ok_or_else(|| {
@@ -382,9 +385,9 @@ impl FileService {
         tenants: &TenantDirectory,
         sweep: &AllTenants<'_>,
         now: Timestamp,
-    ) -> Result<u64, Error> {
+    ) -> Result<Swept, Error> {
         let bound = v7_bound(now - self.scan_deadline());
-        let mut marked = 0;
+        let mut swept = Swept::default();
         let mut after: Option<Uuid> = None;
         let read = sweep.read_latest();
         loop {
@@ -408,20 +411,21 @@ impl FileService {
                 let Some(scan_id) = scan_id else { continue };
                 after = Some(scan_id);
                 let tenant_id = TenantId::from_uuid(tenant_id.as_uuid());
-                let Ok(Some(tenant)) = open_to_sweep(tenants, tenant_id).await else { continue };
                 // Một file lỗi (database của khách bận) không chặn file khác: lần chạy sau thử lại.
-                match self.mark_scan_failed(&tenant, id, scan_id, STALE_REASON).await {
-                    Ok(()) => {
-                        tracing::warn!(file_id = %id, "virus scan did not finish in time; marked scan_failed");
-                        marked += 1;
-                    }
-                    Err(error) => {
-                        tracing::warn!(file_id = %id, error = %error, "cannot mark a stuck virus scan as failed");
-                    }
+                let failed = async {
+                    let Some(tenant) = open_to_sweep(tenants, tenant_id).await? else {
+                        return Ok(false);
+                    };
+                    self.mark_scan_failed(&tenant, id, scan_id, STALE_REASON).await?;
+                    tracing::warn!(file_id = %id, "virus scan did not finish in time; marked scan_failed");
+                    Ok(true)
+                };
+                if let Err(error) = swept.count(failed.await) {
+                    tracing::warn!(file_id = %id, error = %error, "cannot mark a stuck virus scan as failed");
                 }
             }
             if !full {
-                return Ok(marked);
+                return Ok(swept);
             }
         }
     }
@@ -478,10 +482,10 @@ async fn record<E: autoxide_kernel::event::Event>(
     outbox.record(transaction, tenant, Actor::system(), subject, event).await
 }
 
-/// Gộp khách: một bản của file `id` ở khách kia đã bị báo nhiễm, nên file ở đây (nếu còn dòng) vào khu cách ly, thôi công khai, và mọi bản
+/// Gộp khách (`merge.rs`): một bản của file `id` đã bị báo nhiễm, nên file ở đây (nếu còn dòng) vào khu cách ly, thôi công khai, và mọi bản
 /// giữ làm chứng cứ bị chặn. Không event: đây không phải một lần quét; người quản lý thấy file ở khu cách ly. File đã bị báo nhiễm sẵn thì giữ
 /// kết quả của nó, chỉ thu hồi link vừa sang.
-pub(crate) async fn quarantine(
+async fn quarantine(
     transaction: &TenantTx,
     id: Uuid,
     threat: Option<String>,

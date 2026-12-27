@@ -310,7 +310,7 @@ async fn luot_don_xep_lai_job_quet_da_mat() {
         let sweep = async |at: Timestamp| {
             let tenants = crate::testing::tenants(&rig.fx.database);
             let all = autoxide_testkit::all_tenants(&rig.fx.database);
-            rig.fx.files.sweep_unscanned_evidence(&tenants, &all, at).await.unwrap();
+            rig.fx.files.sweep_unscanned(&tenants, &all, at).await.unwrap();
             rig.queued().await.len()
         };
         let later = Timestamp::now() + Duration::from_hours(1);

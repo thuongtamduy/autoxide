@@ -30,6 +30,20 @@ async fn lose_files(tenant: &TenantContext) {
     }
 }
 
+/// Hồ sơ mà mọi bài của khách `a` cùng trỏ tới: lượt tách chép nó, và chứng cứ của nó, sang cả hai bên với cùng ID.
+async fn shared_topic(a: &TenantContext) -> RecordKey {
+    let (topic, root) = (Uuid::now_v7(), a.id().as_uuid());
+    let row = vec![("tenant_id", root.into()), ("id", topic.into()), ("org_id", root.into())];
+    one_row::insert(a.database(), "blog_topic", row).await;
+    let point = Query::update()
+        .table(Alias::new("blog_post"))
+        .value(Alias::new("topic_id"), topic)
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(root))
+        .to_owned();
+    a.database().write().execute(&point).await.unwrap();
+    RecordKey::new("blog.topic", topic).unwrap()
+}
+
 /// Một bên đã biết file nhiễm virus: gộp xong thì mọi bản giữ của file đó bị chặn, dù bên nào biết, dù file gốc còn hay mất, và cả khi hai
 /// bên có cùng một dòng chứng cứ (hồ sơ dùng chung, chép lúc tách).
 #[tokio::test]
@@ -45,18 +59,7 @@ async fn a_virus_known_on_one_side_closes_every_copy_after_a_merge() {
         TestDatabase::run(async |test| {
             let site = Site::new(test).await;
             let a = site.tenant("a").await;
-            let topic = Uuid::now_v7();
-            let root = a.id().as_uuid();
-            let row =
-                vec![("tenant_id", root.into()), ("id", topic.into()), ("org_id", root.into())];
-            one_row::insert(a.database(), "blog_topic", row).await;
-            let point = Query::update()
-                .table(Alias::new("blog_post"))
-                .value(Alias::new("topic_id"), topic)
-                .and_where(Expr::col(Alias::new("tenant_id")).eq(root))
-                .to_owned();
-            a.database().write().execute(&point).await.unwrap();
-            let topic = RecordKey::new("blog.topic", topic).unwrap();
+            let topic = shared_topic(&a).await;
             let file = site.file("proof", &[&site.staying, &site.going]).await;
             let cases = [&site.staying, &site.going, &topic];
             for case in cases {
@@ -202,7 +205,7 @@ async fn pass(site: &Site, test: &TestDatabase, hours: usize) {
     }
 }
 
-/// Job mà `POST /api/v1/files/scan` xếp cho một trạng thái: tài khoản của các bài này thuộc khách `a`, không gọi REST ở `a-north` được.
+/// Job mà `POST /api/v1/files/scan` xếp cho một trạng thái: tài khoản của các bài này thuộc khách `a`, không gọi REST ở khách khác được.
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Rescan {
     status: String,
@@ -213,89 +216,172 @@ impl Job for Rescan {
     const KIND: &'static str = "files.rescan_files";
 }
 
-/// Khách `a-north` quét lại mọi thứ mang `status`.
-async fn rescan_north(site: &Site, status: &str) {
-    let north = site.tenant("a-north").await;
+/// Khách `slug` quét lại mọi thứ mang `status`.
+async fn rescan(site: &Site, slug: &str, status: &str) {
+    let tenant = site.tenant(slug).await;
     let job = Rescan { status: status.to_owned(), after: None };
-    let transaction = north.db().begin_write().await.unwrap();
+    let transaction = tenant.db().begin_write().await.unwrap();
     let queue = JobQueue::new("files");
-    queue.enqueue(&transaction, &north, &job, EnqueueOptions::default()).await.unwrap();
+    queue.enqueue(&transaction, &tenant, &job, EnqueueOptions::default()).await.unwrap();
     transaction.commit().await.unwrap();
     settle(&site.app).await;
 }
 
-/// Người quản lý của khách `a-north` tải file: `open`, hay mã lỗi.
-async fn download_north(site: &Site, file: Uuid) -> String {
-    let north = site.tenant("a-north").await;
-    let boss = Principal::with_all_permissions(OWNER).in_tenant(north.id());
+/// Người quản lý của khách `slug` tải file: `open`, hay mã lỗi.
+async fn download(site: &Site, slug: &str, file: Uuid) -> String {
+    let tenant = site.tenant(slug).await;
+    let boss = Principal::with_all_permissions(OWNER).in_tenant(tenant.id());
     let files = site.app.api::<dyn autoxide_files::api::Files>().unwrap();
-    match files.open(&north, &boss, file).await {
+    match files.open(&tenant, &boss, file).await {
         Ok(_) => "open".to_owned(),
         Err(error) => error.code().to_owned(),
     }
 }
 
+fn virus() -> Option<ScanVerdict> {
+    Some(ScanVerdict::Infected("Eicar".to_owned()))
+}
+
+/// Khách `slug` quét ra virus, rồi được yêu cầu quét lại lúc máy quét hỏng: kết quả cũ không còn ghi ở đâu. `gave_up`: job đã hết lượt thử;
+/// không thì nó đang chờ thử lại, chưa tới hạn trong lúc gộp.
+async fn forget_the_virus(
+    site: &Site,
+    test: &TestDatabase,
+    scanner: &Script,
+    slug: &str,
+    gave_up: bool,
+) {
+    scanner.answers(virus());
+    rescan(site, slug, "clean").await;
+    scanner.answers(None);
+    rescan(site, slug, "infected").await;
+    let tenant = site.tenant(slug).await;
+    let (database, id) = (tenant.database(), tenant.id().as_uuid());
+    let waits = async || {
+        let mut found = Vec::new();
+        for table in ["files_file", "files_evidence"] {
+            found.extend(one_row::values::<String>(database, table, "scan_status", id).await);
+        }
+        assert!(!found.contains(&"infected".to_owned()), "{found:?}");
+        found.contains(&"pending_scan".to_owned())
+    };
+    assert!(waits().await);
+    if gave_up {
+        for _ in 0..24 {
+            if !waits().await {
+                return;
+            }
+            pass(site, test, 1).await;
+        }
+        panic!("the scan never gave up");
+    }
+    let later = Query::update()
+        .table(Alias::new("files_jobs"))
+        .value(Alias::new("run_at"), Timestamp::now() + Duration::from_mins(30))
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(id))
+        .and_where(Expr::col(Alias::new("kind")).eq("files.scan_file"))
+        .and_where(Expr::col(Alias::new("completed_at")).is_null())
+        .to_owned();
+    database.write().execute(&later).await.unwrap();
+}
+
+/// Tách chép file và hồ sơ dùng chung sang hai khách; một khách quét ra virus rồi đang quét lại (hay quét hỏng), khách kia còn giữ kết quả
+/// sạch. Gộp chiều nào thì dòng sạch của khách nhận cũng không thắng: mọi bản đóng ngay, được quét lại và cùng nhận kết quả đó.
+async fn an_unresolved_side_closes_the_other(only_evidence: bool) {
+    for (knows, receives, gave_up, verdict) in [
+        ("a-north", "a", false, virus()),
+        ("a-north", "a", true, Some(ScanVerdict::Clean)),
+        ("a", "a-north", false, Some(ScanVerdict::Clean)),
+        ("a", "a-north", true, virus()),
+    ] {
+        TestDatabase::run(async |test| {
+            let (site, scanner) = Script::site(test).await;
+            let a = site.tenant("a").await;
+            let topic = shared_topic(&a).await;
+            let file = site.file("proof", &[&site.staying, &site.going]).await;
+            settle(&site.app).await;
+            let mut cases = Vec::new();
+            if only_evidence {
+                cases.extend([&site.staying, &site.going, &topic]);
+            }
+            for case in &cases {
+                let (files, which) = (site.blog.files(), Which::Only(&[file]));
+                let held =
+                    files.hold_evidence(&a, Actor::system(), &site.staying, which, case, None);
+                held.await.unwrap();
+            }
+            split_apart(&site).await;
+            if only_evidence {
+                lose_files(&site.tenant(knows).await).await;
+            }
+            forget_the_virus(&site, test, &scanner, knows, gave_up).await;
+            assert_eq!(download(&site, receives, file).await, "open");
+            if receives == "a" {
+                site.merge().await;
+            } else {
+                merge_into_north(&site).await;
+            }
+            let seen = async || {
+                let mut seen = vec![download(&site, receives, file).await];
+                for case in &cases {
+                    let opened = evidence(&site, receives, case, file).await;
+                    seen.push(opened.map_or_else(|code| code, |_| "open".to_owned()));
+                }
+                seen
+            };
+            let all = |state: &str| vec![state.to_owned(); cases.len() + 1];
+            let context = format!("{knows} into {receives}, gave up: {gave_up}");
+            assert_eq!(seen().await, all("files.scan_pending"), "{context}, just merged");
+            scanner.answers(verdict.clone());
+            pass(&site, test, 2).await;
+            let state = if verdict == virus() { "files.infected" } else { "open" };
+            assert_eq!(seen().await, all(state), "{context}, scanned");
+        })
+        .await
+        .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn an_unresolved_scan_of_a_shared_file_closes_the_other_copy() {
+    an_unresolved_side_closes_the_other(false).await;
+}
+
+#[tokio::test]
+async fn an_unresolved_scan_of_shared_evidence_closes_every_copy() {
+    an_unresolved_side_closes_the_other(true).await;
+}
+
 /// Chứng cứ đã bị báo nhiễm, file gốc ở khách khác; được yêu cầu quét lại lúc máy quét hỏng, rồi khách kia, giữ kết quả sạch cũ hơn, gộp
-/// vào. Kết quả sạch đó không mở chứng cứ: file vừa sang được quét lại, cả hai đóng tới khi có kết quả, và cùng nhận nó.
+/// vào. Kết quả sạch đó không mở chứng cứ: file vừa sang đóng ngay và được quét lại, cả hai cùng nhận kết quả đó.
 #[tokio::test]
 async fn an_older_clean_result_never_opens_evidence_found_infected() {
-    // `lost`: job quét lại đã bỏ cuộc trước lượt gộp, chứng cứ thành `scan_failed`.
-    for (lost, infected) in [(false, true), (false, false), (true, true)] {
+    for (gave_up, verdict) in [(false, virus()), (false, Some(ScanVerdict::Clean)), (true, virus())]
+    {
         TestDatabase::run(async |test| {
             let (site, scanner) = Script::site(test).await;
             let (a, case) = (site.tenant("a").await, &site.going);
             let file = site.file("proof", &[&site.staying]).await;
             settle(&site.app).await;
             let (files, which) = (site.blog.files(), Which::Only(&[file]));
-            files
-                .hold_evidence(&a, Actor::system(), &site.staying, which, case, None)
-                .await
-                .unwrap();
+            let held = files.hold_evidence(&a, Actor::system(), &site.staying, which, case, None);
+            held.await.unwrap();
             split_apart(&site).await;
-            let virus = || Some(ScanVerdict::Infected("Eicar".to_owned()));
-            scanner.answers(virus());
-            rescan_north(&site, "clean").await;
-            assert_eq!(evidence(&site, "a-north", case, file).await, Err("files.infected".into()));
-
-            scanner.answers(None);
-            rescan_north(&site, "infected").await;
-            let north = site.tenant("a-north").await;
-            let closed = if lost { "files.scan_failed" } else { "files.scan_pending" };
-            let mut job = Query::update();
-            job.table(Alias::new("files_jobs"))
-                .and_where(Expr::col(Alias::new("tenant_id")).eq(north.id().as_uuid()))
-                .and_where(Expr::col(Alias::new("kind")).eq("files.scan_file"))
-                .and_where(Expr::col(Alias::new("completed_at")).is_null());
-            if lost {
-                job.value(Alias::new("failed_at"), Timestamp::now());
-                let gave_up = Query::update()
-                    .table(Alias::new("files_evidence"))
-                    .value(Alias::new("scan_status"), "scan_failed")
-                    .and_where(Expr::col(Alias::new("tenant_id")).eq(north.id().as_uuid()))
-                    .to_owned();
-                north.database().write().execute(&gave_up).await.unwrap();
-            } else {
-                // Đang chờ thử lại, chưa tới hạn trong lúc gộp.
-                job.value(Alias::new("run_at"), Timestamp::now() + Duration::from_mins(30));
-            }
-            north.database().write().execute(&job).await.unwrap();
-
+            forget_the_virus(&site, test, &scanner, "a-north", gave_up).await;
             merge_into_north(&site).await;
-            assert_eq!(evidence(&site, "a-north", case, file).await, Err(closed.to_owned()));
-            pass(&site, test, 2).await;
-            assert_eq!(download_north(&site, file).await, "files.scan_pending");
-            assert_eq!(evidence(&site, "a-north", case, file).await, Err(closed.to_owned()));
+            let waits = "files.scan_pending";
+            assert_eq!(evidence(&site, "a-north", case, file).await, Err(waits.to_owned()));
+            assert_eq!(download(&site, "a-north", file).await, waits);
 
-            scanner.answers(if infected { virus() } else { Some(ScanVerdict::Clean) });
-            pass(&site, test, 12).await;
+            scanner.answers(verdict.clone());
+            pass(&site, test, 2).await;
             let opened = evidence(&site, "a-north", case, file).await;
-            let downloaded = download_north(&site, file).await;
-            if infected {
+            let downloaded = download(&site, "a-north", file).await;
+            if verdict == virus() {
                 assert_eq!(opened, Err("files.infected".to_owned()));
                 assert_eq!(downloaded, "files.infected");
             } else {
-                assert_eq!(opened, Ok("proof".to_owned()));
-                assert_eq!(downloaded, "open");
+                assert_eq!((opened, downloaded.as_str()), (Ok("proof".to_owned()), "open"));
             }
         })
         .await
@@ -351,7 +437,7 @@ async fn waiting_evidence_is_settled_once_its_file_comes() {
         pass(&site, test, 2).await;
         for (file, status, _, later) in proofs {
             assert_eq!(state(file).await, later, "{status}, after the hourly sweep");
-            assert_eq!(download_north(&site, file).await, later, "{status}, the file");
+            assert_eq!(download(&site, "a-north", file).await, later, "{status}, the file");
         }
     })
     .await

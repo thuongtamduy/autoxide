@@ -145,7 +145,8 @@ async fn khach_khong_mo_duoc_khong_chan_khach_khac() {
         }
         let registry = crate::testing::tenants(&database);
         let all = autoxide_testkit::all_tenants(&database);
-        assert_eq!(files.sweep_ended(&registry, &all, Timestamp::now()).await.unwrap(), 2);
+        let ended = files.sweep_ended(&registry, &all, Timestamp::now()).await.unwrap();
+        assert_eq!(ended, Swept { done: 1, failed: 2 });
         assert_eq!(files.sweep_uploads(&registry, all, Timestamp::now()).await.unwrap(), 1);
         let left = async |tenant: &TenantContext| {
             tenant.db().read_latest().find::<UploadRow>().all().await.unwrap().len()

@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::SWEEP_BATCH;
 use crate::entity::{EvidenceRow, FileRow, SCAN_CLEAN, SCAN_FAILED, SCAN_INFECTED, SCAN_PENDING};
 use crate::service::FileService;
-use crate::uploads::cleanup::open_to_sweep;
+use crate::uploads::cleanup::{Swept, open_to_sweep};
 
 /// Kết quả chưa cho biết nội dung sạch hay nhiễm: chứng cứ đóng, và có thể trước đó đã bị báo nhiễm.
 const UNRESOLVED: [&str; 2] = [SCAN_PENDING, SCAN_FAILED];
@@ -74,14 +74,63 @@ impl FileService {
         Ok(rows.last().filter(|_| rows.len() as u64 == limit).map(|(id, _)| *id))
     }
 
-    /// Chứng cứ chưa rõ kết quả ([`UNRESOLVED`]) trên database của `sweep` (mọi khách) mà không lượt quét nào sẽ tới: file gốc không có ở
-    /// khách này và bản giữ có từ trước `before` (job quét của nó đã mất: tách / gộp khách chép job theo dòng file, tiến trình chết), hay
-    /// file gốc có mặt với một kết quả khác (vừa sang theo một lượt gộp). Job của chính file có thể còn đó: quét thừa một lần thì vô hại.
-    pub(crate) async fn sweep_unscanned_evidence(
+    /// Trên database của `sweep` (mọi khách), xếp lượt quét cho thứ chưa rõ kết quả mà không lượt quét nào sẽ tới ([`settle_waiting`]):
+    ///
+    /// - file chờ quét mà chưa ai xếp job (đóng lại lúc gộp khách, `scan/merge.rs`);
+    /// - chứng cứ chưa rõ ([`UNRESOLVED`]) mà file gốc có mặt với một kết quả khác, hay file gốc không có ở khách này và bản giữ có từ trước
+    ///   `before`: job quét của nó đã mất (tách / gộp khách chép job theo dòng file, tiến trình chết). Job đó có thể còn: quét thừa một lần
+    ///   thì vô hại.
+    ///
+    /// [`settle_waiting`]: Self::settle_waiting
+    pub(crate) async fn sweep_unscanned(
         &self,
         tenants: &TenantDirectory,
         sweep: &AllTenants<'_>,
         before: Timestamp,
+    ) -> Result<Swept, Error> {
+        let mut swept = Swept::default();
+        self.sweep_unasked_files(tenants, sweep, &mut swept).await?;
+        self.sweep_waiting_evidence(tenants, sweep, before, &mut swept).await?;
+        Ok(swept)
+    }
+
+    async fn sweep_unasked_files(
+        &self,
+        tenants: &TenantDirectory,
+        sweep: &AllTenants<'_>,
+        swept: &mut Swept,
+    ) -> Result<(), Error> {
+        let read = sweep.read_latest();
+        let mut after = Uuid::nil();
+        loop {
+            // tenant-scope: job dọn tìm file chờ quét chưa có job của mọi khách trên database này.
+            let waiting: Vec<(TenantKey, Uuid)> = read
+                .find::<FileRow>()
+                .with_deleted()
+                .filter(FileRow::SCAN_STATUS.eq(SCAN_PENDING.to_owned()))
+                .filter(FileRow::SCAN_ID.is_null())
+                .filter(FileRow::ID.gt(after))
+                .order_asc(FileRow::ID)
+                .select((FileRow::TENANT_ID, FileRow::ID))
+                .limit(SWEEP_BATCH)
+                .all()
+                .await?;
+            for (tenant, file) in &waiting {
+                after = *file;
+                self.sweep_waiting(tenants, tenant, *file, swept).await;
+            }
+            if (waiting.len() as u64) < SWEEP_BATCH {
+                return Ok(());
+            }
+        }
+    }
+
+    async fn sweep_waiting_evidence(
+        &self,
+        tenants: &TenantDirectory,
+        sweep: &AllTenants<'_>,
+        before: Timestamp,
+        swept: &mut Swept,
     ) -> Result<(), Error> {
         let read = sweep.read_latest();
         let mut after = Uuid::nil();
@@ -118,13 +167,8 @@ impl FileService {
                     // Quét hỏng thì chờ người quản lý quét lại.
                     None => status == SCAN_PENDING && *held_at < before,
                 };
-                if !left_behind {
-                    continue;
-                }
-                let tenant = TenantId::from_uuid(tenant.as_uuid());
-                let Ok(Some(tenant)) = open_to_sweep(tenants, tenant).await else { continue };
-                if let Err(error) = self.settle_waiting(&tenant, *file).await {
-                    tracing::warn!(file_id = %file, error = %error, "cannot queue the virus scan of evidence");
+                if left_behind {
+                    self.sweep_waiting(tenants, tenant, *file, swept).await;
                 }
             }
             if (waiting.len() as u64) < SWEEP_BATCH {
@@ -133,35 +177,57 @@ impl FileService {
         }
     }
 
-    /// Chứng cứ của file `file` chưa rõ kết quả thì có một lượt quét sẽ tới nó. File không còn dòng: quét bản giữ. File sạch hay chưa từng
-    /// quét: quét lại chính file, chứng cứ chờ cùng và nhận cùng kết quả — kết quả cũ không mở chứng cứ, vì nó có thể đã bị báo nhiễm rồi
-    /// được yêu cầu quét lại; file cũng không mở trong lúc đó, vì cùng một nội dung. Máy chủ không có máy quét thì để yên cả hai.
+    async fn sweep_waiting(
+        &self,
+        tenants: &TenantDirectory,
+        tenant: &TenantKey,
+        file: Uuid,
+        swept: &mut Swept,
+    ) {
+        let settled = async {
+            let tenant = TenantId::from_uuid(tenant.as_uuid());
+            let Some(tenant) = open_to_sweep(tenants, tenant).await? else { return Ok(false) };
+            self.settle_waiting(&tenant, file).await
+        };
+        if let Err(error) = swept.count(settled.await) {
+            tracing::warn!(file_id = %file, error = %error, "cannot queue a virus scan nothing else asks for");
+        }
+    }
+
+    /// File `file` chờ quét, hay chứng cứ của nó chưa rõ kết quả, thì có một lượt quét sẽ tới. File không còn dòng: quét bản giữ. File chưa ai
+    /// xếp job, hay sạch / chưa từng quét trong lúc chứng cứ chưa rõ: quét lại chính file, chứng cứ chờ cùng và nhận cùng kết quả — kết quả cũ
+    /// không mở chứng cứ, vì nó có thể đã bị báo nhiễm rồi được yêu cầu quét lại; file cũng không mở trong lúc đó, vì cùng một nội dung. Máy
+    /// chủ không có máy quét thì để yên. `false`: không phải làm gì.
     pub(crate) async fn settle_waiting(
         &self,
         tenant: &TenantContext,
         file: Uuid,
-    ) -> Result<(), Error> {
+    ) -> Result<bool, Error> {
         let transaction = tenant.db().begin_write().await?;
         // Khoá dòng file trước chứng cứ, như lúc ghi kết quả quét.
         let row = transaction.find::<FileRow>().with_deleted().filter(FileRow::ID.eq(file));
         let row = row.for_update().one().await?;
         let waiting = transaction.find::<EvidenceRow>().filter(EvidenceRow::FILE_ID.eq(file));
         let waiting = waiting.filter(EvidenceRow::SCAN_STATUS.is_in(UNRESOLVED.map(str::to_owned)));
-        if !waiting.exists().await? {
-            return transaction.rollback().await;
-        }
-        match row {
-            None => self.queue_evidence_scan(&transaction, tenant, file).await?,
-            Some(row) => match row.scan_status.as_str() {
-                SCAN_PENDING => {}
-                SCAN_INFECTED | SCAN_FAILED => {
-                    record_scan(&transaction, file, &row.scan_status).await?;
-                }
-                _ if self.scanning.is_none() => {}
-                _ => drop(self.scan_again(&transaction, tenant, file).await?),
-            },
-        }
-        transaction.commit().await
+        let waiting = waiting.exists().await?;
+        let settled = match row.as_ref().map(|row| row.scan_status.as_str()) {
+            None if waiting => {
+                self.queue_evidence_scan(&transaction, tenant, file).await?;
+                true
+            }
+            Some(status @ (SCAN_INFECTED | SCAN_FAILED)) if waiting => {
+                record_scan(&transaction, file, status).await?;
+                true
+            }
+            Some(status) if self.scanning.is_some() => {
+                let unasked = row.as_ref().is_some_and(|row| row.scan_id.is_none());
+                let again = if status == SCAN_PENDING { unasked } else { waiting };
+                again && self.scan_again(&transaction, tenant, file).await?.is_some()
+            }
+            _ => false,
+        };
+        transaction.commit().await?;
+        Ok(settled)
     }
 }
 

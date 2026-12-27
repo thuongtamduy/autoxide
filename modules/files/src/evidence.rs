@@ -32,9 +32,10 @@ use crate::api::{
 };
 use crate::entity::{AttachmentRow, EvidenceRow, FileRow, SCAN_INFECTED, SCAN_PENDING};
 use crate::events;
+use crate::scan::merge::Known;
 use crate::service::{FileService, STORAGE_LIMIT, file_not_found};
 use crate::takedown::missing;
-use crate::uploads::cleanup::open_to_sweep;
+use crate::uploads::cleanup::{Swept, open_to_sweep};
 
 mod scan;
 pub(crate) use scan::{record_scan, scanned_alone};
@@ -426,7 +427,7 @@ impl FileService {
             .all()
             .await?;
         // File đã bị báo nhiễm thì bản đã giữ cũng vậy, nếu lần ghi kết quả ấy không tới được nó. Kết quả sạch thì không mở bản còn chờ
-        // quét: xem `merge`.
+        // quét: xem `scan/merge.rs`.
         if current.as_ref().is_some_and(|current| current.scan_status == SCAN_INFECTED)
             && known.iter().any(|row| row.scan_status != SCAN_INFECTED)
         {
@@ -549,15 +550,15 @@ impl FileService {
     }
 
     /// Xoá chứng cứ quá ngày giữ trên database của `sweep` (mọi khách). Một dòng lỗi không chặn dòng khác: lần chạy sau
-    /// thử lại. Trả số dòng đã xoá.
+    /// thử lại.
     pub(crate) async fn sweep_evidence(
         &self,
         tenants: &TenantDirectory,
         sweep: &AllTenants<'_>,
         now: Timestamp,
-    ) -> Result<usize, Error> {
+    ) -> Result<Swept, Error> {
         let read = sweep.read_latest();
-        let (mut ended, mut after) = (0, None::<Uuid>);
+        let (mut swept, mut after) = (Swept::default(), None::<Uuid>);
         loop {
             let mut page =
                 read.find::<EvidenceRow>().filter(EvidenceRow::HELD_UNTIL.lte(Some(now)));
@@ -575,28 +576,29 @@ impl FileService {
             for (tenant, id) in due {
                 after = Some(id);
                 let tenant = TenantId::from_uuid(tenant.as_uuid());
-                let Ok(Some(tenant)) = open_to_sweep(tenants, tenant).await else { continue };
                 // Module vừa gia hạn thì dòng không còn khớp.
                 let which = Cond::all()
                     .with(EvidenceRow::ID.eq(id))
                     .with(EvidenceRow::HELD_UNTIL.lte(Some(now)));
-                match self.end_evidence(&tenant, Actor::system(), which).await {
-                    Ok(count) => ended += count,
-                    Err(error) => {
-                        tracing::warn!(evidence_id = %id, error = %error, "cannot delete evidence past its date");
-                    }
+                let ended = async {
+                    let Some(tenant) = open_to_sweep(tenants, tenant).await? else {
+                        return Ok(false);
+                    };
+                    Ok(self.end_evidence(&tenant, Actor::system(), which).await? > 0)
+                };
+                if let Err(error) = swept.count(ended.await) {
+                    tracing::warn!(evidence_id = %id, error = %error, "cannot delete evidence past its date");
                 }
             }
             if !full {
-                return Ok(ended);
+                return Ok(swept);
             }
         }
     }
 }
 
 /// Gộp khách, trong transaction ở khách nhận sau khi mọi dòng đã sang. `came`: chứng cứ của khách bị gộp. Bản hai bên cùng
-/// có (hồ sơ được chép lúc tách) giữ dòng của khách nhận nhưng theo ngày giữ lâu hơn; và mọi chứng cứ vừa sang mang kết quả
-/// quét của file cùng ID ở khách nhận, nếu có: lượt quét của khách nào chỉ ghi vào chứng cứ của khách đó.
+/// có (hồ sơ được chép lúc tách) giữ dòng của khách nhận nhưng theo ngày giữ lâu hơn; kết quả quét hai bên khác nhau thì theo `scan/merge.rs`.
 pub(crate) async fn merge(receiving: &TenantTx, came: &[EvidenceRow]) -> Result<(), Error> {
     if came.is_empty() {
         return Ok(());
@@ -621,41 +623,8 @@ pub(crate) async fn merge(receiving: &TenantTx, came: &[EvidenceRow]) -> Result<
                 .await?;
         }
     }
-    let files = receiving
-        .find::<FileRow>()
-        .with_deleted()
-        .filter(FileRow::ID.is_in(here.iter().map(|row| row.file_id)))
-        .all()
-        .await?;
-    // Kết quả sạch của file thì không mở chứng cứ đang chờ quét: nó có thể vừa bị báo nhiễm và đang được quét lại. `settle_waiting` xếp lượt
-    // quét mới.
-    for file in files.iter().filter(|file| file.scan_status == SCAN_INFECTED) {
-        record_scan(receiving, file.id, SCAN_INFECTED).await?;
-    }
-    // Bản nào của một file, ở khách nào, đã bị báo nhiễm thì file gốc và mọi bản bị chặn: cùng một nội dung. Kể cả bản chỉ khách nhận có, và bản
-    // mà dòng của khách nhận vừa thắng dòng bị báo nhiễm. (File của khách bị gộp: `relocation.rs`.)
-    let theirs = came.iter().filter(|row| row.scan_status == SCAN_INFECTED).map(|row| row.file_id);
-    let mut infected = infected_among(receiving, came.iter().map(|row| row.file_id)).await?;
-    infected.extend(theirs);
-    for file in infected {
-        crate::scan::quarantine(receiving, file, None, None).await?;
-    }
-    Ok(())
-}
-
-/// Trong `files`, những file có một bản giữ đã bị báo nhiễm.
-pub(crate) async fn infected_among(
-    transaction: &TenantTx,
-    files: impl IntoIterator<Item = Uuid>,
-) -> Result<HashSet<Uuid>, Error> {
-    let rows = transaction
-        .find::<EvidenceRow>()
-        .filter(EvidenceRow::FILE_ID.is_in(files))
-        .filter(EvidenceRow::SCAN_STATUS.eq(SCAN_INFECTED.to_owned()))
-        .select((EvidenceRow::FILE_ID,))
-        .all()
-        .await?;
-    Ok(rows.into_iter().map(|(file,)| file).collect())
+    // Kể cả file khách bị gộp không còn dòng, và dòng chứng cứ của nó vừa thua dòng cùng ID ở đây.
+    crate::scan::merge::agree(receiving, came.iter().map(Known::of_evidence).collect()).await
 }
 
 /// Tài khoản `user_id` bị xoá: xoá chứng cứ của mọi bản ghi mang chính ID người đó, như liên kết tới chúng
