@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::Queries as _;
-use autoxide_kernel::error::{Error, ErrorKind};
+use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::pagination::{Order, PageRequest};
@@ -15,7 +15,7 @@ use autoxide_kernel::stream::ByteStream;
 use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::entitlement::{
-    Entitlements, EntitlementsHandle, Limit, TenantEntitlements,
+    Entitlements, EntitlementsHandle, Limit, TenantEntitlements, limit_exceeded,
 };
 use autoxide_kernel::unstable::storage::Storage as _;
 use autoxide_testkit::{FakeTenantSettings, MemoryStorage, TestApp, TestDatabase};
@@ -271,10 +271,17 @@ impl Entitlements for Ledger {
         Ok(Arc::default())
     }
 
-    async fn reserve(&self, _: TenantId, _: &Limit, amount: i64, of: &str) -> Result<(), Error> {
+    async fn reserve(
+        &self,
+        _: TenantId,
+        limit: &Limit,
+        amount: i64,
+        of: &str,
+    ) -> Result<(), Error> {
         let mut held = self.held.lock().unwrap();
-        if held.values().sum::<i64>() + amount > self.cap {
-            return Err(Error::new(ErrorKind::Forbidden, "limit_exceeded", "full"));
+        let used = held.values().sum::<i64>();
+        if used + amount > self.cap {
+            return Err(limit_exceeded(limit.key(), used, self.cap));
         }
         held.insert(of.to_owned(), amount);
         Ok(())

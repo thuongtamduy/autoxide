@@ -2,7 +2,7 @@
   - `autoxide_kernel::unstable::module::LaterContributions` is now `autoxide_kernel::module::LaterContributions`.
   - Remove `features = ["testing"]` from `autoxide-notifications`: its `api::testing` is always there.
   - Receiving webhooks: replace `WebhookEndpoint`, `register_webhook`, `resolve_webhook` and your own receiving route with
-    `context.inbound_webhook(…)` ([how](docs/guides/provider-adapters.md#4-receive-webhooks)). Keep the same path, and the
+    `context.inbound_webhook(…)` ([how](/docs/guides/provider-adapters.md#4-receive-webhooks)). Keep the same path, and the
     addresses tenants pasted at their provider keep working. Drop your own table of received ids: the kernel remembers them.
   - `hmac_sha256`, `hex` and `constant_time_eq` are now in `autoxide_kernel::secret`.
   - A fake of `autoxide_files::api::Files` implements `public_now`.
