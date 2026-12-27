@@ -303,6 +303,54 @@ async fn sau_khi_gop_thong_bao_that_cho_toi_khi_dat_secret() {
     .unwrap();
 }
 
+/// Khách giữ dữ liệu không mở được đúng lúc thông báo tới (đang được gộp tiếp): sổ tách / gộp vẫn cho biết dữ liệu đã đi, nên nhà
+/// cung cấp được bảo gửi lại, không phải nhận câu từ chối 2xx của module.
+#[tokio::test]
+async fn khach_giu_du_lieu_khong_mo_duoc_thi_bao_gui_lai() {
+    TestDatabase::run(async |test| {
+        let mart = Mart::default();
+        let app = builder(test, &mart).placement("spare").build().await.unwrap();
+        let (a, b) = split(&app, &mart).await;
+        let polite = path_of(&app, &b, &POLITE).await;
+        app.merge_tenant("b", "a", OrgId::from_uuid(a.id().as_uuid())).await.unwrap();
+        app.registry().invalidate(b.id());
+        status(&app, &a, "merged").await;
+        let answer = send(&app, &polite, "secret", json!({"id": "1"})).await;
+        assert_eq!(answer, problem(503, "inbound.not_accepted"));
+    })
+    .await
+    .unwrap();
+}
+
+/// Ai có một địa chỉ thật cũng không gửi được không giới hạn: vượt trần của webhook, hay khách đang bảo trì, thì trần chung theo
+/// địa chỉ gọi lại áp dụng. Nhiều thông báo thật gửi cùng lúc thì không bị nó chặn.
+#[tokio::test]
+async fn dia_chi_that_khong_phai_duong_vuot_tran() {
+    TestDatabase::run(async |test| {
+        let mart = Mart::default();
+        let app = builder(test, &mart).build().await.unwrap();
+        let a = app.tenant("a").await.unwrap();
+        mart.sign_for(&a, "s");
+        let (sales, polite) = (path_of(&app, &a, &SALES).await, path_of(&app, &a, &POLITE).await);
+        let sent = (0..200).map(|index| send(&app, &sales, "s", json!({"id": index.to_string()})));
+        for answer in futures_util::future::join_all(sent).await {
+            assert_eq!(answer, received());
+        }
+        let flood = async |ip: &str| {
+            let mut last = String::new();
+            for _ in 0..150 {
+                last = code(&send_from(&app, ip, &polite, "wrong", json!({}), &[]).await).1;
+            }
+            last
+        };
+        assert_eq!(flood("198.51.100.1").await, "rate_limited");
+        status(&app, &a, "maintenance").await;
+        assert_eq!(flood("198.51.100.2").await, "rate_limited");
+    })
+    .await
+    .unwrap();
+}
+
 /// Đếm một lần mỗi request dù địa chỉ dẫn tới nhiều khách.
 #[tokio::test]
 async fn dem_mot_lan_moi_request() {
@@ -317,6 +365,11 @@ async fn dem_mot_lan_moi_request() {
         }
         let limited = send(&app, &polite, "only-b", json!({"id": "3"})).await;
         assert_eq!(limited, problem(429, "inbound.rate_limited"));
+        // Mỗi khách có bộ đếm riêng, và chỉ khách được hỏi đầu tiên bị tính: của B còn nguyên.
+        let own = path_of(&app, &b, &POLITE).await;
+        for id in ["4", "5"] {
+            assert_eq!(send(&app, &own, "only-b", json!({"id": id})).await, received());
+        }
     })
     .await
     .unwrap();

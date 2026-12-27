@@ -313,6 +313,8 @@ async fn so_do_o_port_rieng_khong_o_port_api() {
         assert!(!docs.contains("\"/metrics\""), "{docs}");
         assert!(scraped.starts_with("HTTP/1.1 200 OK\r\n"), "{scraped}");
         assert!(scraped.contains("text/plain"), "{scraped}");
+        // Bộ thu bật trước khi module start: số đo đăng ký ở 0 lúc start có mặt ngay, cảnh báo bắn được từ lần hỏng đầu.
+        assert!(scraped.contains("kernel_people_failures_total{module=\"kernel\"} 0"), "{scraped}");
         assert!(other.starts_with("HTTP/1.1 404"), "{other}");
         assert_eq!(server.await.unwrap(), Ok(()));
     })

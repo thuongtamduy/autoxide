@@ -90,6 +90,10 @@ impl FileService {
         let checked = visible(principal, locked, id).and_then(|file| {
             crate::scan::ensure_downloadable(&file)?;
             crate::takedown::ensure_not_withheld(&file)?;
+            // Quá hạn tự xoá, chờ job dọn: địa chỉ trả ra sẽ là 404.
+            if past_its_date(&file) {
+                return Err(crate::service::file_not_found(id));
+            }
             Ok(file)
         });
         let file = match checked {
@@ -323,8 +327,12 @@ pub(crate) fn served_publicly(file: &FileRecord) -> bool {
     file.published_at.is_some()
         && file.deleted_at.is_none()
         && file.withheld_at.is_none()
-        && file.expires_at.is_none_or(|at| at > Timestamp::now())
+        && !past_its_date(file)
         && crate::scan::ensure_downloadable(file).is_ok()
+}
+
+fn past_its_date(file: &FileRecord) -> bool {
+    file.expires_at.is_some_and(|at| at <= Timestamp::now())
 }
 
 /// Số pixel đã lưu, ở kiểu của hợp đồng.

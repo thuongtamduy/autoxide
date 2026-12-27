@@ -59,7 +59,8 @@ impl RecordFiles {
     /// Writes to the storage and commits a transaction of its own: never call it inside a write transaction of the module.
     /// Refused content: a validation error, `files.type_not_allowed` or `files.type_mismatch`; storage full:
     /// `limit_exceeded`. When the `files` module is turned off: `503 files.not_running`. While the tenant is being split, merged
-    /// or moved (only work that is not a request or a job of the tenant can meet this): `503 tenant_maintenance`; try again.
+    /// or moved: `503 tenant_maintenance`; try again. Only work that is not a request or a job of the tenant can meet this, and
+    /// it must open the tenant right before calling: a [`TenantContext`] kept from before the split does not know of it.
     ///
     /// ```no_run
     /// # use autoxide_files::api::{NewFile, RecordFiles, RecordKey};
@@ -95,24 +96,8 @@ impl ModuleFiles for FileService {
     ) -> Result<FileInfo, Error> {
         check_key(&new.key)?;
         // Đã lưu từ lần gọi trước (đường thường của job thử lại): không ghi gì xuống nơi lưu.
-        let read = tenant.db().read_latest();
-        let known = read
-            .find::<AttachmentRow>()
-            .filter(stored_as(record, &new.key))
-            .order_asc(AttachmentRow::FILE_ID)
-            .one()
-            .await?;
-        if let Some(link) = known {
-            let ids = FileRow::ID.eq(link.file_id);
-            if let Some(file) = read.find::<FileRow>().with_deleted().filter(ids).one().await? {
-                // Đã quá hạn mà job dọn chưa chạy: xoá luôn rồi lưu file mới. Trả file cũ thì module tưởng đã lưu, và lượt dọn kế
-                // xoá nó. Còn bản ghi phải giữ thì nó vẫn là file của khoá này.
-                let now = Timestamp::now();
-                let expired = file.expires_at.is_some_and(|at| at <= now);
-                if !expired || !self.expire(tenant, file.id, now).await? {
-                    return Ok(info(&file));
-                }
-            }
+        if let Some(file) = self.stored_before(tenant, record, &new.key).await? {
+            return Ok(info(&file));
         }
         let (file, content) = self.checked(tenant, new.clone()).await?;
         let reference = storage_reference(file.id);
@@ -143,6 +128,47 @@ impl ModuleFiles for FileService {
 }
 
 impl FileService {
+    /// File đã lưu với khoá `key` trên `record`. File quá hạn mà job dọn chưa xoá thì xoá luôn rồi tìm tiếp (hai file cùng khoá sau
+    /// một lượt gộp thì xoá cả hai): trả nó thì module tưởng đã lưu file mới, và lượt dọn kế xoá nó. Còn bản ghi phải giữ thì nó
+    /// vẫn là file của khoá này.
+    async fn stored_before(
+        &self,
+        tenant: &TenantContext,
+        record: &RecordKey,
+        key: &str,
+    ) -> Result<Option<FileRow>, Error> {
+        let row = async |id: Uuid| {
+            let read = tenant.db().read_latest();
+            read.find::<FileRow>().with_deleted().filter(FileRow::ID.eq(id)).one().await
+        };
+        // Mỗi vòng một file biến mất, nên vòng lặp dừng; liên kết không có dòng file mà lần sau vẫn thế là dữ liệu hỏng.
+        let mut missing = None;
+        loop {
+            let read = tenant.db().read_latest();
+            let links = read.find::<AttachmentRow>().filter(stored_as(record, key));
+            let Some(link) = links.order_asc(AttachmentRow::FILE_ID).one().await? else {
+                return Ok(None);
+            };
+            // Liên kết còn mà dòng file vừa mất: lượt khác xoá giữa hai câu đọc, tìm lại.
+            let Some(file) = row(link.file_id).await? else {
+                if missing.replace(link.file_id) == Some(link.file_id) {
+                    return Err(Error::internal("a stored file has a link but no row"));
+                }
+                continue;
+            };
+            let now = Timestamp::now();
+            if file.expires_at.is_none_or(|at| at > now) {
+                return Ok(Some(file));
+            }
+            // `false`: bản ghi phải giữ nó, hay lượt dọn / lần gọi khác vừa xoá mất. Chỉ dòng còn đó mới là file để trả.
+            if !self.expire(tenant, file.id, now).await?
+                && let Some(kept) = row(file.id).await?
+            {
+                return Ok(Some(kept));
+            }
+        }
+    }
+
     /// Dòng file mới và nội dung của `new`, sau khi kiểm như một lượt tải lên; mọi lỗi của các trường báo một lần.
     async fn checked(
         &self,

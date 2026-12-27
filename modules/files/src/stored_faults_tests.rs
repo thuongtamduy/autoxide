@@ -58,6 +58,9 @@ async fn qua_han_thi_khoa_dung_lai_duoc_va_thoi_cong_khai() {
         test.clock().advance(Duration::from_mins(61));
         assert!(fx.files.public_now(&fx.tenant, &[old, kept]).await.unwrap().is_empty());
 
+        let refused = fx.files.publish(&fx.tenant, &boss, old).await.err().unwrap();
+        assert_eq!(refused.code(), "files.file_not_found");
+
         let until = Timestamp::now() + Duration::from_hours(24);
         let new = store(&fx, &post, text("export", "new").delete_after(until)).await.unwrap();
         assert_ne!(new, old);
@@ -386,6 +389,109 @@ async fn don_cho_lenh_giu_dang_do() {
             keeping.commit().await.unwrap();
         });
         assert_eq!((removed, rows(&fx).await.len()), (0, 1), "a kept file was deleted");
+    })
+    .await
+    .unwrap();
+}
+
+async fn exists(fx: &Fixture, id: Uuid) -> bool {
+    rows(fx).await.iter().any(|file| file.id == id)
+}
+
+/// nhiều lần gọi chồng nhau, cùng khoá, sau hạn tự xoá: mọi lần gọi phải nhận ID của file CÒN đó.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn goi_chong_nhau_sau_han() {
+    TestDatabase::run(async |test| {
+        let fx = Fixture::new(test).await;
+        let post = article("1");
+        let soon = Timestamp::now() + Duration::from_hours(1);
+        let old = store(&fx, &post, text("export", "old").delete_after(soon)).await.unwrap();
+        test.clock().advance(Duration::from_hours(2));
+        let calls = (0..6).map(|_| store(&fx, &post, text("export", "new")));
+        let ids: Vec<Uuid> =
+            futures_util::future::join_all(calls).await.into_iter().map(Result::unwrap).collect();
+        let there: Vec<bool> = {
+            let kept = rows(&fx).await;
+            ids.iter().map(|id| kept.iter().any(|row| row.id == *id)).collect()
+        };
+        assert!(there.iter().all(|one| *one), "old {old}, given {ids:?}, there {there:?}");
+    })
+    .await
+    .unwrap();
+}
+
+/// lượt dọn chạy đúng lúc `store` gọi lại sau hạn: `Ok` thì file phải còn đó.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn don_dung_luc_goi_lai() {
+    TestDatabase::run(async |test| {
+        let fx = Fixture::new(test).await;
+        let mut lost = 0;
+        for round in 0..12 {
+            let post = article(&round.to_string());
+            let soon = Timestamp::now() + Duration::from_hours(1);
+            store(&fx, &post, text("export", "old").delete_after(soon)).await.unwrap();
+            test.clock().advance(Duration::from_hours(2));
+            let (stored, _) = tokio::join!(store(&fx, &post, text("export", "new")), sweep(&fx));
+            if !exists(&fx, stored.unwrap()).await {
+                lost += 1;
+            }
+        }
+        assert_eq!(lost, 0, "Ok nhưng không file nào được lưu");
+    })
+    .await
+    .unwrap();
+}
+
+/// hai file cùng khoá trên bản ghi dùng chung (sau một lượt gộp), cả hai quá hạn: gọi lại phải lưu file mới.
+#[tokio::test]
+async fn hai_file_cung_khoa_deu_qua_han() {
+    TestDatabase::run(async |test| {
+        let fx = Fixture::new(test).await;
+        let (post, other) = (article("1"), article("2"));
+        let soon = Timestamp::now() + Duration::from_hours(1);
+        store(&fx, &post, text("export", "a").delete_after(soon)).await.unwrap();
+        let twin = store(&fx, &other, text("export", "b").delete_after(soon)).await.unwrap();
+        let write = fx.tenant.db().begin_write().await.unwrap();
+        write
+            .update::<AttachmentRow>()
+            .set(AttachmentRow::RECORD, post.as_str().to_owned())
+            .filter(AttachmentRow::FILE_ID.eq(twin))
+            .exec()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        test.clock().advance(Duration::from_hours(2));
+        let until = Timestamp::now() + Duration::from_hours(24);
+        let new = store(&fx, &post, text("export", "new").delete_after(until)).await.unwrap();
+        sweep(&fx).await;
+        assert!(exists(&fx, new).await, "store trả file {new} (twin {twin}) rồi lượt dọn xoá nó");
+    })
+    .await
+    .unwrap();
+}
+
+/// khách đã gộp đi / đã xoá (context mở từ sổ): `store` không được nói đã lưu.
+#[tokio::test]
+async fn khach_khong_con() {
+    use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
+    TestDatabase::run(async |test| {
+        let fx = Fixture::new(test).await;
+        let mut seen = Vec::new();
+        for status in [TenantStatus::Merged, TenantStatus::Deleted, TenantStatus::Suspended] {
+            let tenant = autoxide_kernel::tenancy::TenantContext::new(
+                TenantId::from_uuid(Uuid::now_v7()),
+                "gone",
+                "Gone",
+                status,
+                MAIN_PLACEMENT,
+                fx.database.clone(),
+            );
+            let stored =
+                fx.blog.store(&tenant, Actor::system(), &article("1"), text("k", "x")).await;
+            seen.push((status, stored.map(|_| ()).map_err(|error| error.code().to_owned())));
+        }
+        let gone = || Err("tenant_not_found".to_owned());
+        assert_eq!([&seen[0].1, &seen[1].1, &seen[2].1], [&gone(), &gone(), &Ok(())]);
     })
     .await
     .unwrap();

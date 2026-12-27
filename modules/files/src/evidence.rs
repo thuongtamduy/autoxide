@@ -18,7 +18,7 @@
 use std::collections::HashSet;
 
 use autoxide_kernel::db::{AllTenants, Cond, Queries as _, TenantKey, TenantTx};
-use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Event};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{TenantContext, TenantDirectory, TenantId};
@@ -127,10 +127,12 @@ impl RecordFiles {
         record: &RecordKey,
     ) -> Result<std::sync::Arc<crate::api::RunningFiles>, Error> {
         // Việc nền của cả máy chủ mở khách được cả khi khách đang tách, gộp, dời: ghi lúc đó thì dòng nằm lại chỗ sắp bị xoá mà
-        // module vẫn nhận `Ok`. Request và job của khách thì kernel đã chặn trước.
-        match autoxide_kernel::unstable::tenancy::ensure_serving(tenant) {
-            Err(error) if error.kind().status() >= 500 => return Err(error),
-            _ => {}
+        // module vẫn nhận `Ok`. Khách đã gộp đi hay đã xoá cũng vậy. Khách tạm khoá thì ghi được, như mọi việc nền của nó. Request
+        // và job của khách thì kernel đã chặn trước.
+        if let Err(error) = autoxide_kernel::unstable::tenancy::ensure_serving(tenant)
+            && error.kind() != ErrorKind::Forbidden
+        {
+            return Err(error);
         }
         let running = self.files.get()?;
         self.ready(tenant, record, true).await?;

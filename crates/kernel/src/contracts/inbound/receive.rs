@@ -170,6 +170,13 @@ async fn handle(
         body: body.into_bytes(),
     };
     let result = hook.take(&token, &sender, &request).await;
+    // Địa chỉ thật được miễn trần chung theo địa chỉ gọi, trừ request không trần nào của webhook giữ lại: vượt trần của nó, hay
+    // khách đang bảo trì. Không thì ai có một địa chỉ thật gửi được không giới hạn.
+    if let (Err(error), Some(Extension(counted))) = (&result, &sender.1)
+        && (error.kind() == ErrorKind::TooManyRequests || error.code() == "tenant_maintenance")
+    {
+        counted.count_again();
+    }
     // Chỉ tên webhook và kết cục: không địa chỉ, thân, header hay ID của nhà cung cấp.
     let outcome = match &result {
         Ok((outcome, _)) => outcome,
@@ -205,11 +212,9 @@ impl Hook {
         }
         let entitlements = self.webhooks.directory().entitlements().clone();
         let mut counted = false;
-        let mut relocated = false;
         // Không bao giờ hỏi khách sau khi chưa biết câu trả lời của khách trước: hai khách sau một lượt tách có thể giữ cùng
         // secret, nên khách sau sẽ nhận nhầm thông báo của khách trước.
         while let Some((tenant, state)) = link.next_in_order().await? {
-            relocated |= tenant.id() != issuer;
             // Khách không được nhận lúc này vẫn được hỏi `check` (không ghi gì): thông báo của nó thì trả đúng lý do, không
             // phải của nó thì mới tới khách sau. Riêng khách đang tách, gộp, dời thì dữ liệu đang đi, không hỏi được: gửi lại.
             let mut blocked = match state {
@@ -246,9 +251,10 @@ impl Hook {
                 }
             }
         }
+        // Theo sổ tách / gộp, không theo khách vừa hỏi được: khách giữ dữ liệu có thể đang được gộp tiếp nên không mở được.
         // Dữ liệu của khách cấp địa chỉ đã sang khách khác, mà secret không đi theo: một thông báo thật bị từ chối cho tới khi
         // khách nhận đặt secret. Để nhà cung cấp gửi lại; `refusal` của module (có khi là một câu 2xx) sẽ làm mất nó.
-        if relocated {
+        if link.has_moved() {
             return Err(not_accepted());
         }
         match self.receiver.refusal() {

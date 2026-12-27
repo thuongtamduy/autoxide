@@ -117,6 +117,27 @@ pub async fn start(settings: Settings, migrations: Migrations) -> Result<Runtime
         config.database.clone(),
         config.tenancy.clone(),
     );
+    let mut metrics_router = None;
+    // Bộ thu số đo là toàn tiến trình: bật một lần, ở đây — khi phục vụ `/metrics`, khi gửi số đo qua OTLP,
+    // hay cả hai (mỗi số đo đi tới cả hai nơi). TRƯỚC khi các module start: số đo module đăng ký ở 0 lúc start mà chưa có bộ thu
+    // thì mất, và Prometheus không thấy một bộ đếm xuất hiện lần đầu ở 1 là đã tăng.
+    let otlp_meter = telemetry::otlp_meter();
+    if config.http.metrics || otlp_meter.is_some() {
+        match Metrics::install(otlp_meter) {
+            Ok(metrics) => {
+                metrics.spawn_upkeep();
+                // Port riêng: số đo không có xác thực, nên không để chung port công khai. (Chỉ gửi qua OTLP, hay
+                // lệnh CLI không phục vụ: không mở `/metrics`; `serve` đã từ chối cấu hình thiếu port riêng.)
+                if config.http.metrics && config.http.metrics_address.is_some() {
+                    metrics_router = Some(metrics::router(metrics));
+                }
+            }
+            Err(error) => {
+                let _ = database.close().await;
+                return Err(error.to_string());
+            }
+        }
+    }
     if let Err(error) = modules.start_in(&registry) {
         // Đóng kết nối trước khi báo lỗi; lỗi khởi động quan trọng hơn lỗi lúc đóng.
         let _ = database.close().await;
@@ -153,26 +174,6 @@ pub async fn start(settings: Settings, migrations: Migrations) -> Result<Runtime
     // mới cần số đo này.
     if config.process.role.serves_api() {
         autoxide_host::http::watch_read_replica(database.clone(), draining.clone());
-    }
-    let mut metrics_router = None;
-    // Bộ thu số đo là toàn tiến trình: bật một lần, ở đây — khi phục vụ `/metrics`, khi gửi số đo qua OTLP,
-    // hay cả hai (mỗi số đo đi tới cả hai nơi).
-    let otlp_meter = telemetry::otlp_meter();
-    if config.http.metrics || otlp_meter.is_some() {
-        match Metrics::install(otlp_meter) {
-            Ok(metrics) => {
-                metrics.spawn_upkeep();
-                // Port riêng: số đo không có xác thực, nên không để chung port công khai. (Chỉ gửi qua OTLP, hay
-                // lệnh CLI không phục vụ: không mở `/metrics`; `serve` đã từ chối cấu hình thiếu port riêng.)
-                if config.http.metrics && config.http.metrics_address.is_some() {
-                    metrics_router = Some(metrics::router(metrics));
-                }
-            }
-            Err(error) => {
-                let _ = database.close().await;
-                return Err(error.to_string());
-            }
-        }
     }
     // Tiến trình chỉ làm việc nền (`worker`) không phục vụ API của module, chỉ health
     // check (và số đo) để hệ thống vận hành theo dõi.

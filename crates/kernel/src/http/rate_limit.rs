@@ -149,6 +149,11 @@ impl CountedRequest {
     pub(crate) fn uncount(&self) {
         self.limiter.cells.uncount(self.client);
     }
+
+    /// Count it after all, after [`uncount`](Self::uncount): the next request of the address may then be refused.
+    pub(crate) fn count_again(&self) {
+        let _ = self.limiter.cells.charge(self.client, 1, Instant::now());
+    }
 }
 
 /// The outcome of evaluating a request.

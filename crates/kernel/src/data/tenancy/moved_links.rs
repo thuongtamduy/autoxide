@@ -25,6 +25,7 @@ pub struct LinkTenants<'t> {
     issued_at: Option<Timestamp>,
     step: Step,
     passed_over: Option<Error>,
+    moved: bool,
 }
 
 #[derive(Debug)]
@@ -86,7 +87,9 @@ impl<'t> LinkTenants<'t> {
                 Step::Moved => {
                     let control = self.directory.registry().control();
                     let moved = received_from(control, self.issuer, self.issued_at, MAX_FOLLOWED);
-                    self.step = Step::Given(moved.await?.into());
+                    let moved = moved.await?;
+                    self.moved = !moved.is_empty();
+                    self.step = Step::Given(moved.into());
                     continue;
                 }
                 Step::Given(tenants) => match tenants.pop_front() {
@@ -105,6 +108,12 @@ impl<'t> LinkTenants<'t> {
     /// as a refusal of mail, so that the caller tries again instead of believing it is done.
     pub fn ensure_complete(self) -> Result<(), Error> {
         self.passed_over.map_or(Ok(()), Err)
+    }
+
+    /// Whether rows of the issuer went to another tenant, whether or not that one can be opened now. Known once every tenant
+    /// was given.
+    pub(crate) fn has_moved(&self) -> bool {
+        self.moved
     }
 
     async fn open(
@@ -201,6 +210,7 @@ impl TenantDirectory {
             issued_at: None,
             step: Step::Issuer { follow: named.is_some() },
             passed_over: None,
+            moved: false,
         }))
     }
 }
