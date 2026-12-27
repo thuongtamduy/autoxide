@@ -8,6 +8,34 @@ release may contain breaking changes, which are always listed under **Changed** 
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-27
+
+### Added
+
+- `autoxide_kernel::inbound::InboundRequest::issued_by` (stable): the tenant whose webhook address was called. After a merge, a
+  module tells by it which of two accounts at the same provider sent a notification. `at_address_of` sets it in tests.
+
+### Changed
+
+- `autoxide_files::api::NewFile::uploaded_by` takes a user with an account that belongs to the tenant; `RecordFiles::store`
+  answers `422 files.uploader_unknown` otherwise. `files` lists the owners of files among the people it holds data about, and
+  what every module holds under an id without an account is erased.
+
+### Fixed
+
+- `files`: a file without an owner that only a record about a person still holds (`hr.employee:<user id>`) is deleted for good
+  with that person's account, content included, instead of waiting in the trash. A file another record holds stays.
+- `files`: while a file is being erased with an account (the storage failed half way), nobody can restore it and no event names
+  it any more, whatever deletes or scans it meanwhile.
+- `files`: evidence whose original is deleted for good is still scanned for viruses, and `POST /api/v1/files/scan` scans it again
+  too. What a scan finds in one copy of a file counts for the file and every copy of it, also when tenants are merged. If you hold
+  evidence and use a scanner, scan `clean`, `scan_failed` and `infected` again once after the upgrade.
+- `auth`, `notifications`: a tenant whose plan does not include the module that sends SMS or push no longer sends through it:
+  verifying a phone number answers `503 auth.sms_unavailable`, and notifications skip the channel (`channel_disabled`).
+- Merging tenants waits for the queued events and due jobs of the receiving tenant too, not only of the merged one. Before,
+  an account deleted in the receiving tenant whose data was still being erased took with it the files of the same person's
+  account in the other tenant. Not done in time: the run fails before anything is copied and both tenants serve again.
+
 ## [0.9.0] - 2026-12-27
 
 ### Upgrade notes
@@ -3067,7 +3095,8 @@ Not published: the release workflow failed at signing during an outage of the pu
 - Module `files`: `HEAD` on a file's content and on a download address answers with the headers only, without
   reading the content from storage.
 
-[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.9.1...HEAD
+[0.9.1]: https://github.com/thuongtamduy/autoxide/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/thuongtamduy/autoxide/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/thuongtamduy/autoxide/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/thuongtamduy/autoxide/compare/v0.6.0...v0.7.0
