@@ -187,70 +187,62 @@ async fn a_withdrawn_copy_gives_way_to_the_uploaders_file() {
     .unwrap();
 }
 
-/// Gộp khách cũ vào khách mới đúng lúc bản chép ở khách mới đang chờ xoá hẳn theo một người đã xoá tài khoản ở đó (nơi lưu hỏng giữa chừng,
-/// nội dung đã mất): file của người tải lên, và file không chủ mà bài ở lại còn giữ, không mất theo.
+/// Giao lại các event đang chờ của database vào lúc `at`.
+async fn redeliver(tenant: &TenantContext, at: Timestamp) {
+    let update = Query::update()
+        .table(Alias::new("kernel_event_deliveries"))
+        .value(Alias::new("next_attempt_at"), at)
+        .and_where(Expr::col(Alias::new("delivered_at")).is_null())
+        .to_owned();
+    tenant.database().write().execute(&update).await.unwrap();
+}
+
+/// Khách nhận còn đang xoá dữ liệu của một tài khoản vừa xoá (nơi lưu hỏng giữa chừng): lượt gộp không bắt đầu, các khách phục vụ lại.
+/// Gộp lúc đó thì việc xoá áp lên dữ liệu vừa sang: bài của nhánh mất bản chép nó được giao. Xoá xong thì gộp được, bài còn file.
 #[tokio::test]
-async fn a_copy_being_erased_does_not_take_the_other_side_with_it() {
+async fn a_merge_waits_until_the_receiving_tenant_has_erased_an_account() {
     TestDatabase::run(async |test| {
         let site = Site::new(test).await;
-        let theirs = site.file("theirs", &[&site.staying, &site.going]).await;
+        let lan = super::super::access::account(&site.app, "a", "lan").await;
         let a = site.tenant("a").await;
-        let files = site.blog.files();
+        let boss = Principal::with_all_permissions(OWNER).in_tenant(a.id());
         let mut stored = Vec::new();
-        for name in ["nobodys", "unheld"] {
-            let new = NewFile::new(name, "k.txt", "text/plain", name.to_owned());
+        for name in ["lent", "loose"] {
+            let new = NewFile::new(name, "l.txt", "text/plain", name.to_owned()).uploaded_by(lan);
+            let files = site.blog.files();
             let file = files.store(&a, Actor::system(), &site.staying, new).await.unwrap();
-            site.attach("a", file.id, &[&site.going]).await;
             stored.push(file.id);
         }
-        let (nobodys, unheld) = (stored[0], stored[1]);
-        settle(&site.app).await;
-        let service = site.app.api::<TenantRelocations>().unwrap();
-        let apart = site.splitting().keep_parent(false);
-        quiet(&site.app, &["a"]).await;
-        let started = service.start(Actor::system(), &apart, None, false).await.unwrap();
-        settle(&site.app).await;
-        assert_eq!(service.run(started.id, "test").await.unwrap().state, "done");
-
-        // Ở khách cũ, bài gỡ file này: không ai giữ nó nữa, nên gộp không cứu nó khỏi lượt xoá.
-        let only = [unheld];
-        files.withdraw(&a, Actor::system(), &site.staying, Which::Only(&only)).await.unwrap();
-        site.thumbnail("a-north", theirs).await;
-
-        // Như `files` để lại khi xoá tài khoản hỏng sau khi đã xoá nội dung.
-        let north = site.tenant("a-north").await;
-        let of_north = Expr::col(Alias::new("tenant_id")).eq(site.north);
-        let unlink = Query::delete()
-            .from_table(Alias::new("files_attachments"))
-            .and_where(of_north.clone())
-            .to_owned();
-        north.database().write().execute(&unlink).await.unwrap();
-        let mark = Query::update()
-            .table(Alias::new("files_file"))
-            .value(Alias::new("deleted_at"), Timestamp::now())
-            .value(Alias::new("expires_at"), Timestamp::from_unix_seconds(0).unwrap())
-            .and_where(of_north)
-            .to_owned();
-        north.database().write().execute(&mark).await.unwrap();
-        let store = site.app.api::<dyn Storage>().unwrap();
-        for key in site.stored(site.north).await {
-            store.delete(&format!("tenants/{}/{key}", site.north)).await.unwrap();
+        let (lent, loose) = (stored[0], stored[1]);
+        site.publish(lent).await;
+        borrow(&site, lent, &site.going).await;
+        for id in [lent, loose] {
+            site.attachments().detach(&a, &boss, &site.staying, id).await.unwrap();
         }
+        site.split().await;
+        assert_eq!(site.held("a-north", &site.going).await, contents(&["lent"]));
 
-        quiet_merge(&site.app, "a", "a-north", OrgId::from_uuid(site.north)).await;
-        site.app.registry().invalidate(a.id());
-        test.clock().advance(Duration::from_hours(3));
+        // Ở chỗ nội dung là một thư mục: nơi lưu không xoá được nó.
+        let root = a.id().as_uuid();
+        let folder = format!("files/tenants/{root}/files/{loose}");
+        let blocked = site.dir.join(folder);
+        std::fs::remove_file(&blocked).unwrap();
+        std::fs::create_dir(&blocked).unwrap();
+        let request = site.app.delete(&format!("/api/v1/auth/users/{lan}"));
+        assert_eq!(site.send(request).await.status_code(), 204);
         settle(&site.app).await;
-        assert_eq!(site.held("a-north", &site.staying).await, contents(&["theirs", "nobodys"]));
-        for id in [theirs, nobodys] {
-            assert_eq!(site.binned_at("a-north", id).await, None);
-        }
-        let left: Vec<Option<Uuid>> =
-            one_row::values(north.database(), "files_file", "id", site.north).await;
-        assert!(!left.contains(&Some(unheld)), "{left:?}");
-        let thumbnails: Vec<Option<Uuid>> =
-            one_row::values(north.database(), "files_variants", "file_id", site.north).await;
-        assert!(thumbnails.is_empty(), "a thumbnail without content");
+        std::fs::remove_dir(&blocked).unwrap();
+        redeliver(&a, Timestamp::now() + Duration::from_hours(1)).await;
+        let merging = async || site.app.merge_tenant("a-north", "a", OrgId::from_uuid(root)).await;
+        let refused = merging().await.map(drop).unwrap_err().to_string();
+        assert!(refused.contains("tenancy.relocation_drain_timeout"), "{refused}");
+        assert_eq!(site.held("a-north", &site.going).await, contents(&["lent"]));
+
+        redeliver(&a, Timestamp::now()).await;
+        settle(&site.app).await;
+        assert!(!site.stored(root).await.iter().any(|key| key.contains(&loose.to_string())));
+        site.merge().await;
+        assert_eq!(site.held("a", &site.going).await, contents(&["lent"]));
     })
     .await
     .unwrap();

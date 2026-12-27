@@ -54,7 +54,7 @@ impl RecordFiles {
     /// key to store it anew. Detached, then attached again, it is no longer known by its key.
     ///
     /// The file of a record whose id is a user's own id (`hr.employee:<user id>`) is personal data and goes with the account:
-    /// once the account is deleted it is deleted for good, content included, without waiting in the trash, whatever
+    /// once that account of the tenant is deleted it is deleted for good, content included, without waiting in the trash, whatever
     /// [`keep`](Self::keep) says on that record. It stays only while another record holds it: put what the law makes you
     /// keep about a person on a record with its own id. A file stored as someone else's
     /// ([`uploaded_by`](NewFile::uploaded_by)) stays that person's. Read the record again after storing, as after

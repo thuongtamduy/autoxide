@@ -549,11 +549,14 @@ async fn han_cua_chinh_minh() {
 #[tokio::test]
 async fn chung_cu_duoc_quet_khi_file_goc_mat_truoc() {
     let infected = ScanVerdict::Infected("Eicar".to_owned());
-    for (verdict, during, answer) in [
-        (ScanVerdict::Clean, false, None),
-        (infected.clone(), false, Some("files.infected")),
-        (infected, true, Some("files.infected")),
-        (ScanVerdict::Clean, true, None),
+    for (verdict, lost, answer) in [
+        (ScanVerdict::Clean, Lost::Held, None),
+        (infected.clone(), Lost::Held, Some("files.infected")),
+        (infected.clone(), Lost::Copying, Some("files.infected")),
+        (ScanVerdict::Clean, Lost::Copying, None),
+        (infected.clone(), Lost::CopyingClean, Some("files.infected")),
+        (infected, Lost::ContentOnly, Some("files.infected")),
+        (ScanVerdict::Clean, Lost::ContentOnly, None),
     ] {
         TestDatabase::run(async |test| {
             let (mut fx, storage) = slow(test).await;
@@ -570,12 +573,27 @@ async fn chung_cu_duoc_quet_khi_file_goc_mat_truoc() {
             let id = store(&fx, &post, text("k", "x")).await.unwrap();
             let scan = fx.row(id).await.scan_id.unwrap();
             let lose = async || {
+                if lost == Lost::ContentOnly {
+                    let write = fx.tenant.db().begin_write().await.unwrap();
+                    let erased = Some(crate::stored::erased_with_account());
+                    let mark = write.update::<FileRow>().set(FileRow::EXPIRES_AT, erased);
+                    mark.filter(FileRow::ID.eq(id)).exec().await.unwrap();
+                    write.commit().await.unwrap();
+                    fx.files.storage().delete(&crate::entity::storage_key(id)).await.unwrap();
+                    return;
+                }
                 fx.files.delete(&fx.tenant, &boss, id).await.unwrap();
                 fx.files.purge(&fx.tenant, &boss, id).await.unwrap();
             };
             let system = Actor::system();
             let holding = fx.blog.hold_evidence(&fx.tenant, system, &post, Which::All, &case, None);
-            if during {
+            if lost == Lost::CopyingClean {
+                let write = fx.tenant.db().begin_write().await.unwrap();
+                let clean = write.update::<FileRow>().set(FileRow::SCAN_STATUS, "clean".to_owned());
+                clean.filter(FileRow::ID.eq(id)).exec().await.unwrap();
+                write.commit().await.unwrap();
+            }
+            if matches!(lost, Lost::Copying | Lost::CopyingClean) {
                 storage.hold.store(true, Atomic::SeqCst);
                 let (held, ()) = tokio::join!(holding, async {
                     storage.waiting.notified().await;
@@ -601,6 +619,19 @@ async fn chung_cu_duoc_quet_khi_file_goc_mat_truoc() {
         .await
         .unwrap();
     }
+}
+
+/// File gốc mất lúc nào.
+#[derive(Clone, Copy, PartialEq)]
+enum Lost {
+    /// Đã giữ xong chứng cứ.
+    Held,
+    /// Đang chép chứng cứ.
+    Copying,
+    /// Đang chép, lúc bắt đầu file còn sạch: có thể vừa bị báo nhiễm rồi mới bị xoá.
+    CopyingClean,
+    /// Đã giữ xong; lượt xoá cùng tài khoản mới xoá được nội dung, dòng còn nằm lại.
+    ContentOnly,
 }
 
 /// Mã lần quét của job quét xếp sau cùng.

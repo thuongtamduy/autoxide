@@ -487,8 +487,8 @@ pub enum SkipReason {
     /// No address on this channel (no verified email, phone number, push subscription…).
     NoAddress,
     /// The channel is turned off: no module on this server provides a sender for it (SMS, web push and
-    /// mobile push need a connector module), or the tenant has not set up its account at the provider
-    /// (`provider.not_configured`). Not an error, and not retried.
+    /// mobile push need a connector module), the tenant's plan does not include that
+    /// module, or the tenant has not set up its account at the provider (`provider.not_configured`). Not an error, and not retried.
     ChannelDisabled,
     /// Too many notifications to this recipient in the last hour.
     Throttled,

@@ -712,15 +712,15 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
 - The receiving tenant of a merge serves until the freeze step, which checks conflicts again (it reads the keys of every
   row going, while both tenants answer 503, so it takes longer on big tenants). A row written since the plan that collides
   stops the run (`tenancy.relocation_conflict_after_plan`) and both tenants serve again: run a dry run to see it. Before
-  that check the freeze step also waits for work the receiving tenant's workers still hold (up to the job hold period,
-  then `tenant_move_busy`; run the step again).
+  that check the freeze step waits for the receiving tenant's queued events and due jobs too, as for the merged one: run
+  after the merge, they would act on the rows that came with it (an account deleted there may live on in the other tenant).
 - Another tenant of the target database may hold a row with the same primary key as a row going (a copy kept when a
   tenant was split), or a value unique across tenants: the plan lists it (`taken`, `unique`). If such a row appears after
   the freeze step, the copy step writes nothing (or rolls back), the run fails with `tenancy.relocation_rows_refused` and
   the tenants serve again: change that row on one side (a dry run lists it), then start a new run.
 - Source and target must be different databases (move a tenant first if needed).
-- Tenants answer `503 tenant_maintenance`; queued events and due jobs drain first
-  (`AUTOXIDE_RELOCATION_DRAIN_SECONDS`, 300; those of turned-off modules are marked failed). Rows copy in one
+- Tenants answer `503 tenant_maintenance`; queued events and due jobs drain first, on a merge those of both tenants
+  (`AUTOXIDE_RELOCATION_DRAIN_SECONDS`, 300, then the run fails and they serve again; those of turned-off modules are marked failed). Rows copy in one
   transaction; the branch root becomes the new tenant (same id); the switch carries attached domains (on a merge
   every domain; those of the whole merged tenant are attached to the unit it becomes); a merged tenant becomes `merged`. Files are copied; moved audit entries are rewritten into the target chain.
 - What moves is declared per module ([`Manifest::relocation`](MODULE_GUIDE.md#splitting-and-merging-tenants)): unit-less personal data stays on split, moves on merge;

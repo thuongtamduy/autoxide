@@ -131,13 +131,15 @@ impl FileService {
         tenant: &TenantContext,
         file: Uuid,
     ) -> Result<(), Error> {
-        let options = EnqueueOptions::default().max_attempts(SCAN_ATTEMPTS);
+        let options = EnqueueOptions::default()
+            .unique_while_pending(format!("evidence:{file}"))
+            .max_attempts(SCAN_ATTEMPTS);
         let job = ScanFileJob { file_id: file, scan_id: Uuid::now_v7() };
         self.jobs.enqueue(transaction, tenant, &job, options).await.map(drop)
     }
 
-    /// Thân job [`SCAN_FILE`]: quét file `id` nếu nó còn chờ đúng lần quét `scan_id`; file đã bị xoá hẳn thì quét bản giữ làm chứng cứ
-    /// đang chờ kết quả, nếu có. `Err`: thử lại sau.
+    /// Thân job [`SCAN_FILE`]: quét file `id` nếu nó còn chờ đúng lần quét `scan_id`; file đã bị xoá hẳn thì quét bản giữ làm chứng cứ,
+    /// nếu có. `Err`: thử lại sau.
     pub(crate) async fn scan_file(
         &self,
         tenant: &TenantContext,
@@ -162,17 +164,20 @@ impl FileService {
             .await?;
         let current =
             |file: &FileRow| file.scan_status == SCAN_PENDING && file.scan_id == Some(scan_id);
-        let key = match &file {
-            Some(file) if current(file) => Some(file.storage_key()),
-            Some(_) => None,
-            None => crate::evidence::unscanned(tenant, id).await?.map(|row| row.storage_key()),
+        let stored = match &file {
+            Some(file) if !current(file) => return Ok(()),
+            Some(file) if !crate::stored::is_erased(file) => {
+                let stored = self.store(tenant).get(&file.storage_key()).await?;
+                stored.ok_or_else(|| {
+                    Error::internal(format!("the content of file {id} is missing from storage"))
+                })?
+            }
+            // Đã mất, hay đang bị xoá hẳn (nội dung có thể đã mất trước dòng).
+            _ => match self.held_content(tenant, id).await? {
+                Some(stored) => stored,
+                None => return Ok(()),
+            },
         };
-        let Some(key) = key else {
-            return Ok(());
-        };
-        let stored = self.store(tenant).get(&key).await?.ok_or_else(|| {
-            Error::internal(format!("the content of file {id} is missing from storage"))
-        })?;
         let started = std::time::Instant::now();
         let outcome =
             tokio::time::timeout(scanning.timeout, scanning.scanner.scan(stored.content)).await;
@@ -339,7 +344,7 @@ impl FileService {
 
     /// Lâu nhất một lần quét chờ được, tính từ lúc xin quét: mọi lượt thử của job (mỗi lượt tới hạn quét cộng một phút
     /// ghi kết quả) cộng thời gian chờ thử lại, và không dưới một ngày (máy chủ dừng vài giờ không làm file nào hỏng).
-    fn scan_deadline(&self) -> Duration {
+    pub(crate) fn scan_deadline(&self) -> Duration {
         let per_attempt = self
             .scanning
             .as_ref()

@@ -520,15 +520,29 @@ async fn erase_about(
     entitlements: Option<&EntitlementsHandle>,
 ) -> Result<u64, Error> {
     let marked = || FileRow::EXPIRES_AT.eq(Some(erased_with_account()));
-    let mut removed = 0;
+    let (mut removed, mut failure, mut after) = (0, None, Uuid::nil());
     loop {
         let read = tenant.db().read_latest();
         let files = read.find::<FileRow>().with_deleted().filter(marked());
-        let files = files.order_asc(FileRow::ID).limit(ERASE_BATCH).all().await?;
-        if files.is_empty() {
-            return Ok(removed);
+        let files = files.filter(FileRow::ID.gt(after)).order_asc(FileRow::ID);
+        let files = files.limit(ERASE_BATCH).all().await?;
+        let Some(last) = files.last() else {
+            return failure.map_or(Ok(removed), Err);
+        };
+        after = last.id;
+        match erase_files(tenant, store, entitlements, &files, marked()).await {
+            Ok(erased) => removed += erased,
+            // Một file không xoá được nội dung (có thể về người khác, còn lại từ lượt trước) không giữ các file kia lại.
+            Err(_) => {
+                for file in &files {
+                    let one = std::slice::from_ref(file);
+                    match erase_files(tenant, store, entitlements, one, marked()).await {
+                        Ok(erased) => removed += erased,
+                        Err(error) => failure = failure.or(Some(error)),
+                    }
+                }
+            }
         }
-        removed += erase_files(tenant, store, entitlements, &files, marked()).await?;
     }
 }
 

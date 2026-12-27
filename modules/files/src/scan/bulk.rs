@@ -2,7 +2,7 @@
 //! được chọn về `pending_scan` và được quét lại — file tải lên trước khi có máy quét (`unscanned`, vốn tải được mãi),
 //! file quét hỏng, hay cả file đã `clean` khi mẫu virus mới ra. Chạy nền theo lô: mỗi job đổi tối đa [`BATCH`] file
 //! (một transaction ngắn, mỗi file một job quét như quét lại từng file) rồi xếp job cho lô kế, nên khách nhiều file
-//! không giữ transaction hay worker lâu.
+//! không giữ transaction hay worker lâu. Hết file thì tới chứng cứ mà file gốc đã mất: không đường nào khác quét lại được chúng.
 
 use std::sync::Arc;
 
@@ -31,10 +31,13 @@ const BATCH: u64 = 200;
 const RESCANNABLE: [&str; 4] = [SCAN_UNSCANNED, SCAN_FAILED, SCAN_CLEAN, SCAN_INFECTED];
 
 /// Nội dung job [`RESCAN_FILES`]: một trạng thái, đi theo `id` tăng dần từ sau `after`.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct RescanFilesJob {
     pub status: String,
     pub after: Option<Uuid>,
+    /// Lô của chứng cứ mà file gốc đã mất (`evidence.rs`), sau khi hết lô file; `after` là ID chứng cứ.
+    #[serde(default)]
+    pub evidence: bool,
 }
 
 impl Job for RescanFilesJob {
@@ -77,7 +80,8 @@ impl FileService {
         statuses.dedup();
         let transaction = tenant.db().begin_write().await?;
         for status in &statuses {
-            enqueue(&self.jobs, &transaction, tenant, status, None).await?;
+            let job = RescanFilesJob { status: status.clone(), after: None, evidence: false };
+            enqueue(&self.jobs, &transaction, tenant, &job).await?;
         }
         transaction.commit().await?;
         tracing::info!(statuses = ?statuses, "virus scan of every file requested again");
@@ -93,6 +97,15 @@ impl FileService {
     ) -> Result<(), Error> {
         self.ensure_scanner()?;
         let transaction = tenant.db().begin_write().await?;
+        if job.evidence {
+            let batch = (job.after, BATCH);
+            let after = self.rescan_evidence(&transaction, tenant, &job.status, batch).await?;
+            if after.is_some() {
+                enqueue(&self.jobs, &transaction, tenant, &RescanFilesJob { after, ..job.clone() })
+                    .await?;
+            }
+            return transaction.commit().await;
+        }
         let mut select = transaction
             .find::<FileRow>()
             .with_deleted()
@@ -123,9 +136,11 @@ impl FileService {
                 self.queue_scan(&transaction, tenant, file).await?;
             }
         }
-        if ids.len() as u64 == BATCH {
-            enqueue(&self.jobs, &transaction, tenant, &job.status, last).await?;
-        }
+        // Hết file thì sang chứng cứ không còn file gốc.
+        let evidence = (ids.len() as u64) < BATCH;
+        let after = last.filter(|_| !evidence);
+        let next = RescanFilesJob { status: job.status.clone(), after, evidence };
+        enqueue(&self.jobs, &transaction, tenant, &next).await?;
         transaction.commit().await?;
         tracing::info!(status = job.status, files = ids.len(), "files queued for a new virus scan");
         Ok(())
@@ -144,18 +159,17 @@ impl FileService {
     }
 }
 
-/// Xếp job lô của trạng thái `status` từ sau `after`; một job chờ cho mỗi (trạng thái, vị trí).
+/// Xếp job lô `job`; một job chờ cho mỗi (trạng thái, vị trí).
 async fn enqueue(
     jobs: &JobQueue,
     transaction: &autoxide_kernel::db::TenantTx,
     tenant: &TenantContext,
-    status: &str,
-    after: Option<Uuid>,
+    job: &RescanFilesJob,
 ) -> Result<(), Error> {
-    let at = after.map_or_else(|| "start".to_owned(), |id| id.to_string());
-    let options = EnqueueOptions::default().unique_while_pending(format!("rescan:{status}:{at}"));
-    let job = RescanFilesJob { status: status.to_owned(), after };
-    jobs.enqueue(transaction, tenant, &job, options).await.map(drop)
+    let at = job.after.map_or_else(|| "start".to_owned(), |id| id.to_string());
+    let (of, status) = (if job.evidence { "evidence" } else { "rescan" }, &job.status);
+    let options = EnqueueOptions::default().unique_while_pending(format!("{of}:{status}:{at}"));
+    jobs.enqueue(transaction, tenant, job, options).await.map(drop)
 }
 
 /// Chạy job [`RESCAN_FILES`].

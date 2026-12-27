@@ -352,15 +352,14 @@ async fn unique_toan_cuc_cua_khach_thu_ba_thi_bao_va_dung() {
 }
 
 /// Job của khách nhận mà worker đã nhận trước lúc `moving` (còn giữ, chưa xong) có thể ghi sau lần kiểm xung đột: bước
-/// đóng băng chờ nó. Hết thời gian chờ (ở đây 0) thì dừng với `tenant_move_busy`, lượt không `failed`; job xong thì chạy
-/// lại và lượt tới hết.
+/// đóng băng chờ nó như mọi việc của khách. Hết giờ thì lượt `failed` trước khi chép gì, các khách phục vụ lại; job xong thì lượt mới
+/// tới hết.
 #[tokio::test]
 async fn dong_bang_cho_job_khach_nhan_con_giu() {
     TestDatabase::run(async |test| {
         let app = crew_app(test, Crew::new(Some(ByName::roles()))).await;
         let crews = crews(&app).await;
         let service = app.api::<TenantRelocations>().unwrap();
-        service.set_claim_wait(std::time::Duration::ZERO);
         let alpha = crews.alpha.database();
         let job = Uuid::now_v7();
         let now = autoxide_kernel::time::Timestamp::now();
@@ -398,11 +397,12 @@ async fn dong_bang_cho_job_khach_nhan_con_giu() {
 
         let merge = merge_beta(crews.alpha.id());
         let started = service.start(Actor::system(), &merge, None, false).await.unwrap();
-        let busy = service.run(started.id, "test").await.unwrap_err();
-        assert_eq!(busy.code(), "tenant_move_busy", "{busy:?}");
-        let state = service.get(started.id).await.unwrap().state;
-        assert_ne!(state, "failed");
-        assert_ne!(state, "copied");
+        let stopped = service.run(started.id, "test").await.unwrap();
+        assert_eq!(stopped.state, "failed", "{stopped:?}");
+        let error = stopped.error.clone().unwrap_or_default();
+        assert!(error.starts_with("tenancy.relocation_drain_timeout"), "{stopped:?}");
+        assert_eq!(tenant(&app, SOURCE).await.status().as_str(), "active");
+        assert_eq!(tenant(&app, TARGET).await.status().as_str(), "active");
         assert_eq!(count(alpha, "crew_members", crews.alpha.id()).await, 0);
 
         let finished = Query::update()
@@ -411,6 +411,10 @@ async fn dong_bang_cho_job_khach_nhan_con_giu() {
             .and_where(Expr::col(Alias::new("id")).eq(job))
             .to_owned();
         alpha.write().execute(&finished).await.unwrap();
+        // Event `kernel.relocation_failed`: giao trước, lượt mới cũng rút hàng đợi.
+        let dispatcher = app.modules().dispatcher().unwrap();
+        while dispatcher.run_once().await.unwrap() > 0 {}
+        let started = service.start(Actor::system(), &merge, None, false).await.unwrap();
         let done = service.run(started.id, "test").await.unwrap();
         assert_eq!(done.state, "done", "{done:?}");
     })

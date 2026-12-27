@@ -30,12 +30,14 @@ use uuid::Uuid;
 use crate::api::{
     Evidence, EvidenceStore, FileInfo, Held, OpenedFile, RecordFiles, RecordKey, Which,
 };
-use crate::entity::{
-    AttachmentRow, EvidenceRow, FileRow, SCAN_CLEAN, SCAN_FAILED, SCAN_INFECTED, SCAN_PENDING,
-};
+use crate::entity::{AttachmentRow, EvidenceRow, FileRow, SCAN_INFECTED, SCAN_PENDING};
 use crate::events;
 use crate::service::{FileService, STORAGE_LIMIT, file_not_found};
 use crate::takedown::missing;
+
+mod scan;
+use scan::catch_up;
+pub(crate) use scan::{record_scan, scanned_alone};
 
 /// Số dòng đọc mỗi lượt khi dọn chứng cứ quá ngày.
 const SWEEP_BATCH: u64 = 100;
@@ -455,8 +457,9 @@ impl FileService {
             row.held_until = until;
             match current {
                 Some(current) => row.scan_status = current.scan_status,
-                // File vừa bị xoá hẳn trong lúc ta chép: job quét của nó có thể đã chạy xong mà chưa thấy dòng này.
-                None if row.scan_status == SCAN_PENDING => {
+                // File vừa bị xoá hẳn trong lúc ta chép: không còn biết kết quả quét mới nhất của nó, nên quét bản này.
+                None if self.scanning.is_some() && row.scan_status != SCAN_INFECTED => {
+                    row.scan_status = SCAN_PENDING.to_owned();
                     self.queue_evidence_scan(&transaction, tenant, file).await?;
                 }
                 None => {}
@@ -592,59 +595,6 @@ impl FileService {
     }
 }
 
-/// Trong `transaction` ghi kết quả quét `status` của file `file`: chứng cứ chép từ nó là cùng nội dung nên mang cùng kết quả,
-/// sạch hay nhiễm. Quét hỏng thì không nói gì về nội dung: chỉ bản còn chờ quét mới đổi.
-pub(crate) async fn record_scan(
-    transaction: &TenantTx,
-    file: Uuid,
-    status: &str,
-) -> Result<(), Error> {
-    let mut update = transaction
-        .update::<EvidenceRow>()
-        .set(EvidenceRow::SCAN_STATUS, status.to_owned())
-        .filter(EvidenceRow::FILE_ID.eq(file));
-    if status == SCAN_FAILED {
-        update = update.filter(EvidenceRow::SCAN_STATUS.eq(SCAN_PENDING.to_owned()));
-    }
-    update.exec().await.map(drop)
-}
-
-/// Một bản giữ từ file `file` còn chờ kết quả quét; mọi bản của một file cùng nội dung.
-pub(crate) async fn unscanned(
-    tenant: &TenantContext,
-    file: Uuid,
-) -> Result<Option<EvidenceRow>, Error> {
-    let read = tenant.db().read_latest();
-    read.find::<EvidenceRow>()
-        .filter(EvidenceRow::FILE_ID.eq(file))
-        .filter(EvidenceRow::SCAN_STATUS.eq(SCAN_PENDING.to_owned()))
-        .order_asc(EvidenceRow::ID)
-        .limit(1)
-        .one()
-        .await
-}
-
-/// Kết quả quét `status` của file `file` không ghi được vào dòng file: dòng đã mất thì chứng cứ còn chờ nhận nó, không thì chúng chờ
-/// mãi. Dòng còn đó thì đây là kết quả của một lần quét cũ: không làm gì.
-pub(crate) async fn scanned_alone(
-    transaction: &TenantTx,
-    file: Uuid,
-    status: &str,
-) -> Result<(), Error> {
-    let row = transaction.find::<FileRow>().with_deleted().filter(FileRow::ID.eq(file));
-    if row.exists().await? {
-        return Ok(());
-    }
-    transaction
-        .update::<EvidenceRow>()
-        .set(EvidenceRow::SCAN_STATUS, status.to_owned())
-        .filter(EvidenceRow::FILE_ID.eq(file))
-        .filter(EvidenceRow::SCAN_STATUS.eq(SCAN_PENDING.to_owned()))
-        .exec()
-        .await
-        .map(drop)
-}
-
 /// Gộp khách, trong transaction ở khách nhận sau khi mọi dòng đã sang. `came`: chứng cứ của khách bị gộp. Bản hai bên cùng
 /// có (hồ sơ được chép lúc tách) giữ dòng của khách nhận nhưng theo ngày giữ lâu hơn; và mọi chứng cứ vừa sang mang kết quả
 /// quét của file cùng ID ở khách nhận, nếu có: lượt quét của khách nào chỉ ghi vào chứng cứ của khách đó.
@@ -684,25 +634,6 @@ pub(crate) async fn merge(receiving: &TenantTx, came: &[EvidenceRow]) -> Result<
         }
     }
     Ok(())
-}
-
-/// Chứng cứ của file `file` nhận kết quả `status` mà lần ghi của máy quét không tới được. Kết quả này có thể cũ hơn của chứng
-/// cứ (mỗi khách quét một lần), nên sạch không xoá nhiễm: chỉ một lần quét lại thật làm việc đó ([`record_scan`]).
-async fn catch_up(transaction: &TenantTx, file: Uuid, status: &str) -> Result<(), Error> {
-    if status == SCAN_INFECTED {
-        return record_scan(transaction, file, status).await;
-    }
-    if status != SCAN_CLEAN {
-        return Ok(());
-    }
-    transaction
-        .update::<EvidenceRow>()
-        .set(EvidenceRow::SCAN_STATUS, status.to_owned())
-        .filter(EvidenceRow::FILE_ID.eq(file))
-        .filter(EvidenceRow::SCAN_STATUS.is_in([SCAN_PENDING.to_owned(), SCAN_FAILED.to_owned()]))
-        .exec()
-        .await
-        .map(drop)
 }
 
 /// Tài khoản `user_id` bị xoá: xoá chứng cứ của mọi bản ghi mang chính ID người đó, như liên kết tới chúng

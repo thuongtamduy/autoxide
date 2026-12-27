@@ -316,6 +316,9 @@ async fn thu_cho_han_muc_bi_tu_choi_khong_ton_luot() {
 #[tokio::test]
 async fn thu_cho_thu_lai_bi_tu_choi_va_khong_hoi_duoc() {
     TestDatabase::run(async |test| {
+        // Đồng hồ đứng yên, chỉ bài này chỉnh: để nó trôi thì trên máy chậm lượt thử lại tới hạn ngay trong một lần `drain`, thành thừa một
+        // lần thử.
+        test.clock().set(Timestamp::now());
         let outbox = Outbox::new();
         let answers = Arc::new(Answers::default());
         // Cổng vừa đóng: mọi lần gửi bị từ chối kết nối (lỗi tạm).
@@ -341,6 +344,7 @@ async fn thu_cho_thu_lai_bi_tu_choi_va_khong_hoi_duoc() {
         app.clock().advance(Duration::from_mins(1));
         drain(&app).await;
         assert_eq!(statuses(&a).await, ["withdrawn"]);
+        // Lần thử đầu hỏi hai lần (trước hạn mức, sát lúc gửi); lần cuối bị từ chối ngay câu đầu.
         assert_eq!(answers.asked(&key(id)), [true, true, false]);
         app.clock().advance(Duration::from_hours(2));
         drain(&app).await;

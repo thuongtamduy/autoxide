@@ -5,7 +5,7 @@ use crate::time::Timestamp;
 
 impl TenantRelocations {
     /// `planned` → `frozen`: the tenant becomes `maintenance` (requests get 503, workers keep running), waits
-    /// for the tenant's due outbox / jobs to finish, then `moving` (workers and the dispatcher stop the
+    /// for the due outbox / jobs of the tenant (of a merge: of both) to finish, then `moving` (workers and the dispatcher stop the
     /// tenant's work), then waits for other servers to notice and for work in progress to finish.
     pub(in crate::data::tenancy::relocate) async fn freeze(
         &self,
@@ -39,6 +39,16 @@ impl TenantRelocations {
             return self.fail(row, runner, &spec.kind, (&tables, &source), refusal).await;
         }
         let source_tenant = TenantId::from_uuid(row.source_tenant_id);
+        // Các khách phải hết việc trước khi chép. Lượt gộp: cả khách nhận. Event chờ giao ở đó nói về dữ liệu của riêng nó lúc event
+        // được ghi; giao sau khi gộp thì bên nghe áp nó lên dữ liệu vừa sang (tài khoản đã xoá ở khách nhận mà người đó còn tài khoản
+        // ở khách bị gộp: file riêng của họ bị xoá theo).
+        let mut queues = vec![(tables.clone(), source.clone(), source_tenant)];
+        if spec.kind == RelocationKind::Merge {
+            let (_, target) = databases(&prepared)?;
+            // Chỉ đọc: bước này chưa đưa bảng của module tắt ở đích về cùng migration.
+            let at_target = self.tables(&target, &target, false).await?;
+            queues.push((at_target, target, TenantId::from_uuid(prepared.target_id)));
+        }
         let waited =
             || std::time::Duration::try_from(Timestamp::now() - started).unwrap_or_default();
         loop {
@@ -49,7 +59,7 @@ impl TenantRelocations {
                 .await?;
             control.commit().await?;
             loop {
-                let waiting = pending_work(&tables, &source, &policies, source_tenant).await?;
+                let waiting = pending_work(&queues, &policies).await?;
                 if waiting == 0 {
                     break;
                 }
@@ -69,13 +79,16 @@ impl TenantRelocations {
             .await?;
             control.commit().await?;
             tokio::time::sleep(self.settle()).await;
-            crate::tenancy::moves::wait_claims(&source, &tables, source_tenant, self.claim_wait())
-                .await?;
+            // Việc đã nhận trước lúc `moving` (worker còn giữ) ghi được tới khi xong.
+            for (tables, database, tenant) in &queues {
+                let wait = crate::tenancy::moves::CLAIM_WAIT;
+                crate::tenancy::moves::wait_claims(database, tables, *tenant, wait).await?;
+            }
             // Kiểm hàng đợi LẦN NỮA sau khi mọi máy chủ đã thấy `moving`: giữa lần kiểm trên và lúc đó, việc không thuộc
             // khách (job của database điều khiển, máy chủ còn giữ trạng thái cũ trong cache) có thể đã ghi thêm việc
-            // cho khách nguồn, hay một job hẹn giờ vừa tới hạn. Còn việc thì trả khách về `maintenance` (worker chạy
+            // cho khách, hay một job hẹn giờ vừa tới hạn. Còn việc thì trả khách về `maintenance` (worker chạy
             // lại việc của khách) và chờ tiếp — không chép khi hàng đợi chưa rỗng.
-            let late = pending_work(&tables, &source, &policies, source_tenant).await?;
+            let late = pending_work(&queues, &policies).await?;
             if late == 0 {
                 break;
             }
@@ -95,14 +108,6 @@ impl TenantRelocations {
         let merge = spec.kind == RelocationKind::Merge;
         if policies.has_checks(spec.kind) || merge {
             let (from, target) = databases(&prepared)?;
-            if merge {
-                // Việc của khách nhận đã nhận trước lúc `moving` (worker còn giữ) có thể ghi sau lần kiểm xung đột dưới
-                // đây: chờ nó xong, như việc của khách nguồn ở trên.
-                let at_target = self.tables(&target, &target, false).await?;
-                let receiving = TenantId::from_uuid(prepared.target_id);
-                let wait = self.claim_wait();
-                crate::tenancy::moves::wait_claims(&target, &at_target, receiving, wait).await?;
-            }
             // Chỉ đọc (như kế hoạch): bước này chưa đưa bảng của module tắt ở đích về cùng migration.
             let (both, resolution, mut context) =
                 self.resolve(row.id, &prepared, (&from, &target), false, None).await?;
@@ -226,19 +231,19 @@ impl TenantRelocations {
     }
 }
 
-/// Due jobs and undelivered events of `tenant` still waiting in the queues of `source` (what the freeze step drains).
+/// Due jobs and undelivered events of each tenant still waiting in the queues of its database (what the freeze step drains).
 async fn pending_work(
-    tables: &TenantTables,
-    source: &crate::database::Database,
+    queues: &[(TenantTables, crate::database::Database, TenantId)],
     policies: &crate::tenancy::relocate::Policies,
-    tenant: TenantId,
 ) -> Result<u64, Error> {
     let mut waiting = 0;
-    for (table, kind) in tables.queues() {
-        waiting += tables
-            .count_matching(source, table, policies.pending(table, kind, tenant))
-            .await
-            .map_err(transfer)?;
+    for (tables, database, tenant) in queues {
+        for (table, kind) in tables.queues() {
+            waiting += tables
+                .count_matching(database, table, policies.pending(table, kind, *tenant))
+                .await
+                .map_err(transfer)?;
+        }
     }
     Ok(waiting)
 }

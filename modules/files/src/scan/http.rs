@@ -107,7 +107,8 @@ pub(crate) struct RescanFilesResponse {
 ///
 /// In the background, every file of the tenant (also in the trash) in one of `scan_status` goes back to
 /// `pending_scan` (not downloadable meanwhile) and is scanned again, a batch at a time: for the files uploaded before
-/// the scanner was set up, after failed scans, or to check `clean` files with newer virus signatures. Follow the
+/// the scanner was set up, after failed scans, or to check `clean` files with newer virus signatures. Copies held
+/// as evidence whose file was deleted for good are scanned again too. Follow the
 /// files with `GET /api/v1/files?scan_status=pending_scan`. Asking again while the same state still waits for its
 /// turn adds nothing. Requires `files.manage`.
 #[endpoint(

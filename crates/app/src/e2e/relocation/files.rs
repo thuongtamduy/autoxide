@@ -78,6 +78,8 @@ impl Module for Blog {
 }
 
 struct Site {
+    /// Thư mục dữ liệu của app: nội dung file nằm ở `files/tenants/<khách>/files/<file>`.
+    dir: std::path::PathBuf,
     app: TestApp,
     blog: Blog,
     north: Uuid,
@@ -128,7 +130,7 @@ impl Site {
             ("kind", "person".into()),
         ];
         one_row::insert(platform.database(), "auth_user", row).await;
-        Site { app, blog, north, going, staying }
+        Site { dir, app, blog, north, going, staying }
     }
 
     async fn tenant(&self, slug: &str) -> TenantContext {

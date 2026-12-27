@@ -1,22 +1,23 @@
 //! Test xoá hẳn file về một người khi tài khoản của họ bị xoá (cả hai database): file nào mất, file nào ở lại, hỏng giữa chừng, và
 //! không event nào nêu tên file.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering as Atomic};
+use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::trash::Purge;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, EventHandler as _};
+use autoxide_kernel::stream::ByteStream;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
-use autoxide_kernel::unstable::storage::Storage as _;
+use autoxide_kernel::unstable::storage::{Storage, StoredFile};
 use autoxide_testkit::{MemoryStorage, TestDatabase};
 use uuid::Uuid;
 
 use super::faults::{listed, rows};
-use super::{Broken, Says, store, sweep, text};
-use crate::api::{NewFile, RecordKey, ScanVerdict, Which};
+use super::{Broken, store, sweep, text};
+use crate::api::{NewFile, RecordKey, ScanError, ScanVerdict, Which};
 use crate::scan::bulk::RescanFilesJob;
 use crate::takedown::tests::{Fixture, article, owned_by};
 
@@ -167,13 +168,14 @@ async fn assert_not_named(fx: &Fixture, before: usize) {
 async fn file_cho_xoa_not_khong_lo_ten() {
     for (by_hand, own) in [(true, false), (false, false), (true, true), (false, true)] {
         TestDatabase::run(async |test| {
+            let scanner = Arc::new(Waits::default());
             let broken =
                 Arc::new(Broken { inner: MemoryStorage::new(), down: AtomicBool::new(false) });
             let limits = crate::testing::no_limits();
             let (mut files, database) =
                 crate::testing::service_on(test, limits, broken.clone()).await;
             Arc::get_mut(&mut files).unwrap().scanning = Some(crate::scan::Scanning {
-                scanner: Arc::new(Says(ScanVerdict::Infected("Eicar".to_owned()))),
+                scanner: scanner.clone(),
                 timeout: std::time::Duration::from_secs(60),
             });
             let tenant = TenantContext::default_on(database.clone());
@@ -189,18 +191,27 @@ async fn file_cho_xoa_not_khong_lo_ten() {
             }
             let id = store(&fx, &about, file).await.unwrap();
             let scan = fx.row(id).await.scan_id.unwrap();
+            let scanning = tokio::spawn({
+                let (files, tenant) = (fx.files.clone(), fx.tenant.clone());
+                async move { files.scan_file(&tenant, id, scan).await }
+            });
+            scanner.started.notified().await;
             let before = fx.events(&[]).await.len();
             broken.down.store(true, Atomic::SeqCst);
             assert!(delete_account(&fx, gone).await.is_err());
             broken.down.store(false, Atomic::SeqCst);
 
-            fx.files.scan_file(&fx.tenant, id, scan).await.unwrap();
+            // Máy quét nhận file trước khi tài khoản bị xoá, trả lời sau đó.
+            scanner.go.notify_one();
+            scanning.await.unwrap().unwrap();
             assert_eq!(fx.row(id).await.scan_status, "infected");
-            // Người quản lý quét lại mọi file của khách, cả file này.
-            let again = RescanFilesJob { status: "infected".to_owned(), after: None };
+            // Người quản lý quét lại mọi file của khách, cả file này: không có gì để quét nữa.
+            let again =
+                RescanFilesJob { status: "infected".to_owned(), after: None, evidence: false };
             fx.files.rescan_batch(&fx.tenant, &again).await.unwrap();
             let scan = fx.row(id).await.scan_id.unwrap();
             fx.files.scan_file(&fx.tenant, id, scan).await.unwrap();
+            assert_eq!(fx.row(id).await.scan_status, "pending_scan");
             let restored = fx.files.restore(&fx.tenant, &boss, id).await.unwrap_err();
             assert_eq!(restored.code(), "files.file_unowned");
             if by_hand {
@@ -214,5 +225,90 @@ async fn file_cho_xoa_not_khong_lo_ten() {
         })
         .await
         .unwrap();
+    }
+}
+
+/// Máy quét thấy virus, nhưng chỉ trả lời khi được thả.
+#[derive(Default)]
+struct Waits {
+    started: tokio::sync::Notify,
+    go: tokio::sync::Notify,
+}
+
+#[autoxide_kernel::async_trait]
+impl crate::api::Scanner for Waits {
+    async fn scan(&self, _: ByteStream) -> Result<ScanVerdict, ScanError> {
+        self.started.notify_one();
+        self.go.notified().await;
+        Ok(ScanVerdict::Infected("Eicar".to_owned()))
+    }
+
+    async fn ping(&self) -> Result<(), Error> {
+        Ok(())
+    }
+
+    fn describe(&self) -> String {
+        "test".to_owned()
+    }
+}
+
+/// Nơi lưu không xoá được nội dung của một file: file đó còn lại chờ lượt sau, nhưng không giữ file về người khác lại.
+#[tokio::test]
+async fn mot_file_khong_xoa_duoc_khong_chan_file_khac() {
+    TestDatabase::run(async |test| {
+        let storage = Arc::new(Stuck { inner: MemoryStorage::new(), key: Mutex::new(None) });
+        let limits = crate::testing::no_limits();
+        let (files, database) = crate::testing::service_on(test, limits, storage.clone()).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let blog = owned_by(&files, "blog");
+        let ada = crate::takedown::tests::uploader();
+        let fx = Fixture { files, database, tenant, ada, blog };
+        let mut people = Vec::new();
+        for _ in 0..2 {
+            let person = Uuid::now_v7();
+            let about = RecordKey::new("blog.author", person).unwrap();
+            people.push((person, store(&fx, &about, text("k", "x")).await.unwrap()));
+        }
+        let [(first, stuck), (second, _)] = people[..] else { panic!("two people") };
+        *storage.key.lock().unwrap() = Some(stuck.to_string());
+        assert!(delete_account(&fx, first).await.is_err());
+        // Event của người thứ hai cũng báo lỗi (file kẹt là việc còn dở của khách), nhưng file về họ đã mất.
+        assert!(delete_account(&fx, second).await.is_err());
+        let left: Vec<Uuid> = rows(&fx).await.into_iter().map(|file| file.id).collect();
+        assert_eq!(left, [stuck]);
+        *storage.key.lock().unwrap() = None;
+        delete_account(&fx, first).await.unwrap();
+        assert!(rows(&fx).await.is_empty());
+        assert!(storage.inner.keys().await.unwrap().is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+/// Nơi lưu không xoá được nội dung có khoá chứa `key`.
+struct Stuck {
+    inner: MemoryStorage,
+    key: Mutex<Option<String>>,
+}
+
+#[autoxide_kernel::async_trait]
+impl Storage for Stuck {
+    async fn put(&self, key: &str, content: ByteStream) -> Result<u64, Error> {
+        self.inner.put(key, content).await
+    }
+
+    async fn get(&self, key: &str) -> Result<Option<StoredFile>, Error> {
+        self.inner.get(key).await
+    }
+
+    async fn delete(&self, key: &str) -> Result<(), Error> {
+        if self.key.lock().unwrap().as_ref().is_some_and(|stuck| key.contains(stuck)) {
+            return Err(Error::internal("the storage is down"));
+        }
+        self.inner.delete(key).await
+    }
+
+    async fn keys(&self) -> Result<Vec<String>, Error> {
+        self.inner.keys().await
     }
 }

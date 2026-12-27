@@ -33,10 +33,7 @@ use autoxide_kernel::unstable::tenancy::{
 use uuid::Uuid;
 
 use crate::api::RecordKey;
-use crate::entity::{
-    AttachmentRow, EvidenceRow, FileRow, NO_OWNER, SCAN_INFECTED, ShareLinkRow, VariantRow,
-};
-use crate::stored::is_erased;
+use crate::entity::{AttachmentRow, EvidenceRow, FileRow, NO_OWNER, SCAN_INFECTED, ShareLinkRow};
 use crate::takedown::{After, acting, after_loss, by_name, hold_from, set_withheld};
 
 /// Bảng và job của `files` đi theo thế nào.
@@ -345,7 +342,6 @@ impl RelocationCheck for FilesFollowRecords {
                 let Some(file) = here.get(&came.id) else { continue };
                 let own = links.entry(file.id).or_default();
                 let theirs = theirs.get(&file.id).map(Vec::as_slice).unwrap_or_default();
-                let file = &unmark_erased(receiving, file, (came, theirs)).await?;
                 let file = &take_back(receiving, file, (came, theirs), own).await?;
                 let links = links.get(&file.id).map(Vec::as_slice).unwrap_or_default();
                 // Nội dung như nhau: máy quét của khách bị gộp đã thấy virus thì bản ở đây cũng vậy.
@@ -446,32 +442,6 @@ async fn hand_over(
 /// Lúc "vào thùng rác" của bản chép mà lượt tách tự bỏ ([`hand_over`]): không người dùng nào đặt được mốc này.
 fn withdrawn_at() -> Option<Timestamp> {
     Timestamp::from_unix(0, 0)
-}
-
-/// Gộp: bản ở khách nhận đang chờ xoá hẳn theo một người đã xoá tài khoản ở đó ([`is_erased`]), còn bản của khách bị gộp (`came`: dòng
-/// và liên kết ở đó) có người tải lên hay bản ghi giữ: hạn tự xoá theo bản đó. Để nguyên thì lượt xoá nốt hay lượt dọn mỗi giờ xoá mất file của họ. Còn
-/// trong thùng rác hay không thì [`take_back`] và bước khôi phục sau đó quyết. Nội dung file được chép lại từ khách bị gộp; ảnh thu nhỏ ở đây có
-/// thể đã mất nội dung nên bỏ dòng của chúng.
-async fn unmark_erased(
-    receiving: &TenantTx,
-    here: &FileRow,
-    came: (&FileRow, &[AttachmentRow]),
-) -> Result<FileRow, Error> {
-    let (came, theirs) = came;
-    let mut file = here.clone();
-    let held = came.owner_id != NO_OWNER || theirs.iter().any(|link| !link.is_borrowed());
-    if is_erased(here) && !is_erased(came) && held {
-        file.expires_at = came.expires_at;
-        receiving
-            .update::<FileRow>()
-            .with_deleted()
-            .set(FileRow::EXPIRES_AT, file.expires_at)
-            .filter(FileRow::ID.eq(file.id))
-            .exec()
-            .await?;
-        receiving.delete::<VariantRow>().filter(VariantRow::FILE_ID.eq(file.id)).exec().await?;
-    }
-    Ok(file)
 }
 
 /// Gộp: đưa bản ở khách nhận (`here`, mọi liên kết của nó `links`) về với người tải lên, theo bản của khách bị gộp (`came`:
