@@ -8,14 +8,15 @@ use autoxide_testkit::http::StatusCode;
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{ADA, app, rest};
+use super::{ADA, app, born_years_ago, rest};
 use crate::api::Subjects;
 
 #[tokio::test]
 async fn nguoi_dung_tu_khai_ngay_sinh_mot_lan() {
     TestDatabase::run(async |test| {
         let app = app(test).await;
-        let body = json!({"birth_date": "2022-04-30"});
+        let born = born_years_ago(4).to_string();
+        let body = json!({"birth_date": born});
         let (status, me) = rest(&app, "PUT", "/me/birth-date", "ada", Some(body.clone())).await;
         assert_eq!(status, StatusCode::OK, "{me}");
         assert_eq!(
@@ -24,7 +25,11 @@ async fn nguoi_dung_tu_khai_ngay_sinh_mot_lan() {
                 me["data"]["birth_date"].as_str(),
                 me["data"]["requires"].as_str()
             ),
-            (Some(Uuid::from_u128(ADA).to_string().as_str()), Some("2022-04-30"), Some("guardian"))
+            (
+                Some(Uuid::from_u128(ADA).to_string().as_str()),
+                Some(born.as_str()),
+                Some("guardian")
+            )
         );
         // Khai lại đúng ngày: không đổi gì; ngày khác (trẻ em tự thành người lớn): 409.
         let (status, _) = rest(&app, "PUT", "/me/birth-date", "ada", Some(body)).await;
@@ -63,10 +68,10 @@ async fn module_khac_ghi_ngay_sinh_qua_trait() {
         let subjects = app.api::<dyn Subjects>().unwrap();
         let tenant = app.default_tenant();
         let bob = Uuid::from_u128(super::BOB);
-        let child = Date::new(2022, 6, 1).unwrap();
+        let child = born_years_ago(4);
         subjects.record_birth_date(&tenant, &Subject::User(bob), child).await.unwrap();
         let (_, got) = rest(&app, "GET", &format!("/subjects/{bob}"), "dpo", None).await;
-        assert_eq!(got["data"]["birth_date"], "2022-06-01");
+        assert_eq!(got["data"]["birth_date"], child.to_string());
         // Module được ghi đè (đã tự kiểm tuổi); ngày ở tương lai bị từ chối.
         let adult = Date::new(1980, 1, 1).unwrap();
         subjects.record_birth_date(&tenant, &Subject::User(bob), adult).await.unwrap();

@@ -4502,7 +4502,8 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   `TestAppBuilder::empty_database()` khi cần migrate từ trống.
 - **Test không phụ thuộc lúc chạy** (do AI chọn, 27/12/2026): luật theo ngày, giờ thì thử ở mọi mốc hay sai (`TestDatabase::run_at` với
   `edge_instants()`: các thứ trong tuần, nửa đêm UTC và Việt Nam, cuối tháng, cuối năm, ngày nhuận); rà cả bộ test bằng
-  `TEST_CLOCK_START=<RFC 3339>`. Luật `test-needle` của `cargo xtask check` chặn khẳng định "không chứa" với chuỗi ngắn toàn chữ số hex: một UUID
+  `scripts/test-at.sh "<giờ UTC>" --workspace` (libfaketime, chỉ SQLite). Không dời riêng đồng hồ của testkit cho cả bộ: đã thử, 73 bài đỏ chỉ vì
+  lệch với giờ SQLite tự lấy và giờ trong UUIDv7. Luật `test-needle` của `cargo xtask check` chặn khẳng định "không chứa" với chuỗi ngắn toàn chữ số hex: một UUID
   ngẫu nhiên có thể chứa nó. Không khẳng định thời gian thật (`elapsed()`) ở mức mili giây.
 - **Mọi response trong test kiểm với OpenAPI** (`TestRequest::send`); `.unchecked()` chỉ cho test cố ý lệch.
 - **Stack 8 MiB** cho thread test (`RUST_MIN_STACK`) và thread tokio của binary: request qua ~20 lớp middleware, bản

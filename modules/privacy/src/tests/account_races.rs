@@ -296,7 +296,10 @@ async fn khong_tao_yeu_cau_cho_tai_khoan_da_xoa() {
 /// Module tài khoản lỗi ngay sau khi câu trả lời được ghi: người gọi vẫn nhận câu trả lời đúng, việc hỏi lại chạy tới khi được, không dọn nhầm.
 #[tokio::test]
 async fn module_tai_khoan_loi_sau_khi_ghi_khong_thanh_loi_cua_nguoi_goi() {
-    TestDatabase::run(async |test| {
+    // Đặt giờ bắt đầu (10 giờ sáng ở Việt Nam): test tua 12 giờ, chạy buổi chiều thì đi qua lượt quét 2 giờ đêm, lượt đó
+    // dọn người đã xoá là đúng và khẳng định cuối đỏ.
+    let morning = Timestamp::from_utc(2031, 6, 18, 3, 0, 0);
+    TestDatabase::run_at(morning, async |test| {
         let gate = Arc::new(Gate::default());
         let app = app_with(test, &gate).await;
         let purpose = purpose_id(&app, "offers").await;

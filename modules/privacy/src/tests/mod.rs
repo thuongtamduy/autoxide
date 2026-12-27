@@ -48,6 +48,7 @@ mod withdraw_closing;
 use autoxide_kernel::access::{Grant, Principal, Scope};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
+use autoxide_kernel::time::{Date, Timestamp};
 use autoxide_kernel::unstable::accounts::AccountLockOut;
 use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
@@ -74,6 +75,13 @@ pub(crate) const ALL: [&str; 10] = [
     "privacy.dossiers.read",
     "privacy.dossiers.manage",
 ];
+
+/// Ngày sinh để hôm nay (giờ Việt Nam) người đó vừa tròn `years` tuổi được nửa năm. Dùng thay cho năm sinh viết cứng:
+/// "trẻ em" viết cứng thì vài năm nữa lớn lên và test đỏ.
+pub(crate) fn born_years_ago(years: i32) -> Date {
+    let today = crate::rules::vietnam_date(Timestamp::now());
+    today.checked_add_months(-(years * 12 + 6)).unwrap()
+}
 
 pub(crate) async fn app(test: &TestDatabase) -> TestApp {
     // Người phụ trách một chi nhánh: có đủ permission nhưng chỉ ở nút nhánh, không ở gốc.

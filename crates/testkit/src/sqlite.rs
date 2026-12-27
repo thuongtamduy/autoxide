@@ -106,7 +106,8 @@ mod tests {
     #[test]
     fn thu_muc_tam_ten_cu_dang_ghi_thi_giu() {
         let (parent, _) = create_directory(&std::env::temp_dir()).unwrap();
-        let now = SystemTime::now();
+        // Giờ của hệ thống file, không phải của tiến trình: `scripts/test-at.sh` dời giờ tiến trình, không dời giờ file.
+        let now = std::fs::metadata(&parent).unwrap().modified().unwrap();
         let old = uuid_created_at(now - STALE_AFTER - Duration::from_secs(60));
         let busy = parent.join(format!("autoxide-backup-{old}"));
         std::fs::create_dir_all(busy.join("files")).unwrap();

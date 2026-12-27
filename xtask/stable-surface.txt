@@ -383,7 +383,6 @@ autoxide_testkit::TestApp
 autoxide_testkit::TestAppBuilder
 autoxide_testkit::TestAppError
 autoxide_testkit::TestClock
-autoxide_testkit::TEST_CLOCK_START
 autoxide_testkit::edge_instants
 autoxide_testkit::TestRequest
 autoxide_testkit::TestResponse

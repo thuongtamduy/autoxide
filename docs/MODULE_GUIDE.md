@@ -1232,8 +1232,9 @@ let client = app.mcp("ada").await.unwrap();              // a real MCP client
   `run_at` has passed by it. A schedule of the manifest is queued when the clock enters a new period of its `every`.
   Set a fixed instant first, so the test never compares against the real time. Other tests in the process are not
   affected. A rule about days or hours runs at every instant likely to break it: `TestDatabase::run_at(edge_instants(), …)`.
-  To find tests that depend on the moment they run, start the whole suite elsewhere:
-  `TEST_CLOCK_START=2031-12-31T23:59:30Z cargo test …`. Examples: `crates/testkit/tests/integration/module_probes.rs`,
+  To find tests that depend on the moment they run, run the suite as if the machine were at another instant (SQLite,
+  needs libfaketime): `scripts/test-at.sh "2027-12-31 23:59:30" --workspace`. Also try a date ten years on: a birth
+  date or an expiry written as a constant stops being true. Examples: `crates/testkit/tests/integration/module_probes.rs`,
   `crates/kernel/tests/integration/scheduled_work.rs`.
 - **Statement count** (catch N+1): `let (answer, statements) = test.statements(work).await;` returns every SQL
   statement `work` itself ran through a `Database` opened from `test` (`test.connect()` or a `TestApp` built on it),

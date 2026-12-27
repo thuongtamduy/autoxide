@@ -234,8 +234,8 @@ async fn tre_em_can_nguoi_dai_dien() {
         let app = app(test).await;
         let child = resolve(&app, "dpo", "child@example.com").await;
         let adult = resolve(&app, "dpo", EMAIL).await;
-        for (id, born) in [(&child, "2022-01-01"), (&adult, "1990-05-05")] {
-            let body = json!({"birth_date": born});
+        for (id, born) in [(&child, 4), (&adult, 36)] {
+            let body = json!({"birth_date": super::born_years_ago(born)});
             let (status, _) = rest(&app, "PUT", &format!("/subjects/{id}/birth-date"), "dpo", Some(body)).await;
             assert_eq!(status, StatusCode::OK);
         }

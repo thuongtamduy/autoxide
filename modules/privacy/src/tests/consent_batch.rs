@@ -2,7 +2,6 @@
 //! đối, mục đích không dựa trên đồng ý, ID lặp — trên database gate đang chọn.
 
 use autoxide_kernel::privacy::{ConsentChannel, Subject, SubjectConsent, SubjectConsents};
-use autoxide_kernel::time::Date;
 use autoxide_testkit::TestDatabase;
 use serde_json::json;
 use uuid::Uuid;
@@ -33,7 +32,7 @@ async fn hoi_theo_lo_tra_nhu_tung_nguoi() {
             if index == 3 {
                 app.api::<dyn Subjects>()
                     .unwrap()
-                    .record_birth_date(&tenant, &person, Date::new(2022, 1, 1).unwrap())
+                    .record_birth_date(&tenant, &person, super::born_years_ago(4))
                     .await
                     .unwrap();
             }

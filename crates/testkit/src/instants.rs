@@ -1,18 +1,9 @@
 //! Running a test at the instants where rules about time break: another day of the week, around midnight in UTC and in
 //! Vietnam, the end of a month or a year, a leap day.
-//!
-//! Two ways, for two questions. [`TestDatabase::run_at`] is for a test of a rule about time: it always checks every
-//! instant that matters. The environment variable [`TEST_CLOCK_START`] is for finding tests that depend on the moment
-//! they run at without meaning to: run a whole suite with it, once per instant.
 
 use autoxide_kernel::time::{Duration, Timestamp};
 
 use crate::{TEST_DATABASE_URL, TestClock, TestDatabase, TestDatabaseError};
-
-/// Name of the environment variable that starts the clock of every test at an instant (RFC 3339, e.g.
-/// `2031-12-31T23:59:30Z`) instead of the machine's time; it runs on from there. Use a later instant than now: ids are
-/// UUIDv7 and keep the machine's time.
-pub const TEST_CLOCK_START: &str = "TEST_CLOCK_START";
 
 /// The instants (all in the future, UTC) a rule about time is most likely to get wrong, for
 /// [`TestDatabase::run_at`]: a morning of each day of the week, half a minute before midnight and one after it, in
@@ -42,22 +33,6 @@ pub fn edge_instants() -> Vec<Timestamp> {
 }
 
 impl TestClock {
-    /// The clock a test starts with: the machine's time, or [`TEST_CLOCK_START`].
-    pub(crate) fn at_start() -> Result<Self, TestDatabaseError> {
-        let clock = TestClock::default();
-        if let Ok(text) = std::env::var(TEST_CLOCK_START)
-            && !text.trim().is_empty()
-        {
-            let start = Timestamp::parse_rfc3339(text.trim()).map_err(|error| {
-                TestDatabaseError(format!(
-                    "{TEST_CLOCK_START} `{text}` is not an RFC 3339 instant: {error}"
-                ))
-            })?;
-            clock.start_from(start);
-        }
-        Ok(clock)
-    }
-
     /// Moves the clock to `start`, from where it runs on.
     fn start_from(&self, start: Timestamp) {
         let seconds = start.as_unix_seconds() - self.now().as_unix_seconds();

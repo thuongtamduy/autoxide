@@ -400,7 +400,7 @@ async fn chu_the_khong_tai_khoan_va_nguoi_giam_ho_cung_cho_duyet() {
         assert_eq!(status, StatusCode::OK, "{subject}");
         let id = subject["data"]["id"].as_str().unwrap().to_owned();
         let path = format!("/subjects/{id}/consents/{purpose}");
-        let birth = json!({"birth_date": "2020-01-01"});
+        let birth = json!({"birth_date": super::born_years_ago(5)});
         let uri = format!("/subjects/{id}/birth-date");
         let (status, body) = rest(&app, "PUT", &uri, "dpo", Some(birth)).await;
         assert_eq!(status, StatusCode::OK, "{body}");
