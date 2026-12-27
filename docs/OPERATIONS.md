@@ -720,7 +720,8 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
   the tenants serve again: change that row on one side (a dry run lists it), then start a new run.
 - Source and target must be different databases (move a tenant first if needed).
 - Tenants answer `503 tenant_maintenance`; queued events and due jobs drain first, on a merge those of both tenants
-  (`AUTOXIDE_RELOCATION_DRAIN_SECONDS`, 300, then the run fails and they serve again; those of turned-off modules are marked failed). Rows copy in one
+  (`AUTOXIDE_RELOCATION_DRAIN_SECONDS`, 300, then the run fails and they serve again; those of turned-off modules are marked failed at the source tenant, and wait at
+  the receiving one until the module is turned on). Rows copy in one
   transaction; the branch root becomes the new tenant (same id); the switch carries attached domains (on a merge
   every domain; those of the whole merged tenant are attached to the unit it becomes); a merged tenant becomes `merged`. Files are copied; moved audit entries are rewritten into the target chain.
 - What moves is declared per module ([`Manifest::relocation`](MODULE_GUIDE.md#splitting-and-merging-tenants)): unit-less personal data stays on split, moves on merge;

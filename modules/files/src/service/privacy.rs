@@ -163,7 +163,7 @@ async fn erase_deleted_user(
     let store = TenantStorage::new(storage.clone(), tenant);
     forget_user_marks(tenant, outbox, user_id).await?;
     crate::evidence::erase_about(tenant, &store, entitlements, user_id).await?;
-    let (mut removed, mut kept): (u64, u64) = (0, 0);
+    let mut kept: u64 = 0;
     // Lượt tải lên TRƯỚC file: một lệnh hoàn tất chạy song song thì hoặc thấy lượt đã mất (bỏ file chép dở), hoặc đã
     // tạo file trước đó — file ấy bị xoá ở vòng dưới.
     let uploads = crate::uploads::erase_user_uploads(tenant, &store, entitlements, user_id).await?;
@@ -176,6 +176,7 @@ async fn erase_deleted_user(
             .find::<FileRow>()
             .with_deleted()
             .filter(FileRow::OWNER_ID.eq(user_id))
+            .filter(not_marked())
             .order_asc(FileRow::ID)
             .limit(ERASE_BATCH)
             .all()
@@ -187,16 +188,11 @@ async fn erase_deleted_user(
         // commit trước khi ta khoá) thì giữ lại và bỏ dấu người tải (`owner_id` = `NO_OWNER`); file còn lại đưa vào
         // thùng rác (nếu chưa), nên từ đây không lệnh gắn nào nhận nó nữa (gắn chỉ nhận file còn sống). Lệnh gắn tới
         // sau chờ khoá rồi thấy file đã vào thùng rác.
-        let (ids, held) = claim_erasable(tenant, outbox, &files).await?;
-        kept += held;
-        if ids.is_empty() {
-            continue;
-        }
-        let files: Vec<FileRecord> =
-            files.into_iter().filter(|file| ids.contains(&file.id)).collect();
-        let theirs = FileRow::OWNER_ID.eq(user_id);
-        removed += erase_files(tenant, &store, entitlements, &files, theirs).await?;
+        kept += claim_erasable(tenant, outbox, &files).await?;
     }
+    // Phần lâu (xoá nội dung) làm trước bước gỡ dấu lần cuối ở dưới, để lệnh gắn chen vào lúc này còn bị bước đó thấy. Lỗi ở đây không dừng
+    // lượt: file còn mang dấu được thử lại ở lần `erase_about` cuối, và lần đó báo lỗi.
+    let mut removed = erase_about(tenant, &store, entitlements).await.unwrap_or(0);
     // Link chia sẻ người đó tạo cho file của người khác: cũng là dữ liệu về họ. Khoá file của các link đó theo ID
     // trước (như mọi đường chạm file rồi link), rồi mới xoá link.
     let transaction = tenant.db().begin_write().await?;
@@ -231,7 +227,7 @@ async fn erase_deleted_user(
     // không còn ai giữ vào thùng rác. Lệnh gắn tới SAU khi xoá xong thì `files` không chặn được: module chủ không gắn
     // vào bản ghi của người đã xoá (xem `api::Attachments`).
     forget_user_marks(tenant, outbox, user_id).await?;
-    // File không chủ về người đó, cả hai lượt trên đánh dấu: từ lúc đánh dấu đã nằm trong thùng rác, không ai lấy lại được.
+    // File không chủ về người đó, và file của chính họ mà không bản ghi nào giữ: đã đánh dấu ở trên, từ đó không ai lấy lại được.
     removed += erase_about(tenant, &store, entitlements).await?;
     // Cũng vậy với chứng cứ mà một job giữ đang chép dở lúc lần dọn đầu chạy.
     crate::evidence::erase_about(tenant, &store, entitlements, user_id).await?;
@@ -239,14 +235,24 @@ async fn erase_deleted_user(
     Ok(())
 }
 
-/// Xoá hẳn `files` cùng ảnh thu nhỏ, liên kết và link chia sẻ của chúng, nếu lúc xoá dòng chúng còn khớp `still`; trả số file đã
+/// Dòng file đang chờ xoá hẳn cùng tài khoản ([`crate::stored::is_erased`]).
+fn marked() -> autoxide_kernel::db::Cond<FileRow> {
+    FileRow::EXPIRES_AT.eq(Some(erased_with_account()))
+}
+
+fn not_marked() -> autoxide_kernel::db::Cond<FileRow> {
+    autoxide_kernel::db::Cond::any()
+        .with(FileRow::EXPIRES_AT.is_null())
+        .with(FileRow::EXPIRES_AT.ne(Some(erased_with_account())))
+}
+
+/// Xoá hẳn `files` cùng ảnh thu nhỏ, liên kết và link chia sẻ của chúng, nếu lúc xoá dòng chúng còn mang dấu; trả số file đã
 /// xoá. Không event: payload mang tên file, là dữ liệu của người đã xoá tài khoản.
 async fn erase_files(
     tenant: &TenantContext,
     store: &TenantStorage,
     entitlements: Option<&EntitlementsHandle>,
     files: &[FileRecord],
-    still: autoxide_kernel::db::Cond<FileRow>,
 ) -> Result<u64, Error> {
     let ids: Vec<Uuid> = files.iter().map(|file| file.id).collect();
     // Xoá nội dung TRƯỚC, dòng sau: xoá nội dung lỗi thì trả lỗi khi dòng còn nguyên, event được thử lại và
@@ -266,14 +272,12 @@ async fn erase_files(
         store.delete(&file.storage_key()).await?;
     }
     let transaction = tenant.db().begin_write().await?;
-    // Mọi dòng của lô còn khớp `still` (còn mang người đó làm chủ), trong hay ngoài thùng rác: nội dung đã xoá ở trên, nên một file
-    // người quản lý vừa khôi phục (và có thể vừa gắn vào bản ghi) cũng xoá dòng — không để lại dòng không nội dung,
-    // không giữ dữ liệu của người đã xoá; cả khi module vừa đánh dấu phải giữ (`keep.rs`) — không còn gì để giữ. Khoá theo ID tăng dần như mọi đường khác.
+    // Mọi dòng của lô còn mang dấu: nội dung đã xoá ở trên, nên không để lại dòng không nội dung; cả khi module vừa đánh dấu phải giữ (`keep.rs`) — không còn gì để giữ. Khoá theo ID tăng dần như mọi đường khác.
     let still = transaction
         .find::<FileRow>()
         .with_deleted()
         .filter(FileRow::ID.is_in(ids.clone()))
-        .filter(still)
+        .filter(marked())
         .order_asc(FileRow::ID)
         .for_update()
         .all()
@@ -519,7 +523,6 @@ async fn erase_about(
     store: &TenantStorage,
     entitlements: Option<&EntitlementsHandle>,
 ) -> Result<u64, Error> {
-    let marked = || FileRow::EXPIRES_AT.eq(Some(erased_with_account()));
     let (mut removed, mut failure, mut after) = (0, None, Uuid::nil());
     loop {
         let read = tenant.db().read_latest();
@@ -530,13 +533,13 @@ async fn erase_about(
             return failure.map_or(Ok(removed), Err);
         };
         after = last.id;
-        match erase_files(tenant, store, entitlements, &files, marked()).await {
+        match erase_files(tenant, store, entitlements, &files).await {
             Ok(erased) => removed += erased,
             // Một file không xoá được nội dung (có thể về người khác, còn lại từ lượt trước) không giữ các file kia lại.
             Err(_) => {
                 for file in &files {
                     let one = std::slice::from_ref(file);
-                    match erase_files(tenant, store, entitlements, one, marked()).await {
+                    match erase_files(tenant, store, entitlements, one).await {
                         Ok(erased) => removed += erased,
                         Err(error) => failure = failure.or(Some(error)),
                     }
@@ -548,13 +551,13 @@ async fn erase_about(
 
 /// Giữ chỗ lô `files` của người vừa xoá tài khoản (xem vòng trong `erase_deleted_user`): khoá các dòng theo ID, đọc
 /// lại liên kết bằng câu mới; file đang gắn bản ghi của module khác thì giữ (thuộc chủ bản ghi; kể cả trong thùng
-/// rác) và bỏ dấu người tải (`owner_id` = [`NO_OWNER`]); file còn lại vào thùng rác nếu chưa. Trả ID các file sẽ xoá
-/// và số file được giữ.
+/// rác) và bỏ dấu người tải (`owner_id` = [`NO_OWNER`]); file còn lại vào thùng rác, mang dấu chờ xoá hẳn
+/// ([`marked`]). Trả số file được giữ.
 async fn claim_erasable(
     tenant: &TenantContext,
     outbox: Option<&Outbox>,
     files: &[FileRecord],
-) -> Result<(Vec<Uuid>, u64), Error> {
+) -> Result<u64, Error> {
     let ids: Vec<Uuid> = files.iter().map(|file| file.id).collect();
     let owner = files.first().map(|file| file.owner_id).unwrap_or(NO_OWNER);
     let transaction = tenant.db().begin_write().await?;
@@ -622,7 +625,7 @@ async fn claim_erasable(
         }
     }
     transaction.commit().await?;
-    Ok((erasable, held))
+    Ok(held)
 }
 
 /// File là dữ liệu về người bị xoá `user_id` khi nó vừa mất liên kết `lost` tới bản ghi mang ID họ và chính họ tải lên, hay

@@ -93,7 +93,7 @@ use serde::de::DeserializeOwned;
 use crate::db::TenantTx;
 use crate::error::Error;
 use crate::http::Headers;
-use crate::tenancy::TenantContext;
+use crate::tenancy::{TenantContext, TenantId};
 
 mod addresses;
 mod receive;
@@ -198,17 +198,42 @@ pub struct InboundRequest {
     query: String,
     headers: Headers,
     body: bytes::Bytes,
+    issuer: TenantId,
 }
 
 impl InboundRequest {
-    /// A request, to test an [`InboundReceiver`] without a server. `query`: without the `?`.
+    /// A request, to test an [`InboundReceiver`] without a server. `query`: without the `?`. Its address is one of the default
+    /// tenant, unless [`at_address_of`](Self::at_address_of) says another.
     pub fn new(method: &str, query: &str, headers: Headers, body: impl Into<bytes::Bytes>) -> Self {
         InboundRequest {
             method: method.to_owned(),
             query: query.to_owned(),
             headers,
             body: body.into(),
+            issuer: crate::tenancy::DEFAULT_TENANT,
         }
+    }
+
+    /// The same request, sent to the address of `tenant`: for tests of [`issued_by`](Self::issued_by).
+    #[must_use]
+    pub fn at_address_of(mut self, tenant: TenantId) -> Self {
+        self.issuer = tenant;
+        self
+    }
+
+    /// The tenant whose address was called: the one [`InboundWebhooks`] made it for, whatever happened to that tenant since. It
+    /// is the tenant given to [`check`](InboundReceiver::check) and [`receive`](InboundReceiver::receive), except after a split
+    /// or a merge, when the address leads to the tenant that has the data now.
+    ///
+    /// It tells two accounts at one provider apart: once two tenants are merged, both addresses lead to the same tenant, and
+    /// each account may number its records alike. Store it beside the provider's id, from the first notification on, as part
+    /// of what makes a record unique. It stays the same through splits, merges and moves.
+    ///
+    /// Known from the address, not from the sender: it says nothing about whether the request is genuine. It may be a tenant
+    /// that no longer exists, or one the tenant given has no right to see: compare it and store it, never open that tenant
+    /// with it, never show it to people.
+    pub fn issued_by(&self) -> TenantId {
+        self.issuer
     }
 
     /// `POST`, or `GET` when the webhook takes it ([`InboundWebhook::also_get`]).

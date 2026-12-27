@@ -71,7 +71,7 @@ impl FileService {
     }
 
     /// Chứng cứ giữ trước `before` trên database của `sweep` (mọi khách) còn chờ quét mà file gốc không có ở khách này: job quét của nó đã
-    /// mất (tách / gộp khách chép job theo dòng file, tiến trình chết) thì xếp lại; đang chờ sẵn thì không xếp thêm.
+    /// mất (tách / gộp khách chép job theo dòng file, tiến trình chết) thì xếp lại, một job cho mỗi file. Job của chính file có thể còn đó: quét thừa một lần thì vô hại.
     pub(crate) async fn sweep_unscanned_evidence(
         &self,
         tenants: &TenantDirectory,

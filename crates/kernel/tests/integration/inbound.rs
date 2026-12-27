@@ -70,12 +70,17 @@ impl Migration for Tables {
     }
 }
 
+/// Một lần module bị hỏi: hàm nào, khách nào, địa chỉ do khách nào cấp.
+pub(crate) type Asked = (&'static str, TenantId, TenantId);
+
 /// Module mẫu: secret của từng khách nằm trong một bảng của test (cài đặt của khách không đi theo lượt tách / gộp).
 #[derive(Clone, Default)]
 pub(crate) struct Pay {
     pub(crate) secrets: Arc<Mutex<HashMap<TenantId, String>>>,
     /// Số lần `receive` kế tiếp sẽ hỏng SAU khi đã ghi dòng.
     pub(crate) failures: Arc<AtomicU32>,
+    /// Từng lần bị hỏi, theo thứ tự.
+    pub(crate) seen: Arc<Mutex<Vec<Asked>>>,
 }
 
 impl Pay {
@@ -108,6 +113,7 @@ impl InboundReceiver for Pay {
         tenant: &TenantContext,
         request: &InboundRequest,
     ) -> Result<InboundCheck, Error> {
+        self.seen.lock().unwrap().push(("check", tenant.id(), request.issued_by()));
         let secret = self.secrets.lock().unwrap().get(&tenant.id()).cloned();
         let Some(secret) = secret else { return Ok(InboundCheck::Refused) };
         let signed = match request.method() {
@@ -141,10 +147,11 @@ impl InboundReceiver for Pay {
 
     async fn receive(
         &self,
-        _tenant: &TenantContext,
+        tenant: &TenantContext,
         transaction: &TenantTx,
         request: &InboundRequest,
     ) -> Result<InboundAnswer, Error> {
+        self.seen.lock().unwrap().push(("receive", tenant.id(), request.issued_by()));
         let body: Value = request.json()?;
         let row = Uuid::now_v7();
         let order: Uuid = body["order"].as_str().unwrap().parse().unwrap();

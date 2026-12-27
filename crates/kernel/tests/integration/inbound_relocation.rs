@@ -5,7 +5,9 @@
 
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
-use autoxide_kernel::unstable::tenancy::{RelocationInput, RelocationKind, TenantRelocations};
+use autoxide_kernel::unstable::tenancy::{
+    RelocationInput, RelocationKind, TenantMoves, TenantRelocations,
+};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use uuid::Uuid;
@@ -150,6 +152,79 @@ async fn giua_luot_tach_thi_bao_gui_lai() {
         found.sort();
         waiting.sort();
         assert_eq!(found, waiting);
+    })
+    .await
+    .unwrap();
+}
+
+/// Module biết địa chỉ đang được gọi do khách nào cấp, để phân biệt hai tài khoản ở cùng nhà cung cấp sau khi gộp: không đổi qua tách, gộp,
+/// tách lại rồi gộp lại, và dời khách sang database khác.
+#[tokio::test]
+async fn khach_cap_dia_chi_khong_doi_qua_tach_gop_doi() {
+    TestDatabase::run(async |test| {
+        let pay = Pay::default();
+        let (app, north) = app(test, &pay).await;
+        let a = app.tenant("a").await.unwrap();
+        let of_a = path_of(&app, &a, &PARTNER).await;
+        // Một nhánh con của `north`: gộp rồi thì chính `north` không tách lại được (ID đã là của khách đã gộp).
+        let shop = OrgId::from_uuid(Uuid::now_v7());
+        let write = autoxide_testkit::all_tenants(a.database()).begin_write().await.unwrap();
+        OrgTree::insert(&write, a.id(), shop, north, 8).await.unwrap();
+        write.commit().await.unwrap();
+        let (leaves, stays) = (order(&a, Some(shop.as_uuid())).await, order(&a, None).await);
+        let round = std::sync::atomic::AtomicU32::new(0);
+        // Gửi một thông báo mới; trả từng lần module bị hỏi.
+        let sent = async |path: &str, about: Uuid| {
+            pay.seen.lock().unwrap().clear();
+            let id = format!("e-{}", round.fetch_add(1, std::sync::atomic::Ordering::SeqCst));
+            let answer = notify(&app, path, "secret", &id, about).await;
+            assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.text());
+            pay.seen.lock().unwrap().clone()
+        };
+        let direct = |to, by| vec![("check", to, by), ("receive", to, by)];
+        assert_eq!(sent(&of_a, stays).await, direct(a.id(), a.id()));
+
+        let split = app.split_tenant("a", north, "a-north", "spare").await.unwrap();
+        let first = split.id();
+        pay.sign_for(first, "secret");
+        current(&app, "a").await;
+        let of_north = path_of(&app, &split, &PARTNER).await;
+        let mut followed = vec![("check", a.id(), a.id())];
+        followed.extend(direct(first, a.id()));
+        assert_eq!(sent(&of_a, leaves).await, followed);
+        assert_eq!(sent(&of_north, leaves).await, direct(first, first));
+
+        let root = OrgId::from_uuid(a.id().as_uuid());
+        app.merge_tenant("a-north", "a", root).await.unwrap();
+        app.registry().invalidate(first);
+        current(&app, "a").await;
+        // Hai địa chỉ cùng tới một khách, vẫn nói được tin là của tài khoản nào.
+        assert_eq!(sent(&of_north, leaves).await, direct(a.id(), first));
+        assert_eq!(sent(&of_a, leaves).await, direct(a.id(), a.id()));
+
+        // Vòng lại: đơn đó tách đi lần nữa, rồi gộp lại.
+        let split = app.split_tenant("a", shop, "a-shop", "spare").await.unwrap();
+        pay.sign_for(split.id(), "secret");
+        current(&app, "a").await;
+        for (path, by) in [(&of_north, first), (&of_a, a.id())] {
+            let seen = sent(path, leaves).await;
+            assert_eq!(seen.last(), Some(&("receive", split.id(), by)));
+            assert!(seen.iter().all(|(_, _, issuer)| *issuer == by), "{seen:?}");
+        }
+        app.merge_tenant("a-shop", "a", root).await.unwrap();
+        app.registry().invalidate(split.id());
+        current(&app, "a").await;
+
+        let dispatcher = app.modules().dispatcher().unwrap();
+        while dispatcher.run_once().await.unwrap() > 0 {}
+        let moves = app.api::<TenantMoves>().unwrap();
+        let started = moves.start(Actor::system(), "a", "spare", false, false).await.unwrap();
+        app.skip_move_wait().await.unwrap();
+        assert_eq!(moves.run(started.id, "test").await.unwrap().state, "done");
+        current(&app, "a").await;
+        for (path, by) in [(&of_north, first), (&of_a, a.id())] {
+            assert_eq!(sent(path, leaves).await, direct(a.id(), by));
+        }
     })
     .await
     .unwrap();

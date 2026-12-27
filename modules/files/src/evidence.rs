@@ -633,6 +633,20 @@ pub(crate) async fn merge(receiving: &TenantTx, came: &[EvidenceRow]) -> Result<
             catch_up(receiving, file.id, &file.scan_status).await?;
         }
     }
+    // Bản nào của một file, ở khách nào, đã bị báo nhiễm thì mọi bản bị chặn: cùng một nội dung. Kể cả bản chỉ khách nhận có, và bản mà dòng
+    // của khách nhận vừa thắng dòng bị báo nhiễm.
+    let known = receiving
+        .find::<EvidenceRow>()
+        .filter(EvidenceRow::FILE_ID.is_in(came.iter().map(|row| row.file_id)))
+        .filter(EvidenceRow::SCAN_STATUS.eq(SCAN_INFECTED.to_owned()))
+        .select((EvidenceRow::FILE_ID,))
+        .all()
+        .await?;
+    let theirs = came.iter().filter(|row| row.scan_status == SCAN_INFECTED).map(|row| row.file_id);
+    let infected: HashSet<Uuid> = known.into_iter().map(|(file,)| file).chain(theirs).collect();
+    for file in infected {
+        record_scan(receiving, file, SCAN_INFECTED).await?;
+    }
     Ok(())
 }
 

@@ -358,6 +358,9 @@ impl RelocationCheck for FilesFollowRecords {
                         .filter(FileRow::ID.eq(file.id))
                         .exec()
                         .await?;
+                }
+                // Cả khi khách nhận không còn dòng file mà chỉ còn bản giữ.
+                if came.scan_status == SCAN_INFECTED {
                     crate::evidence::record_scan(receiving, file.id, SCAN_INFECTED).await?;
                 }
                 // Nội dung như nhau: bên kia đã biết kích thước ảnh thì bên này cũng biết.

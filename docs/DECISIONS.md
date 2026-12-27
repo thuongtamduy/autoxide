@@ -392,6 +392,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   - Mọi khách từ chối mà địa chỉ từng qua một lượt tách / gộp thì 503 `inbound.not_accepted`, không 401 và không dùng câu `refusal` của module: khách
     nhận có thể chưa đặt secret, câu 2xx sẽ làm mất thông báo thật. Kế hoạch tách / gộp nêu tên các kết nối phải đặt lại.
     Đổi lại: chữ ký sai ở một địa chỉ từng tách / gộp nhận 503 mãi, nên ai có địa chỉ đó biết khách từng tách / gộp và đẩy được tỉ lệ 5xx lên.
+  - `InboundRequest::issued_by()` nêu khách đã cấp địa chỉ đang được gọi, để module phân biệt hai tài khoản ở cùng nhà cung cấp sau khi gộp khách.
+    Trả thẳng `TenantId` như `LinkTenants::issued_by()` đã làm, không trả mã che: module cần lưu và so được với khách của chính nó, và ID này đã nằm
+    trong địa chỉ (`t<id>.…`). Chỉ code của module thấy; hợp đồng cấm hiện cho người dùng hay dùng để mở khách đó (mở khách khác vẫn phải khai lý do).
   - Địa chỉ thật không tính vào trần chung theo IP của máy chủ (`CountedRequest::uncount`): một nhà cung cấp gửi cho mọi khách từ vài IP. Request mà
     trần của webhook không đếm (vượt trần, khách đang bảo trì hay đã xoá) thì trần chung lại đếm, không thì ai có một địa chỉ thật gửi được không giới
     hạn. Hệ quả: nhà cung cấp gửi dồn hơn 60 request cho một khách đang bảo trì thì thông báo của khách khác từ cùng IP nhận 429 (tối đa một phút
