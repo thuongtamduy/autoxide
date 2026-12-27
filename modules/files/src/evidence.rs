@@ -34,10 +34,11 @@ use crate::entity::{AttachmentRow, EvidenceRow, FileRow, SCAN_INFECTED, SCAN_PEN
 use crate::events;
 use crate::service::{FileService, STORAGE_LIMIT, file_not_found};
 use crate::takedown::missing;
+use crate::uploads::cleanup::open_to_sweep;
 
 mod scan;
 use scan::catch_up;
-pub(crate) use scan::{record_scan, scanned_alone};
+pub(crate) use scan::{follow_files, record_scan, scanned_alone};
 
 /// Số dòng đọc mỗi lượt khi dọn chứng cứ quá ngày.
 const SWEEP_BATCH: u64 = 100;
@@ -574,9 +575,7 @@ impl FileService {
             for (tenant, id) in due {
                 after = Some(id);
                 let tenant = TenantId::from_uuid(tenant.as_uuid());
-                let opened = tenants.open_other_tenant(tenant, &crate::SWEEP_UPLOADS_REASON).await;
-                // Khách không còn trong sổ (hay chưa mở được database của nó): để lần sau.
-                let Ok(tenant) = opened else { continue };
+                let Some(tenant) = open_to_sweep(tenants, tenant).await else { continue };
                 // Module vừa gia hạn thì dòng không còn khớp.
                 let which = Cond::all()
                     .with(EvidenceRow::ID.eq(id))
@@ -628,11 +627,7 @@ pub(crate) async fn merge(receiving: &TenantTx, came: &[EvidenceRow]) -> Result<
         .filter(FileRow::ID.is_in(here.iter().map(|row| row.file_id)))
         .all()
         .await?;
-    for file in &files {
-        if here.iter().any(|row| row.file_id == file.id && row.scan_status != file.scan_status) {
-            catch_up(receiving, file.id, &file.scan_status).await?;
-        }
-    }
+    follow_files(receiving, &files).await?;
     // Bản nào của một file, ở khách nào, đã bị báo nhiễm thì file gốc và mọi bản bị chặn: cùng một nội dung. Kể cả bản chỉ khách nhận có, và bản
     // mà dòng của khách nhận vừa thắng dòng bị báo nhiễm. (File của khách bị gộp: `relocation.rs`.)
     let theirs = came.iter().filter(|row| row.scan_status == SCAN_INFECTED).map(|row| row.file_id);

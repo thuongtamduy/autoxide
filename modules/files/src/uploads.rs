@@ -43,7 +43,7 @@ use crate::service::{
     FileRecord, FileService, STORAGE_LIMIT, check_name, reaches, storage_reference,
 };
 
-mod cleanup;
+pub(crate) mod cleanup;
 mod complete;
 pub(crate) mod http;
 mod inline;

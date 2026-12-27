@@ -76,8 +76,8 @@ const PURGE_TRASH_REASON: autoxide_kernel::tenancy::CrossTenant =
     );
 
 /// Job dọn lượt tải lên (mỗi giờ, mỗi database một lần) quét lượt bỏ dở / kẹt, file chờ quét quá lâu, file quá hạn tự xoá và chứng cứ quá ngày
-/// giữ của mọi khách trên database đó, rồi xử lý từng lượt ở đúng khách của nó (`uploads/cleanup.rs`). Khai ở đây vì `uploads::cleanup`
-/// là module riêng tư của `uploads`.
+/// giữ của mọi khách trên database đó, rồi xử lý từng lượt ở đúng khách của nó (`uploads/cleanup.rs`). Khai ở đây cùng các lý do
+/// khác của module.
 pub(crate) const SWEEP_UPLOADS_REASON: autoxide_kernel::tenancy::CrossTenant =
     autoxide_kernel::tenancy::CrossTenant::new(
         "files.sweep_uploads",

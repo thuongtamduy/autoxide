@@ -20,7 +20,6 @@ use autoxide_kernel::stream::ByteStream;
 use autoxide_kernel::tenancy::{TenantContext, TenantDirectory, TenantId};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::storage::Storage as _;
-use autoxide_kernel::unstable::tenancy::ensure_serving;
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
@@ -29,6 +28,7 @@ use crate::entity::{AttachmentRow, FileRow, NO_OWNER, storage_key};
 use crate::events;
 use crate::service::{FileService, STORAGE_LIMIT, check_name, details, info, storage_reference};
 use crate::sniff::Sniffer;
+use crate::uploads::cleanup::open_to_sweep;
 
 /// Số dòng đọc mỗi lượt khi dọn file quá hạn.
 const SWEEP_BATCH: u64 = 100;
@@ -357,13 +357,7 @@ impl FileService {
             for (tenant, id) in due {
                 after = Some(id);
                 let tenant = TenantId::from_uuid(tenant.as_uuid());
-                let opened = tenants.open_other_tenant(tenant, &crate::SWEEP_UPLOADS_REASON).await;
-                // Khách không còn trong sổ, chưa mở được database của nó, hay đang tách, gộp, dời (xoá lúc đó làm số dòng hai bên
-                // lệch nhau): để lần sau.
-                let Ok(tenant) = opened else { continue };
-                if ensure_serving(&tenant).is_err_and(|error| error.kind().status() >= 500) {
-                    continue;
-                }
+                let Some(tenant) = open_to_sweep(tenants, tenant).await else { continue };
                 match self.expire(&tenant, id, now).await {
                     Ok(true) => removed += 1,
                     Ok(false) => {}

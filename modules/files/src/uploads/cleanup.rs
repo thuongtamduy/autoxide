@@ -14,6 +14,7 @@ use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::entitlement::EntitlementsHandle;
 use autoxide_kernel::unstable::storage::{Storage as _, TenantStorage};
+use autoxide_kernel::unstable::tenancy::ensure_serving;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -189,16 +190,7 @@ impl FileService {
                 break;
             }
         }
-        let transaction = sweep.begin_write().await?;
-        transaction
-            .delete::<UploadRow>()
-            .filter(
-                UploadRow::STATUS.is_in([UPLOAD_COMPLETED.to_owned(), UPLOAD_FAILED.to_owned()]),
-            )
-            .filter(UploadRow::EXPIRES_AT.lt(now - KEEP_ENDED))
-            .exec()
-            .await?;
-        transaction.commit().await?;
+        self.sweep_ended(tenants, &sweep, now).await?;
         let stale = self.sweep_stale_scans(tenants, &sweep, now).await?;
         let evidence = self.sweep_evidence(tenants, &sweep, now).await?;
         let unscanned_before = now - self.scan_deadline();
@@ -217,6 +209,35 @@ impl FileService {
         Ok(removed)
     }
 
+    /// Xoá dòng của lượt đã kết thúc quá [`KEEP_ENDED`], mỗi khách một transaction: khách đang dời thì để lần sau ([`open_to_sweep`]).
+    async fn sweep_ended(
+        &self,
+        tenants: &TenantDirectory,
+        sweep: &AllTenants<'_>,
+        now: Timestamp,
+    ) -> Result<(), Error> {
+        let old = || {
+            Cond::all()
+                .with(
+                    UploadRow::STATUS
+                        .is_in([UPLOAD_COMPLETED.to_owned(), UPLOAD_FAILED.to_owned()]),
+                )
+                .with(UploadRow::EXPIRES_AT.lt(now - KEEP_ENDED))
+        };
+        // tenant-scope: job dọn tìm khách có lượt đã kết thúc từ lâu, trên database này.
+        let read = sweep.read_latest();
+        let held = read.find::<UploadRow>().filter(old()).select((UploadRow::TENANT_ID,));
+        let held: Vec<(TenantKey,)> = held.group_by(UploadRow::TENANT_ID).all().await?;
+        for (tenant,) in held {
+            let tenant = TenantId::from_uuid(tenant.as_uuid());
+            let Some(tenant) = open_to_sweep(tenants, tenant).await else { continue };
+            let transaction = tenant.db().begin_write().await?;
+            transaction.delete::<UploadRow>().filter(old()).exec().await?;
+            transaction.commit().await?;
+        }
+        Ok(())
+    }
+
     /// Dọn lượt `id` của khách `tenant_id` nếu nó vẫn `pending` và quá hạn; `stuck`: lượt `completing` quá hạn hoàn
     /// tất (job đã bỏ cuộc mà không kịp đánh dấu), thành `failed`.
     async fn sweep_one(
@@ -227,7 +248,7 @@ impl FileService {
         stuck: bool,
         now: Timestamp,
     ) -> Result<bool, Error> {
-        let tenant = tenants.open_other_tenant(tenant_id, &crate::SWEEP_UPLOADS_REASON).await?;
+        let Some(tenant) = open_to_sweep(tenants, tenant_id).await else { return Ok(false) };
         if stuck {
             return self.fail_upload(&tenant, id, FAILED_CODE).await;
         }
@@ -245,6 +266,17 @@ impl FileService {
         self.release_hold(&tenant, id).await;
         Ok(true)
     }
+}
+
+/// Khách `tenant` để một lượt dọn của cả máy chủ ghi vào. `None`: để lần sau — khách không còn trong sổ, chưa mở được database của nó, hay
+/// đang tách, gộp, dời: dòng (kể cả job) thêm hay xoá lúc đó làm số dòng hai bên lệch nhau và lượt dời phải chép lại. Khách tạm khoá thì vẫn dọn.
+pub(crate) async fn open_to_sweep(
+    tenants: &TenantDirectory,
+    tenant: TenantId,
+) -> Option<TenantContext> {
+    let tenant = tenants.open_other_tenant(tenant, &crate::SWEEP_UPLOADS_REASON).await.ok()?;
+    let away = ensure_serving(&tenant).is_err_and(|error| error.kind().status() >= 500);
+    (!away).then_some(tenant)
 }
 
 /// Trả chỗ giữ của lượt `id` qua `entitlements` (không có: module đang tắt, job đối soát sửa sau).

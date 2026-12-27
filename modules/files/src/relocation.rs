@@ -338,6 +338,9 @@ impl RelocationCheck for FilesFollowRecords {
             let theirs = links_of(&source, ids).await?;
             keep_marks(receiving, &mut links, &theirs).await?;
             let mut withheld = Vec::new();
+            // Trước khi tìm file nhiễm: chứng cứ của khách nhận chờ quét riêng theo kết quả của file vừa sang.
+            let files: Vec<FileRow> = here.values().cloned().collect();
+            crate::evidence::follow_files(receiving, &files).await?;
             let infected = crate::evidence::infected_among(receiving, here.keys().copied()).await?;
             for came in &merged {
                 let Some(file) = here.get(&came.id) else { continue };

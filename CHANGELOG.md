@@ -10,6 +10,20 @@ release may contain breaking changes, which are always listed under **Changed** 
 
 ## [0.9.1] - 2026-12-27
 
+### Upgrade notes
+
+- **Tenants on a plan that lists its modules** (`modules` is not `["*"]`): **before** upgrading, add the module that sends SMS,
+  web push or mobile push to the plan (`PATCH /api/v1/kernel/plans/{plan}`; `modules` replaces the whole list). Until now these
+  channels worked without it. After the upgrade, a tenant whose plan leaves the module out gets `503 auth.sms_unavailable` when it
+  verifies a phone number, and its SMS and push notifications are skipped with `channel_disabled`: no error, and no retry once the
+  plan is fixed. A tenant with no plan is not affected, unless a default plan (`is_default`) lists its modules.
+- **Modules that call `NewFile::uploaded_by`**: pass a user who has an account in that tenant, in tests too (create one with
+  `autoxide_auth::api::Accounts`), or leave it out for a file nobody uploaded. Anything else is refused with
+  `422 files.uploader_unknown`.
+- **If your modules hold evidence (`hold_evidence`) and a virus scanner is on**: in each tenant, scan again once after the upgrade:
+  `POST /api/v1/files/scan` with `"scan_status": ["clean", "scan_failed", "infected"]`. Files cannot be downloaded until their new
+  result is in, so choose a quiet hour.
+
 ### Added
 
 - `autoxide_kernel::inbound::InboundRequest::issued_by` (stable): the tenant whose webhook address was called. After a merge, a
@@ -28,8 +42,10 @@ release may contain breaking changes, which are always listed under **Changed** 
 - `files`: while a file is being erased with an account (the storage failed half way), nobody can restore it and no event names
   it any more, whatever deletes or scans it meanwhile.
 - `files`: evidence whose original is deleted for good is still scanned for viruses, and `POST /api/v1/files/scan` scans it again
-  too. What a scan finds in one copy of a file counts for the file and every copy of it, also when tenants are merged. If you hold
-  evidence and use a scanner, scan `clean`, `scan_failed` and `infected` again once after the upgrade.
+  too. What a scan finds in one copy of a file counts for the file and every copy of it, also when tenants are merged; evidence
+  still waiting for its own scan takes the result of the file that arrives.
+- `files`: the hourly cleanup leaves a tenant alone while it is split, merged or moved. Before, it could change the number of rows
+  between the copy and the check, and the run had to copy again.
 - `auth`, `notifications`: a tenant whose plan does not include the module that sends SMS or push no longer sends through it:
   verifying a phone number answers `503 auth.sms_unavailable`, and notifications skip the channel (`channel_disabled`).
 - Merging tenants waits for the queued events and due jobs of the receiving tenant too, not only of the merged one. Before,

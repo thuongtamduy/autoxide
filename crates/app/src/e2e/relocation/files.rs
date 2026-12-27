@@ -18,6 +18,7 @@ use super::*;
 
 mod again;
 mod held;
+mod scans;
 mod stored;
 
 #[derive(Clone, Default)]

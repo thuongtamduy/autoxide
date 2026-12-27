@@ -13,6 +13,7 @@ use uuid::Uuid;
 use super::SWEEP_BATCH;
 use crate::entity::{EvidenceRow, FileRow, SCAN_CLEAN, SCAN_FAILED, SCAN_INFECTED, SCAN_PENDING};
 use crate::service::FileService;
+use crate::uploads::cleanup::open_to_sweep;
 
 impl FileService {
     /// Nội dung một bản giữ bất kỳ của file `file` (mọi bản cùng nội dung); `None`: không giữ bản nào. Bản mất nội dung ở nơi lưu không
@@ -96,9 +97,7 @@ impl FileService {
             for (tenant, id, file) in &stale {
                 after = *id;
                 let tenant = TenantId::from_uuid(tenant.as_uuid());
-                let opened = tenants.open_other_tenant(tenant, &crate::SWEEP_UPLOADS_REASON).await;
-                // Khách không còn trong sổ (hay chưa mở được database của nó): để lần sau.
-                let Ok(tenant) = opened else { continue };
+                let Some(tenant) = open_to_sweep(tenants, tenant).await else { continue };
                 if let Err(error) = self.queue_lone_scan(&tenant, *file).await {
                     tracing::warn!(file_id = %file, error = %error, "cannot queue the virus scan of evidence");
                 }
@@ -147,6 +146,11 @@ pub(crate) async fn scanned_alone(
     if row.exists().await? {
         return Ok(());
     }
+    result_of(transaction, file, status).await
+}
+
+/// Chứng cứ của file `file` nhận kết quả `status` của nội dung đó: nhiễm áp cho mọi bản, sạch cho bản chưa rõ, quét hỏng cho bản đang chờ.
+async fn result_of(transaction: &TenantTx, file: Uuid, status: &str) -> Result<(), Error> {
     if status == SCAN_FAILED {
         return record_scan(transaction, file, status).await;
     }
@@ -174,6 +178,24 @@ pub(super) async fn catch_up(
         .exec()
         .await
         .map(drop)
+}
+
+/// Gộp khách: chứng cứ ở khách nhận của `files` (dòng ở khách nhận) mang kết quả quét của chính file đó. Chứng cứ còn chờ quét riêng vì ở
+/// khách của nó không có file, nay file có mặt thì job và lượt quét lại đó bỏ qua nó: không theo file thì nó chờ mãi. File còn chờ quét thì
+/// kết quả của file sẽ tới cả chứng cứ.
+pub(crate) async fn follow_files(transaction: &TenantTx, files: &[FileRow]) -> Result<(), Error> {
+    let held = transaction
+        .find::<EvidenceRow>()
+        .filter(EvidenceRow::FILE_ID.is_in(files.iter().map(|file| file.id)))
+        .select((EvidenceRow::FILE_ID, EvidenceRow::SCAN_STATUS))
+        .all()
+        .await?;
+    for file in files {
+        if held.iter().any(|(of, status)| *of == file.id && *status != file.scan_status) {
+            result_of(transaction, file.id, &file.scan_status).await?;
+        }
+    }
+    Ok(())
 }
 
 /// Trong `files`, những ID không còn dòng file nào ở khách này, mỗi ID một lần.

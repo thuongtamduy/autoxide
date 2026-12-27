@@ -13,7 +13,12 @@ async fn borrow(site: &Site, id: Uuid, record: &RecordKey) {
     site.attachments().attach(&tenant, &writer, record, id).await.unwrap();
 }
 
-async fn evidence(site: &Site, slug: &str, case: &RecordKey, id: Uuid) -> Result<String, String> {
+pub(super) async fn evidence(
+    site: &Site,
+    slug: &str,
+    case: &RecordKey,
+    id: Uuid,
+) -> Result<String, String> {
     let tenant = site.tenant(slug).await;
     match site.blog.files().open_evidence(&tenant, case, id).await {
         Ok(opened) => {
@@ -314,7 +319,7 @@ async fn attaching_the_copy_again_gives_no_right_on_the_original() {
 }
 
 /// Tách `North` thành khách đứng riêng: gộp chiều nào cũng được.
-async fn split_apart(site: &Site) {
+pub(super) async fn split_apart(site: &Site) {
     settle(&site.app).await;
     let service = site.app.api::<TenantRelocations>().unwrap();
     let apart = site.splitting().keep_parent(false);
@@ -325,7 +330,7 @@ async fn split_apart(site: &Site) {
 }
 
 /// Gộp khách cũ `a` vào khách mới `a-north`; trả khách nhận.
-async fn merge_into_north(site: &Site) -> TenantContext {
+pub(super) async fn merge_into_north(site: &Site) -> TenantContext {
     settle(&site.app).await;
     let root = site.tenant("a").await.id();
     quiet_merge(&site.app, "a", "a-north", OrgId::from_uuid(site.north)).await;
@@ -617,133 +622,6 @@ async fn reading_on_lasts_through_another_split_and_merge() {
         quiet_merge(&site.app, "a-shop", "a-north", OrgId::from_uuid(site.north)).await;
         assert_eq!(site.held("a-north", going).await, contents(&["kept", "read"]));
         assert_eq!(seen_by_uploader(&site, &north, read).await.as_deref(), Some("read.txt"));
-    })
-    .await
-    .unwrap();
-}
-
-/// Khách `tenant`: mọi dòng của `table` mang kết quả quét `infected`.
-async fn mark_infected(tenant: &TenantContext, table: &str) {
-    let update = Query::update()
-        .table(Alias::new(table))
-        .value(Alias::new("scan_status"), "infected")
-        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
-        .to_owned();
-    tenant.database().write().execute(&update).await.unwrap();
-}
-
-/// File gốc của khách `tenant` bị xoá hẳn, chỉ còn bản giữ.
-async fn lose_files(tenant: &TenantContext) {
-    for table in ["files_attachments", "files_file"] {
-        let delete = Query::delete()
-            .from_table(Alias::new(table))
-            .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
-            .to_owned();
-        tenant.database().write().execute(&delete).await.unwrap();
-    }
-}
-
-/// Một bên đã biết file nhiễm virus: gộp xong thì mọi bản giữ của file đó bị chặn, dù bên nào biết, dù file gốc còn hay mất, và cả khi hai
-/// bên có cùng một dòng chứng cứ (hồ sơ dùng chung, chép lúc tách).
-#[tokio::test]
-async fn a_virus_known_on_one_side_closes_every_copy_after_a_merge() {
-    // Bên nào biết, và bên nào còn file gốc.
-    for (at_branch, a_has_file, branch_has_file) in [
-        (true, false, false),
-        (true, false, true),
-        (true, true, false),
-        (false, false, false),
-        (false, false, true),
-    ] {
-        TestDatabase::run(async |test| {
-            let site = Site::new(test).await;
-            let a = site.tenant("a").await;
-            let topic = Uuid::now_v7();
-            let root = a.id().as_uuid();
-            let row =
-                vec![("tenant_id", root.into()), ("id", topic.into()), ("org_id", root.into())];
-            one_row::insert(a.database(), "blog_topic", row).await;
-            let point = Query::update()
-                .table(Alias::new("blog_post"))
-                .value(Alias::new("topic_id"), topic)
-                .and_where(Expr::col(Alias::new("tenant_id")).eq(root))
-                .to_owned();
-            a.database().write().execute(&point).await.unwrap();
-            let topic = RecordKey::new("blog.topic", topic).unwrap();
-            let file = site.file("proof", &[&site.staying, &site.going]).await;
-            let cases = [&site.staying, &site.going, &topic];
-            for case in cases {
-                let files = site.blog.files();
-                let which = Which::Only(&[file]);
-                files
-                    .hold_evidence(&a, Actor::system(), &site.staying, which, case, None)
-                    .await
-                    .unwrap();
-            }
-            site.split().await;
-            let north = site.tenant("a-north").await;
-            // File gốc còn lại thì chưa ai báo nhiễm, trừ khi chính bên biết còn giữ nó.
-            if !a_has_file {
-                lose_files(&a).await;
-            }
-            if !branch_has_file {
-                lose_files(&north).await;
-            } else if at_branch {
-                mark_infected(&north, "files_file").await;
-            }
-            mark_infected(if at_branch { &north } else { &a }, "files_evidence").await;
-            let clean = if at_branch { ("a", &site.staying) } else { ("a-north", &site.going) };
-            assert_eq!(evidence(&site, clean.0, clean.1, file).await, Ok("proof".to_owned()));
-            site.merge().await;
-            for case in cases {
-                let opened = evidence(&site, "a", case, file).await;
-                let context = format!("{case}, {at_branch}, {a_has_file}, {branch_has_file}");
-                assert_eq!(opened, Err("files.infected".to_owned()), "{context}");
-            }
-            if a_has_file || branch_has_file {
-                let content = site.app.get(&format!("/api/v1/files/{file}/content"));
-                let answer = site.send(content).await;
-                assert_eq!(answer.json()["code"], "files.infected", "{at_branch}");
-            }
-        })
-        .await
-        .unwrap();
-    }
-}
-
-/// Khách nhận chỉ còn bản giữ của file, đã biết nhiễm; nhánh còn file, đang công khai, và không giữ chứng cứ nào: file sang thì bị cách ly.
-#[tokio::test]
-async fn a_virus_known_only_by_evidence_closes_the_file_that_comes() {
-    TestDatabase::run(async |test| {
-        let site = Site::new(test).await;
-        let a = site.tenant("a").await;
-        let file = site.file("proof", &[&site.staying, &site.going]).await;
-        let other = site.file("other", &[&site.going]).await;
-        for id in [file, other] {
-            site.publish(id).await;
-        }
-        let (files, which) = (site.blog.files(), Which::Only(&[file]));
-        let case = &site.staying;
-        files.hold_evidence(&a, Actor::system(), case, which, case, None).await.unwrap();
-        site.split().await;
-        assert!(site.public_at("a-north", file).await);
-        lose_files(&a).await;
-        mark_infected(&a, "files_evidence").await;
-        site.merge().await;
-        assert_eq!(evidence(&site, "a", case, file).await, Err("files.infected".to_owned()));
-        assert!(!site.public_at("a", file).await && site.public_at("a", other).await);
-        for (id, code) in [(file, json!("files.infected")), (other, Value::Null)] {
-            let answer = site.send(site.app.get(&format!("/api/v1/files/{id}/content"))).await;
-            let found = if answer.status_code() == 200 {
-                Value::Null
-            } else {
-                answer.json()["code"].clone()
-            };
-            assert_eq!(found, code);
-        }
-        let shown = site.send(site.app.get(&format!("/api/v1/files/{file}"))).await;
-        let threat = "found in a copy of this file held as evidence";
-        assert_eq!(shown.json()["data"]["scan_threat"], threat);
     })
     .await
     .unwrap();

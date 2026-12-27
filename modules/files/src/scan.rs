@@ -48,6 +48,7 @@ use crate::entity::{
 use crate::events;
 use crate::permissions::FILES_MANAGE;
 use crate::service::{FileRecord, FileService, details, file_not_found};
+use crate::uploads::cleanup::open_to_sweep;
 
 /// Job quét một file.
 pub(crate) const SCAN_FILE: &str = "files.scan_file";
@@ -394,12 +395,7 @@ impl FileService {
                 let Some(scan_id) = scan_id else { continue };
                 after = Some(scan_id);
                 let tenant_id = TenantId::from_uuid(tenant_id.as_uuid());
-                let opened =
-                    tenants.open_other_tenant(tenant_id, &crate::SWEEP_UPLOADS_REASON).await;
-                let Ok(tenant) = opened else {
-                    // Khách không còn trong sổ (hay chưa mở được database của nó): để lần sau.
-                    continue;
-                };
+                let Some(tenant) = open_to_sweep(tenants, tenant_id).await else { continue };
                 // Một file lỗi (database của khách bận) không chặn file khác: lần chạy sau thử lại.
                 match self.mark_scan_failed(&tenant, id, scan_id, STALE_REASON).await {
                     Ok(()) => {
