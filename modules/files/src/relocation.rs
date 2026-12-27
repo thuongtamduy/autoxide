@@ -350,8 +350,11 @@ impl RelocationCheck for FilesFollowRecords {
                     || file.scan_status == SCAN_INFECTED
                     || infected.contains(&file.id)
                 {
-                    let threat = came.scan_threat.clone();
-                    crate::scan::quarantine(receiving, file.id, threat, came.scanned_at).await?;
+                    // Lý do và lúc quét của bản kia chỉ dùng khi chính nó bị báo nhiễm: không thì là của một lần quét sạch hay hỏng.
+                    let known = Some(came).filter(|came| came.scan_status == SCAN_INFECTED);
+                    let threat = known.and_then(|came| came.scan_threat.clone());
+                    let scanned_at = known.and_then(|came| came.scanned_at);
+                    crate::scan::quarantine(receiving, file.id, threat, scanned_at).await?;
                 }
                 // Nội dung như nhau: bên kia đã biết kích thước ảnh thì bên này cũng biết.
                 if file.width.is_none() && came.width.is_some() {
