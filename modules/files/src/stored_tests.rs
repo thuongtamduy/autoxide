@@ -22,6 +22,9 @@ use crate::entity::{AttachmentRow, FileRow, NO_OWNER, SCAN_PENDING};
 use crate::service::StorageCounter;
 use crate::takedown::tests::{Fixture, article, owned_by, sorted};
 
+#[path = "stored_faults_tests.rs"]
+mod faults;
+
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0";
 
 fn text(key: &str, content: &str) -> NewFile {

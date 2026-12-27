@@ -126,6 +126,12 @@ impl RecordFiles {
         tenant: &TenantContext,
         record: &RecordKey,
     ) -> Result<std::sync::Arc<crate::api::RunningFiles>, Error> {
+        // Việc nền của cả máy chủ mở khách được cả khi khách đang tách, gộp, dời: ghi lúc đó thì dòng nằm lại chỗ sắp bị xoá mà
+        // module vẫn nhận `Ok`. Request và job của khách thì kernel đã chặn trước.
+        match autoxide_kernel::unstable::tenancy::ensure_serving(tenant) {
+            Err(error) if error.kind().status() >= 500 => return Err(error),
+            _ => {}
+        }
         let running = self.files.get()?;
         self.ready(tenant, record, true).await?;
         running.ok_or_else(|| {

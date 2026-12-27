@@ -531,7 +531,8 @@ impl NewFile {
     }
 
     /// Deletes the file for good, content included, once `at` has passed (an hourly job does it), whoever holds it, unless a
-    /// record [keeps](RecordFiles::keep) it by then: it is deleted when it is no longer kept.
+    /// record [keeps](RecordFiles::keep) it by then: it is deleted when it is no longer kept. From `at` on it is not public any
+    /// more; those who may open it otherwise still can until the job has run.
     pub fn delete_after(mut self, at: Timestamp) -> Self {
         self.expires_at = Some(at);
         self

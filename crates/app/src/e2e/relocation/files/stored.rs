@@ -75,3 +75,36 @@ async fn both_copies_are_deleted_at_their_date() {
     .await
     .unwrap();
 }
+
+/// Việc nền của cả máy chủ mở khách đúng lúc khách đang được tách: `store` bảo thử lại thay vì nói đã lưu rồi mất file; lượt dọn
+/// file quá hạn chạy lúc đó để file lại cho lần sau. Xong lượt tách thì cả hai việc làm được ở khách mới.
+#[tokio::test]
+async fn nothing_is_stored_or_swept_during_a_split() {
+    TestDatabase::run(async |test| {
+        let site = Site::new(test).await;
+        let until = Timestamp::now() + Duration::from_hours(3);
+        store(&site, "a", &site.going, printed("dated", "dated").delete_after(until)).await;
+        let service = site.app.api::<TenantRelocations>().unwrap();
+        quiet(&site.app, &["a"]).await;
+        let run = service.start(Actor::system(), &site.splitting(), None, false).await.unwrap();
+        settle(&site.app).await;
+        while service.step(run.id, "first").await.unwrap().state != "verified" {}
+        let a = site.tenant("a").await;
+        let late = || printed("late", "late");
+        let refused = site.blog.files().store(&a, Actor::system(), &site.going, late()).await;
+        assert_eq!(refused.unwrap_err().code(), "tenant_maintenance");
+        test.clock().advance(Duration::from_hours(5));
+        settle(&site.app).await;
+        let rows = one_row::values::<Uuid>(a.database(), "files_file", "id", a.id().as_uuid());
+        assert_eq!(rows.await.len(), 1, "the sweep leaves a tenant being split alone");
+
+        assert_eq!(service.run(run.id, "first").await.unwrap().state, "done");
+        site.app.registry().invalidate(a.id());
+        store(&site, "a-north", &site.going, late()).await;
+        test.clock().advance(Duration::from_hours(2));
+        settle(&site.app).await;
+        assert_eq!(site.held("a-north", &site.going).await, contents(&["late"]));
+    })
+    .await
+    .unwrap();
+}

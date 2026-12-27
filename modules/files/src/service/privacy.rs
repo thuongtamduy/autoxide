@@ -87,6 +87,7 @@ async fn export_of_user(tenant: &TenantContext, user_id: Uuid) -> Result<serde_j
                 "sha256": file.sha256,
                 "created_at": file.created_at,
                 "deleted_at": file.deleted_at,
+                "expires_at": file.expires_at,
             })
         })
         .collect();
@@ -308,21 +309,31 @@ async fn forget_user_marks(
 ) -> Result<(), Error> {
     // Từng lô file, mỗi lô một transaction ngắn: người từng dọn thùng rác hay thu hồi link cho cả khách có thể để dấu trên
     // hàng chục nghìn file. Mỗi file độc lập với file khác; hỏng giữa chừng thì event được giao lại và làm nốt phần còn lại.
-    while forget_marks_batch(tenant, outbox, user_id).await? {}
-    Ok(())
+    let mut after = None;
+    loop {
+        after = forget_marks_batch(tenant, outbox, user_id, after).await?;
+        if after.is_none() {
+            return Ok(());
+        }
+    }
 }
 
-/// Một lô của [`forget_user_marks`]: các file mang ID nhỏ nhất trong số còn dấu của người đó. `false`: không còn file nào.
+/// Một lô của [`forget_user_marks`]: các file mang ID nhỏ nhất, sau `after`, trong số còn dấu của người đó. Trả ID cuối của lô để
+/// đi tiếp (không đọc lại từ đầu mỗi lô); `None`: không còn file nào.
 async fn forget_marks_batch(
     tenant: &TenantContext,
     outbox: Option<&Outbox>,
     user_id: Uuid,
-) -> Result<bool, Error> {
+    after: Option<Uuid>,
+) -> Result<Option<Uuid>, Error> {
     use crate::entity::ShareLinkRow;
+    // `Uuid::nil()` nhỏ hơn mọi ID thật.
+    let after = after.unwrap_or_default();
     let transaction = tenant.db().begin_write().await?;
     let mut linked: Vec<Uuid> = transaction
         .find::<AttachmentRow>()
         .filter(crate::attachments::own_record(user_id))
+        .filter(AttachmentRow::FILE_ID.gt(after))
         .order_asc(AttachmentRow::FILE_ID)
         .limit(ERASE_BATCH)
         .select((AttachmentRow::FILE_ID,))
@@ -335,6 +346,7 @@ async fn forget_marks_batch(
         .find::<FileRow>()
         .with_deleted()
         .filter(FileRow::DELETED_BY.eq(Some(user_id)))
+        .filter(FileRow::ID.gt(after))
         .order_asc(FileRow::ID)
         .limit(ERASE_BATCH)
         .select((FileRow::ID,))
@@ -347,6 +359,7 @@ async fn forget_marks_batch(
     let mut revoked: Vec<Uuid> = transaction
         .find::<ShareLinkRow>()
         .filter(ShareLinkRow::REVOKED_BY.eq(Some(user_id)))
+        .filter(ShareLinkRow::FILE_ID.gt(after))
         .order_asc(ShareLinkRow::FILE_ID)
         .limit(ERASE_BATCH)
         .select((ShareLinkRow::FILE_ID,))
@@ -359,12 +372,21 @@ async fn forget_marks_batch(
         linked.iter().chain(marked.iter()).chain(revoked.iter()).copied().collect();
     touched.sort_unstable();
     touched.dedup();
-    // Cả ba danh sách lấy từ ID nhỏ nhất, nên mọi dấu của các file trong lô này đều nằm trong chúng — trừ khi một file có
-    // nhiều dấu cùng loại hơn cả lô (rất nhiều link đã thu hồi): lô kế gặp lại nó.
-    touched.truncate(usize::try_from(ERASE_BATCH).unwrap_or(usize::MAX));
+    // Mỗi danh sách đếm DÒNG, không đếm file: một file có thể mang nhiều dấu cùng loại (hai bản ghi về người đó, nhiều link đã
+    // thu hồi), nên danh sách bị cắt chỉ biết tới file cuối của nó. Chỉ nhận file mà mọi danh sách đều đã đọc tới: thiếu một
+    // liên kết "về chính người đó" thì file của họ trông như đang được bản ghi khác giữ, và được giữ lại thay vì bị xoá. File
+    // cuối ấy có thể còn dấu chưa đọc; các lệnh dưới lọc theo ID file nên vẫn xoá hết dấu của nó.
+    let full = usize::try_from(ERASE_BATCH).unwrap_or(usize::MAX);
+    let reach = [&linked, &marked, &revoked]
+        .into_iter()
+        .filter(|ids| ids.len() >= full)
+        .filter_map(|ids| ids.last().copied())
+        .min();
+    touched.retain(|id| reach.is_none_or(|reach| *id <= reach));
+    touched.truncate(full);
     let Some(last) = touched.last().copied() else {
         transaction.rollback().await?;
-        return Ok(false);
+        return Ok(None);
     };
     for ids in [&mut linked, &mut marked, &mut revoked] {
         ids.retain(|id| *id <= last);
@@ -436,7 +458,7 @@ async fn forget_marks_batch(
     // File (của người khác, đã bỏ dấu chủ) chỉ còn gắn vào bản ghi của người này: không ai giữ nữa — vào thùng rác.
     crate::attachments::trash_unowned(&transaction, tenant, outbox, &linked).await?;
     transaction.commit().await?;
-    Ok(true)
+    Ok(Some(last))
 }
 
 /// Giữ chỗ lô `files` của người vừa xoá tài khoản (xem vòng trong `erase_deleted_user`): khoá các dòng theo ID, đọc

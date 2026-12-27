@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use super::{ADA, app, rest};
 use crate::entity::Request;
+use crate::service::{Due, reminder_after};
 
 /// Chạy hết job; trả (hạn, đã quá hạn) của mọi lời nhắc từ đầu, theo thứ tự.
 async fn announced(app: &TestApp) -> Vec<(Timestamp, bool)> {
@@ -185,4 +186,17 @@ async fn dong_ghi_tre_cua_ban_truoc_van_duoc_nhac() {
     })
     .await
     .unwrap();
+}
+
+/// Dòng của bản 0.8.0 (lần nhắc đặt bằng lúc ghi, sau mọi mốc của hạn) được sửa trước khi job chạy: không biết lời nhắc đang chờ nói
+/// về hạn nào thì giữ nó, không coi là của một hạn đã dời.
+#[test]
+fn sua_dong_cua_ban_truoc_khong_mat_loi_nhac_dang_cho() {
+    let start = Timestamp::from_unix(1_800_000_000, 0).unwrap();
+    let due =
+        Due::new("complete", start, start + Duration::from_hours(48), Duration::from_hours(24));
+    let written = start + Duration::from_hours(60);
+    let now = written + Duration::from_hours(1);
+    let due = [due];
+    assert_eq!(reminder_after(Some(written), &due, &due, now), Some(written));
 }

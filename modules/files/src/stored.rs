@@ -19,6 +19,7 @@ use autoxide_kernel::stream::ByteStream;
 use autoxide_kernel::tenancy::{TenantContext, TenantDirectory, TenantId};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::storage::Storage as _;
+use autoxide_kernel::unstable::tenancy::ensure_serving;
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
@@ -46,7 +47,10 @@ impl RecordFiles {
     /// delete the record and the file goes to the trash; [`NewFile::delete_after`] deletes it at a date.
     ///
     /// **Calling again is safe**: with the same `key` on the same record it answers with the file stored first, whatever the
-    /// new content is, for as long as that file is attached to the record. So call it from a job and let the job retry.
+    /// new content is, for as long as that file stays attached to the record. So call it from a job and let the job retry. Past
+    /// its [`delete_after`](NewFile::delete_after) date the file no longer counts, and the new one is stored. A file someone
+    /// moved to the trash still counts ([`open`](crate::api::Attachments::open) then answers `files.file_not_found`): use another
+    /// key to store it anew. Detached, then attached again, it is no longer known by its key.
     ///
     /// For the file of a record whose id is a user's own id, the rules of [`Attachments`](crate::api::Attachments) hold: it
     /// is personal data and goes with the account. Read the record again after storing, as after
@@ -54,7 +58,8 @@ impl RecordFiles {
     ///
     /// Writes to the storage and commits a transaction of its own: never call it inside a write transaction of the module.
     /// Refused content: a validation error, `files.type_not_allowed` or `files.type_mismatch`; storage full:
-    /// `limit_exceeded`. When the `files` module is turned off: `503 files.not_running`.
+    /// `limit_exceeded`. When the `files` module is turned off: `503 files.not_running`. While the tenant is being split, merged
+    /// or moved (only work that is not a request or a job of the tenant can meet this): `503 tenant_maintenance`; try again.
     ///
     /// ```no_run
     /// # use autoxide_files::api::{NewFile, RecordFiles, RecordKey};
@@ -100,7 +105,13 @@ impl ModuleFiles for FileService {
         if let Some(link) = known {
             let ids = FileRow::ID.eq(link.file_id);
             if let Some(file) = read.find::<FileRow>().with_deleted().filter(ids).one().await? {
-                return Ok(info(&file));
+                // Đã quá hạn mà job dọn chưa chạy: xoá luôn rồi lưu file mới. Trả file cũ thì module tưởng đã lưu, và lượt dọn kế
+                // xoá nó. Còn bản ghi phải giữ thì nó vẫn là file của khoá này.
+                let now = Timestamp::now();
+                let expired = file.expires_at.is_some_and(|at| at <= now);
+                if !expired || !self.expire(tenant, file.id, now).await? {
+                    return Ok(info(&file));
+                }
             }
         }
         let (file, content) = self.checked(tenant, new.clone()).await?;
@@ -280,8 +291,12 @@ impl FileService {
                 after = Some(id);
                 let tenant = TenantId::from_uuid(tenant.as_uuid());
                 let opened = tenants.open_other_tenant(tenant, &crate::SWEEP_UPLOADS_REASON).await;
-                // Khách không còn trong sổ (hay chưa mở được database của nó): để lần sau.
+                // Khách không còn trong sổ, chưa mở được database của nó, hay đang tách, gộp, dời (xoá lúc đó làm số dòng hai bên
+                // lệch nhau): để lần sau.
                 let Ok(tenant) = opened else { continue };
+                if ensure_serving(&tenant).is_err_and(|error| error.kind().status() >= 500) {
+                    continue;
+                }
                 match self.expire(&tenant, id, now).await {
                     Ok(true) => removed += 1,
                     Ok(false) => {}
@@ -303,6 +318,13 @@ impl FileService {
         id: Uuid,
         now: Timestamp,
     ) -> Result<bool, Error> {
+        // File quá hạn mà một bản ghi còn giữ được lượt dọn gặp lại mỗi giờ: thấy dấu giữ thì thôi, không mở transaction ghi.
+        // Chưa thấy thì kiểm lại dưới khoá.
+        let read = tenant.db().read_latest();
+        let kept = read.find::<AttachmentRow>().filter(AttachmentRow::FILE_ID.eq(id));
+        if kept.filter(AttachmentRow::KEPT.eq(Some(true))).exists().await? {
+            return Ok(false);
+        }
         let transaction = tenant.db().begin_write().await?;
         let due = FileRow::EXPIRES_AT.lte(Some(now));
         let locked = transaction

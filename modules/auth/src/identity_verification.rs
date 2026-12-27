@@ -102,7 +102,7 @@ pub(crate) async fn forget_strangers(
     context: &RelocationContext,
     created: &TenantTx,
 ) -> Result<(), Error> {
-    let recorders: Vec<Option<Uuid>> = created
+    let strangers: Vec<Option<Uuid>> = created
         .find::<IdentityVerificationRow>()
         .filter(IdentityVerificationRow::RECORDED_BY.is_not_null())
         .select((IdentityVerificationRow::RECORDED_BY,))
@@ -113,16 +113,15 @@ pub(crate) async fn forget_strangers(
         .map(|(id,)| id)
         .filter(|id| id.is_some_and(|id| !context.moved(id)))
         .collect();
-    if recorders.is_empty() {
-        return Ok(());
+    for strangers in strangers.chunks(500) {
+        created
+            .update::<IdentityVerificationRow>()
+            .set(IdentityVerificationRow::RECORDED_BY, None)
+            .filter(IdentityVerificationRow::RECORDED_BY.is_in(strangers.to_vec()))
+            .exec()
+            .await?;
     }
-    created
-        .update::<IdentityVerificationRow>()
-        .set(IdentityVerificationRow::RECORDED_BY, None)
-        .filter(IdentityVerificationRow::RECORDED_BY.is_in(recorders))
-        .exec()
-        .await
-        .map(drop)
+    Ok(())
 }
 
 impl IdentityVerificationRow {

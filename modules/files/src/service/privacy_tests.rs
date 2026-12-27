@@ -1,6 +1,7 @@
 //! Xoá dấu của người đã xoá tài khoản theo từng lô file (cả hai database): người từng dọn thùng rác hay thu hồi link cho cả
 //! khách để dấu trên nhiều file hơn một lô, và một file có thể mang nhiều link hơn một lô.
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::event::{Delivered, EventHandler as _};
 use autoxide_kernel::privacy::{PeoplePage, PersonalData as _, USER_DELETED};
 use autoxide_kernel::time::Timestamp;
@@ -9,13 +10,13 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::ERASE_BATCH;
+use crate::api::RecordKey;
 use crate::entity::{AttachmentRow, FileRow, ShareLinkRow};
 use crate::takedown::tests::{Fixture, article};
 
 #[tokio::test]
 async fn xoa_dau_tren_nhieu_file_hon_mot_lo() {
     TestDatabase::run(async |test| {
-        use autoxide_kernel::db::Queries as _;
         let fx = Fixture::new(test).await;
         let (gone, stays) = (Uuid::now_v7(), Uuid::now_v7());
         let now = Timestamp::now();
@@ -101,4 +102,95 @@ async fn xoa_dau_tren_nhieu_file_hon_mot_lo() {
     })
     .await
     .unwrap();
+}
+
+/// `count` file của người sắp bị xoá, mỗi file gắn vào `records` bản ghi mang chính ID họ, và mang thêm một dấu khác của họ.
+async fn personal_files(fx: &Fixture, user: Uuid, count: usize, records: usize, binned: bool) {
+    let now = Timestamp::now();
+    let sample = fx.row(fx.upload("sample", &[]).await).await;
+    let kinds = ["blog.author", "shop.customer", "hr.employee"];
+    let (mut files, mut held, mut links) = (Vec::new(), Vec::new(), Vec::new());
+    for index in 0..count {
+        let id = Uuid::now_v7();
+        files.push(FileRow {
+            id,
+            owner_id: user,
+            name: format!("secret-{index}.txt"),
+            deleted_at: binned.then_some(now),
+            deleted_by: binned.then_some(user),
+            ..sample.clone()
+        });
+        for kind in &kinds[..records] {
+            held.push(AttachmentRow {
+                tenant_id: sample.tenant_id,
+                record: RecordKey::new(kind, user).unwrap().as_str().to_owned(),
+                file_id: id,
+                created_at: now,
+                hidden: None,
+                kept: None,
+                borrowed: None,
+                lent_elsewhere: None,
+                stored_key: None,
+            });
+        }
+        if !binned {
+            let link = Uuid::now_v7();
+            links.push(ShareLinkRow {
+                tenant_id: sample.tenant_id,
+                id: link,
+                file_id: id,
+                token_hash: link.simple().to_string(),
+                created_by: user,
+                created_at: now,
+                expires_at: now,
+                max_downloads: None,
+                downloads: 0,
+                last_download_at: None,
+                revoked_at: Some(now),
+                revoked_by: Some(user),
+            });
+        }
+    }
+    let write = fx.tenant.db().begin_write().await.unwrap();
+    write.insert_many(files).exec().await.unwrap();
+    write.insert_many(held).exec().await.unwrap();
+    if !links.is_empty() {
+        write.insert_many(links).exec().await.unwrap();
+    }
+    write.commit().await.unwrap();
+}
+
+async fn erased(test: &TestDatabase, records: usize, binned: bool) {
+    let fx = Fixture::new(test).await;
+    let user = Uuid::now_v7();
+    personal_files(&fx, user, 120, records, binned).await;
+    let before = fx.events(&[]).await.len();
+    let body = json!({"before": {"id": user}});
+    let event = Delivered::new(fx.tenant.clone(), "auth", USER_DELETED.to_owned(), body);
+    fx.files.handle(&event).await.unwrap();
+    let left = fx
+        .tenant
+        .db()
+        .read_latest()
+        .find::<FileRow>()
+        .with_deleted()
+        .all()
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|file| file.name.starts_with("secret"))
+        .count();
+    let events = fx.events(&[]).await;
+    let leaked =
+        events[before..].iter().filter(|(_, body)| body.to_string().contains("secret-")).count();
+    assert_eq!((left, leaked), (0, 0), "files left, events naming them ({records}, {binned})");
+}
+
+/// File riêng của người bị xoá, nhiều hơn một lô, mỗi file nằm trong hai bản ghi về chính họ và mang thêm một dấu khác: danh sách
+/// liên kết chạm trần lô trước các danh sách khác. Không file nào được coi là của ai khác mà giữ lại, không event nào nêu tên.
+#[tokio::test]
+async fn file_rieng_nhieu_dau_van_bi_xoa_het() {
+    for (records, binned) in [(1, true), (2, true), (2, false), (3, false)] {
+        TestDatabase::run(async |test| erased(test, records, binned).await).await.unwrap();
+    }
 }
