@@ -54,7 +54,8 @@ pub(crate) struct FileRow {
     /// ảnh thu nhỏ). Không trả ở API của file nên ghi cột này không đổi `updated_at`.
     pub width: Option<i64>,
     pub height: Option<i64>,
-    /// Lúc file tự bị xoá hẳn (`stored.rs`); `None`: không tự xoá. Đặt lúc lưu, không đổi.
+    /// Lúc file tự bị xoá hẳn (`stored.rs`); `None`: không tự xoá. Đặt lúc lưu; chỉ đổi khi file
+    /// phải mất cùng tài khoản một người (`stored::erased_with_account`).
     pub expires_at: Option<Timestamp>,
 }
 

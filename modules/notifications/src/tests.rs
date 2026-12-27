@@ -54,6 +54,7 @@ mod purge;
 mod request_links;
 mod responsible;
 mod schedule;
+mod sender_plan;
 mod support_requests;
 mod templates;
 mod tools;

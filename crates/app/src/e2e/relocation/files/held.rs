@@ -1,6 +1,9 @@
 //! File phải giữ, file chỉ mượn và chứng cứ khi tách / gộp: dấu đi cùng bản ghi, người tải lên không mất file vì bản ghi của
 //! nhánh đã mượn nó, chứng cứ (dòng và nội dung) đi cùng hồ sơ mà không kéo theo hay làm mất file gốc.
 
+use autoxide_files::api::NewFile;
+use autoxide_kernel::time::Duration;
+
 use super::*;
 
 /// Người viết bài, không có quyền gì ở `files`: gắn được file đang công khai, chỉ là mượn.
@@ -179,6 +182,75 @@ async fn a_withdrawn_copy_gives_way_to_the_uploaders_file() {
             one_row::values(north.database(), "files_file", "name", north.id().as_uuid()).await;
         assert!(names.contains(&Some("binned.txt".to_owned())), "{names:?}");
         assert!(!names.contains(&Some("withdrawn".to_owned())), "{names:?}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Gộp khách cũ vào khách mới đúng lúc bản chép ở khách mới đang chờ xoá hẳn theo một người đã xoá tài khoản ở đó (nơi lưu hỏng giữa chừng,
+/// nội dung đã mất): file của người tải lên, và file không chủ mà bài ở lại còn giữ, không mất theo.
+#[tokio::test]
+async fn a_copy_being_erased_does_not_take_the_other_side_with_it() {
+    TestDatabase::run(async |test| {
+        let site = Site::new(test).await;
+        let theirs = site.file("theirs", &[&site.staying, &site.going]).await;
+        let a = site.tenant("a").await;
+        let files = site.blog.files();
+        let mut stored = Vec::new();
+        for name in ["nobodys", "unheld"] {
+            let new = NewFile::new(name, "k.txt", "text/plain", name.to_owned());
+            let file = files.store(&a, Actor::system(), &site.staying, new).await.unwrap();
+            site.attach("a", file.id, &[&site.going]).await;
+            stored.push(file.id);
+        }
+        let (nobodys, unheld) = (stored[0], stored[1]);
+        settle(&site.app).await;
+        let service = site.app.api::<TenantRelocations>().unwrap();
+        let apart = site.splitting().keep_parent(false);
+        quiet(&site.app, &["a"]).await;
+        let started = service.start(Actor::system(), &apart, None, false).await.unwrap();
+        settle(&site.app).await;
+        assert_eq!(service.run(started.id, "test").await.unwrap().state, "done");
+
+        // Ở khách cũ, bài gỡ file này: không ai giữ nó nữa, nên gộp không cứu nó khỏi lượt xoá.
+        let only = [unheld];
+        files.withdraw(&a, Actor::system(), &site.staying, Which::Only(&only)).await.unwrap();
+        site.thumbnail("a-north", theirs).await;
+
+        // Như `files` để lại khi xoá tài khoản hỏng sau khi đã xoá nội dung.
+        let north = site.tenant("a-north").await;
+        let of_north = Expr::col(Alias::new("tenant_id")).eq(site.north);
+        let unlink = Query::delete()
+            .from_table(Alias::new("files_attachments"))
+            .and_where(of_north.clone())
+            .to_owned();
+        north.database().write().execute(&unlink).await.unwrap();
+        let mark = Query::update()
+            .table(Alias::new("files_file"))
+            .value(Alias::new("deleted_at"), Timestamp::now())
+            .value(Alias::new("expires_at"), Timestamp::from_unix_seconds(0).unwrap())
+            .and_where(of_north)
+            .to_owned();
+        north.database().write().execute(&mark).await.unwrap();
+        let store = site.app.api::<dyn Storage>().unwrap();
+        for key in site.stored(site.north).await {
+            store.delete(&format!("tenants/{}/{key}", site.north)).await.unwrap();
+        }
+
+        quiet_merge(&site.app, "a", "a-north", OrgId::from_uuid(site.north)).await;
+        site.app.registry().invalidate(a.id());
+        test.clock().advance(Duration::from_hours(3));
+        settle(&site.app).await;
+        assert_eq!(site.held("a-north", &site.staying).await, contents(&["theirs", "nobodys"]));
+        for id in [theirs, nobodys] {
+            assert_eq!(site.binned_at("a-north", id).await, None);
+        }
+        let left: Vec<Option<Uuid>> =
+            one_row::values(north.database(), "files_file", "id", site.north).await;
+        assert!(!left.contains(&Some(unheld)), "{left:?}");
+        let thumbnails: Vec<Option<Uuid>> =
+            one_row::values(north.database(), "files_variants", "file_id", site.north).await;
+        assert!(thumbnails.is_empty(), "a thumbnail without content");
     })
     .await
     .unwrap();

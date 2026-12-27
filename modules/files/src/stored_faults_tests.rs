@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::db::trash::Purge;
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler as _};
 use autoxide_kernel::module::{Later, Manifest, Module, StartContext};
@@ -23,9 +24,10 @@ use autoxide_kernel::unstable::storage::Storage as _;
 use autoxide_testkit::{FakeTenantSettings, MemoryStorage, TestApp, TestDatabase};
 use uuid::Uuid;
 
-use super::{Broken, store, sweep, text};
-use crate::api::{NewFile, RecordKey, Which};
+use super::{Broken, Says, store, sweep, text};
+use crate::api::{NewFile, RecordKey, ScanVerdict, Which};
 use crate::entity::{AttachmentRow, FileRow, ShareLinkRow, VariantRow};
+use crate::scan::bulk::RescanFilesJob;
 use crate::takedown::tests::{Fixture, article, owned_by};
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0";
@@ -630,6 +632,107 @@ async fn xoa_file_ve_nguoi_do_hong_giua_chung_thi_lam_not() {
             }
             assert!(rows(&fx).await.is_empty());
             assert!(broken.inner.keys().await.unwrap().is_empty());
+        })
+        .await
+        .unwrap();
+    }
+}
+
+/// Bản ghi CUỐI CÙNG giữ file quyết định, không phải bản ghi đã lưu nó: file chung cho hai người mất cùng người xoá tài khoản sau (thứ
+/// tự nào cũng vậy); file lưu trên hợp đồng rồi gắn vào hồ sơ một người, hợp đồng đã xoá, thì mất cùng người đó.
+#[tokio::test]
+async fn file_ve_nguoi_mat_cung_ban_ghi_cuoi_cung_giu_no() {
+    TestDatabase::run(async |test| {
+        let fx = Fixture::new(test).await;
+        let boss = Principal::with_all_permissions(Uuid::now_v7());
+        let named = |key: &str| NewFile::new(key, format!("secret-{key}.txt"), "text/plain", "x");
+        let person = || {
+            let id = Uuid::now_v7();
+            (id, RecordKey::new("blog.author", id).unwrap())
+        };
+        for stored_on_first in [true, false] {
+            let ((first, one), (second, two)) = (person(), person());
+            let (from, to) = if stored_on_first { (&one, &two) } else { (&two, &one) };
+            let id = store(&fx, from, named("both")).await.unwrap();
+            fx.attachments().attach(&fx.tenant, &boss, to, id).await.unwrap();
+            let before = fx.events(&[]).await.len();
+            delete_account(&fx, first).await.unwrap();
+            assert_eq!(listed(&fx, &two).await, [id], "stored on first: {stored_on_first}");
+            delete_account(&fx, second).await.unwrap();
+            assert!(rows(&fx).await.is_empty(), "stored on first: {stored_on_first}");
+            assert_not_named(&fx, before).await;
+        }
+
+        let (gone, about) = person();
+        let contract = article("contract");
+        let id = store(&fx, &contract, named("contract")).await.unwrap();
+        fx.attachments().attach(&fx.tenant, &boss, &about, id).await.unwrap();
+        fx.blog.withdraw(&fx.tenant, Actor::system(), &contract, Which::All).await.unwrap();
+        assert_eq!(listed(&fx, &about).await, [id]);
+        let before = fx.events(&[]).await.len();
+        delete_account(&fx, gone).await.unwrap();
+        assert!(rows(&fx).await.is_empty());
+        assert_not_named(&fx, before).await;
+        assert!(fx.files.storage().keys().await.unwrap().is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+/// Không event nào từ `before` trở đi nêu tên file `secret-…`.
+async fn assert_not_named(fx: &Fixture, before: usize) {
+    for (name, body) in &fx.events(&[]).await[before..] {
+        assert!(!body.to_string().contains("secret-"), "{name}: {body}");
+    }
+}
+
+/// Lượt xoá tài khoản hỏng giữa chừng (nơi lưu lỗi): trong lúc file chờ xoá nốt, người quản lý xoá hẳn nó, lượt dọn thùng rác xoá nó, hay
+/// lần quét virus đang dở trả "nhiễm" — không event nào nêu tên file, và không ai lấy lại được nó.
+#[tokio::test]
+async fn file_cho_xoa_not_khong_lo_ten() {
+    for by_hand in [true, false] {
+        TestDatabase::run(async |test| {
+            let broken =
+                Arc::new(Broken { inner: MemoryStorage::new(), down: AtomicBool::new(false) });
+            let limits = crate::testing::no_limits();
+            let (mut files, database) =
+                crate::testing::service_on(test, limits, broken.clone()).await;
+            Arc::get_mut(&mut files).unwrap().scanning = Some(crate::scan::Scanning {
+                scanner: Arc::new(Says(ScanVerdict::Infected("Eicar".to_owned()))),
+                timeout: std::time::Duration::from_secs(60),
+            });
+            let tenant = TenantContext::default_on(database.clone());
+            let blog = owned_by(&files, "blog");
+            let ada = crate::takedown::tests::uploader();
+            let fx = Fixture { files, database, tenant, ada, blog };
+            let boss = Principal::with_all_permissions(Uuid::now_v7());
+            let gone = Uuid::now_v7();
+            let about = RecordKey::new("blog.author", gone).unwrap();
+            let file = NewFile::new("k", "secret-k.txt", "text/plain", "x");
+            let id = store(&fx, &about, file).await.unwrap();
+            let scan = fx.row(id).await.scan_id.unwrap();
+            let before = fx.events(&[]).await.len();
+            broken.down.store(true, Atomic::SeqCst);
+            assert!(delete_account(&fx, gone).await.is_err());
+            broken.down.store(false, Atomic::SeqCst);
+
+            fx.files.scan_file(&fx.tenant, id, scan).await.unwrap();
+            assert_eq!(fx.row(id).await.scan_status, "infected");
+            // Người quản lý quét lại mọi file của khách, cả file này.
+            let again = RescanFilesJob { status: "infected".to_owned(), after: None };
+            fx.files.rescan_batch(&fx.tenant, &again).await.unwrap();
+            let scan = fx.row(id).await.scan_id.unwrap();
+            fx.files.scan_file(&fx.tenant, id, scan).await.unwrap();
+            let restored = fx.files.restore(&fx.tenant, &boss, id).await.unwrap_err();
+            assert_eq!(restored.code(), "files.file_unowned");
+            if by_hand {
+                fx.files.purge(&fx.tenant, &boss, id).await.unwrap();
+            } else {
+                let later = Timestamp::now() + Duration::from_hours(1);
+                Purge::purge(&*fx.files, &fx.tenant, &[id], later).await.unwrap();
+            }
+            assert!(rows(&fx).await.is_empty());
+            assert_not_named(&fx, before).await;
         })
         .await
         .unwrap();

@@ -72,8 +72,8 @@ What `cargo semver-checks` finds in the paths that were public before. The moves
 - `autoxide_files::api::RecordFiles::store` (stable): a module stores a file made of bytes it already has (`NewFile`) on its
   own record, under the same limits, quota, virus scan and events as an upload. Calling again with the same key gives the
   same file; `NewFile::delete_after` deletes it for good at a date. File answers have `expires_at`. `NewFile::uploaded_by` takes
-  a user with an account that belongs to the tenant (`files.uploader_unknown` otherwise). A file stored on a record about a
-  person is deleted for good with that person's account, unless another record holds it.
+  a user with an account that belongs to the tenant (`files.uploader_unknown` otherwise). A file without an owner
+  held only by a record about a person is deleted for good with that person's account.
 - `autoxide_files::api::Files::public_now` (stable): which files are public at this moment, from what was committed last, for
   a decision to write or to send data out.
 - `PersonalData::people` (optional): a module lists the users it holds data about, one page at a time. The nightly job

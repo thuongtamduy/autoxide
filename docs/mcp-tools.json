@@ -14727,7 +14727,7 @@
                 "type": "string"
               },
               "expires_at": {
-                "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export. `null`: it stays until someone deletes it.",
+                "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export; in the past on a file in the trash that is being erased with an account. `null`: it stays until someone deletes it.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -15308,7 +15308,7 @@
                 "type": "string"
               },
               "expires_at": {
-                "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export. `null`: it stays until someone deletes it.",
+                "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export; in the past on a file in the trash that is being erased with an account. `null`: it stays until someone deletes it.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -15461,7 +15461,7 @@
                 "type": "string"
               },
               "expires_at": {
-                "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export. `null`: it stays until someone deletes it.",
+                "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export; in the past on a file in the trash that is being erased with an account. `null`: it stays until someone deletes it.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -16016,7 +16016,7 @@
                 "type": "string"
               },
               "expires_at": {
-                "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export. `null`: it stays until someone deletes it.",
+                "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export; in the past on a file in the trash that is being erased with an account. `null`: it stays until someone deletes it.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -16246,7 +16246,7 @@
                 "type": "string"
               },
               "expires_at": {
-                "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export. `null`: it stays until someone deletes it.",
+                "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export; in the past on a file in the trash that is being erased with an account. `null`: it stays until someone deletes it.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -16689,7 +16689,7 @@
                 "type": "string"
               },
               "expires_at": {
-                "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export. `null`: it stays until someone deletes it.",
+                "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export; in the past on a file in the trash that is being erased with an account. `null`: it stays until someone deletes it.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -17288,7 +17288,7 @@
                 "type": "string"
               },
               "expires_at": {
-                "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export. `null`: it stays until someone deletes it.",
+                "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export; in the past on a file in the trash that is being erased with an account. `null`: it stays until someone deletes it.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -17513,7 +17513,7 @@
                 "type": "string"
               },
               "expires_at": {
-                "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export. `null`: it stays until someone deletes it.",
+                "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export; in the past on a file in the trash that is being erased with an account. `null`: it stays until someone deletes it.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -17736,7 +17736,7 @@
                 "type": "string"
               },
               "expires_at": {
-                "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export. `null`: it stays until someone deletes it.",
+                "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export; in the past on a file in the trash that is being erased with an account. `null`: it stays until someone deletes it.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -17953,7 +17953,7 @@
                 "type": "string"
               },
               "expires_at": {
-                "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export. `null`: it stays until someone deletes it.",
+                "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export; in the past on a file in the trash that is being erased with an account. `null`: it stays until someone deletes it.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -18126,7 +18126,7 @@
                 "type": "string"
               },
               "expires_at": {
-                "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export. `null`: it stays until someone deletes it.",
+                "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export; in the past on a file in the trash that is being erased with an account. `null`: it stays until someone deletes it.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -18516,7 +18516,7 @@
                 "type": "string"
               },
               "expires_at": {
-                "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export. `null`: it stays until someone deletes it.",
+                "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export; in the past on a file in the trash that is being erased with an account. `null`: it stays until someone deletes it.",
                 "format": "date-time",
                 "type": [
                   "string",

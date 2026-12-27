@@ -195,7 +195,8 @@ impl FileService {
             Verdict::Infected(name) => (SCAN_INFECTED, Some(threat_name(name))),
         };
         let transaction = tenant.db().begin_write().await?;
-        let updated = transaction
+        // Dòng sau khi ghi, không phải bản đọc trước lúc quét: trong lúc quét file có thể vừa được đánh dấu xoá hẳn theo tài khoản.
+        let mut updated = transaction
             .update::<FileRow>()
             .with_deleted()
             .set(FileRow::SCAN_STATUS, status.to_owned())
@@ -205,31 +206,33 @@ impl FileService {
             .filter(FileRow::ID.eq(file.id))
             .filter(FileRow::SCAN_STATUS.eq(SCAN_PENDING.to_owned()))
             .filter(FileRow::SCAN_ID.eq(Some(scan_id)))
-            .exec()
+            .returning()
             .await?;
-        if updated == 0 {
+        let Some(file) = updated.pop() else {
             // Quét lại, hay file đã bị xoá hẳn, chen giữa: kết quả này cũ.
             transaction.rollback().await?;
             return Ok(());
-        }
+        };
         crate::evidence::record_scan(&transaction, file.id, status).await?;
         if let Some(threat) = threat {
             // Cách ly: link chia sẻ của file chết cùng lúc.
             self.close_public_access_of(&transaction, file.id).await?;
-            let event = events::FileInfected {
-                file_id: file.id,
-                file: details(file),
-                threat: threat.clone(),
-            };
-            let subject = events::file_subject(file.id);
-            record(&self.outbox, &transaction, tenant, subject, &event).await?;
+            if !crate::stored::is_erased(&file) {
+                let event = events::FileInfected {
+                    file_id: file.id,
+                    file: details(&file),
+                    threat: threat.clone(),
+                };
+                let subject = events::file_subject(file.id);
+                record(&self.outbox, &transaction, tenant, subject, &event).await?;
+            }
             transaction.commit().await?;
             tracing::warn!(file_id = %file.id, threat, "virus found; file quarantined");
             metrics::counter!("files_scans_total", "result" => "infected").increment(1);
             return Ok(());
         }
         // Sạch: tải được từ giờ, dựng ảnh thu nhỏ (cùng transaction: có kết quả thì có job).
-        self.queue_variants(&transaction, tenant, file).await?;
+        self.queue_variants(&transaction, tenant, &file).await?;
         transaction.commit().await?;
         tracing::info!(file_id = %file.id, "virus scan clean");
         metrics::counter!("files_scans_total", "result" => "clean").increment(1);

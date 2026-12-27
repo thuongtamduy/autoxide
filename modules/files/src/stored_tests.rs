@@ -199,12 +199,13 @@ impl autoxide_kernel::unstable::storage::Storage for Broken {
     }
 }
 
-struct Clean;
+/// Máy quét luôn trả kết quả này.
+struct Says(ScanVerdict);
 
 #[autoxide_kernel::async_trait]
-impl crate::api::Scanner for Clean {
+impl crate::api::Scanner for Says {
     async fn scan(&self, _: ByteStream) -> Result<ScanVerdict, ScanError> {
-        Ok(ScanVerdict::Clean)
+        Ok(self.0.clone())
     }
 
     async fn ping(&self) -> Result<(), Error> {
@@ -223,7 +224,7 @@ async fn cho_quet_va_cach_ly_khach() {
         let limits = crate::testing::no_limits();
         let (mut files, database) = crate::testing::service(test, limits).await;
         Arc::get_mut(&mut files).unwrap().scanning = Some(crate::scan::Scanning {
-            scanner: Arc::new(Clean),
+            scanner: Arc::new(Says(ScanVerdict::Clean)),
             timeout: std::time::Duration::from_secs(5),
         });
         let tenant = TenantContext::default_on(database.clone());

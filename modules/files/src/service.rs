@@ -363,8 +363,7 @@ impl FileService {
         }
         let variants = crate::variants::drop_dependents(&transaction, &[id]).await?;
         crate::attachments::drop_links(&transaction, &[id]).await?;
-        let event = events::FilePurged(Change::deleted(details(&file)));
-        self.outbox.record(&transaction, tenant, actor, events::file_subject(id), &event).await?;
+        self.record_purged(&transaction, tenant, actor, &file).await?;
         transaction.commit().await?;
         self.forget_variants(tenant, &variants).await;
         self.forget_content(tenant, &file).await
@@ -652,9 +651,7 @@ impl Purge for FileService {
         let variants = crate::variants::drop_dependents(&transaction, &purged).await?;
         crate::attachments::drop_links(&transaction, &purged).await?;
         for file in &files {
-            let event = events::FilePurged(Change::deleted(details(file)));
-            let subject = events::file_subject(file.id);
-            self.outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
+            self.record_purged(&transaction, tenant, Actor::system(), file).await?;
         }
         transaction.commit().await?;
         self.forget_variants(tenant, &variants).await;

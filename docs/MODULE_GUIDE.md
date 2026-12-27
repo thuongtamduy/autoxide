@@ -775,8 +775,8 @@ must come down, detaching is not enough: a public file stays open at its address
   why, and someone who still may can make a withdrawn file public again.
 - A record whose id is a user's own id is withdrawn by `files` when the account is deleted, kept files and evidence
   included: leave it out of your account-deletion handler, and put what you must keep about a person on a record with its
-  own id. A file your module stored on it (`store`) is deleted for good at once, not after its time in the trash, unless
-  another record holds it.
+  own id. A file without an owner (your module stored it, or its uploader's account is gone) that no other record holds is
+  then deleted for good at once, not after its time in the trash.
 - **Someone else's public file**: `attach` takes a file that is public now from a caller who may not view it (a translator,
   an editor with no permission of `files`). The record *borrows* it: the uploader may still stop publishing it or delete it, and
   the record then no longer reads it; hiding or deleting the record leaves it public. While your record shows it, it stays public even if

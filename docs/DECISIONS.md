@@ -139,7 +139,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   webhook nhận vào đã do kernel chặn.
   Trong 11 module nền: bên gửi SMS, web push, đẩy di động (`auth`, `notifications`) theo gói. Không theo gói, có chủ ý: sổ đồng ý, link và người nhận
   của yêu cầu dữ liệu cá nhân (`notifications` hỏi `privacy`), kiểm lại trước khi gửi thư (`MailRecheck`), máy quét virus và neo audit (của cả bản
-  cài), khoá công khai web push (đọc không cần đăng nhập); còn lại là trait của module `always_enabled`.
+  cài), khoá công khai web push (đọc không cần đăng nhập), khoá tài khoản chờ xoá (`AccountLockOut`, `auth` hỏi `privacy`); còn lại là trait của module `always_enabled`.
   Giới hạn: `require` / `optional` không theo gói; hỏi rồi mà gói đổi ngay sau đó thì việc đang làm vẫn chạy nốt.
 - **Dịch vụ "có thì dùng":** module cung cấp khai `Manifest::provides::<dyn T>()` (start mà không `provide` là lỗi);
   module dùng khai `Manifest::optional::<dyn T>()` rồi đọc bằng `StartContext::optional` (`None` = chạy không có). Kernel
@@ -3204,8 +3204,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   - Cùng đường kiểm với tải lên (tên, cỡ, loại thật, hạn mức, quét, event). Khoá do module đặt trên bản ghi chống lưu hai lần khi job chạy lại.
   - `uploaded_by` phải là tài khoản thuộc khách (`AccountPresence::belongs`), không thì `files.uploader_unknown`: `files` nêu chủ file cho lượt quét
     người mất tài khoản, nên một ID gõ sai làm mọi module xoá thứ mang ID đó.
-  - File trên bản ghi mang ID một người thì xoá hẳn cùng tài khoản, không chờ hạn thùng rác, dù bản ghi ấy "phải giữ"; chỉ bản ghi KHÁC giữ nó thì
-    ở lại (nghĩa vụ lưu giữ đặt trên bản ghi có ID riêng). Không event, vì tên file là dữ liệu của họ. File người khác tải lên vẫn là của họ.
+  - File không chủ (module tự lưu, hay người tải lên đã xoá tài khoản) mà bản ghi cuối cùng giữ nó mang ID một người thì xoá hẳn cùng tài khoản
+    người đó, không chờ hạn thùng rác, dù bản ghi ấy "phải giữ"; bản ghi KHÁC còn giữ thì ở lại (nghĩa vụ lưu giữ đặt trên bản ghi có ID riêng).
+    Không event, vì tên file là dữ liệu của họ. File người khác tải lên vẫn là của họ.
+    Vì: xét bản ghi đang giữ, không xét ai lưu: file lưu trên hợp đồng rồi gắn vào hồ sơ một người cũng là dữ liệu của người đó.
+    Giới hạn: bản ghi bị xoá TRƯỚC tài khoản thì file của nó vào thùng rác như thường và mất khi hết hạn; `files` không còn biết nó về ai.
     Căn cứ: như mục "File phải giữ và chứng cứ là hai cơ chế" dưới.
   - Hạn tự xoá (`files_file.expires_at`) xoá hẳn, bỏ qua thùng rác; file một bản ghi phải giữ thì chờ tới khi thôi giữ. Tới hạn là thôi công khai
     ngay; người có quyền khác còn mở được tới khi job dọn mỗi giờ chạy.

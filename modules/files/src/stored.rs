@@ -427,13 +427,26 @@ impl FileService {
         transaction.delete::<FileRow>().filter(FileRow::ID.eq(file.id)).exec().await?;
         let variants = crate::variants::drop_dependents(transaction, &[file.id]).await?;
         crate::attachments::drop_links(transaction, &[file.id]).await?;
-        // File về một người đã xoá tài khoản (`privacy.rs`, lượt đó hỏng giữa chừng): tên file là dữ liệu của họ, không event.
-        if file.expires_at != Some(erased_with_account()) {
-            let event = events::FilePurged(Change::deleted(details(file)));
-            let subject = events::file_subject(file.id);
-            self.outbox.record(transaction, tenant, Actor::system(), subject, &event).await?;
-        }
+        self.record_purged(transaction, tenant, Actor::system(), file).await?;
         Ok(variants)
+    }
+
+    /// Event của file vừa xoá hẳn — trừ file về một người đã xoá tài khoản ([`is_erased`]).
+    pub(crate) async fn record_purged(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        actor: Actor,
+        file: &FileRow,
+    ) -> Result<(), Error> {
+        if is_erased(file) {
+            return Ok(());
+        }
+        let event = events::FilePurged(Change::deleted(details(file)));
+        self.outbox
+            .record(transaction, tenant, actor, events::file_subject(file.id), &event)
+            .await?;
+        Ok(())
     }
 }
 
@@ -441,6 +454,12 @@ impl FileService {
 /// chừng. Module không đặt được hạn đã qua, nên không file nào khác mang giá trị này.
 pub(crate) fn erased_with_account() -> Timestamp {
     Timestamp::from_unix_seconds(0).unwrap_or(Timestamp::MIN)
+}
+
+/// File đang chờ xoá hẳn theo một người đã xoá tài khoản (`privacy.rs`; lượt xoá hỏng giữa chừng thì nó nằm lại một lúc): không event nào nêu
+/// nó nữa, vì tên file là dữ liệu của người đó.
+pub(crate) fn is_erased(file: &FileRow) -> bool {
+    file.expires_at == Some(erased_with_account())
 }
 
 /// Lỗi của hạn tự xoá đã qua.
