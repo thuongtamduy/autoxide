@@ -37,15 +37,26 @@ pub(crate) async fn branch(
     Ok(nodes.into_iter().map(|node| node.as_uuid()).collect())
 }
 
-/// The condition "due rows still waiting" of a job queue of tenant `tenant`, before the turned-off modules are
-/// taken out ([`Policies::pending`](super::policy::Policies::pending)).
+/// The condition "due rows still waiting" of a job queue of tenant `tenant` (jobs that failed for good and are not ended
+/// yet count too), before the turned-off modules are taken out ([`Policies::pending`](super::policy::Policies::pending)).
 pub(super) fn pending(kind: TableKind, tenant: TenantId) -> Condition {
-    let condition = tenant_is(tenant).add(Expr::col(Alias::new("failed_at")).is_null());
+    let failed = Expr::col(Alias::new("failed_at"));
     match kind {
-        TableKind::Jobs => condition
-            .add(Expr::col(Alias::new("completed_at")).is_null())
-            .add(Expr::col(Alias::new("run_at")).lte(Timestamp::now())),
-        _ => condition.add(Expr::col(Alias::new("delivered_at")).is_null()),
+        TableKind::Jobs => {
+            let due = Condition::all()
+                .add(failed.clone().is_null())
+                .add(Expr::col(Alias::new("run_at")).lte(Timestamp::now()));
+            // Hỏng hẳn mà còn dấu giữ: móc `gave_up` chưa chạy xong. Khách bị gộp thì sau đó không ai kết thúc nó nữa.
+            let unended = Condition::all()
+                .add(failed.is_not_null())
+                .add(Expr::col(Alias::new("claimed_until")).is_not_null());
+            tenant_is(tenant)
+                .add(Expr::col(Alias::new("completed_at")).is_null())
+                .add(Condition::any().add(due).add(unended))
+        }
+        _ => tenant_is(tenant)
+            .add(failed.is_null())
+            .add(Expr::col(Alias::new("delivered_at")).is_null()),
     }
 }
 

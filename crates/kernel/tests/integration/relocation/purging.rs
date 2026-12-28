@@ -2,7 +2,7 @@
 //! Trong lúc đó khách không được dời đi; bên xoá bị treo tới hết hạn giữ khách mà khách đã được dời thì nó dừng, vì nơi mới
 //! có thể dùng chung database hay nơi lưu file với bản sao. Chạy trên cả SQLite và Postgres.
 
-use super::stalled::{deliver, postgres, stall, unless_blocked};
+use super::stalled::{deliver, lapse, postgres, stall, unless_blocked};
 use super::*;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::host::tenancy::{NewPlacement, Placements};
@@ -231,6 +231,86 @@ async fn ben_xoa_ban_sao_treo_roi_khach_sang_placement_chung_database_thi_con_do
             }
         }
         assert!(tried > 0);
+    })
+    .await
+    .unwrap();
+}
+
+/// Lượt tách nhánh bắc đã hỏng, dòng nó chép còn ở `spare`.
+async fn left(app: &TestApp, spare: &Database, seeded: &Seeded) -> Uuid {
+    let service = app.api::<TenantRelocations>().unwrap();
+    let new = service.start(Actor::system(), &split(seeded.north), None, false).await;
+    let run = new.unwrap().id;
+    while service.step(run, "test").await.unwrap().state != "copied" {}
+    leftovers::stuck(spare, "DELETE ON shop_items", true).await;
+    assert_eq!(service.cancel(Actor::system(), run).await.unwrap().state, "failed");
+    leftovers::stuck(spare, "DELETE ON shop_items", false).await;
+    deliver(app).await;
+    run
+}
+
+/// Bên dọn phần sót treo quá hạn giữ, nhánh được tách lại xong, bên cũ tỉnh lại: khách mới còn nguyên dòng. Treo ở từng
+/// điểm đầu của lệnh, tới lúc nó đã xoá dòng mà chưa commit.
+#[tokio::test]
+async fn ben_don_phan_sot_treo_roi_nhanh_tach_lai_thi_con_dong() {
+    let mut tried = 0;
+    for times in 1..=12 {
+        TestDatabase::run(async |test| {
+            let app = app(test).await;
+            let seeded = seed(&app).await;
+            let spare = move_taken::spare(&app, &seeded).await;
+            deliver(&app).await;
+            let service = app.api::<TenantRelocations>().unwrap();
+            let north = TenantId::from_uuid(seeded.north.as_uuid());
+            let run = left(&app, &spare, &seeded).await;
+            let mut stale = Box::pin(service.cancel(Actor::system(), run));
+            assert!(!stall(stale.as_mut(), times).await, "{times}");
+            let again = unless_blocked(&app, &[&spare], async {
+                lapse(&app, "kernel_relocations", run).await;
+                let new = service.start(Actor::system(), &split(seeded.north), None, false).await;
+                service.run(new.unwrap().id, "other").await.unwrap().state
+            })
+            .await;
+            let Some(state) = again else { return };
+            assert_eq!(state, "done", "{times}");
+            let before = dump(&spare, north).await;
+            assert!(!before.is_empty());
+            let woke = stale.await.map(|run| run.state);
+            assert_eq!(dump(&spare, north).await, before, "{times}: {woke:?}");
+            tried += 1;
+        })
+        .await
+        .unwrap();
+    }
+    assert!(tried > 0);
+}
+
+/// Như trên với file: bên cũ đang cầm danh sách file sắp xoá.
+#[tokio::test]
+async fn ben_don_phan_sot_treo_roi_nhanh_tach_lai_thi_con_file() {
+    TestDatabase::run(async |test| {
+        let store = Arc::new(Gated::default());
+        let api: Arc<dyn Storage> = store.clone();
+        let builder = TestApp::builder(test).provide::<dyn Storage>(api);
+        let app = app_built(builder, Shop::default()).await;
+        let seeded = seed(&app).await;
+        let spare = move_taken::spare(&app, &seeded).await;
+        deliver(&app).await;
+        let service = app.api::<TenantRelocations>().unwrap();
+        let run = left(&app, &spare, &seeded).await;
+        let photo = format!("tenants/{}/photo.jpg", seeded.north.as_uuid());
+        put(&*store, &photo).await;
+        store.at_list.store(true, Ordering::SeqCst);
+        let (stale, ()) = tokio::join!(service.cancel(Actor::system(), run), async {
+            store.entered.notified().await;
+            lapse(&app, "kernel_relocations", run).await;
+            let new = service.start(Actor::system(), &split(seeded.north), None, false).await;
+            assert_eq!(service.run(new.unwrap().id, "other").await.unwrap().state, "done");
+            put(&*store, &photo).await;
+            store.go.notify_one();
+        });
+        assert_eq!(stale.unwrap_err().code(), "tenancy.relocation_in_progress");
+        assert!(store.get(&photo).await.unwrap().is_some(), "deleted while it serves");
     })
     .await
     .unwrap();

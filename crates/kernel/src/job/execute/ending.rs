@@ -162,30 +162,38 @@ pub(in crate::job) async fn dead_letter_stranded(
     }
     // Từng job một, mỗi job giữ riêng: móc của job trước chậm tới đâu cũng không ăn vào hạn giữ của job sau.
     let holder = Uuid::now_v7().to_string();
-    // Việc của khách đang dời được trả lại ngay: mỗi lượt chỉ xét một job một lần, không quay lại đúng nó mãi.
-    let mut seen = Vec::new();
+    // Khách đang dời: việc của nó để lại cho lượt sau, cả lượt này không lấy thêm việc nào của nó (khỏi chiếm chỗ của
+    // khách khác).
+    let mut moving = Vec::new();
     for _ in 0..DEAD_PER_CLEANUP {
-        let Some(job) = take_unended(database, &table, &holder, &seen).await? else { break };
-        seen.push(job.id);
+        let Some(job) = take_unended(database, &table, &holder, &moving).await? else { break };
         let error = job.last_error.as_deref().unwrap_or(STOPPED_MID_RUN);
-        failed_for_good(placement, database, ending, &table, &holder, &job, error).await?;
+        let ended = failed_for_good(placement, database, ending, &table, &holder, &job, error);
+        match ended.await {
+            Ok(Ended::Yes) => {}
+            Ok(Ended::TenantMoving) => moving.push(job.tenant.as_uuid()),
+            // Hạn giữ còn đó: worker khác làm lại sau. Job này lỗi thì các job kế vẫn được kết thúc.
+            Err(error) => {
+                tracing::error!(module, job_id = %job.id, error = %error, "failed job not ended yet");
+            }
+        }
     }
     Ok(())
 }
 
-/// Takes one [`unended`] job not in `seen` for `holder`, for [`ENDING_HOLD`]; `None` when there is none (or another worker just took it).
+/// Takes one [`unended`] job of a tenant not in `moving` for `holder`, for [`ENDING_HOLD`]; `None` when there is none (or another worker just took it).
 async fn take_unended(
     database: &Database,
     table: &str,
     holder: &str,
-    seen: &[Uuid],
+    moving: &[Uuid],
 ) -> Result<Option<ClaimedJob>, Error> {
     let now = Timestamp::now();
     let one = Query::select()
         .column(Alias::new("id"))
         .from(Alias::new(table))
         .cond_where(unended(now))
-        .and_where(Expr::col(Alias::new("id")).is_not_in(seen.iter().copied()))
+        .and_where(Expr::col(Alias::new("tenant_id")).is_not_in(moving.iter().copied()))
         .limit(1)
         .to_owned();
     let take = Query::update()
@@ -222,6 +230,14 @@ async fn let_go<C: ConnectionTrait>(
     Ok(connection.execute(&release).await?.rows_affected() == 1)
 }
 
+/// What [`failed_for_good`] did.
+pub(super) enum Ended {
+    /// All there was to do now.
+    Yes,
+    /// Put back: the tenant of the job is being moved.
+    TenantMoving,
+}
+
 /// What happens once job `job` of `table` (held by `holder` on `database`, placement `placement`) is in the dead-letter
 /// queue: the runner's [`JobHandler::gave_up`] marks the work as failed, then its tracking row is finished as failed, the
 /// requester is told and the hold given up, in one transaction. When the process stops midway another worker does all of it
@@ -236,31 +252,32 @@ pub(super) async fn failed_for_good(
     holder: &str,
     job: &ClaimedJob,
     error: &str,
-) -> Result<(), Error> {
+) -> Result<Ended, Error> {
     let tenant = if job.tenant == NO_TENANT {
         None
     } else {
         match ending.registry.tenant(job.tenant).await {
+            // Trả hạn giữ ngay (lượt dời chờ mọi job đang được giữ) nhưng còn tên người giữ: vẫn là việc chưa kết thúc.
+            // Hỏi TRƯỚC placement: đang dời thì dòng ở nơi khác có thể là bản vừa chép sang, sắp là bản thật.
+            Ok(tenant) if tenant.status() == TenantStatus::Moving => {
+                let_go(database.write(), table, holder, job.id, Some(Timestamp::now())).await?;
+                return Ok(Ended::TenantMoving);
+            }
             Ok(tenant)
                 if tenant.placement() != placement || tenant.status() == TenantStatus::Merged =>
             {
                 let_go(database.write(), table, holder, job.id, None).await?;
-                return Ok(());
-            }
-            // Trả hạn giữ ngay (lượt dời chờ mọi job đang được giữ) nhưng còn tên người giữ: vẫn là việc chưa kết thúc.
-            Ok(tenant) if tenant.status() == TenantStatus::Moving => {
-                let_go(database.write(), table, holder, job.id, Some(Timestamp::now())).await?;
-                return Ok(());
+                return Ok(Ended::Yes);
             }
             Ok(tenant) => Some(tenant),
             Err(gone) if gone.kind() == crate::error::ErrorKind::NotFound => {
                 tracing::warn!(job_id = %job.id, error = %gone, "failed job not ended: its tenant is gone");
                 let_go(database.write(), table, holder, job.id, None).await?;
-                return Ok(());
+                return Ok(Ended::Yes);
             }
             Err(unknown) => {
                 tracing::warn!(job_id = %job.id, error = %unknown, "failed job not ended yet: its tenant cannot be looked up");
-                return Ok(());
+                return Ok(Ended::Yes);
             }
         }
     };
@@ -287,13 +304,15 @@ pub(super) async fn failed_for_good(
     let transaction = database.begin_write().await?;
     // Người vận hành có thể đã đưa job lại hàng đợi lúc móc chạy: kết quả của lần chạy đó mới là kết quả của job.
     if !let_go(&transaction, table, holder, job.id, None).await? {
-        return Ok(transaction.rollback().await?);
+        transaction.rollback().await?;
+        return Ok(Ended::Yes);
     }
     crate::job::runs::finish(&transaction, job.id, Some(error)).await?;
     if let Some(tenant) = &tenant {
         crate::job::runs::announce(&transaction, tenant, job.id, true).await?;
     }
-    Ok(transaction.commit().await?)
+    transaction.commit().await?;
+    Ok(Ended::Yes)
 }
 
 /// Finishes the tracking row of job `job`, which succeeded, if any, and tells the requester. A failure to record the event

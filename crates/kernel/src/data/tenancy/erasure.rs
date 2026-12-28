@@ -380,8 +380,8 @@ impl TenantAdmin {
             .filter(TenantRow::ID.eq(row.id))
             .filter(TenantRow::STATUS.eq(row.status.clone()))
             .filter(TenantRow::PLACEMENT_ID.eq(row.placement_id))
-            // Khách bị mở lại rồi tạm khoá lại giữa lúc xoá, và một lượt gieo lại nhận lease trong lúc đó: chưa ghi bia
-            // mộ khi lượt đó còn giữ.
+            // Khách bị mở lại rồi tạm khoá lại giữa lúc xoá, và một lượt gieo lại (hay `purge-copy`) nhận lease trong lúc
+            // đó: chưa ghi bia mộ khi bên đó còn giữ.
             .filter(crate::db::Cond::wrap(super::lease::free(transaction.get_database_backend())?))
             .exec()
             .await?;
@@ -390,8 +390,8 @@ impl TenantAdmin {
             if super::lease::is_held(self.registry().control().write(), row.id).await? {
                 tracing::warn!(
                     tenant_id = %tenant_id,
-                    "a provisioning took the tenant while it was being erased; its data is deleted: erase it again \
-                     once the provisioning is over"
+                    "a provisioning or `purge-copy` took the tenant while it was being erased; its data is deleted: erase \
+                     it again once that is over"
                 );
                 return Err(copies::tenant_erase_provisioning("provisioning"));
             }

@@ -174,6 +174,10 @@ async fn khach_dang_doi_thi_ket_thuc_job_sau() {
             assert_eq!(outcome(app.database(), id).await, ("queued".to_owned(), 0));
         }
         assert_eq!(runner.gave_up.load(Ordering::SeqCst), 0);
+        // Dòng của job đã sang database đích mà khách chưa chuyển: lượt quét ở đích cũng để nó lại.
+        while moves.step(moving, "test").await.unwrap().state != "copied" {}
+        work(&app).await;
+        assert_eq!(runner.gave_up.load(Ordering::SeqCst), 0);
         // Job không giữ chân lượt dời.
         assert_eq!(moves.run(moving, "test").await.unwrap().state, "done");
         let tenant = app.tenant("t").await.unwrap().id();
@@ -183,6 +187,52 @@ async fn khach_dang_doi_thi_ket_thuc_job_sau() {
         assert_eq!(outcome(&spare, id).await, ("failed".to_owned(), 1));
         work(&app).await;
         assert_eq!(outcome(&spare, id).await, ("failed".to_owned(), 1));
+        assert_eq!(runner.gave_up.load(Ordering::SeqCst), 1);
+    })
+    .await
+    .unwrap();
+}
+
+/// Nhiều job chưa kết thúc của một khách đang dời không chiếm chỗ của khách khác trong cùng bảng.
+#[tokio::test]
+async fn khach_dang_doi_khong_giu_cho_cua_khach_khac() {
+    TestDatabase::run(async |test| {
+        let queue = Arc::new(Mutex::new(None));
+        let runner = Arc::new(Runner::default());
+        let app = TestApp::builder(test)
+            .tenant("t")
+            .tenant("other")
+            .placement("spare")
+            .module(Demo(queue.clone(), runner.clone()))
+            .build()
+            .await
+            .unwrap();
+        let jobs = queue.lock().unwrap().clone().unwrap();
+        let moves = app.api::<TenantMoves>().unwrap();
+        // Nhiều hơn số job một lượt quét xử lý (100).
+        for (slug, count) in [("t", 101), ("other", 1)] {
+            let tenant = app.tenant(slug).await.unwrap();
+            let tx = tenant.db().begin_write().await.unwrap();
+            for _ in 0..count {
+                let once = EnqueueOptions::default().max_attempts(1);
+                jobs.enqueue(&tx, &tenant, &Boom, once).await.unwrap().unwrap();
+            }
+            tx.commit().await.unwrap();
+        }
+        let past = Timestamp::now() - jiff::SignedDuration::from_mins(10);
+        let unended = Query::update()
+            .table(Alias::new("demo_jobs"))
+            .value(Alias::new("attempts"), 1)
+            .value(Alias::new("failed_at"), past)
+            .value(Alias::new("claimed_by"), "dead-worker")
+            .value(Alias::new("claimed_until"), past)
+            .to_owned();
+        moves.start(Actor::system(), "t", "spare", false, false).await.unwrap();
+        app.registry().invalidate(app.tenant("t").await.unwrap().id());
+        app.database().write().execute(&unended).await.unwrap();
+        for _ in 0..3 {
+            work(&app).await;
+        }
         assert_eq!(runner.gave_up.load(Ordering::SeqCst), 1);
     })
     .await

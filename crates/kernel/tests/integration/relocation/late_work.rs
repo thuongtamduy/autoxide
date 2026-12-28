@@ -121,3 +121,51 @@ async fn gop_cho_ca_viec_cua_khach_nhan() {
     .await
     .unwrap();
 }
+
+/// Job đã hỏng hẳn mà chưa ai chạy xong phần kết thúc (móc `gave_up`): sau khi gộp thì khách của nó không còn, nên lượt gộp
+/// chờ phần đó như chờ việc tới hạn. Worker kết thúc nó rồi thì gộp được.
+#[tokio::test]
+async fn gop_cho_job_hong_han_chua_ket_thuc() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let seeded = seed(&app).await;
+        let service = app.api::<TenantRelocations>().unwrap();
+        let dispatcher = app.modules().dispatcher().unwrap();
+        let run = async |input: RelocationInput| {
+            let started = service.start(Actor::system(), &input, None, false).await.unwrap();
+            while dispatcher.run_once().await.unwrap() > 0 {}
+            let ended = service.run(started.id, "test").await.unwrap();
+            while dispatcher.run_once().await.unwrap() > 0 {}
+            ended
+        };
+        assert_eq!(run(split(seeded.north)).await.state, "done");
+        let north = tenant(&app, "a-north").await;
+        let jobs = autoxide_testkit::all_tenants(north.database());
+        let write = jobs.begin_write().await.unwrap();
+        autoxide_kernel::job::JobQueue::new("kernel")
+            .enqueue(&write, &north, &Late, autoxide_kernel::job::EnqueueOptions::default())
+            .await
+            .unwrap();
+        let past = autoxide_kernel::time::Timestamp::now() - jiff::SignedDuration::from_mins(5);
+        write
+            .sql(
+                "UPDATE kernel_jobs SET attempts = max_attempts, failed_at = :past, \
+                 claimed_by = 'dead-worker', claimed_until = :past WHERE kind = 'kernel.late_test'",
+            )
+            .bind("past", past)
+            .execute()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        let root = OrgId::from_uuid(tenant(&app, "a").await.id().as_uuid());
+        let ended = run(merge(root)).await;
+        assert_eq!(ended.state, "failed", "{ended:?}");
+        let error = ended.error.unwrap_or_default();
+        assert!(error.contains("relocation_drain_timeout"), "{error}");
+        app.modules().worker(1).unwrap().run_once().await.unwrap();
+        let ended = run(merge(root)).await;
+        assert_eq!(ended.state, "done", "{ended:?}");
+    })
+    .await
+    .unwrap();
+}

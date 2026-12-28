@@ -14,7 +14,7 @@
   placement, and with `tenant_placement_storage_in_use` also while a copy of a tenant's data is kept there (`--force`
   skips both).
 - `JobHandler::gave_up` runs again when the process stopped before it was over; it must be safe to repeat. While the
-  tenant is being moved it waits for the end of the move.
+  tenant is being moved it waits for the end of the move. A split or merge waits for it as for work that is due.
 - `autoxide jobs retry` also takes jobs that belong to no tenant (moves, splits and merges).
 - A failed job that is queued again while it is being ended keeps the outcome of its new run.
 - Creating a sandbox while the tenant's database is being upgraded answers `tenancy.sandbox_database_behind` instead of

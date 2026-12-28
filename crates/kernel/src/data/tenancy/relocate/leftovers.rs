@@ -4,6 +4,7 @@
 use sea_orm::sea_query::Expr;
 use sea_orm::{
     ColumnTrait, Condition, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect,
+    Select,
 };
 use uuid::Uuid;
 
@@ -25,16 +26,16 @@ pub(crate) struct Leftover {
     pub(crate) placement: Uuid,
 }
 
+fn failed(condition: Condition) -> Select<Entity> {
+    // Có thứ tự: hai bên cùng khoá nhiều lượt (`lock_exclusive`) thì khoá theo một chiều, không deadlock.
+    Entity::find().filter(Column::State.eq(FAILED)).filter(condition).order_by_asc(Column::Id)
+}
+
 async fn marked<C: ConnectionTrait>(
     control: &C,
-    condition: Condition,
+    failed: Select<Entity>,
 ) -> Result<Vec<(Leftover, Options)>, Error> {
-    let failed = Entity::find()
-        .filter(Column::State.eq(FAILED))
-        .filter(Column::TargetTenantId.is_not_null())
-        .filter(condition)
-        .all(control)
-        .await?;
+    let failed = failed.filter(Column::TargetTenantId.is_not_null()).all(control).await?;
     let mut found = Vec::new();
     for row in failed {
         let options = Options::parse(&row.options)?;
@@ -52,7 +53,8 @@ pub(crate) async fn left_at<C: ConnectionTrait>(
     control: &C,
     placement: Uuid,
 ) -> Result<Vec<Leftover>, Error> {
-    let found = marked(control, Condition::all().add(Column::PlacementId.eq(placement))).await?;
+    let there = Condition::all().add(Column::PlacementId.eq(placement));
+    let found = marked(control, failed(there)).await?;
     Ok(found.into_iter().map(|(left, _)| left).collect())
 }
 
@@ -61,11 +63,13 @@ pub(crate) async fn left_of<C: ConnectionTrait>(
     control: &C,
     tenant: Uuid,
 ) -> Result<Vec<Leftover>, Error> {
-    let found = marked(control, Condition::all().add(Column::TargetTenantId.eq(tenant))).await?;
+    let of = Condition::all().add(Column::TargetTenantId.eq(tenant));
+    let found = marked(control, failed(of)).await?;
     Ok(found.into_iter().map(|(left, _)| left).collect())
 }
 
 /// Nothing a failed split left of `tenant` is at `placement` any more: deleted, or replaced by the tenant's own rows.
+/// Through a transaction of the control database; the failed runs stay locked until its end.
 pub(crate) async fn leftovers_gone<C: ConnectionTrait>(
     control: &C,
     tenant: Uuid,
@@ -74,7 +78,7 @@ pub(crate) async fn leftovers_gone<C: ConnectionTrait>(
     let there = Condition::all()
         .add(Column::TargetTenantId.eq(tenant))
         .add(Column::PlacementId.eq(placement));
-    for (left, options) in marked(control, there).await? {
+    for (left, options) in marked(control, failed(there).lock_exclusive()).await? {
         let options = Options { left: None, ..options }.json()?;
         Entity::update_many()
             .col_expr(Column::Options, Expr::value(options))
@@ -85,29 +89,33 @@ pub(crate) async fn leftovers_gone<C: ConnectionTrait>(
     Ok(())
 }
 
-/// Refused (`tenancy.relocation_in_progress`) while a party deletes what a failed split left of `tenant`. The failed runs
-/// stay locked until the end of the transaction of `control`: that party takes one of them before it looks for a tenant.
-pub(super) async fn none_deleting<C: ConnectionTrait>(
+/// Takes the failed runs of `tenant` from whoever deletes what they left, before the tenant is created again: refused
+/// (`tenancy.relocation_in_progress`) while that party holds one; a party that stalled past its hold loses it, so nothing
+/// it does later passes. In the transaction of `control` that creates the tenant: that party takes a run before it looks
+/// for the tenant.
+pub(super) async fn take_from_deleters<C: ConnectionTrait>(
     control: &C,
     tenant: Uuid,
 ) -> Result<(), Error> {
-    let failed = Entity::find()
-        .filter(Column::State.eq(FAILED))
-        .filter(Column::TargetTenantId.eq(tenant))
-        .order_by_asc(Column::Id)
-        .lock_exclusive()
-        .all(control)
-        .await?;
+    let of = Condition::all().add(Column::TargetTenantId.eq(tenant));
+    let runs = failed(of).lock_exclusive().all(control).await?;
     let now = Timestamp::now();
-    match failed.iter().find(|run| run.runner_until.is_some_and(|until| until > now)) {
-        Some(run) => Err(errors::in_progress(&run.id.to_string())),
-        None => Ok(()),
+    if let Some(run) = runs.iter().find(|run| run.runner_until.is_some_and(|until| until > now)) {
+        return Err(errors::in_progress(&run.id.to_string()));
     }
+    // Chỉ hỏi hạn là chưa đủ: hết hạn mà chưa ai nhận thì bên cũ vẫn gia hạn lại được, rồi xoá dữ liệu của khách mới.
+    Entity::update_many()
+        .col_expr(Column::Runner, Expr::value(Option::<String>::None))
+        .col_expr(Column::RunnerUntil, Expr::value(Option::<Timestamp>::None))
+        .filter(Column::Id.is_in(runs.iter().map(|run| run.id)))
+        .exec(control)
+        .await?;
+    Ok(())
 }
 
 impl TenantRelocations {
     /// Deletes what the failed run `row` left at its target placement; nothing to do for a run that left nothing. Holds the
-    /// run meanwhile, like a step: the branch cannot be split off again until it is over ([`none_deleting`]).
+    /// run meanwhile, like a step: the branch cannot be split off again until it is over ([`take_from_deleters`]).
     pub(super) async fn delete_leftovers(&self, row: &Model, runner: &str) -> Result<(), Error> {
         let options = Options::parse(&row.options)?;
         let (Some(_), Some(tenant), Some(placement)) =
@@ -141,7 +149,7 @@ impl TenantRelocations {
         tenant: Uuid,
         placement: Uuid,
     ) -> Result<(), Error> {
-        // Hỏi SAU khi đã giữ lượt: từ đây không ai tách lại nhánh này được, nên "chưa có khách" còn đúng tới lúc xong.
+        // Hỏi SAU khi đã giữ lượt: ai tách lại nhánh này cũng lấy lượt đi trước, nên còn giữ là còn "chưa có khách".
         let control = self.control().fresh_connection();
         if let Some(run) = unfinished_run(control, tenant).await? {
             return Err(errors::in_progress(&run.id().to_string()));
@@ -171,8 +179,9 @@ impl TenantRelocations {
             }
         }
         let control = self.begin_control().await?;
-        self.lease(row, runner).hold_in(&control.transaction).await?;
+        // Khoá mọi lượt theo thứ tự trước, rồi mới hỏi lượt của mình (hai lệnh huỷ cùng một chỗ không chờ vòng nhau).
         leftovers_gone(&control.transaction, tenant, placement).await?;
+        self.lease(row, runner).hold_in(&control.transaction).await?;
         control.commit().await?;
         tracing::info!(relocation_id = %row.id, tenant_id = %tenant, "what a failed split left at its target deleted");
         Ok(())

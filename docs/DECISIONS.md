@@ -831,7 +831,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   chết trước đó thì worker khác chạy lại móc, khoảng hai phút sau, nên móc phải lặp lại được. Vì: móc là chỗ mở lại khách
   của lượt tách / gộp; mất nó thì khách không phục vụ cho tới khi có người vào sửa. Lượt dời khách thì `gave_up` chỉ đánh
   dấu, khách vẫn `moving` chờ người vận hành chạy tiếp hay huỷ.
-  Khách đang được dời thì để lại, kết thúc ở nơi mới sau khi dời xong. Dòng theo dõi và event chỉ ghi khi job còn hỏng và
+  Khách đang được dời thì để lại, kết thúc ở nơi mới sau khi dời xong; lượt tách / gộp chờ các job đó như chờ việc tới hạn
+  (khách bị gộp rồi thì không còn ai kết thúc chúng). Dòng theo dõi và event chỉ ghi khi job còn hỏng và
   còn do bên này giữ, cùng transaction với lần nhả: người vận hành chạy lại job lúc móc đang chạy thì kết quả lần sau thắng.
   Giới hạn: móc chạy xong mà bên trong nó gặp lỗi thì không chạy lại (chỉ ghi log).
 - **Dead-letter theo khách:** `GET /kernel/dead-letter/jobs` và lần giao event hỏng, quyền `kernel.jobs.read` /
@@ -2577,7 +2578,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **`purge-copy` giữ lease của khách** (28/12/2026, do AI chọn; cùng lease với dựng / gieo lại, hạn 10 phút): lượt dời chỉ
   bắt đầu khi không ai giữ, nên khách ở yên trong lúc bản sao bị xoá. Trước commit và trong vòng xoá file còn kiểm khách
   vẫn ở nơi đã thấy lúc đầu: nơi mới có thể chung database hay chung nơi lưu với bản sao. Lệnh huỷ lại để dọn phần sót
-  thì giữ chính lượt hỏng, và lượt tách mới của cùng nhánh hỏi các lượt hỏng đó.
+  thì giữ chính lượt hỏng; lượt tách mới của cùng nhánh bị từ chối khi còn ai giữ, và lấy các lượt hỏng đó khỏi tay bên đã
+  quá hạn (hết hạn mà không ai lấy thì bên cũ vẫn gia hạn lại được).
 - **Dòng sót của lượt tách hỏng dọn bằng cách huỷ lượt đó lần nữa** (28/12/2026, do AI chọn): đích bận hay hỏng lúc kết
   thúc lượt thì khách vẫn phục vụ lại ngay, lượt `failed` mang dấu `left` trong `options`. Không thêm lệnh, endpoint hay
   permission: CLI, REST, MCP dùng chung `cancel`. Nhánh đã tách lại đúng chỗ đó thì dòng là của khách, chỉ gỡ dấu; đã
