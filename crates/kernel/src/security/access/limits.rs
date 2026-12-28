@@ -10,6 +10,12 @@ use super::{PermissionCatalog, Principal, Risk};
 /// Reason of `permission_denied`: the caller entered under a read-only grant (platform staff).
 const READ_ONLY: &str = "read_only";
 
+/// On a request to a route marked with `Routes::reads_only`: it changes nothing although its method says it may.
+//
+// Chỉ lớp `http::route_marks` gắn, theo bảng route module khai: client không gửi được phần mở rộng của request.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ReadsOnly;
+
 impl Principal {
     /// Keeps only the permissions of risk `read` in `catalog` (platform staff entering a tenant under a read-only
     /// support grant): any other permission is refused with `permission_denied` and the reason `read_only`.
@@ -31,6 +37,18 @@ impl Principal {
     /// Whether the caller has read-only access (`read_only`).
     pub fn is_read_only(&self) -> bool {
         self.read_only
+    }
+
+    /// 403 `read_only_access` when the caller has read-only access and the request is a change: any method but a reading
+    /// one, unless the route declares that it changes nothing ([`ReadsOnly`]).
+    pub(super) fn ensure_may_send(
+        &self,
+        request: &axum::http::request::Parts,
+    ) -> Result<(), crate::error::Error> {
+        if request.extensions.get::<ReadsOnly>().is_some() {
+            return Ok(());
+        }
+        self.ensure_may_write(&request.method)
     }
 
     /// 403 `read_only_access` for a change (any method but `GET`, `HEAD`, `OPTIONS`) by a caller with read-only

@@ -704,3 +704,50 @@ async fn ban_cai_moi_tu_nhap_danh_muc_dong_goi() {
     .await
     .unwrap();
 }
+
+/// Kiểm một địa chỉ không ghi gì: người vào bằng quyền chỉ đọc làm được qua REST như qua tool cùng việc, kể cả khi khách
+/// chỉ đọc.
+#[tokio::test]
+async fn kiem_dia_chi_khi_chi_duoc_doc() {
+    TestDatabase::run(async |test| {
+        let catalog = autoxide_kernel::unstable::access::PermissionCatalog::new(vec![]).unwrap();
+        let viewer =
+            autoxide_kernel::access::Principal::new(uuid::Uuid::from_u128(5), Vec::<String>::new());
+        let plans = autoxide_testkit::FakePlans::default();
+        let app = TestApp::builder(test)
+            .module(crate::module())
+            .tenant("acme")
+            .plans(&plans)
+            .principal_in("acme", "viewer", viewer.read_only(&catalog))
+            .build()
+            .await
+            .unwrap();
+        let service = AddressService {
+            control: autoxide_testkit::control_plane(
+                app.modules().tenancy().unwrap().control(),
+                "address",
+            ),
+            tenants: app.tenant_directory(&crate::module().manifest()),
+            outbox: autoxide_kernel::event::Outbox::standalone("address", crate::events::all()),
+        };
+        import(&service, FIRST, "2025-07-01").await;
+        plans.set_read_only(app.tenant("acme").await.unwrap().id(), true);
+        let address = serde_json::json!({
+            "country": "VN", "line": "1 Hang Bai", "commune_code": "00004", "province_code": "01"
+        });
+        let rest = app
+            .post("/api/v1/address/validate")
+            .token("viewer")
+            .json(address.clone())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(rest.status_code(), StatusCode::OK, "{}", rest.text());
+        let client = app.mcp("viewer").await.unwrap();
+        let call = autoxide_testkit::tool("address.validate_address", address);
+        let tool = client.call_tool(call).await.unwrap();
+        assert_ne!(tool.is_error, Some(true), "{tool:?}");
+    })
+    .await
+    .unwrap();
+}

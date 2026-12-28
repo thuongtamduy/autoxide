@@ -86,6 +86,7 @@ pub(super) fn sub_router(
     limiter: Option<Arc<super::rate_limit::RateLimiter>>,
     request_log: Option<crate::ops::request_log::RequestLog>,
 ) -> Router {
+    let outer_translations = translations.clone();
     let mut router = Router::new();
     for (name, routes) in routes {
         router = router.nest(&format!("{}/{name}", super::API_PREFIX), Router::from(routes));
@@ -107,6 +108,9 @@ pub(super) fn sub_router(
         }))
         .layer(middleware::from_fn(move |request: Request, next: Next| {
             super::rate_limit::limit(limiter.clone(), request, next)
+        }))
+        .layer(middleware::from_fn(move |request: Request, next: Next| {
+            super::language::localize_outer(outer_translations.clone(), request, next)
         }))
         .layer(middleware::from_fn(move |request: Request, next: Next| {
             super::log::log_requests(request_log.clone(), request, next)

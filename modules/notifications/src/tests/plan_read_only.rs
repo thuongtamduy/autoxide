@@ -4,8 +4,9 @@
 
 use std::sync::atomic::Ordering;
 
+use autoxide_kernel::access::Principal;
 use autoxide_kernel::tenancy::root_of;
-use autoxide_kernel::unstable::access::{HolderKind, PermissionHolders};
+use autoxide_kernel::unstable::access::{HolderKind, PermissionCatalog, PermissionHolders};
 use autoxide_testkit::FakeHolders;
 
 use super::schedule::make_due;
@@ -85,6 +86,45 @@ async fn goi_chi_doc_van_gui_moi_duong() {
         run_jobs(&fx.app).await;
         assert_eq!(fx.mails.sent().len(), 4);
         assert_eq!(sent(&other, "notifications.digest", Channel::Email).await[0].status, "sent");
+    })
+    .await
+    .unwrap();
+}
+
+/// Xem trước mẫu không ghi, không gửi: người vào bằng quyền chỉ đọc làm được qua REST như qua tool cùng việc; gửi thử và
+/// lưu nháp thì không.
+#[tokio::test]
+async fn nguoi_chi_doc_xem_truoc_duoc_mau() {
+    TestDatabase::run(async |test| {
+        let read = crate::permissions::TEMPLATES_READ;
+        let catalog = PermissionCatalog::new(vec![("notifications", vec![read])]).unwrap();
+        let viewer = Principal::new(Uuid::from_u128(5), [read.name().to_owned()]);
+        let extra = Extra { viewer: Some(viewer.read_only(&catalog)), ..Extra::default() };
+        let fx = fixture_extra(test, "20", None, false, None, extra).await;
+        let path = "/templates/shop.order_shipped/in_app/en";
+        let draft = json!({"subject": "Order {{ code }}", "body_text": "On its way"});
+        let (status, saved) =
+            call(&fx.app, "PUT", &format!("{path}/draft"), "admin", Some(draft.clone())).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+
+        let data = json!({"data": {"code": "Z9"}});
+        let (status, preview) =
+            call(&fx.app, "POST", &format!("{path}/preview"), "viewer", Some(data)).await;
+        assert_eq!(status, StatusCode::OK, "{preview}");
+        assert_eq!(preview["data"]["subject"], "Order Z9");
+        let client = fx.app.mcp("viewer").await.unwrap();
+        let input = json!({"kind": "shop.order_shipped", "channel": "in_app", "locale": "en", "data": {"code": "Z9"}});
+        let tool = autoxide_testkit::tool("notifications.preview_template", input);
+        let previewed = client.call_tool(tool).await.unwrap();
+        assert_ne!(previewed.is_error, Some(true), "{previewed:?}");
+
+        for (method, what) in [("PUT", "draft"), ("POST", "test-send"), ("POST", "publish")] {
+            let (status, refused) =
+                call(&fx.app, method, &format!("{path}/{what}"), "viewer", Some(draft.clone())).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{what}: {refused}");
+            assert_eq!(refused["code"], "read_only_access", "{what}");
+        }
+        assert!(fx.mails.sent().is_empty());
     })
     .await
     .unwrap();

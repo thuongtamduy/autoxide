@@ -18,7 +18,7 @@ use tracing_opentelemetry::OpenTelemetrySpanExt;
 
 use super::request_id::REQUEST_ID_HEADER;
 use crate::error::Error;
-use crate::ops::request_log::{CallerSlot, Finished, RequestLog, header_text};
+use crate::ops::request_log::{CallerSlot, Finished, OuterCaller, RequestLog, header_text};
 use opentelemetry::trace::TraceContextExt;
 
 /// The `http.route` value of a request that matches no route.
@@ -37,6 +37,8 @@ pub(super) async fn log_requests(
     // `Autoxide-View-As` cũng đọc từ đây.
     let caller = CallerSlot::default();
     request.extensions_mut().insert(caller.clone());
+    // Lệnh của lô bị từ chối trước khi xác thực (giới hạn theo địa chỉ, theo API key): dòng ghi theo người gọi lô.
+    let outer = request.extensions().get::<OuterCaller>().cloned();
     let idempotency_key = header_text(request.headers().get("idempotency-key"), 255);
     let approval_header = request
         .headers()
@@ -103,7 +105,7 @@ pub(super) async fn log_requests(
     {
         let span_context = span.context().span().span_context().clone();
         request_log.record(
-            &caller,
+            &caller.or(outer),
             Finished {
                 method: method.as_str().to_owned(),
                 path: route.to_owned(),

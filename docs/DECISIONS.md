@@ -964,8 +964,19 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 
 ### Phân quyền ở lớp HTTP
 - **`x-permissions` là hợp đồng được thi hành,** kể cả với module ngoài repo: kernel kiểm trước mọi extractor (403
-  trước 422). Phạm vi nút, bản ghi, step-up do service kiểm. Thứ tự lớp: giới hạn theo khách → permission → gói →
-  duyệt của agent → handler. Router không có lớp này chỉ có sau feature `permission-audit` (chỉ testkit bật).
+  trước 422). Phạm vi nút, bản ghi, step-up do service kiểm. Thứ tự lớp: giới hạn theo khách → permission → tham số
+  query → gói → duyệt của agent → đếm hạn mức `kernel.api_requests` → handler; tool MCP cùng thứ tự. Router không có lớp này chỉ
+  có sau feature `permission-audit` (chỉ testkit bật).
+  Vì: lệnh gói từ chối không được tạo yêu cầu duyệt hay tiêu lượt duyệt đã có (mỗi lượt chỉ chạy một lần).
+- **Lệnh còn chờ người duyệt (`202`) hay bị lớp duyệt từ chối không tính vào hạn mức `kernel.api_requests`** (28/12/2026,
+  do AI chọn): lệnh chưa chạy; đếm nằm ngay trước handler nên không phải trả lại lượng. Các giới hạn theo phút vẫn tính
+  nó, nên hỏi dồn vẫn bị chặn. Khách đã hết lượng thì lệnh nhận `quota_exhausted`, không phải `202`.
+- **`POST` chỉ đọc khai `Routes::reads_only()`** (28/12/2026, do AI chọn): endpoint dùng `POST` chỉ vì đầu vào không vừa
+  URL (`address` kiểm địa chỉ, `notifications` xem trước mẫu) chạy cho người vào bằng quyền chỉ đọc và khi khách chỉ
+  đọc, như tool MCP `read_only` cùng việc. (Kiểm địa chỉ là endpoint công khai nên vốn đã chạy; khai để nói rõ.) Dấu gắn theo từng route + method; route không khai thì mọi `POST` / `PUT` /
+  `PATCH` / `DELETE` của người chỉ đọc vẫn nhận `read_only_access`. Chỉ cho handler không lưu, không gửi, không xếp job.
+- **Endpoint chỉ người đăng nhập mới gọi được khai `x-session-only: true`** (`extensions(…)`): tài liệu OpenAPI chỉ nêu
+  `bearer`, không nêu `apiKey`. Endpoint chưa khai vẫn được nhận ra qua mã lỗi trong lời mô tả (`http/openapi.rs`).
 - **Endpoint cho end user mà nhân sự cũng gọi** khai thêm `x-end-users: true`.
 - **Cache số việc chờ (`/kernel/work/count`) khoá theo dấu vân tay quyền của người gọi** (SHA-256 của `PrincipalSnapshot`),
   không chỉ `user_id`: hai người cùng id nhưng khác quyền / phạm vi (vd key hẹp hơn, vào từ khách khác) không dùng chung số
@@ -2190,14 +2201,17 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   đã xác thực của phiên xem mang `Autoxide-View-As: <phiên>`. Client OAuth ghi `direct`, grant ở `api_key_id`.
   Vì: khách truy được từng thao tác của từng lần cấp / phiên xem; hai cột vì nhân sự "xem như" qua lần cấp `support`
   có cả hai.
+  Mỗi field GraphQL và mỗi lệnh của lô `/kernel/sync/batch` có một dòng của riêng nó (đường dẫn, trạng thái, mã lỗi của
+  lệnh), ngoài dòng của request ngoài. Lệnh của lô bị từ chối trước khi xác thực (giới hạn theo địa chỉ, theo API key) hay
+  không chạy được (key hay `if_match` không gửi được thành header, lô hết giờ trước khi tới lượt) ghi theo người gọi lô.
   Hàng đầy: dòng thường bỏ ngay (`kernel_request_log_dropped_total`); dòng có đường vào khác `direct` / đang xem như
   chờ chỗ ở nền tối đa 5 giây, nhiều nhất 1000 dòng chờ cùng lúc (request không chờ), quá hạn / quá trần mới bỏ
   (`kernel_request_log_traced_dropped_total`, log cảnh báo). Vì: người ghi giải phóng 200 dòng mỗi `INSERT`; vài giây
   phủ một lần nghẽn qua, database kẹt hẳn thì không dồn task chờ vô hạn.
   Giới hạn: nhật ký kỹ thuật — giữ `AUTOXIDE_REQUEST_LOG_DAYS` ngày; bằng chứng lâu dài là event của lần cấp. Lần vào
   giữ kín không ghi.
-- **Chặn ghi khi "xem như" / chỉ đọc ở kernel, ghi phụ ở service:** kernel từ chối mọi method ghi REST và tool MCP không
-  `read_only` (`read_only_access`) trước handler. Ghi phụ trong một lần đọc (đánh dấu đã đọc, lần thấy cuối, đang
+- **Chặn ghi khi "xem như" / chỉ đọc ở kernel, ghi phụ ở service:** kernel từ chối mọi method ghi REST (trừ route khai
+  `reads_only`) và tool MCP không `read_only` (`read_only_access`) trước handler. Ghi phụ trong một lần đọc (đánh dấu đã đọc, lần thấy cuối, đang
   online) do service bỏ khi `Principal::is_viewing()`; event kiểm toán (`kernel.sensitive_data_read`…) vẫn ghi, với
   người xem là người thật.
   Vì: kernel không phân biệt được ghi phụ với ghi cần cho lần đọc (vd event kiểm toán) ở tầng database.
