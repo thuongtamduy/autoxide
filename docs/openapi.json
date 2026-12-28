@@ -92654,7 +92654,7 @@
     },
     "/api/v1/privacy/subjects/{id}/erase": {
       "post": {
-        "description": "Every other module erases what it holds about them, then their identifier (the email or phone number no longer finds\nthem), birth date and current consents are removed and their open requests closed; the consent history stays under\nthe bare id as proof. If a module fails, the subject stays and `503 kernel.subject_data_failed` names it: send the same call\nagain to finish (for an AI agent, with a new approval). For a user, delete the account instead. Requires `privacy.requests.manage` for the whole tenant. An AI\nagent's call waits for a person's approval (202).",
+        "description": "Every other module erases what it holds about them, then their identifier (the email or phone number no longer finds\nthem), birth date and current consents are removed and their open requests closed; the consent history stays under\nthe bare id as proof. If a module fails, the subject stays and `503 kernel.subject_data_failed` names it: send the same call\nagain to finish (for an AI agent, with a new approval). For a user, delete the account instead; only a user (kind `user`) who has neither\nan account nor access in this tenant is erased here: every module of this tenant deletes its part within moments, as after an\naccount deletion, their open requests close by themselves, and no other tenant is touched. Requires `privacy.requests.manage`\nfor the whole tenant. An AI agent's call waits for a person's approval (202).",
         "operationId": "privacy_erase_subject",
         "parameters": [
           {
@@ -92715,7 +92715,7 @@
             "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
           },
           "204": {
-            "description": "Erased."
+            "description": "Erased; for a user, being erased by every module."
           },
           "401": {
             "content": {
@@ -92755,7 +92755,7 @@
                 }
               }
             },
-            "description": "The subject is a user account; code `privacy.subject_is_user`."
+            "description": "The subject is a user with an account or access in this tenant; code `privacy.subject_is_user`."
           },
           "422": {
             "content": {
@@ -93689,7 +93689,7 @@
                 }
               }
             },
-            "description": "No purpose with this id (`privacy.purpose_not_found`), or no account or registered subject with this `user_id` — never there or deleted (`privacy.subject_not_found`)."
+            "description": "No purpose with this id (`privacy.purpose_not_found`), or nobody known with this `user_id`: no account or registered subject, and no module of the tenant holds data about them, or the account was deleted (`privacy.subject_not_found`)."
           },
           "409": {
             "content": {
