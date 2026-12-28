@@ -58,8 +58,9 @@ impl Tool {
         {
             return Err(Error::forbidden(
                 "approval_required",
-                "Tool `{tool}` needs a person's approval when an agent calls it: call its REST \
-                 endpoint instead, which answers 202 with an approval request.",
+                "Tool `{tool}` needs a person's approval when an agent calls it, and MCP cannot ask for one: \
+                 call the REST endpoint that does the same. It answers 202 with an approval request; once a \
+                 person approves it, send the same request again with the header `Autoxide-Approval: <id>`.",
             )
             .with_param("tool", self.name.clone()));
         }

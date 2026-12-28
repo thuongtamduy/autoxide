@@ -21,6 +21,7 @@ api-approval DELETE /api/v1/auth/scim/tokens/{id} # thu hồi token SCIM
 api-approval DELETE /api/v1/auth/support-access/{id} # thu hồi quyền vào hỗ trợ của nhân viên nền tảng
 api-approval DELETE /api/v1/auth/support-grants/{id} # thu hồi cho phép hỗ trợ
 api-approval DELETE /api/v1/auth/users/{id}/sessions # đăng xuất mọi phiên của một người (ứng phó sự cố)
+mcp-approval TOOL kernel.revoke_share # thu hồi chia sẻ bản ghi chỉ thu hẹp quyền, như REST (hoàn tác bằng cách chia lại)
 mcp-approval TOOL auth.revoke_api_key # thu hồi API key, như REST
 mcp-approval TOOL auth.revoke_any_api_key # thu hồi API key của người khác, như REST
 mcp-approval TOOL auth.revoke_delegation # thu hồi uỷ quyền xuống khách con, như REST

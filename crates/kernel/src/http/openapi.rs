@@ -185,7 +185,7 @@ pub(super) fn document_plan_gate(
 ) {
     for (path, item) in &mut openapi.paths.paths {
         for (method, operation) in operations_mut(item) {
-            // Route chạy cả khi khách chỉ đọc (`Routes::allowed_while_read_only`): không hứa lỗi mà nó không trả.
+            // Route chạy cả khi khách chỉ đọc (`Routes::allowed_while_read_only`, `Routes::reads_only`): không hứa lỗi mà nó không trả.
             let marked = axum::http::Method::from_bytes(method.to_ascii_uppercase().as_bytes())
                 .is_ok_and(|method| while_read_only(path, &method));
             let writes = matches!(method, "post" | "put" | "patch" | "delete") && !marked;
@@ -258,8 +258,6 @@ pub(super) fn finish(openapi: &mut OpenApi, idempotency: bool) {
                 .build(),
         ))
     });
-
-    rate_limit_components(components);
 
     rate_limit_components(components);
 
@@ -464,19 +462,28 @@ fn document_rate_limit(operation: &mut Operation) {
     }
 }
 
-/// Parts of the stable error codes an operation names when it refuses every API key (it needs a person signed in
-/// with a password): `<module>.session_required`, `auth.api_key_cannot_…`, and the kernel's approval decisions
-/// (only a person decides).
-const API_KEY_REFUSED: [&str; 3] =
-    ["session_required`", "api_key_cannot_", "`kernel.approval_forbidden`"];
+/// Extension of an operation only a person signed in may call: API keys are refused, so the document lists `bearer`
+/// alone.
+const SESSION_ONLY: &str = "x-session-only";
 
-/// An operation that accepts the bearer token also accepts an API key, unless it names a code of
-/// [`API_KEY_REFUSED`] in its description or responses.
+/// Parts of the stable error codes an operation names when it refuses every API key (it needs a person signed in
+/// with a password): `<module>.session_required`, `auth.api_key_cannot_…`.
+const API_KEY_REFUSED: [&str; 2] = ["session_required`", "api_key_cannot_"];
+
+/// An operation that accepts the bearer token also accepts an API key, unless it declares [`SESSION_ONLY`] or names a
+/// code of [`API_KEY_REFUSED`] in its description or responses.
+// Khai tường minh là cách đúng cho endpoint mới; dò mã lỗi trong lời mô tả còn ở lại vì các endpoint tài khoản hiện chỉ
+// nêu điều đó bằng mã lỗi: gỡ khi chúng khai `x-session-only`.
 fn document_api_key(operation: &mut Operation) {
     let Some(security) = operation.security.as_mut() else { return };
     let bearer = SecurityRequirement::new(BEARER_AUTH, Vec::<String>::new());
     let api_key = SecurityRequirement::new(API_KEY_AUTH, Vec::<String>::new());
     if !security.contains(&bearer) || security.contains(&api_key) {
+        return;
+    }
+    let declared =
+        operation.extensions.as_ref().and_then(|extensions| extensions.get(SESSION_ONLY));
+    if declared == Some(&serde_json::Value::Bool(true)) {
         return;
     }
     let mut text = operation.description.clone().unwrap_or_default();
@@ -630,12 +637,18 @@ mod tests {
         for refused in [
             "The request used an API key; code `auth.session_required`.",
             "The request used an API key; code `auth.api_key_cannot_create_keys`.",
-            "You may not decide it; code `kernel.approval_forbidden`.",
         ] {
             let mut person = operation(refused);
             document_api_key(&mut person);
             assert_eq!(serde_json::to_value(&person.security).unwrap(), json!([{"bearer": []}]));
         }
+        // Khai tường minh: không cần nêu mã lỗi nào.
+        let mut person = operation("Missing permission `kernel.tenants.export`.");
+        let mut extensions = utoipa::openapi::extensions::Extensions::default();
+        extensions.insert(SESSION_ONLY.to_owned(), json!(true));
+        person.extensions = Some(extensions);
+        document_api_key(&mut person);
+        assert_eq!(serde_json::to_value(&person.security).unwrap(), json!([{"bearer": []}]));
         // Công khai (không có bearer): không đổi.
         let mut public: Operation = serde_json::from_value(json!({"responses": {}})).unwrap();
         document_api_key(&mut public);

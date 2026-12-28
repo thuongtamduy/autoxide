@@ -92,12 +92,12 @@ pub(super) async fn get_approval(
 ///
 /// A person holding every one of the command's permissions the agent holds, at least as widely as the agent that
 /// asked, signed in recently (step-up): the agent itself is never asked to confirm, so the approval is where a person does.
-/// The agent may then send the command again,
-/// once, before `expires_at`. Emits `kernel.approval_decided`.
+/// The agent may then send the command again, once, before `expires_at`, while you could still approve it (your account
+/// active, with the permissions above). Emits `kernel.approval_decided`.
 #[utoipa::path(
     post,
     path = "/approvals/{id}/approve",
-    extensions(("x-permissions" = json!([]))),
+    extensions(("x-permissions" = json!([])), ("x-session-only" = json!(true))),
     operation_id = "approve_request",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the request.")),
@@ -126,7 +126,7 @@ pub(super) async fn approve_request(
 #[utoipa::path(
     post,
     path = "/approvals/{id}/reject",
-    extensions(("x-permissions" = json!([]))),
+    extensions(("x-permissions" = json!([])), ("x-session-only" = json!(true))),
     operation_id = "reject_request",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Id of the request.")),
@@ -227,8 +227,9 @@ pub(crate) fn tools(state: ApprovalsState) -> Vec<crate::mcp::Tool> {
         .read_only(),
         Tool::new(
             "decide_approval",
-            "Approve or reject a command an AI agent asked to run. Only a person holding one of \
-             the command's permissions at least as widely as the agent decides; an agent cannot.",
+            "Approve or reject a command an AI agent asked to run. Only a person signed in with a \
+             session, holding the command's permissions at least as widely as the agent, decides: \
+             API keys and OAuth clients do not get this tool.",
             move |tenant: TenantContext, principal: Principal, input: DecideApprovalInput| {
                 let state = state.clone();
                 async move {
@@ -248,7 +249,9 @@ pub(crate) fn tools(state: ApprovalsState) -> Vec<crate::mcp::Tool> {
                 }
             },
         )
-        .for_any_signed_in(),
+        .for_any_signed_in()
+        // Service luôn từ chối API key và client OAuth (`decides_at_all`): không mời một lời gọi chắc chắn hỏng.
+        .not_for_api_keys(),
     ]
 }
 

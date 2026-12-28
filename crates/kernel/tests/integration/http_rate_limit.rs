@@ -130,6 +130,45 @@ async fn dai_proxy_tin_cay_chi_doc_header_tu_proxy() {
     assert_eq!(seen(forged.await.unwrap()).await, "Some(198.51.100.7) Some(\"test-agent\")");
 }
 
+/// Client gửi `X-Forwarded-For` có byte ngoài ASCII, proxy nối địa chỉ thật vào cùng dòng: địa chỉ proxy nối vẫn được
+/// đọc (cả khi đếm proxy lẫn khi khai dải), nên giới hạn theo địa chỉ tính cho client, không dồn vào proxy.
+#[tokio::test]
+async fn byte_la_trong_x_forwarded_for_khong_lam_mat_dia_chi_client() {
+    let source = autoxide_kernel::unstable::config::ConfigSource::from_pairs([
+        ("AUTOXIDE_HTTP_CLIENT_IP_HEADER", "X-Forwarded-For"),
+        ("AUTOXIDE_HTTP_TRUSTED_PROXIES", "10.0.0.0/24"),
+    ]);
+    let mut reader = autoxide_kernel::config::ConfigReader::new(&source);
+    let read = autoxide_kernel::unstable::config::HttpConfig::read(&mut reader);
+    let ranges = reader.finish(read).unwrap().0.trusted_proxies;
+    for ranges in [Vec::new(), ranges] {
+        let mut config = default_config();
+        config.client_ip_header = Some("x-forwarded-for".to_owned());
+        config.trusted_proxies = ranges;
+        config.rate_limit.per_minute = 1;
+        config.rate_limit.burst = 1;
+        let app = api_with(&config).router;
+        let call = async |list: &[u8]| {
+            let mut request = from_client("/api/v1/notes/whoami", [10, 0, 0, 5]);
+            let list = axum::http::HeaderValue::from_bytes(list).unwrap();
+            request.headers_mut().insert("x-forwarded-for", list);
+            request.headers_mut().insert(header::USER_AGENT, "test-agent".parse().unwrap());
+            let response = app.clone().into_axum().oneshot(request).await.unwrap();
+            let status = response.status();
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            (status, String::from_utf8(body.to_vec()).unwrap())
+        };
+        let (status, seen) = call(b"\xff, 203.0.113.9").await;
+        assert_eq!(
+            (status, seen.as_str()),
+            (StatusCode::OK, "Some(203.0.113.9) Some(\"test-agent\")")
+        );
+        // Cùng client: hết lượt. Client khác sau cùng proxy: còn lượt của mình.
+        assert_eq!(call(b"\xff\xfe, 203.0.113.9").await.0, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(call(b"\xff, 203.0.113.10").await.0, StatusCode::OK);
+    }
+}
+
 #[tokio::test]
 async fn tat_rate_limiting_thi_khong_gioi_han() {
     let mut config = default_config();

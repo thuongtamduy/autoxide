@@ -247,6 +247,8 @@ pub(crate) struct Extra {
     pub push_hosts: Option<&'static str>,
     /// Bên tra người giữ quyền (gửi theo nhóm); `None`: máy chủ không có.
     pub holders: Option<Arc<dyn autoxide_kernel::unstable::access::PermissionHolders>>,
+    /// Người gọi token `viewer`, dựng tay (người vào bằng quyền chỉ đọc).
+    pub viewer: Option<autoxide_kernel::access::Principal>,
 }
 
 impl Default for Extra {
@@ -257,6 +259,7 @@ impl Default for Extra {
             entitlements: None,
             push_hosts: None,
             holders: None,
+            viewer: None,
         }
     }
 }
@@ -315,6 +318,9 @@ async fn fixture_extra(
     if let Some(entitlements) = extra.entitlements {
         builder = builder
             .provide::<dyn autoxide_kernel::unstable::entitlement::Entitlements>(entitlements);
+    }
+    if let Some(viewer) = extra.viewer {
+        builder = builder.principal("viewer", viewer);
     }
     let app = builder
         .setting("AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR", per_hour)

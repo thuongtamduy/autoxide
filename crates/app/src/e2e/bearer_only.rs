@@ -1,7 +1,7 @@
 //! Operation chỉ khai `bearer` (không khai `apiKey`) trong OpenAPI thật sự từ chối API key: một API key mang MỌI
 //! permission gọi từng operation như vậy phải nhận 401/403 với mã từ chối key (`…session_required`,
-//! `auth.api_key_cannot_…`, `kernel.approval_forbidden`) — cùng các mã mà kernel dựa vào để bỏ `apiKey` khỏi tài liệu
-//! (`crates/kernel/src/http/openapi.rs`, `API_KEY_REFUSED`). Tài liệu nói "key không gọi được" mà service vẫn nhận
+//! `auth.api_key_cannot_…`, `step_up_not_delegable`). Kernel bỏ `apiKey` khỏi tài liệu khi operation khai
+//! `x-session-only` hay nêu mã từ chối key (`crates/kernel/src/http/openapi.rs`, `API_KEY_REFUSED`). Tài liệu nói "key không gọi được" mà service vẫn nhận
 //! key thì agent cầm key làm được việc chỉ người đã nhập mật khẩu được làm (đổi mật khẩu, duyệt KYC, tạo key mới…).
 //!
 //! Request dùng dữ liệu mẫu theo schema (cùng bộ dò với `e2e::x_permissions::kiem_quyen_truoc_du_lieu_va_ban_ghi`)
@@ -21,7 +21,10 @@ const PASSWORD: &str = "correct horse battery staple";
 fn refuses_key(code: &str) -> bool {
     // `kernel.approval_forbidden` không tính: key nhận `kernel.approval_session_required` trước khi tìm yêu cầu,
     // còn `approval_forbidden` chỉ dành cho người đăng nhập thiếu permission.
-    code.ends_with("session_required") || code.starts_with("auth.api_key_cannot_")
+    // `step_up_not_delegable`: việc đòi người vừa xác nhận lại (xuất dữ liệu của khách), key không xác nhận lại được.
+    code.ends_with("session_required")
+        || code.starts_with("auth.api_key_cannot_")
+        || code == "step_up_not_delegable"
 }
 
 #[tokio::test]

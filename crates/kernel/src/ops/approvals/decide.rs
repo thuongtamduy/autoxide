@@ -47,7 +47,8 @@ async fn decide(
             "Only a person signed in with a session decides an approval request, not an API key or an agent.",
         ));
     }
-    let approval = find_view(tenant, id).await?;
+    // Quyết định dựa trên dòng này (kể cả phạm vi của agent): đọc bản vừa commit, một câu.
+    let Stored { approval, requester } = find(tenant, id, true).await?;
     if !may_see(principal, &approval) {
         return Err(not_found(id));
     }
@@ -71,8 +72,10 @@ async fn decide(
         )
         .with_param("permissions", approval.permissions.join(", ")));
     }
-    let requester = requester_of(tenant, id).await?;
-    if !covers_requester(state, tenant, principal, &approval, requester.as_deref()).await? {
+    let catalog = state.permissions.as_ref();
+    // Cây tổ chức cũng đọc bản vừa commit (đơn vị vừa chuyển nhánh).
+    let latest = tenant.reading_latest();
+    if !covers_requester(catalog, &latest, principal, &approval, requester.as_deref()).await? {
         return Err(Error::forbidden(
             "kernel.approval_out_of_scope",
             "The agent asked with {permissions}: you lack one of them, or hold it over a narrower part of the \
@@ -98,11 +101,7 @@ async fn decide(
     let reason = reason.map(valid_reason).transpose()?;
     let reason_text = reason.clone();
     let typed = reason.is_some();
-    let decider = if approval.kind.is_some() {
-        Some(serde_json::to_string(&principal.snapshot()).map_err(Error::internal)?)
-    } else {
-        None
-    };
+    let decider = serde_json::to_string(&principal.snapshot()).map_err(Error::internal)?;
     let transaction = tenant.database().begin_write().await?;
     let update = SqlQuery::update()
         .table(Alias::new(TABLE))
@@ -110,8 +109,9 @@ async fn decide(
         .value(Alias::new("decided_by"), principal.user_id())
         .value(Alias::new("decided_at"), Timestamp::now())
         .value(Alias::new("reason"), reason)
-        // Yêu cầu do module tạo: giữ quyền của người quyết LÚC NÀY (đã qua rào của khách, điều kiện membership của
-        // request này) — module kiểm lại theo đúng quyền đó (`decider`), không dựng lại ngoài request.
+        // Giữ quyền của người quyết LÚC NÀY (đã qua rào của khách, điều kiện membership của request này). Yêu cầu do module
+        // tạo: module kiểm lại theo đúng quyền đó (`decider`), không dựng lại ngoài request. Lệnh của agent: lúc dùng cần
+        // biết người duyệt vào khách bằng lối nào (`approver_still_decides`).
         .value(Alias::new("decider"), decider)
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
         .and_where(Expr::col(Alias::new("id")).eq(id))
@@ -120,12 +120,14 @@ async fn decide(
         .to_owned();
     if transaction.execute(&update).await?.rows_affected() == 0 {
         transaction.rollback().await?;
+        // Người khác vừa quyết, hay vừa quá hạn, sau lần đọc ở trên: đọc lại để nói đúng trạng thái bây giờ.
+        let now = find(tenant, id, true).await?.approval;
         return Err(Error::conflict(
             "kernel.approval_decided",
             "Approval request `{id}` is not pending any more (it is `{status}`).",
         )
         .with_param("id", id)
-        .with_param("status", approval.status));
+        .with_param("status", now.status));
     }
     state
         .outbox

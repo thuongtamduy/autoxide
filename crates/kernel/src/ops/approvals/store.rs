@@ -25,8 +25,9 @@ pub(crate) struct ApprovalView {
     /// The user whose agent key asked.
     pub requested_by: Uuid,
     pub api_key_id: Option<Uuid>,
-    /// `pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when
-    /// it did).
+    /// `pending`, `approved`, `rejected`, `expired` (nobody decided in time, or an AI agent's command was approved but
+    /// not sent again in time, or not before the person who approved it lost the right to) or `used` (approved, then sent
+    /// again: it ran, or was refused when it did).
     #[schema(example = "pending")]
     pub status: String,
     /// Any of these permissions may approve it.
@@ -90,15 +91,19 @@ pub(super) fn brief(row: &sea_orm::QueryResult) -> Result<ApprovalView, Error> {
     let id: Uuid = row.try_get("", "id")?;
     let permissions: String = row.try_get("", "permissions")?;
     let expires_at: Timestamp = row.try_get("", "expires_at")?;
+    let kind: Option<String> = row.try_get("", "kind")?;
     let mut status: String = row.try_get("", "status")?;
-    if status == "pending" && expires_at <= Timestamp::now() {
+    // Lệnh của agent đã duyệt mà quá hạn thì không dùng được nữa (`consume`): đọc là `expired`, agent biết phải xin lại.
+    // Yêu cầu do module tạo thì quyết định đã có hiệu lực, hạn chỉ là hạn chờ quyết: vẫn `approved`.
+    let lapses = status == "pending" || (status == "approved" && kind.is_none());
+    if lapses && expires_at <= Timestamp::now() {
         status = "expired".to_owned();
     }
     Ok(ApprovalView {
         id,
         summary: row.try_get("", "summary")?,
         details: None,
-        kind: row.try_get("", "kind")?,
+        kind,
         reference: row.try_get("", "reference")?,
         requested_by: row.try_get("", "requested_by")?,
         api_key_id: row.try_get("", "api_key_id")?,
@@ -113,12 +118,19 @@ pub(super) fn brief(row: &sea_orm::QueryResult) -> Result<ApprovalView, Error> {
     })
 }
 
-pub(super) async fn find_view(tenant: &TenantContext, id: Uuid) -> Result<ApprovalView, Error> {
-    find_view_on(tenant, id, false).await
+/// A stored request, and the agent's reach kept with it (`requester`; `None` for a request recorded before it was
+/// kept, or a module's request that names no reach).
+//
+// Hai thứ luôn đọc từ CÙNG một dòng của cùng một câu: thiếu phạm vi nghĩa là "yêu cầu cũ, không so phạm vi", nên đọc phạm vi
+// bằng câu riêng mà bản sao trễ chưa có dòng đó thì quản lý một nhánh lại duyệt được lệnh phạm vi cả khách.
+pub(super) struct Stored {
+    pub approval: ApprovalView,
+    pub requester: Option<String>,
 }
 
 /// Request `id` as `principal` may read it: `None` when they may not see it ([`may_see`]); `details` only when they
-/// may read them ([`show_details`]), with the names of the records in them `principal` may see. `latest`: read what was just committed (right after a decision).
+/// may read them ([`show_details`]), with the names of the records in them `principal` may see. `latest`: read what
+/// was just committed (right after a decision).
 pub(super) async fn view_for(
     state: &ApprovalsState,
     tenant: &TenantContext,
@@ -126,11 +138,10 @@ pub(super) async fn view_for(
     id: Uuid,
     latest: bool,
 ) -> Result<Option<ApprovalView>, Error> {
-    let mut approval = find_view_on(tenant, id, latest).await?;
+    let Stored { mut approval, requester } = find(tenant, id, latest).await?;
     if !may_see(principal, &approval) {
         return Ok(None);
     }
-    let requester = requester_of(tenant, id).await?;
     show_details(state, tenant, principal, &mut approval, requester.as_deref()).await?;
     if let Some(details) = &mut approval.details {
         super::labels::name_records(state, tenant, principal, details).await;
@@ -138,22 +149,20 @@ pub(super) async fn view_for(
     Ok(Some(approval))
 }
 
-/// Like [`find_view`], read through the write connection: right after recording a request (a read replica may
-/// lag behind).
+/// The view of request `id`, read through the write connection: right after recording it (a read replica may lag
+/// behind).
 pub(super) async fn find_view_latest(
     tenant: &TenantContext,
     id: Uuid,
 ) -> Result<ApprovalView, Error> {
-    find_view_on(tenant, id, true).await
+    Ok(find(tenant, id, true).await?.approval)
 }
 
-async fn find_view_on(
-    tenant: &TenantContext,
-    id: Uuid,
-    latest: bool,
-) -> Result<ApprovalView, Error> {
+/// Request `id`; `latest`: through the write connection, for a decision or what was just written. No such request: 404.
+pub(super) async fn find(tenant: &TenantContext, id: Uuid, latest: bool) -> Result<Stored, Error> {
     let select = SqlQuery::select()
         .columns(DETAILED)
+        .column("requester")
         .from(Alias::new(TABLE))
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
         .and_where(Expr::col(Alias::new("id")).eq(id))
@@ -163,25 +172,8 @@ async fn find_view_on(
     } else {
         tenant.database().read().query_one(&select).await?
     };
-    row.as_ref().map(view).transpose()?.ok_or_else(|| not_found(id))
-}
-
-/// The agent's reach kept with request `id` (`None` for a request recorded before it was kept).
-pub(super) async fn requester_of(
-    tenant: &TenantContext,
-    id: Uuid,
-) -> Result<Option<String>, Error> {
-    let select = SqlQuery::select()
-        .column(Alias::new("requester"))
-        .from(Alias::new(TABLE))
-        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
-        .and_where(Expr::col(Alias::new("id")).eq(id))
-        .to_owned();
-    let row = tenant.database().read().query_one(&select).await?;
-    Ok(match row {
-        Some(row) => row.try_get("", "requester")?,
-        None => None,
-    })
+    let row = row.ok_or_else(|| not_found(id))?;
+    Ok(Stored { approval: view(&row)?, requester: row.try_get("", "requester")? })
 }
 
 pub(super) fn not_found(id: Uuid) -> Error {
@@ -219,22 +211,34 @@ pub(crate) async fn page_for(
         .from(Alias::new(TABLE))
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
         .to_owned();
-    // `expired`: `pending` đã quá hạn (xem `view`), hay yêu cầu module đã rút (`withdraw` lưu `expired`).
+    // `expired`: `pending`, hay lệnh agent đã duyệt, mà quá hạn (cùng luật với `brief`), hay dòng lưu sẵn `expired` (yêu cầu
+    // module đã rút, lượt duyệt mà người duyệt đã mất quyền…).
+    let of_agent = || Expr::col(Alias::new("kind")).is_null();
     match status {
         Some("pending") => {
             select
                 .and_where(Expr::col(Alias::new("status")).eq("pending"))
                 .and_where(Expr::col(Alias::new("expires_at")).gt(Timestamp::now()));
         }
+        Some("approved") => {
+            select.and_where(Expr::col(Alias::new("status")).eq("approved")).cond_where(
+                Condition::any()
+                    .add(of_agent().not())
+                    .add(Expr::col(Alias::new("expires_at")).gt(Timestamp::now())),
+            );
+        }
         Some("expired") => {
+            let lapses = Condition::any().add(Expr::col(Alias::new("status")).eq("pending")).add(
+                Condition::all()
+                    .add(Expr::col(Alias::new("status")).eq("approved"))
+                    .add(of_agent()),
+            );
             select.cond_where(
-                sea_orm::sea_query::Condition::any()
-                    .add(Expr::col(Alias::new("status")).eq("expired"))
-                    .add(
-                        sea_orm::sea_query::Condition::all()
-                            .add(Expr::col(Alias::new("status")).eq("pending"))
-                            .add(Expr::col(Alias::new("expires_at")).lte(Timestamp::now())),
-                    ),
+                Condition::any().add(Expr::col(Alias::new("status")).eq("expired")).add(
+                    Condition::all()
+                        .add(lapses)
+                        .add(Expr::col(Alias::new("expires_at")).lte(Timestamp::now())),
+                ),
             );
         }
         Some(status) => {

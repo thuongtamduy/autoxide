@@ -224,7 +224,7 @@ pub struct Routes<S = ()> {
     // khai một tên): tài liệu chỉ giữ được một bản, nên kernel báo lỗi lúc khởi động (`webhook_collisions`). Builder
     // không trả `Result`, nên ghi lại ở đây thay vì báo ngay.
     repeated_webhooks: Vec<String>,
-    // Endpoint đã `no_store` / `no_index` / `body_limit` / `allowed_while_read_only`, theo (path, method) của tài liệu. Lớp của `Routes` chỉ bọc route: response
+    // Endpoint đã `no_store` / `no_index` / `body_limit` / `allowed_while_read_only` / `reads_only`, theo (path, method) của tài liệu. Lớp của `Routes` chỉ bọc route: response
     // bị từ chối trước route (gate, giới hạn request) hay idempotency phát lại không đi qua, nên kernel đọc bảng này để
     // gắn cùng header ở lớp ngoài cùng (`route_marks`).
     marks: RouteMarkTable,
@@ -333,6 +333,38 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
     #[must_use]
     pub fn allowed_while_read_only(mut self) -> Self {
         self.record(RouteMarks { while_read_only: true, ..RouteMarks::default() });
+        self
+    }
+
+    /// Says that every route added so far changes nothing, whatever its method: a `POST` that only reads because its
+    /// input does not fit a URL (check an address, preview a template). The kernel then treats it like a `GET` where it
+    /// refuses changes: a caller with read-only access (`403 read_only_access`) may call it, and so may anyone while
+    /// the tenant is read-only (`403 tenant_read_only`). Everything else still applies: sign-in, permissions, limits.
+    /// Routes added after this call are not marked.
+    ///
+    /// Only for a handler that stores, sends and queues nothing: the REST pair of a tool that is
+    /// [`Tool::read_only`](crate::mcp::Tool::read_only). Never to let a real change through; for what must work while
+    /// the tenant is read-only, see [`allowed_while_read_only`](Self::allowed_while_read_only).
+    ///
+    /// ```
+    /// # use autoxide_kernel::http::{Routes, endpoint};
+    /// # use autoxide_kernel::routes;
+    /// /// Check an address; stores nothing.
+    /// #[endpoint(post, path = "/validate", signed_in, responses((status = 200, description = "Valid.")))]
+    /// async fn validate() {}
+    ///
+    /// /// Save an address.
+    /// #[endpoint(post, path = "/", signed_in, responses((status = 200, description = "Saved.")))]
+    /// async fn save() {}
+    ///
+    /// let checks: Routes = routes![validate];
+    /// let writes: Routes = routes![save];
+    /// let all = checks.reads_only().merge(writes);
+    /// # let _ = all;
+    /// ```
+    #[must_use]
+    pub fn reads_only(mut self) -> Self {
+        self.record(RouteMarks { reads_only: true, ..RouteMarks::default() });
         self
     }
 

@@ -445,6 +445,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Handle quyết khách.** `tenant.db()` tự lọc record `tenant`; `database.db()` không nhận record `tenant` (lỗi biên
   dịch); quét mọi khách bằng `sweep_all_tenants(&REASON)?` với lý do khai. `Db` / `AllTenants` chỉ lấy từ `StartContext`.
 - **Đọc có trần thời gian** `within(limit)`: database tự dừng câu (cả khi future bị drop) → `503 db.query_timeout`.
+- **Sắp theo cột có `NULL`: `NULL` là giá trị lớn nhất, trên cả hai database** (28/12/2026, do AI chọn): `order_asc` để
+  cuối, `order_desc` để đầu; cần ngược lại thì gọi `order_asc_nulls_first` / `order_desc_nulls_last`.
+  Vì: hai database mặc định ngược nhau; đây là thứ tự gốc của index Postgres nên không phải sắp lại.
+  Giới hạn: hai hàm chiều ngược lại không đi theo index thường của Postgres; hàng lớn thì lọc hẹp trước.
 - **SQL viết tay là hạng thử nghiệm**: `db.sql(…)` ở trait `unstable::db::SqlQueries`, không ở `Queries` ổn định; trên
   `TenantDb` bắt buộc `:tenant`; gate `raw-statement` chặn `Statement::from_sql_and_values`; khoá theo tên dùng
   `Tx::lock_key`. Ngoài module, SQL viết tay chỉ cho lệnh bộ dựng không biểu diễn được, vd Postgres `CREATE` /
@@ -506,6 +510,18 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **`Migration` + `Plan` không lộ sea-query / SeaORM**, để chữ ký ổn định qua bản lớn của thư viện: `up` / `down` đồng
   bộ chỉ ghi bước, kernel dựng SQL. Kế hoạch là dữ liệu: `rollback` chạy thử `down`, gate `migration-safety` đọc thân
   `fn up`.
+- **Dựng lại bảng bằng `Plan::rebuild_table`** (hạng ổn định, cùng `migration::Rebuild`), không tự ghép tạo → chép →
+  bỏ → đổi tên. Trên SQLite, migration có bước này chạy trên một kết nối riêng mở với foreign key tắt, soát
+  `PRAGMA foreign_key_check` toàn database trước khi commit; trên Postgres kernel gỡ rồi gắn lại foreign key của bảng con.
+  Giữ index, trigger, bộ đếm của cột tự tăng và (SQLite) `rowid`, vì chỉ mục FTS5 trỏ theo `rowid`. Cột bị bỏ phải nêu
+  tên, và không còn index, trigger hay foreign key nào dùng nó (thân hàm trigger của Postgres thì không dò được). Bảng
+  Postgres có row level security, phân mảnh hay view đọc nó thì từ chối.
+  `drop_table` không bị chặn: `down` cần nó. Gate `migration-safety` đòi lý do cho mọi `rebuild_table` trong `up`.
+  Vì: SQLite đang bật foreign key thì `DROP TABLE` xoá ngầm từng dòng, kéo theo `ON DELETE` của bảng con, và trong
+  transaction không tắt được. Kết nối riêng thay vì tắt / bật kết nối ghi chung: không nhánh lỗi, panic hay huỷ nào để
+  sót foreign key tắt, và không câu ghi nào khác lọt vào lúc tắt.
+  Giới hạn: foreign key tắt cho cả migration đó nên `DELETE` trong nó không kéo theo bảng con (soát cuối sẽ chặn); chạy
+  thử lùi bản qua bước này luôn đo trên bản sao SQLite, kể cả khi máy chủ đã dừng.
 - **Bước dữ liệu là `DataStep`** (`db::MigrationDb`, quét mọi khách, trong transaction của migration): đọc `find`, ghi
   theo lô `update_by_key` (record cấp khách khớp cả `tenant_id`), thêm bằng `insert_many`, qua record riêng tư khai **trong file migration**
   (chỉ cột cần, theo schema lúc đó, không khai `Manifest::records`, không dùng record của module); `sql(…)` chỉ cho việc
@@ -952,8 +968,20 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 
 ### Phân quyền ở lớp HTTP
 - **`x-permissions` là hợp đồng được thi hành,** kể cả với module ngoài repo: kernel kiểm trước mọi extractor (403
-  trước 422). Phạm vi nút, bản ghi, step-up do service kiểm. Thứ tự lớp: giới hạn theo khách → permission → gói →
-  duyệt của agent → handler. Router không có lớp này chỉ có sau feature `permission-audit` (chỉ testkit bật).
+  trước 422). Phạm vi nút, bản ghi, step-up do service kiểm. Thứ tự lớp: giới hạn theo khách → permission → tham số
+  query → gói → duyệt của agent → đếm hạn mức `kernel.api_requests` → handler; tool MCP cùng thứ tự. Router không có lớp này chỉ
+  có sau feature `permission-audit` (chỉ testkit bật).
+  Vì: lệnh gói từ chối không được tạo yêu cầu duyệt hay tiêu lượt duyệt đã có (mỗi lượt chỉ chạy một lần).
+- **Lệnh còn chờ người duyệt (`202`) hay bị lớp duyệt từ chối không tính vào hạn mức `kernel.api_requests`** (28/12/2026,
+  do AI chọn): lệnh chưa chạy; đếm nằm ngay trước handler nên không phải trả lại lượng. Các giới hạn theo phút vẫn tính
+  nó, nên hỏi dồn vẫn bị chặn. Khách đã hết lượng thì lệnh nhận `quota_exhausted`, không phải `202`.
+- **`POST` chỉ đọc khai `Routes::reads_only()`** (28/12/2026, do AI chọn): endpoint dùng `POST` chỉ vì đầu vào không vừa
+  URL (`address` kiểm địa chỉ, `notifications` xem trước mẫu) chạy cho người vào bằng quyền chỉ đọc và khi khách chỉ
+  đọc, như tool MCP `read_only` cùng việc. (Kiểm địa chỉ là endpoint công khai nên vốn đã chạy; khai để nói rõ.) Dấu gắn theo từng route + method; route không khai thì mọi `POST` / `PUT` /
+  `PATCH` / `DELETE` của người chỉ đọc vẫn nhận `read_only_access`. Chỉ cho handler không lưu, không gửi, không xếp job.
+- **Endpoint chỉ người đăng nhập mới gọi được khai `x-session-only: true`** (`extensions(…)`): tài liệu OpenAPI chỉ nêu
+  `bearer`, không nêu `apiKey`. Service từ chối API key trước khi tra khách hay bản ghi: câu trả lời cho key không cho
+  biết bản ghi nào tồn tại. Endpoint chưa khai vẫn được nhận ra qua mã lỗi trong lời mô tả (`http/openapi.rs`).
 - **Endpoint cho end user mà nhân sự cũng gọi** khai thêm `x-end-users: true`.
 - **Cache số việc chờ (`/kernel/work/count`) khoá theo dấu vân tay quyền của người gọi** (SHA-256 của `PrincipalSnapshot`),
   không chỉ `user_id`: hai người cùng id nhưng khác quyền / phạm vi (vd key hẹp hơn, vào từ khách khác) không dùng chung số
@@ -1231,7 +1259,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Che `•••` mọi độ sâu: trường schema thân đánh `writeOnly` / `format: password` (module đánh `#[schema(write_only)]`), và
   lưới an toàn theo tên (`mcp::sensitive_name`) chỉ cho tên schema có khai — key trong object tự do (tham số mẫu thư)
   không che theo tên, vì thứ gửi ra ngoài phải thấy được (agent giấu link dưới key `otp`). Giá trị bị che là phần
-  người duyệt không kiểm được. Giá trị hiện dạng JSON, ký tự ẩn / đổi chiều viết `\uXXXX`.
+  người duyệt không kiểm được. Giá trị hiện dạng JSON, ký tự ẩn / đổi chiều viết `\uXXXX` (ngoài BMP: cặp surrogate, để vẫn là
+  JSON đúng giá trị): đủ `Default_Ignorable_Code_Point` và `Bidi_Control` của Unicode, bảng tự viết trong `details.rs`.
   `body_hash` là HMAC với khoá máy chủ (`SecretKey::derive`), không SHA-256 trần: thân có thể là mật khẩu.
   Chỉ đúng credential đã xin (hay chủ trong phiên) và người quyết được, phủ phạm vi agent, thấy `details`; chỉ khi xem
   MỘT yêu cầu (GET, MCP `get_approval`, 202, câu trả lời khi quyết), danh sách không mang (khỏi xét phạm vi từng dòng,
@@ -1274,6 +1303,24 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Người duyệt phải với tới ít nhất bằng agent lúc xin:** giữ MỌI permission của lệnh mà agent giữ, mỗi cái phủ mọi
   grant của agent (`access::covered`, `ops/approvals/who.rs`); thiếu → 403 `kernel.approval_out_of_scope`.
   Vì: agent chạy với mọi permission và cả phạm vi của nó; "có permission ở đâu đó" là chưa đủ.
+  Yêu cầu và phạm vi của agent đọc cùng một câu, lúc quyết thì qua kết nối ghi: thiếu phạm vi nghĩa là "yêu cầu cũ, không so",
+  nên đọc riêng trên bản sao trễ sẽ nới quyền người duyệt. Cây tổ chức lúc quyết, lúc dùng lượt duyệt và lúc
+  cắt quyền của agent theo phạm vi lúc xin cũng đọc bản vừa commit.
+- **Lúc agent dùng lượt duyệt, người duyệt phải vẫn còn duyệt được lệnh đó** (điều phối, 28/12/2026): tài khoản còn hoạt động,
+  còn đủ permission và phạm vi như lúc duyệt, hỏi qua `Authenticator::principal_of` (quyền thường trực: ngoài giờ làm việc
+  thì lần duyệt vẫn đứng); không còn → 409 `kernel.approval_approver_revoked`, lượt duyệt thành
+  `expired` hẳn, agent xin lại. Không để dành cho lúc người đó có lại quyền: agent đã xin lượt khác, lệnh sẽ chạy hai lần.
+  Bộ xác thực không trả lời được thì coi là không còn. Vì: lệnh chạy tới 24 giờ sau lúc duyệt; người bị khoá hay hạ quyền
+  trong lúc đó không để lại lệnh chạy bằng thẩm quyền đã mất.
+  Lệnh không đòi permission thì không hỏi: người duyệt là chính chủ agent, credential của họ vừa xác thực.
+  Giới hạn (giữ có chủ ý): người duyệt vào từ khách khác (nhân sự nền tảng, hỗ trợ, uỷ quyền) không bị hỏi lại; quyền của họ
+  chỉ có qua lối vào của một request (`Authenticator::enter`, xét cả địa chỉ máy khách), không hỏi được khi không có request
+  của họ. Lối vào của họ ghi ở `decider` lúc quyết. Hỏi xong mới đánh `used`, không chung transaction (dữ liệu tài khoản thuộc
+  module khác): quyền mất đúng khe đó thì lệnh vẫn chạy, như khi mất ngay sau lúc lệnh bắt đầu.
+- **Lệnh của agent đã duyệt mà quá hạn đọc là `expired`** (một yêu cầu, danh sách, bộ lọc): không dùng được nữa thì không hiện
+  `approved`. Yêu cầu do module tạo giữ `approved`: quyết định đã có hiệu lực, hạn chỉ là hạn chờ quyết.
+- **Thu hồi chia sẻ (`kernel.revoke_share`) không chờ duyệt,** như REST: chỉ thu hẹp quyền, và agent chỉ có MCP phải gỡ được chia
+  sẻ sai ngay.
 - **Yêu cầu duyệt do module tạo đi chung một cơ chế** (`unstable::approvals::raise` cùng transaction). Người xin không
   tự duyệt; người duyệt phải step-up. Kernel giữ quyền người quyết LÚC QUYẾT, không đưa vào payload (event ra webhook /
   audit); module kiểm lại bằng `unstable::approvals::decider`.
@@ -2178,14 +2225,17 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   đã xác thực của phiên xem mang `Autoxide-View-As: <phiên>`. Client OAuth ghi `direct`, grant ở `api_key_id`.
   Vì: khách truy được từng thao tác của từng lần cấp / phiên xem; hai cột vì nhân sự "xem như" qua lần cấp `support`
   có cả hai.
+  Mỗi field GraphQL và mỗi lệnh của lô `/kernel/sync/batch` có một dòng của riêng nó (đường dẫn, trạng thái, mã lỗi của
+  lệnh), ngoài dòng của request ngoài. Lệnh của lô bị từ chối trước khi xác thực (giới hạn theo địa chỉ, theo API key) hay
+  không chạy được (key hay `if_match` không gửi được thành header, lô hết giờ trước khi tới lượt) ghi theo người gọi lô.
   Hàng đầy: dòng thường bỏ ngay (`kernel_request_log_dropped_total`); dòng có đường vào khác `direct` / đang xem như
   chờ chỗ ở nền tối đa 5 giây, nhiều nhất 1000 dòng chờ cùng lúc (request không chờ), quá hạn / quá trần mới bỏ
   (`kernel_request_log_traced_dropped_total`, log cảnh báo). Vì: người ghi giải phóng 200 dòng mỗi `INSERT`; vài giây
   phủ một lần nghẽn qua, database kẹt hẳn thì không dồn task chờ vô hạn.
   Giới hạn: nhật ký kỹ thuật — giữ `AUTOXIDE_REQUEST_LOG_DAYS` ngày; bằng chứng lâu dài là event của lần cấp. Lần vào
   giữ kín không ghi.
-- **Chặn ghi khi "xem như" / chỉ đọc ở kernel, ghi phụ ở service:** kernel từ chối mọi method ghi REST và tool MCP không
-  `read_only` (`read_only_access`) trước handler. Ghi phụ trong một lần đọc (đánh dấu đã đọc, lần thấy cuối, đang
+- **Chặn ghi khi "xem như" / chỉ đọc ở kernel, ghi phụ ở service:** kernel từ chối mọi method ghi REST (trừ route khai
+  `reads_only`) và tool MCP không `read_only` (`read_only_access`) trước handler. Ghi phụ trong một lần đọc (đánh dấu đã đọc, lần thấy cuối, đang
   online) do service bỏ khi `Principal::is_viewing()`; event kiểm toán (`kernel.sensitive_data_read`…) vẫn ghi, với
   người xem là người thật.
   Vì: kernel không phân biệt được ghi phụ với ghi cần cho lần đọc (vd event kiểm toán) ở tầng database.
@@ -2707,6 +2757,19 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: lượt dời / gộp không đọc lease; bắt đầu ngay sau lần kiểm với khách `active` đang gieo lại thì phần gieo còn
   chạy tới lần làm mới kế (`renewing`, ≤ `PROVISION_RENEW`, 2 phút). Chấp nhận vì gieo lại khách `active` là việc tay
   hiếm, seed idempotent.
+- **Event của khách về dòng ở database điều khiển ghi cùng transaction với thay đổi** (28/12/2026, do AI chọn): khách
+  ở `main` thì vào thẳng `kernel_events`; khách ở placement khác thì transaction đó xếp job
+  `kernel.record_tenant_event` mang event đã dựng sẵn, job ghi vào database của khách (đúng một lần, chờ khi khách đang
+  dời). Vì: tạm khoá khách phải được dù placement của nó hỏng, mà nhật ký không được thiếu ai khoá và lý do.
+  Khách đã gộp thì event vào khách nhận, nơi nhật ký của nó đã sang; khách đã xoá hay bỏ dở thì bỏ event.
+  Giới hạn: event tới nhật ký trễ tới khi placement sống lại (thử 200 lần, vài ngày, rồi vào danh sách job hỏng); payload
+  (lý do, IP) nằm ở hàng đợi database điều khiển tới khi job xong; job hỏng hẳn thì tới 90 ngày, kể cả khi khách đã xoá.
+  Khách đã gộp rồi bị xoá hẳn trước khi job chạy lại thì event mất; máy chủ chết ngay sau khi ghi rồi khách bị gộp trước
+  lần chạy lại thì event giao hai lần (nhật ký không trùng vì khoá là id của event).
+- **Đổi nơi lưu file của placement và đưa khách vào placement xếp hàng trên dòng placement** (28/12/2026, do AI chọn):
+  `set_storage` khoá dòng rồi mới đếm khách; tạo khách, tạo sandbox giữ khoá chia sẻ tới khi commit. Vì: đếm ngoài
+  transaction thì khách vào đúng lúc đó có file ở nơi lưu cũ.
+  Giới hạn: dời khách và tách khách chưa giữ khoá này; đừng đổi nơi lưu của placement đang là đích của một lượt dời.
 - **Trạng thái cuối `deleted`, `merged`, `abandoned`**: không mở lại, không dựng lại, không gán gói, vì mở lại thì có
   khách "sống" mà dữ liệu đã mất hay thuộc khách khác. Khách dựng dở muốn xoá thành `abandoned` (không phải
   `suspended`) để chỉ còn đường xoá. Chỉ `active` / `suspended` đổi tay.
@@ -2716,6 +2779,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ### Tên miền riêng
 - **Xác minh bằng TXT qua `DnsTxtLookup`** (`hickory-resolver`; test dùng `FakeDns`); từ chối IP, `localhost`, host nền
   tảng. Nhiều khách được cùng chờ một tên miền, khách xác minh trước thắng; `verified` kiểm lại định kỳ.
+- **Hàng chờ xác minh công bằng** (28/12/2026, do AI chọn): tên chưa tra lần nào tra trước, nửa lô để dành cho tên tra lâu nhất;
+  mỗi khách chờ tối đa 50 tên (409 `tenant_domain_pending_limit`); 16 lần tra DNS cùng lúc; kiểm lại tên đang dùng là
+  job riêng (`kernel.recheck_domains`); một tên lỗi không dừng lô; gỡ rồi thêm lại giữ chỗ cũ trong hàng. Vì: một khách
+  thêm hàng loạt tên không có bản ghi thì khách khác không bao giờ được xét.
+  Giới hạn: gộp khách có thể đưa khách nhận qua 50 tên chờ; tên đã có vẫn được xét, chỉ không thêm được nữa.
+- **Chỉ lượt kiểm hằng ngày đếm số lần trượt** (28/12/2026, do AI chọn): xác minh tay chỉ đưa số đếm về 0 khi thấy bản
+  ghi, không thấy thì chỉ ghi lý do. Vì: bấm vài lần lúc DNS chưa lan không được làm mất website đang chạy.
 - **Module biết website của chi nhánh nào qua extractor `tenancy::RequestDomain`, hạng ổn định** (22/12/2026, do AI
   chọn, theo yêu cầu của module ở repo riêng): `name()` = tên miền riêng mà request tới, `org()` = nút gắn với nó.
   Vì: extractor chứ không phải hàm trên `TenantContext`, vì ngữ cảnh khách còn đi vào job, event và cache — ở đó không có

@@ -2,7 +2,8 @@
 //
 // - SQLite: chép database bằng `VACUUM INTO` vào một thư mục riêng (0700) cạnh file database, chạy các `down` trên
 //   bản sao (0600), xoá cả thư mục (guard `Drop`). Database thật không bị khoá ghi. Lượt chạy thật (máy chủ đã dừng)
-//   đo thẳng trên database trong transaction rồi huỷ, không chép.
+//   đo thẳng trên database trong transaction rồi huỷ, không chép — trừ khi một `down` dựng lại bảng
+//   (`Plan::rebuild_table`): bước đó cần tắt foreign key, chỉ làm được ngoài transaction, nên đo trên bản sao.
 // - Postgres: chạy các `down` trong một transaction REPEATABLE READ rồi huỷ, với `SET LOCAL lock_timeout` /
 //   `statement_timeout`:
 //   bảng đang bận thì dừng sau `lock_timeout` và báo rõ, không đứng chờ chặn các request khác. Trong lúc chạy,
@@ -15,18 +16,23 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use sea_orm::{ConnectionTrait, DbBackend, DbErr, TransactionTrait};
+use sea_orm::sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions, SqliteSynchronous};
+use sea_orm::{
+    ConnectionTrait, DbBackend, DbErr, RuntimeErr, SqlxSqliteConnector, TransactionSession as _,
+    TransactionTrait,
+};
 
 use super::super::migrator::Direction;
 use super::super::{Entry, ModuleMigrations, Plan, history};
 use super::{LostData, RollbackStep};
+use crate::config::DatabaseBackend;
 use crate::database::Database;
 use crate::error::Error;
 
 /// How the dry run of a rollback measures. On Postgres it runs the schema `down`s inside a transaction that is
 /// rolled back, on the live database, bounded by the two timeouts. On SQLite it works on a private copy of the
 /// database, unless the servers are stopped ([`servers_stopped`](Self::servers_stopped)): then directly inside a
-/// rolled-back transaction, without a copy.
+/// rolled-back transaction, without a copy (a `down` that rebuilds a table still needs the copy).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct DryRunLimits {
@@ -70,7 +76,7 @@ pub(super) async fn measure(
     let modules: Vec<&str> = steps.iter().map(|(set, _)| set.module).collect();
     let backend = database.write().get_database_backend();
     let (before, after, shrunk, unmeasured) = match backend {
-        DbBackend::Sqlite if limits.servers_stopped => {
+        DbBackend::Sqlite if limits.servers_stopped && !rebuilds_a_table(steps) => {
             // Máy chủ đã dừng: đo thẳng trong transaction rồi huỷ, không chép lại database.
             let transaction = database.begin_write().await?;
             let outcome = run_downs(&transaction, steps, &modules).await;
@@ -135,6 +141,15 @@ pub(super) async fn measure(
     Ok((lost, unmeasured))
 }
 
+// Có `down` nào phải chạy với foreign key tắt không (SQLite).
+fn rebuilds_a_table(steps: &[(&ModuleMigrations, Entry)]) -> bool {
+    steps.iter().any(|(set, entry)| {
+        let mut plan = Plan::new(DatabaseBackend::Sqlite);
+        entry.plan(&mut plan, set.module, Direction::Down);
+        plan.needs_foreign_keys_off()
+    })
+}
+
 type Measured = (Shape, Shape, Vec<(String, u64)>, Vec<RollbackStep>);
 
 async fn on_sqlite_copy(
@@ -146,15 +161,20 @@ async fn on_sqlite_copy(
     let quoted = copy.file.display().to_string().replace('\'', "''");
     database.write().execute_unprepared(&format!("VACUUM INTO '{quoted}'")).await?;
     copy.restrict()?;
-    let url = format!("sqlite://{}?mode=rw", copy.file.display());
-    let connection = sea_orm::Database::connect(url).await?;
-    let outcome = async {
-        let transaction = connection.begin().await?;
-        let measured = run_downs(&transaction, steps, modules).await;
-        transaction.rollback().await?;
-        measured
-    }
-    .await;
+    // Mở theo đường dẫn, không qua URL (URL giải mã `%xx` trong tên thư mục). Bản sao bỏ đi nên không cần chờ ghi đĩa.
+    let options = SqliteConnectOptions::new()
+        .filename(&copy.file)
+        .foreign_keys(true)
+        .synchronous(SqliteSynchronous::Off);
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(options)
+        .await
+        .map_err(|error| DbErr::Conn(RuntimeErr::SqlxError(error.into())))?;
+    let connection = SqlxSqliteConnector::from_sqlx_sqlite_pool(pool);
+    // Không bọc một transaction quanh cả lượt: mỗi `down` tự commit vào bản sao, để giữa hai bước còn đổi được
+    // `PRAGMA foreign_keys`.
+    let outcome = run_downs(&connection, steps, modules).await;
     let closed = connection.close().await;
     // `copy` bị drop ở đây (và cả khi `?` trả lỗi sớm, panic hay future bị huỷ): thư mục bản sao bị xoá.
     drop(copy);
@@ -224,10 +244,10 @@ impl Drop for PrivateCopy {
     }
 }
 
-// Chạy các `down` schema trong `connection` (transaction sẽ huỷ, trên database thật hay bản sao): shape trước, shape sau, và số dòng mất
-// của bảng thuộc các module bị lùi mà còn tồn tại sau đó.
-async fn run_downs(
-    connection: &sea_orm::DatabaseTransaction,
+// Chạy các `down` schema trên `connection` (transaction sẽ huỷ trên database thật, hay kết nối duy nhất tới bản sao):
+// shape trước, shape sau, và số dòng mất của bảng thuộc các module bị lùi mà còn tồn tại sau đó.
+async fn run_downs<C: ConnectionTrait + TransactionTrait>(
+    connection: &C,
     steps: &[(&ModuleMigrations, Entry)],
     modules: &[&str],
 ) -> Result<Measured, DbErr> {
@@ -273,10 +293,16 @@ async fn run_downs(
             skipped_after.push((set.module, upgrade.after()));
             continue;
         }
+        let mut plan = Plan::new(crate::db::backend_of(backend));
+        entry.plan(&mut plan, set.module, Direction::Down);
+        if backend == DbBackend::Sqlite {
+            // Như lượt lùi thật: foreign key chỉ tắt cho bước dựng lại bảng. Trong transaction câu này không có tác
+            // dụng, và ở đó không có bước nào cần tắt (`rebuilds_a_table`).
+            let state = if plan.needs_foreign_keys_off() { "OFF" } else { "ON" };
+            connection.execute_unprepared(&format!("PRAGMA foreign_keys = {state}")).await?;
+        }
         let nested = connection.begin().await?;
         let outcome = async {
-            let mut plan = Plan::new(crate::db::backend_of(nested.get_database_backend()));
-            entry.plan(&mut plan, set.module, Direction::Down);
             plan.run(&nested).await?;
             history::forget(&nested, &set.history_table(), entry.name()).await?;
             Ok::<(), Error>(())
@@ -340,7 +366,7 @@ fn explain_timeout(error: DbErr) -> DbErr {
 }
 
 // Postgres: oid của từng bảng trong schema hiện tại (bảng bỏ rồi tạo lại có oid mới). SQLite: không cần, rỗng.
-async fn oids(connection: &sea_orm::DatabaseTransaction) -> Result<BTreeMap<String, i64>, DbErr> {
+async fn oids<C: ConnectionTrait>(connection: &C) -> Result<BTreeMap<String, i64>, DbErr> {
     let backend = connection.get_database_backend();
     if backend == DbBackend::Sqlite {
         return Ok(BTreeMap::new());
@@ -357,8 +383,8 @@ async fn oids(connection: &sea_orm::DatabaseTransaction) -> Result<BTreeMap<Stri
 
 // Postgres: bảng mà transaction này đã xoá dòng (thống kê riêng của transaction) hay có oid khác trước. SQLite: `None`
 // (đếm lại mọi bảng — bản sao hay database của máy chủ đã dừng, không ai khác ghi).
-async fn touched(
-    connection: &sea_orm::DatabaseTransaction,
+async fn touched<C: ConnectionTrait>(
+    connection: &C,
     oids_before: &BTreeMap<String, i64>,
 ) -> Result<Option<Vec<String>>, DbErr> {
     let backend = connection.get_database_backend();

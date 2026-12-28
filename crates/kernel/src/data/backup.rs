@@ -465,7 +465,9 @@ pub async fn open_sqlite_where(
     migrator: &Migrator,
     wanted: &(dyn Fn(&str, &str) -> bool + Sync),
 ) -> Result<Database, Error> {
-    let url = format!("sqlite://{}?mode=rwc", path.display());
+    // Đường dẫn là chữ thô, URL thì được giải mã `%XX` và cắt ở `?`.
+    let location = path.display().to_string().replace('%', "%25").replace('?', "%3F");
+    let url = format!("sqlite://{location}?mode=rwc");
     let source = ConfigSource::from_pairs([("DATABASE_URL", url.as_str())]);
     let mut reader = ConfigReader::new(&source);
     let config = DatabaseConfig::read(&mut reader);

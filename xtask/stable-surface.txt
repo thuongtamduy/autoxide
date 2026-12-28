@@ -111,6 +111,7 @@ autoxide_kernel::migration::Migration
 autoxide_kernel::migration::Plan
 autoxide_kernel::migration::Table
 autoxide_kernel::migration::Alter
+autoxide_kernel::migration::Rebuild
 autoxide_kernel::migration::Index
 autoxide_kernel::migration::ForeignKey
 autoxide_kernel::migration::ForeignKeyAction

@@ -553,10 +553,12 @@ A request to a tenant's verified domain reaches it without the `Autoxide-Tenant`
    `_autoxide-challenge.shop.example` = `autoxide-verify=…`.
 2. Create the TXT record; point the domain at the server (`A` / `AAAA`, or `CNAME`).
 3. `POST /api/v1/kernel/domains/{id}/verify` → `verified`, or `pending` with `check_error`. Pending domains are checked
-   every 10 minutes and become `failed` after 7 days.
+   every 10 minutes (never-checked ones first, up to 200 a run) and become `failed` after 7 days.
 4. Keep the TXT record: rechecked daily, 3 misses in a row → `failed` (event `kernel.domain_failed`); `failed_checks`
-   counts misses; DNS that does not answer is not a miss.
+   counts misses; DNS that does not answer is not a miss, nor is a `verify` by hand.
 
+- At most 50 pending domains per tenant: one more answers `409 tenant_domain_pending_limit`. Verify or remove one first;
+  until then a `failed` one can only go straight to `verified`.
 - Refused: the platform host, IP addresses, `localhost`. One tenant per domain; another may claim it once removed or
   failed. `DELETE /api/v1/kernel/domains/{id}` removes one.
 - `PATCH /api/v1/kernel/domains/{id}` `{"org_id": …}` attaches it to a unit of the tenant's tree (`null` detaches; only

@@ -38,6 +38,7 @@ pub(crate) mod lock;
 #[cfg(feature = "host")]
 pub(crate) mod pending;
 mod plan;
+mod rebuild;
 #[cfg(feature = "host")]
 pub(crate) mod rollback;
 pub mod schema;
@@ -47,6 +48,7 @@ pub(crate) use lock::MigrationLock;
 use migrator::{Entry, failure};
 pub(crate) use migrator::{MigrationError, MigrationState, Migrator};
 pub use plan::{Alter, DataStep, ForeignKey, ForeignKeyAction, Index, Migration, Plan, Table};
+pub use rebuild::Rebuild;
 
 /// A data upgrade of a module. See the top of the file.
 //
@@ -143,7 +145,9 @@ impl UpgradeContext {
 // Chỉ kiểu của kernel: migration của module không thấy thư viện dựng câu lệnh (sea-query) bên dưới.
 pub mod prelude {
     pub use super::schema;
-    pub use super::{Alter, DataStep, ForeignKey, ForeignKeyAction, Index, Migration, Plan, Table};
+    pub use super::{
+        Alter, DataStep, ForeignKey, ForeignKeyAction, Index, Migration, Plan, Rebuild, Table,
+    };
 }
 
 /// A migration whose steps come from two functions; for the kernel's own tests.

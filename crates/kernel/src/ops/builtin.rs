@@ -202,6 +202,12 @@ impl KernelModule {
         self.exports.as_ref().filter(|_| storage)
     }
 
+    /// The daily check of verified domains, where there are any (`multi` mode).
+    fn recheck_schedule(&self) -> Option<crate::job::Schedule> {
+        let multi = self.domains.as_ref().is_some_and(|domains| domains.multi_tenant());
+        multi.then(crate::tenancy::domains::recheck_schedule)
+    }
+
     fn catalog_state(&self) -> Option<CatalogState> {
         let database = self.database.clone()?;
         Some(CatalogState {
@@ -229,7 +235,14 @@ impl Module for KernelModule {
          navigation, background jobs and the shared tools of every module.",
         )
         .migrations(migrations)
-        .relocation(crate::tenancy::relocate::kernel_relocation())
+        .relocation(
+            crate::tenancy::relocate::kernel_relocation()
+                // Job của cả database điều khiển: không theo khách nào khi tách / gộp.
+                .ephemeral_jobs(&[
+                    crate::tenancy::domains::RECHECK_DOMAINS,
+                    crate::tenancy::control_events::RECORD_TENANT_EVENT,
+                ]),
+        )
         .no_content(crate::contracts::content::ContentField::never_the_rest(
             "Settings of the installation and its tenants, and commands passed on to other modules, which declare \
              what they keep.",
@@ -371,6 +384,7 @@ impl Module for KernelModule {
         .retention([crate::inbound::retention_policy()])
         // Lịch phụ thuộc tên miền riêng và kho file: manifest được đọc lại sau `start`.
         .schedules(self.schedules())
+        .schedules(self.recheck_schedule())
     }
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
@@ -546,7 +560,7 @@ impl Module for KernelModule {
         settings.use_link_trust(trust.clone());
         let links = crate::tenancy::SiteLinks::new(settings.clone()).with_trust(trust);
         context.provide::<crate::tenancy::SiteLinks>(Arc::new(links))?;
-        context.provide::<crate::tenancy::TenantDomains>(domains)?;
+        context.provide::<crate::tenancy::TenantDomains>(domains.clone())?;
         let moves = Arc::new(crate::tenancy::TenantMoves::new(
             context.tenancy().clone(),
             self.move_setup.clone(),
@@ -598,7 +612,18 @@ impl Module for KernelModule {
         context.provide::<SecretKey>(Arc::new(key))?;
         context.provide::<crate::template::TemplateEngine>(Arc::new(self.templates.clone()))?;
         context.provide::<PublicUrl>(Arc::new(self.public_url.clone()))?;
-        self.register(context)
+        self.register(context)?;
+        let recheck = crate::tenancy::domains::RecheckDomains(domains);
+        context.job(crate::job::JobRegistration::new(
+            crate::tenancy::domains::RECHECK_DOMAINS,
+            Arc::new(recheck),
+        ))?;
+        // Event của khách ở placement khác, ghi nợ trong transaction ở database điều khiển.
+        let owed = crate::tenancy::control_events::ControlEvents::new(
+            context.tenancy().clone(),
+            context.outbox()?,
+        );
+        context.job(owed.registration())
     }
 }
 

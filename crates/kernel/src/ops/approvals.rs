@@ -311,14 +311,22 @@ pub(crate) fn rules(module: &str, openapi: &mut OpenApi) -> Rules {
                     )
                     .build()
             };
-            operation.responses.responses.entry("409".to_owned()).or_insert_with(|| {
-                problem(
-                    "The `Autoxide-Approval` header names no approved request for exactly this \
-                     command by this credential (`kernel.approval_invalid`): it may be pending, \
-                     rejected, expired, already used, or for another command.",
-                )
-                .into()
-            });
+            // Lệnh tự khai 409 của mình thì nối câu này vào mô tả đó, không bỏ qua.
+            const REFUSED: &str = "The `Autoxide-Approval` header names no approved request for exactly this \
+                command by this credential (`kernel.approval_invalid`): it may be pending, \
+                rejected, expired, already used, or for another command. Or the person who \
+                approved it can no longer approve it (`kernel.approval_approver_revoked`): ask \
+                again without the header.";
+            match operation.responses.responses.entry("409".to_owned()) {
+                std::collections::btree_map::Entry::Vacant(none) => {
+                    none.insert(problem(REFUSED).into());
+                }
+                std::collections::btree_map::Entry::Occupied(mut own) => {
+                    if let utoipa::openapi::RefOr::T(own) = own.get_mut() {
+                        own.description = format!("{} {REFUSED}", own.description.trim_end());
+                    }
+                }
+            }
             if takes.version || takes.absence {
                 operation.responses.responses.entry("412".to_owned()).or_insert_with(|| {
                     problem("The record changed since you read it (`precondition_failed`).").into()
@@ -450,7 +458,12 @@ async fn checked(
     let api_key = principal.credential_id();
     if parts.headers.contains_key(&APPROVAL_HEADER) {
         let used = match named_in(&parts.headers) {
-            Some(id) => command::consume(&tenant, id, principal.user_id(), api_key, &hash).await?,
+            Some(id) => {
+                let authenticator = parts.extensions.get::<Arc<dyn crate::access::Authenticator>>();
+                let authenticator = authenticator.map(Arc::as_ref);
+                let user = principal.user_id();
+                command::consume(&tenant, id, user, api_key, &hash, authenticator, catalog).await?
+            }
             None => None,
         };
         let Some((requester, approval)) = used else {
@@ -554,5 +567,6 @@ async fn within_requested(
         }
     }
     let limit = Principal::with_grants(principal.user_id(), limit).in_tenant(principal.tenant_id());
-    principal.bounded_by(tenant, &limit, catalog).await
+    // Lệnh sắp chạy trong phần chung này: cây tổ chức đọc bản vừa commit (đơn vị vừa chuyển nhánh).
+    principal.bounded_by(&tenant.reading_latest(), &limit, catalog).await
 }
