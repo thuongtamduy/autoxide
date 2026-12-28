@@ -21,6 +21,7 @@ use autoxide_kernel::unstable::storage::{
     S3Location, Storage, StorageLocation, StorageOpener, TenantStorage,
 };
 use autoxide_kernel::unstable::tenancy::{NewTenant, TenantAdmin, TenantMoves};
+use autoxide_testkit::http::Method;
 use autoxide_testkit::{MemoryStorage, MemoryStorageOpener, TestApp, TestDatabase, all_tenants};
 use futures_util::{StreamExt as _, TryStreamExt as _};
 use sea_orm::ConnectionTrait as _;
@@ -304,6 +305,52 @@ async fn tao_khach_cho_placement_dang_doi() {
         tx.commit().await.unwrap();
         assert_eq!(create.await.unwrap_err().code(), "tenant_placement_behind");
         assert!(world.app.registry().tenant_by_slug("late").await.is_err(), "no half-made tenant");
+    })
+    .await
+    .unwrap();
+}
+
+/// Sandbox nằm cùng placement với khách của nó, nên cũng vào placement như một khách mới: chờ placement đang bị đổi,
+/// rồi xét lại placement như nó vừa được ghi.
+#[tokio::test]
+async fn tao_sandbox_cho_placement_dang_doi() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .tenant_dedicated("acme")
+            .user_in("acme", "owner", 1, &["kernel.sandboxes.manage"])
+            .build()
+            .await
+            .unwrap();
+        let path =
+            format!("/api/v1/kernel/tenants/{}/sandboxes", app.tenant("acme").await.unwrap().id());
+        let sandbox = || {
+            app.request(Method::POST, &path).token("owner").json(serde_json::json!({"name": "Try"}))
+        };
+        let tx = all_tenants(app.database()).begin_write().await.unwrap();
+        tx.sql("UPDATE kernel_placements SET schema_state = 'behind' WHERE name = 'acme'")
+            .execute()
+            .await
+            .unwrap();
+        let create = sandbox().send();
+        tokio::pin!(create);
+        let early = tokio::time::timeout(std::time::Duration::from_millis(500), &mut create).await;
+        assert!(early.is_err(), "must wait for the placement being changed");
+        tx.commit().await.unwrap();
+        let refused = create.await.unwrap();
+        assert_eq!(refused.status_code(), 409, "{}", refused.text());
+        assert_eq!(refused.json()["code"], "tenant_placement_behind");
+
+        // Placement lại sẵn sàng: tạo được, và lần bị từ chối không để lại sandbox dở nào.
+        let tx = all_tenants(app.database()).begin_write().await.unwrap();
+        tx.sql("UPDATE kernel_placements SET schema_state = 'ready' WHERE name = 'acme'")
+            .execute()
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let listed = app.get(&path).token("owner").send().await.unwrap();
+        assert_eq!(listed.json()["data"], serde_json::json!([]), "{}", listed.text());
+        let created = sandbox().send().await.unwrap();
+        assert_eq!(created.status_code(), 201, "{}", created.text());
     })
     .await
     .unwrap();

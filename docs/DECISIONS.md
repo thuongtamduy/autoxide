@@ -2746,8 +2746,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Khách đã gộp rồi bị xoá hẳn trước khi job chạy lại thì event mất; máy chủ chết ngay sau khi ghi rồi khách bị gộp trước
   lần chạy lại thì event giao hai lần (nhật ký không trùng vì khoá là id của event).
 - **Đổi nơi lưu file của placement và đưa khách vào placement xếp hàng trên dòng placement** (28/12/2026, do AI chọn):
-  `set_storage` khoá dòng rồi mới đếm khách, tạo khách giữ khoá chia sẻ tới khi commit. Vì: đếm ngoài transaction thì
-  khách vào đúng lúc đó có file ở nơi lưu cũ.
+  `set_storage` khoá dòng rồi mới đếm khách; tạo khách, tạo sandbox giữ khoá chia sẻ tới khi commit. Vì: đếm ngoài
+  transaction thì khách vào đúng lúc đó có file ở nơi lưu cũ.
 - **Trạng thái cuối `deleted`, `merged`, `abandoned`**: không mở lại, không dựng lại, không gán gói, vì mở lại thì có
   khách "sống" mà dữ liệu đã mất hay thuộc khách khác. Khách dựng dở muốn xoá thành `abandoned` (không phải
   `suspended`) để chỉ còn đường xoá. Chỉ `active` / `suspended` đổi tay.

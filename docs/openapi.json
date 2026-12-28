@@ -74013,9 +74013,6 @@
         "security": [
           {
             "bearer": []
-          },
-          {
-            "apiKey": []
           }
         ],
         "summary": "Export all the data of a tenant.",
@@ -74386,9 +74383,6 @@
         "security": [
           {
             "bearer": []
-          },
-          {
-            "apiKey": []
           }
         ],
         "summary": "Download a data export of a tenant.",
@@ -75485,6 +75479,16 @@
               }
             },
             "description": "Not your tenant; code `tenant_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The placement (database) that keeps the tenant's data has migrations to apply (`tenant_placement_behind`): the operator runs `migrate up --all` first."
           },
           "422": {
             "content": {
