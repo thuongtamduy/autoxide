@@ -402,6 +402,13 @@ async fn dong_y_bang_phien_vua_bi_cat() {
 /// Dấu mà lần xoá tài khoản `user` ở `tenant` để lại.
 pub(super) async fn deleted_account(tenant: &TenantContext, user: Uuid) {
     let id = tenant.id().as_uuid();
+    let write = tenant.database().write();
+    // Dấu cũ có thể còn dòng (đã hết giá trị): lần xoá mới thay nó.
+    let old = Query::delete()
+        .from_table(Alias::new("auth_deleted_account"))
+        .and_where(Expr::col(Alias::new("user_id")).eq(user))
+        .to_owned();
+    write.execute(&old).await.unwrap();
     let insert = Query::insert()
         .into_table(Alias::new("auth_deleted_account"))
         .columns(
@@ -409,7 +416,7 @@ pub(super) async fn deleted_account(tenant: &TenantContext, user: Uuid) {
         )
         .values_panic([id.into(), user.into(), true.into(), true.into(), Timestamp::now().into()])
         .to_owned();
-    tenant.database().write().execute(&insert).await.unwrap();
+    write.execute(&insert).await.unwrap();
 }
 
 /// Lượt dời đang chạy thì chưa biết ai còn tài khoản; job của nó đã bỏ cuộc thì không dòng nào di chuyển nữa, và nơi khách đang đặt vẫn nói

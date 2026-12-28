@@ -173,10 +173,11 @@ async fn doi_khach_giua_luc_hoi() {
         let (parent, child) = (fresh(&app, "zz").await, fresh(&app, "child").await);
         purpose(&app, "child").await;
         let agent = person(&app, &parent, "agent").await;
-        // Có dấu đã xoá mà vẫn còn tài khoản (trở lại qua một lượt gộp): chỉ câu trả lời "còn ở đâu không" giữ được dữ liệu của họ.
-        super::privacy_deletion::deleted_account(&parent, agent).await;
         fill(&app, &child, agent).await;
         drain(&app).await;
+        // Có dấu đã xoá mà vẫn còn tài khoản (database của khách cha khôi phục từ bản cũ): chỉ câu trả lời "còn ở đâu không" giữ được dữ liệu của họ.
+        // Ghi sau mọi job đang chờ: job nào hỏi xong trước lượt dời thì đã bỏ dấu này.
+        super::privacy_deletion::deleted_account(&parent, agent).await;
         app.clock().advance(Duration::from_hours(25));
         let id = app
             .api::<TenantAdmin>()
@@ -234,7 +235,11 @@ async fn doi_khach_giua_luc_hoi() {
         assert_eq!(kept(&child, agent).await, FULL, "người còn tài khoản bị dọn");
         // Dời xong: hỏi được, và job đã hoãn không tính là hỏng.
         assert!(presence.gone(&child, &[agent]).await.unwrap().is_empty());
+        // Hỏi được thì thấy họ còn tài khoản, nên dấu cũ hết giá trị: tài khoản mất mà không ai xin xoá thì không dọn.
         vanish(&parent, agent).await;
+        days(&app, 2).await;
+        assert_eq!(kept(&child, agent).await, FULL);
+        super::privacy_deletion::deleted_account(&parent, agent).await;
         days(&app, 2).await;
         assert_eq!(kept(&child, agent).await, GONE);
     })
