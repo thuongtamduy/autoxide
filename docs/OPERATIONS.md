@@ -503,9 +503,9 @@ new file in the background before it can be downloaded (e.g. `docker run -d -p 1
 | `unscanned` | allowed (scanning off, or uploaded before it was on) |
 
 **After a merge**, a file the two tenants knew different things about (one had not finished scanning it, or the scan failed there)
-is closed (`pending_scan`) and scanned again by itself, within about an hour. Evidence whose original file neither tenant has any
-more is scanned again too: within about an hour when it was taken more than a day ago, otherwise once that day is over (longer
-when `AUTOXIDE_FILES_SCAN_TIMEOUT_SECONDS` is raised a lot). A scan that failed at both tenants waits for staff.
+is closed (`pending_scan`) and scanned again by itself, within about an hour. So is evidence that still waits for a scan after a
+split or a merge and whose original file is not at the same tenant. A scan that failed at both tenants waits for staff. Without a
+scanner such a file becomes `scan_failed` once the scan gives up, within about a day; staff scan it again when there is one.
 
 `POST /api/v1/files/{id}/scan` (`files.manage`) scans again. The overview figure `files.blocked_by_scan` counts the
 `infected` and `scan_failed` files not yet in the trash. Set clamd's `StreamMaxLength` ≥ `AUTOXIDE_FILES_MAX_BYTES`

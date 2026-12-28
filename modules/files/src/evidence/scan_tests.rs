@@ -21,6 +21,9 @@ use crate::scan::bulk::{RESCAN_FILES, RescanFiles, RescanFilesJob};
 use crate::scan::{SCAN_FILE, ScanFile, ScanFileJob, Scanning};
 use crate::takedown::tests::{Fixture, article, owned_by};
 
+#[path = "scan_order_tests.rs"]
+mod order;
+
 /// Máy quét trả `answer` (`None`: đang chết); có `hold` thì lần quét kế tiếp chờ `go` rồi trả kết quả đó.
 struct Script {
     answer: Mutex<Option<ScanVerdict>>,
@@ -301,31 +304,42 @@ async fn ban_mat_noi_dung_khong_che_ban_con_nguyen() {
     .unwrap();
 }
 
-/// Chứng cứ chờ quét mà không còn job nào (gộp khách chép job theo dòng file): lượt dọn xếp lại một job, chỉ một, và chỉ khi file gốc
-/// không còn.
+/// Chứng cứ chờ quét mà không biết job nào sẽ tới (tách / gộp khách chép job theo dòng file; dòng có từ trước khi bản giữ nhớ lần quét) hay
+/// lần quét nó chờ đã quá hạn: lượt dọn xếp một job, chỉ một, và chỉ khi file gốc không còn.
 #[tokio::test]
 async fn luot_don_xep_lai_job_quet_da_mat() {
-    TestDatabase::run(async |test| {
-        let rig = Rig::new(test, Some(ScanVerdict::Clean)).await;
-        rig.hold("1").await;
-        let sweep = async |at: Timestamp| {
-            let tenants = crate::testing::tenants(&rig.fx.database);
-            let all = autoxide_testkit::all_tenants(&rig.fx.database);
-            rig.fx.files.sweep_unscanned(&tenants, &all, at).await.unwrap();
-            rig.queued().await.len()
-        };
-        let later = Timestamp::now() + Duration::from_hours(1);
-        assert_eq!(sweep(later).await, 1, "its file has its own scan");
-        rig.lose().await;
-        assert_eq!(rig.evidence().await[0].scan_status, SCAN_PENDING);
-        assert_eq!(sweep(Timestamp::now() - Duration::from_hours(1)).await, 1, "held just now");
-        assert_eq!(sweep(later).await, 2);
-        assert_eq!(sweep(later).await, 2, "already waiting");
-        rig.run_last().await;
-        assert_eq!(rig.open("1").await, "open");
-    })
-    .await
-    .unwrap();
+    for overdue in [false, true] {
+        TestDatabase::run(async |test| {
+            let rig = Rig::new(test, Some(ScanVerdict::Clean)).await;
+            rig.hold("1").await;
+            let sweep = async || {
+                let tenants = crate::testing::tenants(&rig.fx.database);
+                let all = autoxide_testkit::all_tenants(&rig.fx.database);
+                rig.fx.files.sweep_unscanned(&tenants, &all, Timestamp::now()).await.unwrap();
+                rig.queued().await.len()
+            };
+            let forget = async || {
+                let write = rig.fx.tenant.db().begin_write().await.unwrap();
+                // Mã lần quét nhỏ nhất: xin từ rất lâu.
+                let scan_id = overdue.then(|| Uuid::from_u128(1));
+                let update = write.update::<EvidenceRow>().set(EvidenceRow::SCAN_ID, scan_id);
+                update.exec().await.unwrap();
+                write.commit().await.unwrap();
+            };
+            forget().await;
+            assert_eq!(sweep().await, 1, "its file has its own scan");
+            rig.lose().await;
+            assert_eq!(rig.evidence().await[0].scan_status, SCAN_PENDING);
+            assert_eq!(sweep().await, 2, "overdue: {overdue}");
+            assert_eq!(sweep().await, 2, "already waiting");
+            rig.run(rig.queued().await[0]).await.unwrap();
+            assert_eq!(rig.open("1").await, "files.scan_pending", "the scan it no longer awaits");
+            rig.run_last().await;
+            assert_eq!(rig.open("1").await, "open");
+        })
+        .await
+        .unwrap();
+    }
 }
 
 /// Lần quét bắt đầu khi file gốc còn đó mà trả "sạch" sau khi file đã bị báo nhiễm, được yêu cầu quét lại rồi mất: không mở chứng cứ. Bản
@@ -380,6 +394,7 @@ async fn luot_don_khong_sot_dong_cung_id_o_ranh_gioi_trang() {
             tenant_id: TenantKey::new(tenant),
             id,
             file_id: Uuid::now_v7(),
+            scan_id: None,
             created_at: now - Duration::from_days(9),
             held_until: Some(now - Duration::from_days(1)),
             ..model.clone()

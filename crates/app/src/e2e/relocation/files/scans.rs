@@ -555,13 +555,16 @@ async fn a_failed_scan_is_done_again_when_the_other_side_still_waits() {
     }
 }
 
-/// Hai bên chỉ còn bản giữ của một file (không bên nào còn dòng file) và biết khác nhau về nó: gộp xong thì mọi bản đóng. Không còn dòng nào
-/// nói job quét đã mất, nên lượt dọn chờ hết hạn của một lần quét (một ngày) rồi mới xếp lại; sau đó mọi bản cùng nhận một kết quả.
+/// Hai bên chỉ còn bản giữ của một file (không bên nào còn dòng file) và ít nhất một bên chưa rõ kết quả: gộp xong thì mọi bản đóng, lượt dọn
+/// kế tiếp xếp một lần quét mới và mọi bản cùng nhận kết quả của nó.
 #[tokio::test]
-async fn evidence_without_a_file_on_either_side_is_scanned_again_after_a_day() {
-    for (here, there) in
-        [("clean", "pending_scan"), ("scan_failed", "clean"), ("pending_scan", "scan_failed")]
-    {
+async fn evidence_without_a_file_on_either_side_is_scanned_again() {
+    for (here, there) in [
+        ("clean", "pending_scan"),
+        ("scan_failed", "clean"),
+        ("pending_scan", "scan_failed"),
+        ("pending_scan", "pending_scan"),
+    ] {
         TestDatabase::run(async |test| {
             let (site, _scanner) = Script::site(test).await;
             let a = site.tenant("a").await;
@@ -591,14 +594,56 @@ async fn evidence_without_a_file_on_either_side_is_scanned_again_after_a_day() {
                 }
             };
             all(Err("files.scan_pending"), "just merged").await;
-            pass(&site, test, 3).await;
-            all(Err("files.scan_pending"), "hours later").await;
-            pass(&site, test, 26).await;
-            all(Ok("proof"), "a day later").await;
+            pass(&site, test, 2).await;
+            all(Ok("proof"), "after the hourly sweep").await;
         })
         .await
         .unwrap();
     }
+}
+
+/// Lượt tách để lại chứng cứ còn chờ quét ở một khách không có file gốc: job quét đi theo dòng file nên không tới, lượt dọn kế tiếp xếp một
+/// lần quét mới, ở khách mới lẫn khách nguồn.
+#[tokio::test]
+async fn evidence_whose_file_is_at_the_other_tenant_is_scanned_there() {
+    TestDatabase::run(async |test| {
+        let (site, scanner) = Script::site(test).await;
+        let a = site.tenant("a").await;
+        let files = site.blog.files();
+        let stays = site.file("stays", &[&site.staying]).await;
+        let goes = site.file("goes", &[&site.going]).await;
+        for (file, from, case) in
+            [(stays, &site.staying, &site.going), (goes, &site.going, &site.staying)]
+        {
+            let which = Which::Only(&[file]);
+            files.hold_evidence(&a, Actor::system(), from, which, case, None).await.unwrap();
+        }
+        // Đang chờ một lần quét chưa tới hạn thử lại.
+        scanner.answers(None);
+        rescan(&site, "a", "clean").await;
+        let later = Query::update()
+            .table(Alias::new("files_jobs"))
+            .value(Alias::new("run_at"), Timestamp::now() + Duration::from_mins(30))
+            .and_where(Expr::col(Alias::new("completed_at")).is_null())
+            .and_where(Expr::col(Alias::new("kind")).eq("files.scan_file"))
+            .to_owned();
+        a.database().write().execute(&later).await.unwrap();
+        set_scan(&a, "files_evidence", "pending_scan").await;
+        split_apart(&site).await;
+        let copies = [("a-north", &site.going, stays), ("a", &site.staying, goes)];
+        for (slug, case, file) in copies {
+            let waits = Err("files.scan_pending".to_owned());
+            assert_eq!(evidence(&site, slug, case, file).await, waits, "{slug}");
+        }
+        scanner.answers(Some(ScanVerdict::Clean));
+        pass(&site, test, 2).await;
+        for ((slug, case, file), content) in copies.into_iter().zip(["stays", "goes"]) {
+            let opened = evidence(&site, slug, case, file).await;
+            assert_eq!(opened, Ok(content.to_owned()), "{slug}");
+        }
+    })
+    .await
+    .unwrap();
 }
 
 /// Lượt dọn mỗi giờ gặp khách đang được tách: không xếp job cho file chưa ai yêu cầu quét, không xoá lượt tải lên bỏ dở đã quá hạn. Xong lượt

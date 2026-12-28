@@ -344,12 +344,13 @@ pub(crate) async fn await_scan(
         .map(drop)
 }
 
-/// Tách / gộp khách, trong transaction ở khách `side`: job quét đi theo dòng file, nên không biết chứng cứ đang chờ còn job của nó hay không.
-/// Bỏ mã lần quét: file gốc có ở đây thì kết quả của nó đi theo, không thì lượt dọn kế tiếp xếp một lần quét mới.
+/// Tách / gộp khách, trong transaction ở khách `side`: job quét đi theo dòng file, nên không biết chứng cứ chưa rõ kết quả còn job của nó hay
+/// không; và kết quả sạch của lần quét xin trước lượt gộp không nói gì về điều khách kia biết. Bỏ mã lần quét: file gốc có ở đây thì kết quả
+/// của nó đi theo, không thì lượt dọn kế tiếp xếp một lần quét mới cho bản chờ quét, còn bản quét hỏng chờ người quản lý.
 pub(crate) async fn await_new_scans(side: &TenantTx) -> Result<(), Error> {
     side.update::<EvidenceRow>()
         .set(EvidenceRow::SCAN_ID, None::<Uuid>)
-        .filter(EvidenceRow::SCAN_STATUS.eq(SCAN_PENDING.to_owned()))
+        .filter(EvidenceRow::SCAN_STATUS.is_in(UNRESOLVED.map(str::to_owned)))
         .exec()
         .await
         .map(drop)
