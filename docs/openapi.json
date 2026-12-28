@@ -1010,7 +1010,7 @@
             "type": "string"
           },
           "status": {
-            "description": "`pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when\nit did).",
+            "description": "`pending`, `approved`, `rejected`, `expired` (nobody decided in time, or an AI agent's command was approved but\nnot sent again in time) or `used` (approved, then sent again: it ran, or was refused when it did).",
             "example": "pending",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -4318,7 +4318,7 @@
                 "type": "string"
               },
               "status": {
-                "description": "`pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when\nit did).",
+                "description": "`pending`, `approved`, `rejected`, `expired` (nobody decided in time, or an AI agent's command was approved but\nnot sent again in time) or `used` (approved, then sent again: it ran, or was refused when it did).",
                 "example": "pending",
                 "type": "string",
                 "x-autoxide-untrusted": true
@@ -20980,7 +20980,7 @@
                   "type": "string"
                 },
                 "status": {
-                  "description": "`pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when\nit did).",
+                  "description": "`pending`, `approved`, `rejected`, `expired` (nobody decided in time, or an AI agent's command was approved but\nnot sent again in time) or `used` (approved, then sent again: it ran, or was refused when it did).",
                   "example": "pending",
                   "type": "string",
                   "x-autoxide-untrusted": true
@@ -63981,7 +63981,7 @@
     },
     "/api/v1/kernel/approvals/{id}/approve": {
       "post": {
-        "description": "A person holding every one of the command's permissions the agent holds, at least as widely as the agent that\nasked, signed in recently (step-up): the agent itself is never asked to confirm, so the approval is where a person does.\nThe agent may then send the command again,\nonce, before `expires_at`. Emits `kernel.approval_decided`.",
+        "description": "A person holding every one of the command's permissions the agent holds, at least as widely as the agent that\nasked, signed in recently (step-up): the agent itself is never asked to confirm, so the approval is where a person does.\nThe agent may then send the command again, once, before `expires_at`, while you could still approve it (your account\nactive, with the permissions above). Emits `kernel.approval_decided`.",
         "operationId": "kernel_approve_request",
         "parameters": [
           {
@@ -64087,7 +64087,8 @@
         "tags": [
           "kernel"
         ],
-        "x-permissions": []
+        "x-permissions": [],
+        "x-session-only": true
       }
     },
     "/api/v1/kernel/approvals/{id}/reject": {
@@ -64218,7 +64219,8 @@
         "tags": [
           "kernel"
         ],
-        "x-permissions": []
+        "x-permissions": [],
+        "x-session-only": true
       }
     },
     "/api/v1/kernel/client-config": {
@@ -74023,7 +74025,8 @@
         "x-permissions": [
           "kernel.data.export",
           "kernel.tenants.operate"
-        ]
+        ],
+        "x-session-only": true
       }
     },
     "/api/v1/kernel/tenants/{id}/exports/{export_id}": {
@@ -74395,7 +74398,8 @@
         "x-permissions": [
           "kernel.data.export",
           "kernel.tenants.operate"
-        ]
+        ],
+        "x-session-only": true
       }
     },
     "/api/v1/kernel/tenants/{id}/exports/{export_id}/link": {

@@ -362,7 +362,7 @@ pub(crate) fn tools(shares: Shares) -> Vec<crate::mcp::Tool> {
             },
         )
         .for_any_signed_in()
-        .destructive()
-        .requires_approval_for_agent(),
+        // Không chờ người duyệt khi agent gọi, như REST: thu hồi chỉ thu hẹp quyền, và chậm lại mới là rủi ro.
+        .destructive(),
     ]
 }

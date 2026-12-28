@@ -446,8 +446,8 @@ class ApprovalRequest(TypedDict):
     #: The user whose agent key asked.
     requested_by: str
 
-    #: `pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when
-    #: it did).
+    #: `pending`, `approved`, `rejected`, `expired` (nobody decided in time, or an AI agent's command was approved but
+    #: not sent again in time) or `used` (approved, then sent again: it ran, or was refused when it did).
     status: str
 
     #: The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;

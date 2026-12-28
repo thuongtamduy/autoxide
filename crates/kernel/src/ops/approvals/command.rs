@@ -190,47 +190,67 @@ async fn pending_of(
 }
 
 /// Uses approval `id` for the command with hash `hash` of `user_id` through `credential`: once, within the
-/// deadline. The agent's reach kept when it asked (`requester`, empty for an older request) and who approved it, when it
-/// could be used (a conditional update: of two simultaneous sends only one gets through).
+/// deadline, and only while the person who approved it could still approve it ([`approver_still_decides`]; 409
+/// `kernel.approval_approver_revoked` otherwise, and the approval stays unused). The agent's reach kept when it asked
+/// (`requester`, empty for an older request) and who approved it, when it could be used (a conditional update: of two
+/// simultaneous sends only one gets through).
 pub(super) async fn consume(
     tenant: &TenantContext,
     id: Uuid,
     user_id: Uuid,
     credential: Option<Uuid>,
     hash: &str,
+    authenticator: Option<&dyn crate::access::Authenticator>,
+    catalog: Option<&crate::access::PermissionCatalog>,
 ) -> Result<Option<(String, CommandApproval)>, Error> {
     // Chỉ đúng credential đã xin (API key / grant OAuth): key agent khác của cùng người không dùng được bản đã duyệt.
-    let same_credential = match credential {
-        Some(id) => Expr::col(Alias::new("api_key_id")).eq(id),
-        None => Expr::col(Alias::new("api_key_id")).is_null(),
+    let usable = || {
+        same_command(user_id, credential, hash)
+            .add(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+            .add(Expr::col(Alias::new("id")).eq(id))
+            .add(Expr::col(Alias::new("status")).eq("approved"))
+            .add(Expr::col(Alias::new("expires_at")).gt(Timestamp::now()))
     };
+    // Kết nối ghi: vừa duyệt xong thì bản sao đọc có thể chưa có. Các cột đọc ở đây không đổi sau khi đã duyệt.
+    let select = SqlQuery::select()
+        .columns(COLUMNS)
+        .columns(["requester", "decider"])
+        .from(Alias::new(TABLE))
+        .cond_where(usable())
+        .to_owned();
+    let Some(row) = tenant.database().write().query_one(&select).await? else { return Ok(None) };
+    let request = brief(&row)?;
+    let requester: Option<String> = row.try_get("", "requester")?;
+    let decider: Option<String> = row.try_get("", "decider")?;
+    let approved_by = request
+        .decided_by
+        .ok_or_else(|| Error::internal("an approved command names nobody who approved it"))?;
+    // Hỏi TRƯỚC khi dùng, ngoài transaction: người duyệt mất quyền thì lượt duyệt không bị tiêu.
+    if !approver_still_decides(
+        authenticator,
+        catalog,
+        tenant,
+        &request,
+        requester.as_deref(),
+        decider.as_deref(),
+    )
+    .await?
+    {
+        return Err(Error::conflict(
+            "kernel.approval_approver_revoked",
+            "Nothing was done: the person who approved this command can no longer approve it (their account is \
+             locked or gone, or they lost a permission it needs). Ask again: send the command without \
+             `Autoxide-Approval`, and someone who may approve it now decides.",
+        ));
+    }
     let update = SqlQuery::update()
         .table(Alias::new(TABLE))
         .value(Alias::new("status"), "used")
-        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
-        .and_where(Expr::col(Alias::new("id")).eq(id))
-        .and_where(Expr::col(Alias::new("requested_by")).eq(user_id))
-        .and_where(same_credential)
-        .and_where(Expr::col(Alias::new("body_hash")).eq(hash))
-        .and_where(Expr::col(Alias::new("status")).eq("approved"))
-        .and_where(Expr::col(Alias::new("expires_at")).gt(Timestamp::now()))
+        .cond_where(usable())
         .to_owned();
     if tenant.database().write().execute(&update).await?.rows_affected() != 1 {
         return Ok(None);
     }
-    let select = SqlQuery::select()
-        .columns(["requester", "decided_by", "created_at"])
-        .from(Alias::new(TABLE))
-        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
-        .and_where(Expr::col(Alias::new("id")).eq(id))
-        .to_owned();
-    let row = tenant.database().write().query_one(&select).await?;
-    let row = row.ok_or_else(|| Error::internal("an approval vanished while it was being used"))?;
-    let requester = row.try_get::<Option<String>>("", "requester")?.unwrap_or_default();
-    let approval = CommandApproval {
-        id,
-        approved_by: row.try_get("", "decided_by")?,
-        requested_at: row.try_get("", "created_at")?,
-    };
-    Ok(Some((requester, approval)))
+    let approval = CommandApproval { id, approved_by, requested_at: request.created_at };
+    Ok(Some((requester.unwrap_or_default(), approval)))
 }

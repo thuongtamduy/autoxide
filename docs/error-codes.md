@@ -43,7 +43,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="antispam.token_missing"></a>`antispam.token_missing` | [400](#status-400) | This form needs a form token. Get one from `GET /api/v1/antispam/token?scope=…` when you show the form, and send it with the form. |
 | <a id="antispam.verifier_unavailable"></a>`antispam.verifier_unavailable` | [503](#status-503) | The anti-spam check cannot run right now. Try again in a few minutes. |
 | <a id="api_docs_disabled"></a>`api_docs_disabled` | [404](#status-404) | The interactive API reference is turned off. Set AUTOXIDE_HTTP_API_DOCS=true and restart to turn it on; the OpenAPI document is always at /api/v1/openapi.json. |
-| <a id="approval_required"></a>`approval_required` | [403](#status-403) | Tool `{tool}` needs a person's approval when an agent calls it: call its REST endpoint instead, which answers 202 with an approval request. |
+| <a id="approval_required"></a>`approval_required` | [403](#status-403) | Tool `{tool}` needs a person's approval when an agent calls it, and MCP cannot ask for one: call the REST endpoint that does the same. It answers 202 with an approval request; once a person approves it, send the same request again with the header `Autoxide-Approval: <id>`. |
 | <a id="background_failed"></a>`background_failed` | [409](#status-409) | The background work of `{tool}` ended as `{state}`: {reason} |
 | <a id="bad_request"></a>`bad_request` | [400](#status-400) | The body of the webhook is not the JSON expected (line {line}, column {column}).<br>The request body is missing.<br>{detail}<br>The request could not be processed. |
 | <a id="conflict"></a>`conflict` | [409](#status-409) | _Varies with the cause._ The request conflicts with the current state. |
@@ -127,6 +127,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="invalid_request"></a>`invalid_request` | [422](#status-422) | _Varies with the cause._ A value is wrong. |
 | <a id="job_module_not_found"></a>`job_module_not_found` | [404](#status-404) | Module `{module}` has no job queue. Modules with one: {modules}. |
 | <a id="job_not_found"></a>`job_not_found` | [404](#status-404) | Module `{module}` has no failed job with id `{id}`. List failed jobs with `{program} jobs failed`. |
+| <a id="kernel.approval_approver_revoked"></a>`kernel.approval_approver_revoked` | [409](#status-409) | Nothing was done: the person who approved this command can no longer approve it (their account is locked or gone, or they lost a permission it needs). Ask again: send the command without `Autoxide-Approval`, and someone who may approve it now decides. |
 | <a id="kernel.approval_busy"></a>`kernel.approval_busy` | [503](#status-503) | The approval request for this command is changing; send it again. |
 | <a id="kernel.approval_decided"></a>`kernel.approval_decided` | [409](#status-409) | Approval request `{id}` is not pending any more (it is `{status}`). |
 | <a id="kernel.approval_forbidden"></a>`kernel.approval_forbidden` | [403](#status-403) | Only a person holding one of the command's permissions decides: {permissions}. |

@@ -123,7 +123,8 @@ async fn chia_se_doc_ban_moi_nhat_khong_doc_ban_sao_tre() {
     .unwrap();
 }
 
-/// Tool chia sẻ: cùng service và cùng chốt với REST (chia, liệt kê, thu hồi); agent chia sẻ thì chờ người duyệt.
+/// Tool chia sẻ: cùng service và cùng chốt với REST (chia, liệt kê, thu hồi); agent chia sẻ thì chờ người duyệt, thu hồi thì
+/// không.
 #[tokio::test]
 async fn tool_chia_se_cung_rest() {
     TestDatabase::run(async |test| {
@@ -171,9 +172,16 @@ async fn tool_chia_se_cung_rest() {
         let agent = app.mcp("agent").await.unwrap();
         let held = call(&agent, "kernel.share_record", share("user", Uuid::now_v7())).await;
         assert_eq!(held["code"], "approval_required", "{held}");
-        let held = call(&agent, "kernel.revoke_share", json!({"id": id})).await;
-        assert_eq!(held["code"], "approval_required", "{held}");
+        // Thu hồi chỉ thu hẹp quyền: agent làm ngay, như REST.
+        let revoked = call(&agent, "kernel.revoke_share", json!({"id": id})).await;
+        assert_eq!(revoked["data"]["revoked"], true, "{revoked}");
+        let shared = call(&mcp, "kernel.share_record", share("user", Uuid::now_v7())).await;
+        let path = format!("/api/v1/kernel/shares/{}", shared["data"]["id"].as_str().unwrap());
+        let revoked = app.delete(&path).token("agent").send().await.unwrap();
+        assert_eq!(revoked.status_code(), StatusCode::NO_CONTENT, "{}", revoked.text());
 
+        let shared = call(&mcp, "kernel.share_record", share("user", Uuid::now_v7())).await;
+        let id = shared["data"]["id"].as_str().unwrap().to_owned();
         let revoked = call(&mcp, "kernel.revoke_share", json!({"id": id})).await;
         assert_eq!(revoked["data"]["revoked"], true, "{revoked}");
         let again = call(&mcp, "kernel.revoke_share", json!({"id": id})).await;

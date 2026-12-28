@@ -112,7 +112,7 @@ pub(crate) fn routes(exports: Arc<TenantExports>) -> OpenApiRouter {
 #[utoipa::path(
     post,
     path = "/tenants/{id}/exports",
-    extensions(("x-permissions" = json!(["kernel.data.export", "kernel.tenants.operate"]))),
+    extensions(("x-permissions" = json!(["kernel.data.export", "kernel.tenants.operate"])), ("x-session-only" = json!(true))),
     operation_id = "request_tenant_export",
     security(("bearer" = [])),
     params(("id" = String, Path, description = "Id or slug of the tenant.")),
@@ -233,7 +233,7 @@ async fn cancel_export(
 #[utoipa::path(
     get,
     path = "/tenants/{id}/exports/{export_id}/content",
-    extensions(("x-permissions" = json!(["kernel.data.export", "kernel.tenants.operate"]))),
+    extensions(("x-permissions" = json!(["kernel.data.export", "kernel.tenants.operate"])), ("x-session-only" = json!(true))),
     operation_id = "download_tenant_export",
     security(("bearer" = [])),
     params(("id" = String, Path, description = "Id or slug of the tenant."), ("export_id" = Uuid, Path, description = "Id of the export.")),
@@ -383,7 +383,7 @@ pub(crate) fn tools(exports: Arc<TenantExports>) -> Vec<crate::mcp::Tool> {
             "Start an export of all the data of a tenant (yours by default) into one JSON Lines file, \
              in the background; follow it with `kernel.get_tenant_export` until it is `ready`, \
              then get a download link with `kernel.create_tenant_export_link`. Needs a person who signed in a \
-             moment ago: an API key or OAuth client is always refused (`step_up_not_delegable`).",
+             moment ago: API keys and OAuth clients do not get this tool.",
             move |_tenant: TenantContext, principal: Principal, input: ExportTenantInput| {
                 let exports = start.clone();
                 async move {
@@ -396,6 +396,8 @@ pub(crate) fn tools(exports: Arc<TenantExports>) -> Vec<crate::mcp::Tool> {
         )
         .requires(DATA_EXPORT)
         .or_requires(crate::builtin::TENANTS_OPERATE)
+        // `fresh` luôn từ chối API key và client OAuth: không mời một lời gọi chắc chắn hỏng.
+        .not_for_api_keys()
         .runs_in_background(
             crate::mcp::Background::new("get_tenant_export", "status", |export| {
                 Some(serde_json::json!({

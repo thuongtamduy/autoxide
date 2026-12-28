@@ -450,7 +450,12 @@ async fn checked(
     let api_key = principal.credential_id();
     if parts.headers.contains_key(&APPROVAL_HEADER) {
         let used = match named_in(&parts.headers) {
-            Some(id) => command::consume(&tenant, id, principal.user_id(), api_key, &hash).await?,
+            Some(id) => {
+                let authenticator = parts.extensions.get::<Arc<dyn crate::access::Authenticator>>();
+                let authenticator = authenticator.map(Arc::as_ref);
+                let user = principal.user_id();
+                command::consume(&tenant, id, user, api_key, &hash, authenticator, catalog).await?
+            }
             None => None,
         };
         let Some((requester, approval)) = used else {

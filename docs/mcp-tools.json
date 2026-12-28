@@ -20506,7 +20506,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Approve or reject a command an AI agent asked to run. Only a person holding one of the command's permissions at least as widely as the agent decides; an agent cannot.",
+      "description": "Approve or reject a command an AI agent asked to run. Only a person signed in with a session, holding the command's permissions at least as widely as the agent, decides: API keys and OAuth clients do not get this tool.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A decision on an approval request.",
@@ -20672,7 +20672,7 @@
                 "type": "string"
               },
               "status": {
-                "description": "`pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when\nit did).",
+                "description": "`pending`, `approved`, `rejected`, `expired` (nobody decided in time, or an AI agent's command was approved but\nnot sent again in time) or `used` (approved, then sent again: it ran, or was refused when it did).",
                 "example": "pending",
                 "type": "string"
               },
@@ -21306,7 +21306,7 @@
         "status_tool": "kernel.get_tenant_export"
       },
       "deprecation": null,
-      "description": "Start an export of all the data of a tenant (yours by default) into one JSON Lines file, in the background; follow it with `kernel.get_tenant_export` until it is `ready`, then get a download link with `kernel.create_tenant_export_link`. Needs a person who signed in a moment ago: an API key or OAuth client is always refused (`step_up_not_delegable`).",
+      "description": "Start an export of all the data of a tenant (yours by default) into one JSON Lines file, in the background; follow it with `kernel.get_tenant_export` until it is `ready`, then get a download link with `kernel.create_tenant_export_link`. Needs a person who signed in a moment ago: API keys and OAuth clients do not get this tool.",
       "input_schema": {
         "additionalProperties": false,
         "maxProperties": 1000,
@@ -21852,7 +21852,7 @@
                 "type": "string"
               },
               "status": {
-                "description": "`pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when\nit did).",
+                "description": "`pending`, `approved`, `rejected`, `expired` (nobody decided in time, or an AI agent's command was approved but\nnot sent again in time) or `used` (approved, then sent again: it ran, or was refused when it did).",
                 "example": "pending",
                 "type": "string"
               },
@@ -25266,7 +25266,7 @@
                 "type": "string"
               },
               "status": {
-                "description": "`pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when\nit did).",
+                "description": "`pending`, `approved`, `rejected`, `expired` (nobody decided in time, or an AI agent's command was approved but\nnot sent again in time) or `used` (approved, then sent again: it ran, or was refused when it did).",
                 "example": "pending",
                 "type": "string"
               },
@@ -34455,7 +34455,7 @@
         "idempotent": false,
         "open_world": false,
         "read_only": false,
-        "requires_approval_for_agent": true,
+        "requires_approval_for_agent": false,
         "returns_secret": false
       },
       "background": null,
