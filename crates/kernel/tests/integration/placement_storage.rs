@@ -317,7 +317,7 @@ async fn tao_sandbox_cho_placement_dang_doi() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test)
             .tenant_dedicated("acme")
-            .user_in("acme", "owner", 1, &["kernel.sandboxes.manage"])
+            .user_in("acme", "owner", 1, &["kernel.sandboxes.manage", "kernel.sandboxes.read"])
             .build()
             .await
             .unwrap();
