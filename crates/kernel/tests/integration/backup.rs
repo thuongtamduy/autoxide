@@ -141,7 +141,8 @@ async fn backup_khong_chep_thu_muc_backup() {
         assert_eq!(written, manifest);
 
         // File SQLite của bản backup mở được và có đủ dữ liệu.
-        let file = std::env::temp_dir().join(format!("autoxide-test-{}.sqlite", Uuid::now_v7()));
+        // `%41` là chữ thô trong tên file, không phải mã `%XX` của URL.
+        let file = std::env::temp_dir().join(format!("autoxide-test-%41{}.sqlite", Uuid::now_v7()));
         std::fs::write(&file, read(&storage, &format!("{prefix}{DATABASE_FILE}")).await).unwrap();
         let copy = open_sqlite(&file, &migrator).await.unwrap();
         let count = Query::select()

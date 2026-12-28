@@ -8,6 +8,8 @@
 //! - thêm cột NOT NULL không có giá trị mặc định (`add_column` với `.not_null()` hay helper `schema::<kiểu>` không có
 //!   đuôi `_null`, mà không có `.default(`) — bảng đã có dòng thì câu lệnh hỏng, hay bản cũ ghi dòng mới thì hỏng;
 //! - đổi cột thành NOT NULL (`modify_column` với `.not_null()` hay helper `schema::<kiểu>` không có đuôi `_null`);
+//! - dựng lại bảng (`rebuild_table`): đổi được mọi thứ ở trên (kiểu, NOT NULL, bỏ cột, ràng buộc) mà đọc văn bản không
+//!   biết dạng cũ, nên luôn phải ghi lý do;
 //! - SQL viết tay có `DROP TABLE`, `DROP COLUMN`, `RENAME`.
 //!
 //! Chỗ cố ý (bước thu hẹp, bảng vừa tạo trong cùng migration chưa có dòng…) ghi `// migration-safety: <lý do>` ở dòng
@@ -156,6 +158,17 @@ fn problems(source: &Source, start: usize, end: usize) -> Vec<(usize, String)> {
     let code = &source.code[start..end];
     let mut found = Vec::new();
     let mut push = |offset: usize, problem: &str| found.push((start + offset, problem.to_owned()));
+    // Cả lời gọi `rebuild_table(…)` là một thao tác: `.drop_column(…)` bên trong không tính riêng.
+    let rebuilds: Vec<(usize, usize)> = find_word(code, "rebuild_table")
+        .into_iter()
+        .map(|offset| (offset, expression_end(code, offset + "rebuild_table(".len())))
+        .collect();
+    for (offset, _) in &rebuilds {
+        push(
+            *offset,
+            "rebuilds a table (it can change types, nullability, columns and constraints)",
+        );
+    }
     for (word, problem) in [
         ("drop_table", "drops a table"),
         ("drop_column", "drops a column"),
@@ -163,7 +176,9 @@ fn problems(source: &Source, start: usize, end: usize) -> Vec<(usize, String)> {
         ("rename_column", "renames a column"),
     ] {
         for offset in find_word(code, word) {
-            push(offset, problem);
+            if !rebuilds.iter().any(|(open, close)| (*open..*close).contains(&offset)) {
+                push(offset, problem);
+            }
         }
     }
     for (pattern, problem) in
@@ -264,6 +279,11 @@ impl autoxide_kernel::migration::Migration for Expand {
         // Comment có chữ rename to, drop table: không phải SQL.
         plan.alter_table(Alter::table("x_items").modify_column(schema::text("h")));
         plan.alter_table(Alter::table("x_items").modify_column(schema::text_null("i")));
+        plan.rebuild_table(
+            Rebuild::to(Table::new("x_items").column(schema::text("i"))).drop_column("j"),
+        );
+        // migration-safety: bảng chỉ có từ bản này
+        plan.rebuild_table(Rebuild::to(Table::new("x_new").column(schema::text("i"))));
     }
 
     fn down(&self, plan: &mut Plan) {
@@ -284,7 +304,7 @@ impl autoxide_kernel::migration::Migration for Expand {
     #[test]
     fn bat_thao_tac_khong_an_toan_trong_up_cua_migration_moi() {
         let found = messages(false);
-        assert_eq!(found.len(), 4, "{found:#?}");
+        assert_eq!(found.len(), 5, "{found:#?}");
         assert!(
             found[0].contains(":14 ") && found[0].contains("adds a NOT NULL column"),
             "{found:#?}"
@@ -295,6 +315,7 @@ impl autoxide_kernel::migration::Migration for Expand {
             found[3].contains(":20 ") && found[3].contains("makes a column NOT NULL"),
             "{found:#?}"
         );
+        assert!(found[4].contains(":22 ") && found[4].contains("rebuilds a table"), "{found:#?}");
     }
 
     #[test]
