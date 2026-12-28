@@ -7,8 +7,8 @@
 //!   báo nhiễm rồi được yêu cầu quét lại: dòng không còn nhớ, nên không để kết quả sạch của bên kia thắng;
 //! - một bên quét hỏng, bên kia còn chờ quét: cũng quét lại, vì có bên đang chờ kết quả. Mọi bản đều quét hỏng thì để yên: người quản lý quyết.
 //!
-//! Lượt quét lại do job của khách bị gộp vừa sang, job quét chứng cứ của khách nhận, hay lượt dọn mỗi giờ xếp
-//! (`FileService::settle_waiting`): bước gộp của kernel không có `TenantContext` để xếp job.
+//! Lượt quét lại do job của khách bị gộp vừa sang hay lượt dọn mỗi giờ xếp (`FileService::settle_waiting`): bước gộp của kernel không có
+//! `TenantContext` để xếp job. Máy chủ đã gỡ máy quét cũng vậy: job bỏ cuộc và file thành `scan_failed`.
 
 use std::collections::{BTreeMap, HashMap};
 

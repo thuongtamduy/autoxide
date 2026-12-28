@@ -38,7 +38,7 @@ use crate::takedown::missing;
 use crate::uploads::cleanup::{Swept, open_to_sweep};
 
 mod scan;
-pub(crate) use scan::{record_scan, scanned_alone};
+pub(crate) use scan::{await_new_scans, await_scan, record_scan, scanned_alone};
 
 /// Số dòng đọc mỗi lượt khi dọn chứng cứ quá ngày.
 const SWEEP_BATCH: u64 = 100;
@@ -160,6 +160,7 @@ fn copy_of(tenant: &TenantContext, file: &FileRow, case: &RecordKey) -> Evidence
         size: file.size,
         sha256: file.sha256.clone(),
         scan_status: file.scan_status.clone(),
+        scan_id: file.scan_id,
         file_created_at: file.created_at,
         created_at: Timestamp::now(),
         held_until: None,
@@ -457,16 +458,19 @@ impl FileService {
             true
         } else if let Some(mut row) = copy {
             row.held_until = until;
-            match current {
-                Some(current) => row.scan_status = current.scan_status,
-                // File vừa bị xoá hẳn trong lúc ta chép: không còn biết kết quả quét mới nhất của nó, nên quét bản này.
-                None if self.scanning.is_some() && row.scan_status != SCAN_INFECTED => {
-                    row.scan_status = SCAN_PENDING.to_owned();
-                    self.queue_evidence_scan(&transaction, tenant, file).await?;
-                }
-                None => {}
+            // File vừa bị xoá hẳn trong lúc ta chép: không còn biết kết quả quét mới nhất của nó, nên quét bản này.
+            let alone =
+                current.is_none() && self.scanning.is_some() && row.scan_status != SCAN_INFECTED;
+            if let Some(current) = current {
+                (row.scan_status, row.scan_id) = (current.scan_status, current.scan_id);
+            } else if alone {
+                row.scan_status = SCAN_PENDING.to_owned();
             }
             transaction.insert(row.clone()).exec().await?;
+            if alone {
+                let this = Cond::all().with(EvidenceRow::ID.eq(row.id));
+                self.scan_evidence(&transaction, tenant, file, this).await?;
+            }
             self.note(&transaction, tenant, actor, file, &events::EvidenceHeld(snapshot(&row)))
                 .await?;
             saved = Some(row.id);

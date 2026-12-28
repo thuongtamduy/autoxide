@@ -302,6 +302,9 @@ pub(crate) struct EvidenceRow {
     pub sha256: String,
     /// Kết quả quét của nội dung này: chép từ file gốc, rồi theo kết quả các lần quét sau của file gốc.
     pub scan_status: String,
+    /// Lần quét mà dòng chưa rõ kết quả đang chờ: chỉ kết quả "sạch" của đúng lần đó mở nó (`evidence/scan.rs`). `None`: không biết job nào
+    /// sẽ tới, lượt dọn xếp một lần quét mới.
+    pub scan_id: Option<Uuid>,
     pub file_created_at: Timestamp,
     pub created_at: Timestamp,
     /// Giữ tới lúc này; `None`: tới khi module bỏ giữ.
