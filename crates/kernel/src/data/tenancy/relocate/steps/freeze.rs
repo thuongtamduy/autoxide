@@ -8,9 +8,11 @@ use crate::time::Timestamp;
 const SETTLED_FOR: jiff::SignedDuration = jiff::SignedDuration::from_mins(5);
 /// How long the job of a run that cannot start yet is put off.
 const HELD_FOR: std::time::Duration = std::time::Duration::from_secs(300);
+/// How long after it was planned a run may still wait for what holds it up.
+const WAITS_FOR: jiff::SignedDuration = jiff::SignedDuration::from_hours(24);
 
 /// The run cannot freeze its tenants yet: a module cannot do what has to come first (another tenant is being moved, a database does not
-/// answer), or one of the tenants is suspended. Nothing was frozen, so the job of the run is put off instead of failing: it goes on by
+/// answer), or one of the tenants is suspended or being moved. Nothing was frozen, so the job of the run is put off instead of failing: it goes on by
 /// itself once it can.
 #[derive(Debug)]
 struct Held {
@@ -28,6 +30,20 @@ impl std::error::Error for Held {
     // Worker tìm `Deferred` trong chuỗi nguyên nhân (`Deferred::of`); mã và câu lỗi vẫn là của module, cho người chạy tay.
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         Some(&self.until)
+    }
+}
+
+/// Why a run does not freeze its tenants now.
+enum NotNow {
+    /// It may later.
+    Held(Error),
+    /// It never can: what it needs is gone.
+    Never(Error),
+}
+
+impl From<Error> for NotNow {
+    fn from(error: Error) -> Self {
+        NotNow::Held(error)
     }
 }
 
@@ -52,28 +68,21 @@ impl TenantRelocations {
         let ids = Self::frozen_tenants(row, spec.kind);
         let actor = row.created_by.map_or_else(Actor::system, Actor::user);
         if options.frozen_at.is_none() {
-            // Khi các khách còn phục vụ: quét có thể lâu. Có việc thì dừng bước ở đây (lượt vẫn `planned`), để bên chạy từng bước trong một tiến trình
-            // (test) giao nó trước khi vòng rút hàng đợi bên dưới chờ. Lần hỏi đã cũ (tiến trình chết, lượt nằm lại vài giờ) thì hỏi lại.
-            let now = Timestamp::now();
-            if options.settled_at.is_none_or(|at| at + SETTLED_FOR < now) {
-                let policies = self.setup.policies()?;
-                let mut found = false;
-                for id in &ids {
-                    let tenant = self.registry.tenant(TenantId::from_uuid(*id)).await?;
-                    // Bị tạm ngưng trong lúc chờ: hoãn như khi module chưa sẵn sàng, mở lại thì lượt tự đi tiếp. Lượt chưa làm gì nên không có gì để
-                    // dừng, và trong lúc đó cũng không lập lượt khác hay xoá hẳn khách được.
-                    if tenant.status() != TenantStatus::Active {
-                        let status = tenant.status().as_str();
-                        return Err(held(row, errors::not_active(tenant.slug(), status)));
-                    }
-                    found |=
-                        policies.before_freeze(&tenant).await.map_err(|error| held(row, error))?;
-                }
-                if found {
+            match self.settled(row, &spec, &options).await {
+                Ok(false) => {}
+                // Có việc thì dừng bước ở đây (lượt vẫn `planned`), để bên chạy từng bước trong một tiến trình (test) giao nó trước khi vòng rút hàng đợi bên dưới chờ.
+                Ok(true) => {
                     options.settled_at = Some(Timestamp::now());
                     let control = self.begin_control().await?;
                     Entity::update_options(&control.transaction, row, runner, &options).await?;
                     return control.commit().await;
+                }
+                // Chờ mãi thì khách không lập được lượt khác, và lượt tự chạy vào một lúc không ai còn nhớ tới nó.
+                Err(NotNow::Held(error)) if row.created_at + WAITS_FOR >= Timestamp::now() => {
+                    return Err(held(row, error));
+                }
+                Err(NotNow::Held(error) | NotNow::Never(error)) => {
+                    return self.refuse(row, runner, spec.kind, error).await;
                 }
             }
             let control = self.begin_control().await?;
@@ -89,10 +98,14 @@ impl TenantRelocations {
             Entity::update_options(&control.transaction, row, runner, &options).await?;
             control.commit().await?;
         }
-        let prepared = self.prepare(&spec, Some(row)).await?;
+        let mut prepared = self.prepare(&spec, Stage::Frozen(row)).await?;
         let (source, _) = databases(&prepared)?;
         let tables = self.tables(&source, &source, true).await?;
         let started = options.frozen_at.unwrap_or_else(Timestamp::now);
+        // Điều lượt cần vừa mất giữa lần kiểm khi khách còn phục vụ và lúc đóng băng.
+        if let Some(blocker) = prepared.take_lasting_blocker() {
+            return self.fail(row, runner, &spec.kind, (&tables, &source), blocker).await;
+        }
         let policies = self.setup.policies()?;
         // Module vừa đổi (bản mới triển khai giữa kế hoạch và bước này) thêm bảng mà không khai: dừng trước khi chép gì.
         let refusals = self.declaration_refusals(&policies, &tables, &source).await?;
@@ -236,6 +249,58 @@ impl TenantRelocations {
             Ok(query.col_expr(Column::Options, Expr::value(json)))
         })
         .await
+    }
+
+    /// Checks run `row`, whose tenants are still served, and has the modules do what comes first. `true`: they had work, now under way.
+    async fn settled(&self, row: &Model, spec: &Spec, options: &Options) -> Result<bool, NotNow> {
+        let mut prepared = match self.prepare(spec, Stage::Planned(row)).await {
+            Ok(prepared) => prepared,
+            Err(error) if error.kind() == crate::error::ErrorKind::NotFound => {
+                return Err(NotNow::Never(error));
+            }
+            Err(error) => return Err(error.into()),
+        };
+        if let Some(blocker) = prepared.take_lasting_blocker() {
+            return Err(NotNow::Never(blocker));
+        }
+        if let Some(blocker) = prepared.blockers.into_iter().next() {
+            return Err(blocker.into());
+        }
+        // Lần hỏi đã cũ (tiến trình chết, lượt nằm lại vài giờ) thì hỏi lại.
+        let now = Timestamp::now();
+        if options.settled_at.is_some_and(|at| at + SETTLED_FOR >= now) {
+            return Ok(false);
+        }
+        let policies = self.setup.policies()?;
+        let mut found = false;
+        for id in Self::frozen_tenants(row, spec.kind) {
+            let tenant = self.registry.tenant(TenantId::from_uuid(id)).await?;
+            found |= policies.before_freeze(&tenant).await?;
+        }
+        Ok(found)
+    }
+
+    /// Ends the run before it froze anything: its tenants never stopped serving, and whatever state they are in is not its doing.
+    async fn refuse(
+        &self,
+        row: &Model,
+        runner: &str,
+        kind: RelocationKind,
+        error: Error,
+    ) -> Result<(), Error> {
+        let message = crate::tenancy::moves::describe(&error);
+        self.set_state(self.control().write(), row, runner, store::FAILED, |query| {
+            Ok(query.col_expr(Column::Error, Expr::value(message.clone())))
+        })
+        .await?;
+        tracing::warn!(relocation_id = %row.id, error = %message, "a tenant split or merge was given up before it started");
+        // Khách nguồn có thể đã bị xoá hẳn: khi đó không còn nhật ký nào để ghi vào.
+        let actor = row.created_by.map_or_else(Actor::system, Actor::user);
+        let event = Failed(RelocationEvent::of(row, kind, &Options::parse(&row.options)?));
+        if let Err(error) = self.record(row.source_tenant_id, actor, row.id, &event).await {
+            tracing::warn!(relocation_id = %row.id, %error, "the end of a tenant split or merge was not recorded at its source tenant");
+        }
+        Ok(())
     }
 
     /// Stops the run before anything changes: the tenant is served again, the run is `failed`. Work of turned-off

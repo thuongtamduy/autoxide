@@ -728,7 +728,10 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
   [`privacy.forget_gone`](PRIVACY.md#people-whose-account-is-gone) does: a large tenant takes as long as that job. When
   that is not possible yet (another tenant is being moved, a database does not answer), or a tenant of the run was suspended meanwhile, the
   run stays `planned` with the reason in `error`, nothing changed. A run started through the API tries again every 5 minutes; one started
-  with the command stops there: run it again with `--resume`.
+  with the command stops there: run it again with `--resume`. A run that still waits a day after it was planned becomes `failed`.
+- Right before it freezes the tenants, the run checks again what the plan checked. When something it needs is gone meanwhile (the branch,
+  the receiving unit, the slug, a tenant that was erased or moved to the target database) it becomes `failed` and the tenants keep serving.
+- A run that is still `planned` does not keep a suspended tenant from being erased; the run then becomes `failed`.
 - Tenants answer `503 tenant_maintenance`; queued events and due jobs drain first, on a merge those of both tenants
   (`AUTOXIDE_RELOCATION_DRAIN_SECONDS`, 300, then the run fails and they serve again; those of turned-off modules are marked failed at the source tenant, and wait at
   the receiving one until the module is turned on). Rows copy in one

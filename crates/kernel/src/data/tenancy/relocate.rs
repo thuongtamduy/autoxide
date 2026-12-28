@@ -50,6 +50,7 @@ pub(crate) use store::PLANNED as PLANNED_STATE;
 pub(crate) use store::REQUESTED as REQUESTED_STATE;
 /// States of a split / merge between planning and its end (rows may be travelling between databases).
 pub(crate) use store::UNFINISHED as UNFINISHED_STATES;
+pub(crate) use store::holds_tenants;
 mod shares;
 mod stray;
 
@@ -72,8 +73,8 @@ pub use narrow::Narrowed;
 #[cfg(feature = "unstable")]
 pub use narrow::NarrowedValue;
 pub(crate) use policy::Policies;
-pub use received::{TenantRelatives, TenantSources};
-pub(crate) use received::{received_from, relatives_of, sources_of};
+pub use received::TenantSources;
+pub(crate) use received::{received_from, sources_of};
 #[cfg(feature = "unstable")]
 pub use remap::MergeRemap;
 pub(crate) use run::Wiring;

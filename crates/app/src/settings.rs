@@ -12,6 +12,7 @@ use autoxide_kernel::unstable::config::{
     Config, ConfigError, ConfigErrors, ConfigSource, SettingValue,
 };
 use autoxide_kernel::unstable::module::Modules;
+use autoxide_kernel::unstable::tenancy::WorkerPlacements;
 
 use crate::registry;
 use crate::startup::StartupConfig;
@@ -134,9 +135,23 @@ pub fn read(source: &ConfigSource) -> Result<Settings, ConfigErrors> {
     settings(source, registry::all(), Choice::AllUnlessConfigured)
 }
 
-/// Đọc cấu hình từ môi trường của tiến trình và file `.env` trong thư mục hiện tại.
+/// Đọc cấu hình từ môi trường của tiến trình và file `.env` trong thư mục hiện tại, cho một lệnh ([`Settings::for_command`]).
 pub fn load() -> Result<Settings, ConfigErrors> {
+    load_for_server().map(Settings::for_command)
+}
+
+/// Như [`load`], cho máy chủ và worker.
+pub fn load_for_server() -> Result<Settings, ConfigErrors> {
     read_with(&ConfigSource::load(Path::new(DOTENV_FILE))?, registry::all())
+}
+
+impl Settings {
+    /// `AUTOXIDE_WORKER_PLACEMENTS` chia job giữa các máy chủ. Một lệnh (`doctor`, `keys rotate-kek`, `task`…) làm việc cho cả bản cài: chạy trên máy
+    /// chỉ nhận vài placement thì vẫn phải thấy mọi placement, không bỏ qua im lặng.
+    pub(crate) fn for_command(mut self) -> Self {
+        self.config.tenancy.worker_placements = WorkerPlacements::All;
+        self
+    }
 }
 
 /// Nguồn cấu hình (biến môi trường và `.env`) để một lệnh nhỏ đọc đúng vài biến của nó qua `ConfigReader`, không dựng cả

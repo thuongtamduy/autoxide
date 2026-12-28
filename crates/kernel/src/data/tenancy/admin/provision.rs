@@ -351,8 +351,8 @@ impl TenantAdmin {
 // Khách đã `active` (gieo lại) thì khác: lượt gộp / dời có thể bắt đầu ngay sau lần kiểm; lần kiểm định kỳ
 // (`renewing`) thấy nó sau tối đa `PROVISION_RENEW` và dừng gieo — xem `docs/DECISIONS.md`.
 async fn taken_by_run(tx: &crate::db::GlobalTx, id: Uuid) -> Result<Option<Error>, Error> {
-    use crate::data::tenancy::erasure::{UnfinishedRun, unfinished_run};
-    Ok(unfinished_run(&tx.transaction, id).await?.map(|run| match run {
+    use crate::data::tenancy::erasure::{UnfinishedRun, Waiting, unfinished_run};
+    Ok(unfinished_run(&tx.transaction, id, Waiting::Counts).await?.map(|run| match run {
         UnfinishedRun::Move(_) => errors::tenant_moving(),
         UnfinishedRun::Relocation(run) => {
             crate::tenancy::relocate::errors::in_progress(&run.to_string())

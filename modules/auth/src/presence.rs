@@ -16,7 +16,7 @@ use uuid::Uuid;
 use crate::api_key::entity::KeyRow;
 use crate::cross_tenant::HOME_TENANT;
 use crate::delegation::DelegationService;
-use crate::deleted_accounts::{Found, counting_for, homes_of};
+use crate::deleted_accounts::{Found, Homes, counting_for};
 use crate::events;
 use crate::oauth::entity::GrantRow;
 use crate::support::SupportService;
@@ -43,7 +43,7 @@ impl AccountPresence for Presence {
         if counting.is_empty() {
             return Ok(Vec::new());
         }
-        counting.gone(&self.tenants, homes, user_ids).await
+        counting.gone(homes, user_ids).await
     }
 
     async fn forget_gone(
@@ -133,8 +133,8 @@ impl AccountPresence for Presence {
             return Ok(true);
         }
         // Người vào sandbox có tài khoản ở khách gốc của nó, vốn không phải khách cha.
-        let (homes, _) = homes_of(&self.tenants, tenant).await?;
-        for home in homes {
+        let homes = Homes::of(&self.tenants, tenant).await?;
+        for home in homes.living {
             let home = self.tenants.open_other_tenant(home, &HOME_TENANT).await?;
             if has_account(&home, user_id).await?
                 && !self

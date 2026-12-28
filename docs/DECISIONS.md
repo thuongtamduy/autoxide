@@ -4044,20 +4044,25 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   sau thì hết tính); ở khách tách ra SAU lần xoá (dấu được chép); và với tài khoản nhân sự, ở khách họ vào làm được (khách con, sandbox, mọi
   khách với nhân sự nền tảng), trừ khi dữ liệu hai khách từng ở chung một chỗ (khách này tách từ khách kia, hay cả hai có phần của một khách thứ
   ba, vd. khách cũ tách ra khách này rồi gộp vào khách nhà bây giờ) và tài khoản có từ trước lượt đó: hỏi sổ `kernel_relocations`
-  (`TenantDirectory::tenant_sources`, `TenantSources::shared_with`). Lượt gộp làm lần xoá cũ hết tính ở hai chỗ: sửa dấu trong transaction chép
-  (`after_merge`), và so giờ với sổ (`last_merge`) cho dấu đọc ở khách nhà (khách cha, khách gốc của sandbox, nền tảng) và cho lúc `auth` tắt khi gộp.
+  (`TenantDirectory::tenant_sources`, `TenantSources::shared_with`). Lượt gộp làm lần xoá cũ hết tính ở khách nhận: sửa dấu trong transaction chép
+  (`after_merge`), và so giờ với sổ (`last_merge`) cho lúc `auth` tắt khi gộp.
+  **Dấu đọc ở khách nhà** (khách cha các cấp, khách gốc của sandbox, nền tảng) chỉ tính khi, từ lần xoá đó tới nay, khách này và mọi khách nhà của nó không tách, không gộp
+  (`last_relocation`, lúc dữ liệu tới nơi chứ không phải lúc đóng băng; thêm 5 phút cho lệch giờ giữa hai máy): ai vào được khách nào và dữ liệu nằm ở đâu chỉ đổi bằng
+  lượt tách / gộp, nên khi đó cây lúc xoá đúng là cây bây giờ. Không suy xem lượt nào thật sự liên quan: từng làm vậy, và mỗi hình cây mới lại là một đường xoá nhầm.
+  Đổi lại, sau một lượt tách / gộp ở khách cha, thứ ghi muộn ở khách con của người đã nghỉ trước lượt đó ở lại tới khi có người xin.
   Khách nhà đã xoá hẳn thì hỏi sổ khách (`TenantDirectory::erased_tenants`), không mở: database của nó có thể không còn.
   Chỉ lần xoá MUỘN NHẤT, trong các nơi mà một tài khoản vào được khách này (chính nó, khách cha, khách gốc của sandbox, nền tảng), quyết: người có tài
   khoản ở đây và ở khách cha, bỏ cái ở đây rồi vẫn vào làm bằng cái kia, thì lần bỏ đầu không nói gì về thứ họ làm sau đó.
   Ngoài ra họ phải mất tài khoản cuối cùng vì chính họ bỏ nó. Sau lượt tách một người có thể có tài khoản ở hai khách; xoá một cái rồi cái kia mất vì khách
   của nó bị xoá hẳn thì không phải là rời đi. Khách chưa từng tách / gộp (hay tài khoản tạo sau lượt đó) thì ghi `last_account` ngay; còn lại hỏi mọi
-  khách ngay SAU khi xoá (hỏi sau thì hai khách cùng xoá một lúc vẫn ra đúng). Không hỏi được hết thì để "chưa xác nhận", lượt quét đêm hỏi lại: không còn
-  tài khoản ở đâu, và từ lần xoá muộn nhất của họ tới nay không khách họ hàng nào (từng tách / gộp với khách đó, bất kể mấy bước) bị xoá hẳn hay đang bị xoá
-  dở (`TenantDirectory::tenant_relatives`; đang xoá dở là khách tạm ngưng không còn dòng tài khoản lẫn role nào). Có thì giữ.
+  khách ngay SAU khi xoá (hỏi sau thì hai khách cùng xoá một lúc vẫn ra đúng). Chỉ người có một lần xoá đã xác nhận như vậy mới được dọn. Không hỏi được hết lúc
+  đó (có khách đang dời, database không mở được) thì giữ, không hỏi lại: về sau không thấy tài khoản kia thì không biết họ đã bỏ nó hay nó mất cùng khách.
   Không sửa dấu ở khách khác lúc xoá hẳn một khách: phải ghi vào mọi database đúng lúc đó, sót một cái là xoá nhầm.
   **Quét trước khi tách / gộp** (`RelocationCheck::before_freeze`, `privacy` cài): sau lượt đó dấu không còn tính cho dữ liệu đã đi hay vừa tới, nên thứ đang
   chờ lượt đêm phải dọn trước, khi khách còn phục vụ; không quét được, hay khách của lượt đang bị tạm ngưng, thì lượt ở lại `planned`, job của nó hoãn 5 phút một lần tới
-  khi được (không tính là hỏng; lượt chạy bằng lệnh không có job, chạy tiếp bằng `--resume`). Vì vậy lượt mới ở `planned` không tính là đang dời dữ liệu. Lần quét quá 5 phút mà khách chưa đóng băng thì quét lại.
+  khi được (không tính là hỏng; lượt chạy bằng lệnh không có job, chạy tiếp bằng `--resume`), nhiều nhất 24 giờ từ lúc lập rồi `failed`: chờ mãi thì khách không lập được lượt khác,
+  và lượt tự chạy vào lúc không ai còn nhớ tới nó. Trước khi đóng băng, lượt kiểm lại mọi điều đã kiểm lúc lập (khách vẫn phục vụ nên nhánh, slug, placement đều có thể đã
+  đổi): điều không tự qua được thì `failed` ngay, không khách nào bị giữ. Lượt mới lập không chặn xoá hẳn một khách đã tạm ngưng: nó không đóng băng được khách đó. Vì vậy lượt mới ở `planned` không tính là đang dời dữ liệu. Lần quét quá 5 phút mà khách chưa đóng băng thì quét lại.
   Còn hở: người xoá tài khoản ở khách cha trong lúc giữa lần quét đó và lúc đóng băng (nhiều nhất 5 phút). `privacy` tắt lúc đó thì không có bước này.
   Xin xoá ở khách không giữ tài khoản (`forget_on_request`) chỉ để lại dấu khi người đó không còn tài khoản ở đâu: còn thì mai kia họ trở lại, và
   dấu cũ sẽ xoá dữ liệu mới. Dấu đó ở cột riêng (`erasure_requested_at`) và chỉ nói về khách được xin, không thành bằng chứng cho khách khác. Module không
@@ -4070,7 +4075,7 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   đang đặt ở đúng database đó mới tính (bản sao `keep_source` thì không), và placement không có khách nào không bị hỏi. `belongs`: có tài khoản ở khách, hay đang có quyền vào.
   Lượt dời đã bỏ cuộc (`gave_up`) không chặn: không ai chạy nó nên không dòng nào đang di chuyển, và sổ khách nói nơi nào giữ bản đủ; tách /
   gộp dở dang thì vẫn chặn. Việc xoá khoá gốc (`secret/retire.rs`) thì vẫn tính lượt bỏ cuộc: bản dở còn giá trị niêm phong bằng khoá cũ.
-  Giới hạn: tài khoản xoá trước khi có bảng này là "không biết"; nhân sự khách cha làm ở khách từng chung dữ liệu với nó thì không tự dọn (trừ tài khoản tạo
+  Giới hạn: tài khoản xoá trước khi có bảng này, hay xoá lúc chưa hỏi được mọi khách, là "không biết"; nhân sự khách cha làm ở khách từng chung dữ liệu với nó thì không tự dọn (trừ tài khoản tạo
   sau lượt tách hơn 24 giờ); người bỏ một trong hai tài khoản rồi mới bỏ cái ở khách cha thì dòng ghi muộn của họ ở khách kia ở lại tới khi xin xoá.
 - **Khách mới tách là bên kiểm soát riêng; yêu cầu xoá ở khách cũ không lan sang** (do AI chọn, 28/12/2026). Không xoá ngầm, cũng không báo khách mới
   biết ai đã xoá tài khoản ở khách cũ. Người đó xin khách mới, hay khách cũ chuyển yêu cầu theo thoả thuận, thì nhân sự khách mới xoá: `POST
@@ -4392,6 +4397,8 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **Cảnh báo và dashboard** viết tay ở `deploy/`, mỗi cảnh báo có `action`; sổ tay sự cố ở `docs/RUNBOOK.md`.
 
 ### Chẩn đoán, tắt máy, nền tảng
+- **Lệnh nào cũng làm việc cho cả bản cài** (do AI chọn, 28/12/2026): `AUTOXIDE_WORKER_PLACEMENTS` chỉ chia job và event giữa các máy chủ, chỉ `serve` theo nó
+  (`Settings::for_command`). Vì: `doctor` hay `keys rotate-kek` chạy trên máy chỉ nhận vài placement mà bỏ qua im lặng phần còn lại là báo "ổn" cho thứ chưa xem.
 - **`autoxide doctor`** thấy mọi khách trên mọi placement, như lúc máy chủ chạy; không đổi dữ liệu thật, không gọi dịch vụ tốn tiền; bản database ngoài danh sách, SQLite
   thiếu QPSG, backup quá cũ chỉ cảnh báo.
 - **jemalloc ở binary `autoxide`** (`crates/app/src/main.rs`; Windows MSVC không có); kernel và module không chọn bộ cấp

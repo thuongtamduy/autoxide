@@ -287,7 +287,7 @@ impl FileService {
 }
 
 /// Khoá mọi bản giữ của file `file` theo ID, trước một lệnh sửa nhiều bản: mọi lệnh sửa chứng cứ khoá theo cùng thứ tự nên không khoá chéo
-/// nhau trên Postgres (một `UPDATE` khoá theo thứ tự nó gặp dòng).
+/// nhau trên Postgres (một `UPDATE` khoá theo thứ tự nó gặp dòng). Lượt gộp khách thì không cần: hai khách đang đóng băng, không ai khác ghi.
 async fn lock_held(transaction: &TenantTx, file: Uuid) -> Result<(), Error> {
     let held = transaction.find::<EvidenceRow>().filter(EvidenceRow::FILE_ID.eq(file));
     held.order_asc(EvidenceRow::ID).for_update().all().await.map(drop)

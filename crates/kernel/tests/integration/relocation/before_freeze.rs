@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::Notify;
 
 /// Trả lời đặt sẵn; nhớ đã được hỏi về khách nào.
-struct Before {
+pub(super) struct Before {
     /// Có thì lần hỏi đầu chờ ở đây sau khi báo đã vào.
     gate: Option<(Notify, Notify)>,
     answer: Mutex<Result<bool, &'static str>>,
@@ -17,11 +17,14 @@ struct Before {
 }
 
 impl Before {
-    fn new(answer: Result<bool, &'static str>, gate: Option<(Notify, Notify)>) -> Arc<Self> {
+    pub(super) fn new(
+        answer: Result<bool, &'static str>,
+        gate: Option<(Notify, Notify)>,
+    ) -> Arc<Self> {
         Arc::new(Before { gate, answer: Mutex::new(answer), asked: Mutex::default() })
     }
 
-    fn answer(&self, answer: Result<bool, &'static str>) {
+    pub(super) fn answer(&self, answer: Result<bool, &'static str>) {
         *self.answer.lock().unwrap() = answer;
     }
 
@@ -54,7 +57,7 @@ impl RelocationCheck for Before {
     }
 }
 
-struct Asking(Arc<Before>);
+pub(super) struct Asking(pub(super) Arc<Before>);
 
 impl Module for Asking {
     fn manifest(&self) -> Manifest {

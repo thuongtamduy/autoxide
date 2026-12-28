@@ -4,7 +4,7 @@ use super::waiting::{child_of, delete_own};
 use super::*;
 
 /// Đặt `a` (có nhánh, có `owner`) làm khách con của `parent`: sổ khách của kernel không đổi khách cha qua API.
-async fn put_under(app: &TestApp, parent: &TenantContext) -> TenantContext {
+pub(super) async fn put_under(app: &TestApp, parent: &TenantContext) -> TenantContext {
     let id = tenant(app, "a").await.id();
     let ids = [parent.id().as_uuid(), id.as_uuid()].map(|id| id.simple().to_string());
     let update = Query::update()
@@ -18,7 +18,7 @@ async fn put_under(app: &TestApp, parent: &TenantContext) -> TenantContext {
     tenant(app, "a").await
 }
 
-async fn independent(app: &TestApp, slug: &str) -> TenantContext {
+pub(super) async fn independent(app: &TestApp, slug: &str) -> TenantContext {
     let new = autoxide_kernel::unstable::tenancy::NewTenant::new(slug, slug);
     app.api::<TenantAdmin>().unwrap().create(Actor::system(), new).await.unwrap();
     tenant(app, slug).await
@@ -59,6 +59,7 @@ async fn what_a_merge_brings_is_not_covered_by_an_old_deletion_at_the_parent() {
         assert_eq!(service.run(run, "test").await.unwrap().state, "done");
         let moved = tenant(&app, "a-north").await;
         assert_eq!((notes_of(&a, boss).await, notes_of(&moved, boss).await), (1, 1));
+        app.clock().advance(Duration::from_mins(10));
         delete_own(&app, "p", "boss").await;
         nights(&app, 2).await;
         assert_eq!((notes_of(&a, boss).await, notes_of(&moved, boss).await), (0, 1));
@@ -116,6 +117,7 @@ async fn a_suspended_branch_without_accounts_holds_nothing_back() {
         let id = tenant(&app, "a-north").await.id().as_uuid();
         let admin = app.api::<TenantAdmin>().unwrap();
         admin.update(Actor::system(), id, change, None).await.unwrap();
+        app.clock().advance(Duration::from_mins(10));
         delete_account(&app, "a", people[0]).await;
         settle(&app).await;
         admin.erase(Actor::system(), "a-north", "Closed.").await.unwrap();

@@ -3,14 +3,14 @@
 
 use crate::time::Timestamp;
 use jiff::SignedDuration;
-use sea_orm::sea_query::{Condition, Expr};
+use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, Query};
 use sea_orm::{ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Duration;
 use uuid::Uuid;
 
-use super::prepare::{Prepared, Spec};
+use super::prepare::{Prepared, Spec, Stage};
 use super::store::{self, Column, Entity, Model, Options};
 use super::{RelocationBlocker, RelocationKind, RelocationPlan, TenantRelocation, errors};
 use crate::config::{ConfigReader, Invalid};
@@ -27,6 +27,9 @@ use crate::tenancy::{DatabaseRegistry, TenantContext};
 
 /// A party holds a run for at most this long without extending; while running it extends every third of that.
 pub(super) const LEASE: Duration = Duration::from_secs(120);
+
+/// How long the job of a run may go on: a step of a large tenant takes hours.
+const RUN_LIMIT: Duration = Duration::from_secs(24 * 3600);
 
 /// What to split or merge (CLI, REST).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -240,7 +243,7 @@ impl TenantRelocations {
     ) -> Result<RelocationPlan, Error> {
         let spec = input.spec();
         spec.check(true)?;
-        let prepared = self.prepare(&spec, None).await?;
+        let prepared = self.prepare(&spec, Stage::New).await?;
         Ok(self.plan_of(&prepared, language).await?.0)
     }
 
@@ -257,7 +260,7 @@ impl TenantRelocations {
     ) -> Result<TenantRelocation, Error> {
         let spec = input.spec();
         spec.check(true)?;
-        let mut prepared = self.prepare(&spec, None).await?;
+        let mut prepared = self.prepare(&spec, Stage::New).await?;
         if !prepared.blockers.is_empty() {
             return Err(prepared.blockers.swap_remove(0));
         }
@@ -298,6 +301,11 @@ impl TenantRelocations {
             finished_at: Set((state == store::FAILED).then_some(at)),
         };
         let transaction = self.control().begin_write().await?;
+        let mut tenants = vec![prepared.source.id];
+        if spec.kind == RelocationKind::Merge {
+            tenants.push(prepared.target_id);
+        }
+        Self::claim(&transaction, tenants).await?;
         if request.is_some() {
             model.update(&transaction).await?;
         } else {
@@ -320,6 +328,29 @@ impl TenantRelocations {
         }
         tracing::info!(relocation_id = %id, kind = spec.kind.as_str(), source = %prepared.source.slug, "tenant relocation planned");
         self.get(id).await
+    }
+
+    /// Locks the rows of `tenants` until the end of `transaction`, which plans a run for them, and refuses when another run took one since the
+    /// check: two starts for one tenant run one after the other.
+    async fn claim<C: ConnectionTrait>(
+        transaction: &C,
+        mut tenants: Vec<Uuid>,
+    ) -> Result<(), Error> {
+        // Khoá theo ID: hai lượt gộp ngược chiều nhau không khoá chéo. SQLite chỉ có một bên ghi, câu đọc không khoá gì.
+        tenants.sort_unstable();
+        for tenant in tenants {
+            let lock = Query::select()
+                .column(Alias::new("id"))
+                .from(Alias::new("kernel_tenants"))
+                .and_where(Expr::col(Alias::new("id")).eq(tenant))
+                .lock_exclusive()
+                .to_owned();
+            transaction.query_one(&lock).await?;
+            if let Some(run) = Self::holding_run(transaction, tenant, Stage::New).await? {
+                return Err(errors::in_progress(&run.to_string()));
+            }
+        }
+        Ok(())
     }
 
     /// Runs run `id` to completion (`done` / `failed`). `runner` tells apart the running party (CLI, job).
@@ -723,7 +754,9 @@ impl Wiring {
         self.service
             .iter()
             .map(|service| {
+                // Mỗi bước chạy tới khi xong, và chạy lại thì làm lại từ đầu bước: trần mặc định của một job cắt đúng những khách lớn.
                 JobRegistration::new(super::RELOCATE, Arc::new(RelocateRunner(service.clone())))
+                    .timeout(RUN_LIMIT)
             })
             .collect()
     }

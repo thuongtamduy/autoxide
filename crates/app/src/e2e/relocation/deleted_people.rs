@@ -9,6 +9,7 @@ use autoxide_kernel::time::Duration;
 use autoxide_kernel::unstable::tenancy::{TenantAdmin, TenantChanges};
 
 mod parents;
+mod tree;
 mod waiting;
 
 /// `count` đêm.

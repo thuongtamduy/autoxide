@@ -11,7 +11,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use super::policy::{Resolved, Treatment};
-use super::prepare::Prepared;
+use super::prepare::{Prepared, Spec, Stage};
 use super::run::TenantRelocations;
 use super::store::{self, Column, Model, Options};
 use super::{RelocationContext, RelocationKind, errors};
@@ -152,7 +152,7 @@ impl TenantRelocations {
         row: &Model,
     ) -> Result<(Prepared, TenantTables, Vec<Resolved>, RelocationContext), Error> {
         let spec = Self::spec_of(row)?;
-        let prepared = self.prepare(&spec, Some(row)).await?;
+        let prepared = self.prepare(&spec, Stage::Frozen(row)).await?;
         let (source, target) = databases(&prepared)?;
         // Bảng một dòng mỗi khách: khách nhận đã có dòng chưa thì theo điều ghi ở cuối bước đóng băng, không nhìn lại —
         // chính bước chép ghi dòng vào đó. Lượt đóng băng bởi bản cũ chưa ghi: như mọi bảng khác.
@@ -179,15 +179,22 @@ impl TenantRelocations {
     /// `Custom` tables, each in batches of its own transactions (re-runnable).
     pub(super) async fn copy(&self, row: &Model, runner: &str) -> Result<(), Error> {
         let (mut prepared, tables, mut resolved, mut context) = self.reopen(row).await?;
-        if !prepared.blockers.is_empty() {
-            return Err(prepared.blockers.swap_remove(0));
-        }
         let options = Options::parse(&row.options)?;
         // Dòng đích không nhận được (khoá chính / giá trị unique khách khác giữ ở database đích — bản sao giữ lại khi
         // tách, hay khách thứ ba ghi sau kế hoạch): kiểm trước khi ghi gì (chỉ đọc, như kế hoạch). Chép thì không bao
         // giờ qua: lượt `failed`, các khách phục vụ lại, không để chúng đóng băng chờ người gỡ dòng của khách khác.
         // Phần đó đã commit (lần chạy trước): đích giữ chính những dòng này, có thể đã được module sửa.
         let committed = super::combine::committed(&context, row.id).await?;
+        if committed.is_none()
+            && let Some(blocker) = prepared.take_lasting_blocker()
+        {
+            return self
+                .fail(row, runner, &prepared.kind, (&tables, context.source()), blocker)
+                .await;
+        }
+        if !prepared.blockers.is_empty() {
+            return Err(prepared.blockers.swap_remove(0));
+        }
         if committed.is_none() {
             // Thứ module bỏ lại hay thu hẹp (`narrow.rs`): hai khách đang đóng băng nên câu trả lời như ở cuối bước đóng
             // băng. Hỏi TRƯỚC khi chép: "khách nhận cũng có" sai ngay khi dòng của khách bị gộp đã sang.
@@ -217,7 +224,15 @@ impl TenantRelocations {
             }
         }
         if prepared.kind == RelocationKind::Split {
-            self.create_target(&prepared, &options).await?;
+            // Slug bị lấy, hay cây khách sâu thêm, sau lần kiểm ở trên: khách mới chưa có, chưa chép gì.
+            match self.create_target(&prepared, &options).await {
+                Err(error) if ["tenant_slug_taken", "tenant_too_deep"].contains(&error.code()) => {
+                    return self
+                        .fail(row, runner, &prepared.kind, (&tables, context.source()), error)
+                        .await;
+                }
+                created => created?,
+            }
         }
         // File trước dòng: chép file hỏng thì đích chưa có gì đổi; chạy lại chép lại.
         let files = self
@@ -329,7 +344,17 @@ impl TenantRelocations {
             read_only: false,
         })
         .exec()
-        .await?;
+        .await
+        .map_err(|error| {
+            // ID đã kiểm ở trên, và chỉ lượt này tạo khách mang nó.
+            if crate::db::is_unique_violation(&error) {
+                crate::tenancy::errors::tenant_slug_taken(
+                    options.slug.as_deref().unwrap_or_default(),
+                )
+            } else {
+                error
+            }
+        })?;
         tx.commit().await?;
         Ok(())
     }
@@ -446,6 +471,7 @@ impl TenantRelocations {
                     .await?;
             }
         }
+        options.switched_at = Some(Timestamp::now());
         let json = options.json()?;
         self.set_state(transaction, row, runner, store::SWITCHED, |query| {
             Ok(query.col_expr(Column::Options, Expr::value(json)))

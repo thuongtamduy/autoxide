@@ -39,7 +39,8 @@ limit is tenants' traffic and data, not their count.
   ([moving a tenant](OPERATIONS.md#moving-a-tenant-to-another-database)). A server keeps
   `AUTOXIDE_TENANCY_MAX_OPEN_DATABASES` (32) open, each with `AUTOXIDE_TENANCY_WRITE_CONNECTIONS` +
   `AUTOXIDE_TENANCY_READ_CONNECTIONS` (2 + 4) connections.
-- Many placements: dedicated worker processes per group with `AUTOXIDE_WORKER_PLACEMENTS`.
+- Many placements: dedicated worker processes per group with `AUTOXIDE_WORKER_PLACEMENTS`. It splits background jobs and events
+  only: a command (`doctor`, `keys`, `task`, `upgrade`…) covers every placement wherever it runs.
 
 ## Suggested setups
 

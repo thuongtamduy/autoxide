@@ -253,7 +253,8 @@ async fn work_done_after_the_spare_account_went_stays() {
     .unwrap();
 }
 
-/// Hai tài khoản của một người bị xoá cùng lúc ở hai khách, và một tài khoản bị xoá khi lượt gộp còn đang dọn: dòng ghi muộn vẫn được dọn.
+/// Hai tài khoản của một người bị xoá cùng lúc ở hai khách: dòng ghi muộn vẫn được dọn ở cả hai. Một tài khoản bị xoá khi lượt gộp còn đang dọn: lúc đó không
+/// hỏi được mọi khách xem nó có phải cái cuối cùng, nên dòng ghi muộn ở lại tới khi có người xin.
 #[tokio::test]
 async fn deleted_at_an_awkward_moment() {
     TestDatabase::run(async |test| {
@@ -265,6 +266,7 @@ async fn deleted_at_an_awkward_moment() {
         member(&main, root, people[0], desk, north.as_uuid()).await;
         let moved = quiet_split(&app, "a", north, "a-north", "spare").await;
         assert!(has_account(&a, people[0]).await && has_account(&moved, people[0]).await);
+        app.clock().advance(Duration::from_mins(10));
         tokio::join!(delete_account(&app, "a", people[0]), delete_own(&app, "a-north", "both"));
         settle(&app).await;
         written_late(&a, people[0]).await;
@@ -285,6 +287,11 @@ async fn deleted_at_an_awkward_moment() {
         let a = tenant(&app, "a").await;
         written_late(&a, people[1]).await;
         nights(&app, 3).await;
+        assert_eq!(notes_of(&a, people[1]).await, 1);
+        let presence =
+            app.api::<dyn autoxide_kernel::unstable::accounts::AccountPresence>().unwrap();
+        assert!(presence.forget_on_request(&a, Actor::system(), people[1]).await.unwrap());
+        settle(&app).await;
         assert_eq!(notes_of(&a, people[1]).await, 0);
     })
     .await

@@ -524,56 +524,103 @@ async fn lan_quet_cu_cua_file_vua_gop_khong_mo_ban_giu_chua_ro() {
     .unwrap();
 }
 
-/// Ghi kết quả quét của một file có nhiều bản giữ, và xoá chứng cứ của một tài khoản, trong lúc lệnh khác đang khoá chính các bản đó theo ID: lệnh
-/// tới sau chờ ở bản đầu tiên chứ không cầm sẵn bản khác, nên không khoá chéo nhau.
+/// Mọi lệnh sửa nhiều bản giữ của một file, trong lúc lệnh khác đang khoá chính các bản đó theo ID: lệnh tới sau chờ ở bản đầu tiên chứ không cầm sẵn
+/// bản khác, nên không khoá chéo nhau.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn moi_lenh_khoa_chung_cu_theo_id() {
-    TestDatabase::run(async |test| {
-        let rig = Rig::new(test, Some(infected())).await;
-        rig.hold("x").await;
-        let scan = rig.queued().await[0];
-        let read = rig.fx.tenant.db().read_latest();
-        let model = read.find::<EvidenceRow>().one().await.unwrap().unwrap();
-        let person = Uuid::now_v7();
-        // Dòng nằm trong bảng ngược thứ tự ID.
-        let ids: Vec<Uuid> = (0..8).map(|_| Uuid::now_v7()).collect();
-        let record = format!("blog.person:{person}");
-        let rows = ids.iter().rev().map(|id| EvidenceRow {
-            id: *id,
-            record: record.clone(),
-            ..model.clone()
-        });
-        let write = rig.fx.tenant.db().begin_write().await.unwrap();
-        write.insert_many(rows).exec().await.unwrap();
-        write.commit().await.unwrap();
-        // Biết bảng nhỏ thì Postgres đọc thẳng bảng, theo thứ tự các dòng nằm trong đó.
-        let write = autoxide_testkit::all_tenants(&rig.fx.database).begin_write().await.unwrap();
-        write.sql("ANALYZE files_evidence").execute().await.unwrap();
-        write.commit().await.unwrap();
-        for erase in [false, true] {
-            let first = rig.fx.tenant.db().begin_write().await.unwrap();
-            let lowest = first.find::<EvidenceRow>().filter(EvidenceRow::ID.eq(ids[0]));
-            lowest.for_update().one().await.unwrap().unwrap();
-            let (handler, context) = rig.job(scan);
-            let (files, tenant) = (rig.fx.files.clone(), rig.fx.tenant.clone());
-            let second = tokio::spawn(async move {
-                if erase {
-                    let store = files.store(&tenant);
-                    crate::evidence::erase_about(&tenant, &store, None, person).await
-                } else {
-                    handler.run(&context).await
-                }
-            });
-            // Cho lệnh kia kịp tới chỗ chờ khoá; chưa tới thì bài này chỉ dễ hơn.
-            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-            let all = first.find::<EvidenceRow>().filter(EvidenceRow::ID.is_in(ids.clone()));
-            assert_eq!(all.for_update().all().await.unwrap().len(), ids.len());
-            first.commit().await.unwrap();
-            second.await.unwrap().unwrap();
+    for command in ["verdict", "verdict alone", "new scan", "settle", "erase"] {
+        TestDatabase::run(async |test| locks_in_order(test, command).await).await.unwrap();
+    }
+}
+
+async fn locks_in_order(test: &TestDatabase, command: &'static str) {
+    let rig = Rig::new(test, Some(infected())).await;
+    rig.hold("x").await;
+    let scan = rig.queued().await[0];
+    let read = rig.fx.tenant.db().read_latest();
+    let model = read.find::<EvidenceRow>().one().await.unwrap().unwrap();
+    let person = Uuid::now_v7();
+    // Dòng nằm trong bảng ngược thứ tự ID.
+    let ids: Vec<Uuid> = (0..8).map(|_| Uuid::now_v7()).collect();
+    let record = format!("blog.person:{person}");
+    let rows = ids.iter().rev();
+    let rows = rows.map(|id| EvidenceRow { id: *id, record: record.clone(), ..model.clone() });
+    let write = rig.fx.tenant.db().begin_write().await.unwrap();
+    write.insert_many(rows).exec().await.unwrap();
+    write.commit().await.unwrap();
+    if ["verdict alone", "settle"].contains(&command) {
+        rig.lose().await;
+    }
+    // Biết bảng nhỏ thì Postgres đọc thẳng bảng, theo thứ tự các dòng nằm trong đó.
+    let write = autoxide_testkit::all_tenants(&rig.fx.database).begin_write().await.unwrap();
+    write.sql("ANALYZE files_evidence").execute().await.unwrap();
+    write.commit().await.unwrap();
+    let first = rig.fx.tenant.db().begin_write().await.unwrap();
+    let lowest = first.find::<EvidenceRow>().filter(EvidenceRow::ID.eq(ids[0]));
+    lowest.for_update().one().await.unwrap().unwrap();
+    let (handler, context) = rig.job(scan);
+    let (files, tenant, file) = (rig.fx.files.clone(), rig.fx.tenant.clone(), rig.file);
+    let second = tokio::spawn(async move {
+        match command {
+            "verdict" => return handler.run(&context).await,
+            "settle" => {
+                let late = Timestamp::now() + Duration::from_hours(48);
+                assert!(files.settle_waiting(&tenant, file, late).await?);
+                return Ok(());
+            }
+            "erase" => {
+                let store = files.store(&tenant);
+                return crate::evidence::erase_about(&tenant, &store, None, person).await;
+            }
+            _ => {}
         }
-        let left = read.find::<EvidenceRow>().all().await.unwrap();
-        assert_eq!(left.len(), 1);
-        assert_eq!(left[0].scan_status, SCAN_INFECTED);
+        let write = tenant.db().begin_write().await?;
+        if command == "new scan" {
+            crate::evidence::await_scan(&write, file, Uuid::now_v7()).await?;
+        } else {
+            crate::evidence::scanned_alone(&write, file, scan, SCAN_CLEAN).await?;
+        }
+        write.commit().await
+    });
+    // Cho lệnh kia kịp tới chỗ chờ khoá; chưa tới thì bài này chỉ dễ hơn.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let all = first.find::<EvidenceRow>().filter(EvidenceRow::ID.is_in(ids.clone()));
+    assert_eq!(all.for_update().all().await.unwrap().len(), ids.len(), "{command}");
+    first.commit().await.unwrap();
+    second.await.unwrap().unwrap();
+    let left = read.find::<EvidenceRow>().all().await.unwrap();
+    assert_eq!(left.len(), if command == "erase" { 1 } else { ids.len() + 1 }, "{command}");
+    let changed = |row: &EvidenceRow| match command {
+        "verdict" => row.scan_status == SCAN_INFECTED,
+        "verdict alone" => row.scan_status == SCAN_CLEAN,
+        "new scan" | "settle" => row.scan_id != Some(scan),
+        _ => row.record != record,
+    };
+    assert!(left.iter().all(changed), "{command}: {left:?}");
+}
+
+/// Gộp khách: bản giữ hai bên cùng có theo ngày giữ lâu hơn, dù ngày đó ở bên nào; một bên giữ không thời hạn thì không thời hạn.
+#[tokio::test]
+async fn gop_giu_theo_ngay_lau_hon() {
+    TestDatabase::run(async |test| {
+        let rig = Rig::new(test, Some(ScanVerdict::Clean)).await;
+        rig.hold("x").await;
+        let day = |day: i64| Some(Timestamp::from_unix_seconds(day * 86_400).unwrap());
+        for (mine, theirs, kept) in [
+            (day(40_000), day(50_000), day(50_000)),
+            (day(50_000), day(40_000), day(50_000)),
+            (None, day(40_000), None),
+            (day(40_000), None, None),
+        ] {
+            let write = rig.fx.tenant.db().begin_write().await.unwrap();
+            let held = write.update::<EvidenceRow>().set(EvidenceRow::HELD_UNTIL, mine);
+            held.exec().await.unwrap();
+            let row = write.find::<EvidenceRow>().one().await.unwrap().unwrap();
+            let came = EvidenceRow { held_until: theirs, ..row };
+            crate::evidence::merge(&write, &[came]).await.unwrap();
+            write.commit().await.unwrap();
+            assert_eq!(rig.evidence().await[0].held_until, kept, "{mine:?} {theirs:?}");
+        }
     })
     .await
     .unwrap();

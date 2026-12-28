@@ -29,7 +29,7 @@
 //! continues.
 
 mod copies;
-pub(crate) use copies::{UnfinishedRun, unfinished_run};
+pub(crate) use copies::{UnfinishedRun, Waiting, unfinished_run};
 
 use crate::time::Timestamp;
 use sea_orm::ConnectionTrait;
@@ -199,8 +199,10 @@ impl TenantAdmin {
             return Err(tenant_not_suspended());
         }
         // Lượt dời / tách / gộp còn dở: dữ liệu có thể nằm ở hai placement và lượt đó còn ghi tiếp — xoá lúc này để
-        // sót dữ liệu (hay lượt đó chép lại sau khi xoá). Khách `suspended` không bắt đầu lượt mới được.
-        if let Some(run) = unfinished_run(self.registry().control().write(), row.id).await? {
+        // sót dữ liệu (hay lượt đó chép lại sau khi xoá). Khách `suspended` không bắt đầu lượt mới được, và lượt mới lập, chưa đóng băng khách nào,
+        // cũng không đi tiếp được: nó tự dừng khi thấy khách đã xoá.
+        let control = self.registry().control().write();
+        if let Some(run) = unfinished_run(control, row.id, Waiting::Ignored).await? {
             return Err(copies::tenant_erase_moving(run.id()));
         }
         // Lượt dựng / gieo lại giữ lease của khách (`tenancy::lease`, hạn tính bằng đồng hồ database điều khiển): xoá

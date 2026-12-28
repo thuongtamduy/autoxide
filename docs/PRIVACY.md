@@ -320,16 +320,18 @@ A user id is in one of three states, and the job acts only on the second:
 *Unknown* is an id that never was an account (typed by staff, imported), the account of a tenant that was erased, and an account
 lost when a database was restored from an older backup. An account that is merely not found is never taken for a deletion. Nor is
 one of two deletions: since a split a person may have an account in both tenants, and deleting one is not leaving. When the other goes
-with its tenant, nobody asked for that. Whether the deleted account was the last one is asked of every tenant right after the deletion,
-and again each night when that was not possible (a tenant is being moved, a database does not answer). If by then a tenant that was once
-split from or merged with theirs was erased, nobody can tell any more: the data stays, and staff erase on request.
+with its tenant, nobody asked for that. Whether the deleted account was the last one is asked of every tenant right after the deletion.
+When that is not possible (a tenant is being moved, a database does not answer) it stays unknown, since an account missing later may have
+gone with its tenant: what is left of the person stays, and staff erase on request. A tenant that never took part in a split or a merge
+has nobody to ask.
 
 A deletion is a request to **one** tenant, the controller that received it. It counts:
 
 - in the tenant that carried it out, for what it held then; not for what a merge brings it later;
 - in a tenant split off **after** the deletion, which holds a part of that data;
-- for staff, in the tenants they may work in with that account: child tenants, sandboxes, and every tenant for platform staff. There
-  too, for what such a tenant held then.
+- for staff, in the tenants they may work in with that account: child tenants, sandboxes, and every tenant for platform staff. Only
+  while neither such a tenant nor one above it was split or merged since: a split or a merge changes who works where and whose data is
+  where. What an earlier deletion had not reached by then stays until someone asks.
 
 The latest deletion decides, among the accounts that let the person into the tenant. Someone who dropped a spare account here and went on
 working here with the one of the parent tenant did not ask to have that later work erased: when they leave the parent, it stays.
