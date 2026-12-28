@@ -198,3 +198,42 @@ async fn options(app: &TestApp, run: Uuid) -> String {
     let row = app.database().write().query_one(&select).await.unwrap().unwrap();
     row.try_get("", "options").unwrap()
 }
+
+/// Khách bị tạm ngưng lúc lượt còn chờ ở `planned`: job của lượt chờ tiếp như khi một module chưa sẵn sàng, dù bao lâu, và tự đi khi khách mở lại.
+#[tokio::test]
+async fn a_run_waits_for_a_suspended_tenant() {
+    TestDatabase::run(async |test| {
+        let before = Before::new(Err("Not yet."), None);
+        let builder = TestApp::builder(test).module(Asking(before.clone()));
+        let app = app_built(builder, Shop::default()).await;
+        let seeded = seed(&app).await;
+        app.skip_relocation_wait().unwrap();
+        let service = app.api::<TenantRelocations>().unwrap();
+        let run = service.start(Actor::system(), &split(&seeded), None, true).await.unwrap().id;
+        while app.run_jobs().await.unwrap() > 0 {}
+        let source = tenant(&app, "a").await.id().as_uuid();
+        let admin = app.api::<autoxide_kernel::unstable::tenancy::TenantAdmin>().unwrap();
+        let set = async |status: &str| {
+            let mut change = autoxide_kernel::unstable::tenancy::TenantChanges::default();
+            change.status = Some(status.to_owned());
+            admin.update(Actor::system(), source, change, None).await.unwrap();
+        };
+        set("suspended").await;
+        before.asked();
+        before.answer(Ok(false));
+        for _ in 0..30 {
+            test.clock().advance(Duration::from_mins(6));
+            while app.run_jobs().await.unwrap() > 0 {}
+        }
+        let waiting = service.get(run).await.unwrap();
+        assert_eq!(waiting.state, "planned");
+        assert!(waiting.error.unwrap().contains("tenancy.relocation_not_active"));
+        assert_eq!(before.asked(), Vec::<String>::new(), "a suspended tenant is not swept");
+        set("active").await;
+        test.clock().advance(Duration::from_mins(6));
+        while app.run_jobs().await.unwrap() > 0 {}
+        assert_eq!(service.get(run).await.unwrap().state, "done");
+    })
+    .await
+    .unwrap();
+}

@@ -5,7 +5,11 @@
   in two tenants since a split is erased only once the last one was deleted, and only where the latest deletion counts. Restoring an older backup of the main database no longer
   needs the module `privacy` left out.
 - `privacy`: a split and a merge first erase what the tenants involved still hold of people who deleted their account, as the nightly
-  job does, and wait for it. While that cannot be done, the run stays `planned` with nothing changed and tries again every 5 minutes.
+  job does, and wait for it. While that cannot be done, the run stays `planned` with nothing changed: one started through the API
+  tries again every 5 minutes, one started with the command is resumed with `--resume`.
+- A split or merge whose tenant is suspended before the run froze it waits until the tenant is active again. Its job no longer gives up.
+- A split, merge or tenant move whose step ran out of time can be taken over by another server two minutes later, also while the server that
+  ran it is still up.
 - `autoxide_kernel::unstable::accounts::AccountPresence::gone` and `forget_gone` name people whose account was deleted, not every id
   without an account.
 - `privacy`: staff can record a request, a consent or a birth date for a person without an account in the tenant as soon as any module of

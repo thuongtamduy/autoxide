@@ -34,6 +34,27 @@ impl DatabaseRegistry {
         Ok(found.into_iter().map(TenantId::from_uuid).collect())
     }
 
+    /// Which of the tenants `ids` were erased for good.
+    pub(crate) async fn erased_tenants(
+        &self,
+        ids: &[TenantId],
+    ) -> Result<std::collections::HashSet<TenantId>, Error> {
+        use crate::db::Queries as _;
+        use crate::tenancy::admin::{TenantRow, plane};
+        if ids.is_empty() {
+            return Ok(Default::default());
+        }
+        let rows = plane(self.control())
+            .read_latest()
+            .find::<TenantRow>()
+            .filter(TenantRow::ID.is_in(ids.iter().map(TenantId::as_uuid)))
+            .filter(TenantRow::STATUS.eq(TenantStatus::Deleted.as_str().to_owned()))
+            .select((TenantRow::ID,))
+            .all()
+            .await?;
+        Ok(rows.into_iter().map(|(id,)| TenantId::from_uuid(id)).collect())
+    }
+
     /// Every descendant tenant of tenant `id` (child, grandchild…), depth first by tenant id (see
     /// [`tenant_descendants_page`](Self::tenant_descendants_page)): one statement over the register's path index.
     pub async fn tenant_descendants(&self, id: TenantId) -> Result<Vec<ChildTenant>, Error> {

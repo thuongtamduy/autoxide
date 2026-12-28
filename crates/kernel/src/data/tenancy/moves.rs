@@ -67,6 +67,7 @@ use crate::transfer::{CopiedTable, TableKind, TenantTables, TransferError, same_
 pub(super) use claims::{CLAIM_WAIT, wait_claims};
 pub(crate) use finish::copy_gone;
 pub(crate) use http::{routes, tools};
+pub(super) use steps::renewing;
 
 mod files;
 mod finish;

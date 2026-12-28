@@ -8,6 +8,7 @@ use super::*;
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::unstable::tenancy::{TenantAdmin, TenantChanges};
 
+mod parents;
 mod waiting;
 
 /// `count` đêm.
@@ -140,12 +141,17 @@ async fn proofs(tenant: &TenantContext) -> Vec<(Uuid, bool)> {
 
 /// Dữ liệu một module ghi muộn cho `owner` ở khách `tenant`, sau khi event xoá đã qua.
 async fn written_late(tenant: &TenantContext, owner: Uuid) {
+    written_at(tenant, owner, tenant.id().as_uuid()).await;
+}
+
+/// Như [`written_late`], ở nút `org`.
+async fn written_at(tenant: &TenantContext, owner: Uuid, org: Uuid) {
     let (id, now) = (Uuid::now_v7(), Timestamp::now());
     let row = vec![
         ("tenant_id", tenant.id().as_uuid().into()),
         ("id", id.into()),
         ("owner_id", owner.into()),
-        ("org_id", tenant.id().as_uuid().into()),
+        ("org_id", org.into()),
         ("title", format!("Late {id}").into()),
         ("title_folded", format!("late {id}").into()),
         ("body", "text".into()),

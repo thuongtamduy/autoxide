@@ -16,7 +16,7 @@ use uuid::Uuid;
 use crate::api_key::entity::KeyRow;
 use crate::cross_tenant::HOME_TENANT;
 use crate::delegation::DelegationService;
-use crate::deleted_accounts::{Found, counting_for};
+use crate::deleted_accounts::{Found, counting_for, homes_of};
 use crate::events;
 use crate::oauth::entity::GrantRow;
 use crate::support::SupportService;
@@ -133,15 +133,9 @@ impl AccountPresence for Presence {
             return Ok(true);
         }
         // Người vào sandbox có tài khoản ở khách gốc của nó, vốn không phải khách cha.
-        let mut homes = self.tenants.tenant_ancestors(tenant.id()).await?;
-        homes.extend(tenant.sandbox_of());
+        let (homes, _) = homes_of(&self.tenants, tenant).await?;
         for home in homes {
-            let home = match self.tenants.open_other_tenant(home, &HOME_TENANT).await {
-                Ok(home) => home,
-                // Khách đã bị xoá hẳn: không còn ai ở đó.
-                Err(error) if error.code() == "tenant_not_found" => continue,
-                Err(error) => return Err(error),
-            };
+            let home = self.tenants.open_other_tenant(home, &HOME_TENANT).await?;
             if has_account(&home, user_id).await?
                 && !self
                     .delegations

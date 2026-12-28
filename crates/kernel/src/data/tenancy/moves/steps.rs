@@ -232,12 +232,9 @@ impl TenantMoves {
     ) -> Result<T, Error> {
         let control = self.control().clone();
         let runner = runner.to_owned();
-        // `carry`: gia hạn theo cùng đồng hồ với lượt chạy (đồng hồ của test, `Timestamp::now`).
-        let renew = tokio::spawn(crate::time::carry(async move {
-            let mut ticker = tokio::time::interval(LEASE / 3);
-            ticker.tick().await;
-            loop {
-                ticker.tick().await;
+        let renew = move || {
+            let (control, runner) = (control.clone(), runner.clone());
+            async move {
                 let until = Timestamp::now()
                     + SignedDuration::from_secs(
                         <i64 as TryFrom<u64>>::try_from(LEASE.as_secs()).unwrap_or(120),
@@ -245,17 +242,15 @@ impl TenantMoves {
                 let renewed = Entity::update_many()
                     .col_expr(Column::RunnerUntil, Expr::value(until))
                     .filter(Column::Id.eq(id))
-                    .filter(Column::Runner.eq(runner.as_str()))
+                    .filter(Column::Runner.eq(runner))
                     .exec(control.write())
                     .await;
                 if let Err(error) = renewed {
                     tracing::warn!(move_id = %id, error = %error, "cannot extend the tenant move lease");
                 }
             }
-        }));
-        let outcome = work.await;
-        renew.abort();
-        outcome
+        };
+        renewing(LEASE / 3, renew, work).await
     }
 
     pub(super) async fn advance(&self, moving: &Model, runner: &str) -> Result<Model, Error> {
@@ -321,5 +316,51 @@ impl TenantMoves {
             return Err(errors::tenant_move_running(to));
         }
         Ok(())
+    }
+}
+
+/// Runs `work`, calling `renew` every `every` until it ends, or until it is dropped (its job timed out): a lease renewed for work
+/// nobody does any more would keep every other party out as long as the process lives.
+pub(in crate::data::tenancy) async fn renewing<T, R>(
+    every: Duration,
+    mut renew: impl FnMut() -> R + Send + 'static,
+    work: impl Future<Output = T>,
+) -> T
+where
+    R: Future<Output = ()> + Send,
+{
+    // `JoinSet` huỷ các task của nó khi bị drop; `JoinHandle` thì không, task chạy tiếp một mình.
+    let mut renewals = tokio::task::JoinSet::new();
+    // `carry`: gia hạn theo cùng đồng hồ với lượt chạy (đồng hồ của test, `Timestamp::now`).
+    renewals.spawn(crate::time::carry(async move {
+        let mut ticker = tokio::time::interval(every);
+        ticker.tick().await;
+        loop {
+            ticker.tick().await;
+            renew().await;
+        }
+    }));
+    work.await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Việc bị bỏ giữa chừng thì thôi gia hạn: đầu gửi mất cùng task, nên bên nhận thấy hết.
+    #[tokio::test]
+    async fn viec_bi_bo_thi_thoi_gia_han() {
+        let (renewed, mut seen) = tokio::sync::mpsc::unbounded_channel();
+        let renew = move || {
+            let sent = renewed.send(());
+            async move { sent.unwrap() }
+        };
+        let work = renewing(Duration::from_millis(1), renew, std::future::pending::<()>());
+        tokio::select! {
+            () = work => unreachable!("the work never ends"),
+            first = seen.recv() => assert_eq!(first, Some(())),
+        }
+        let ended = async { while seen.recv().await.is_some() {} };
+        tokio::time::timeout(Duration::from_secs(20), ended).await.unwrap();
     }
 }

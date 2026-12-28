@@ -328,7 +328,8 @@ A deletion is a request to **one** tenant, the controller that received it. It c
 
 - in the tenant that carried it out, for what it held then; not for what a merge brings it later;
 - in a tenant split off **after** the deletion, which holds a part of that data;
-- for staff, in the tenants they may work in with that account: child tenants, sandboxes, and every tenant for platform staff.
+- for staff, in the tenants they may work in with that account: child tenants, sandboxes, and every tenant for platform staff. There
+  too, for what such a tenant held then.
 
 The latest deletion decides, among the accounts that let the person into the tenant. Someone who dropped a spare account here and went on
 working here with the one of the parent tenant did not ask to have that later work erased: when they leave the parent, it stays.
@@ -352,7 +353,8 @@ here in between stays until they ask here again.
 
 **Before a split or a merge** the same sweep runs for the tenants involved, while they are still served, and the run waits until every
 module erased its part: afterwards the deletion no longer counts for the rows that left or arrived. If the sweep cannot be sure (as
-below), nothing changes: the run waits and tries again every few minutes. While the module `privacy` is turned off there is no such sweep.
+below), nothing changes: a run started through the API waits and tries again every few minutes, one started with the command stops with
+the reason and is resumed by hand. While the module `privacy` is turned off there is no such sweep.
 
 The job:
 

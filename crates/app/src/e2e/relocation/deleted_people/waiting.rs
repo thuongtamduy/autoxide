@@ -3,7 +3,7 @@
 use super::*;
 use autoxide_kernel::unstable::tenancy::NewTenant;
 
-async fn child_of(
+pub(super) async fn child_of(
     app: &TestApp,
     parent: &TenantContext,
     slug: &str,
@@ -26,7 +26,7 @@ async fn has_account(tenant: &TenantContext, id: Uuid) -> bool {
 }
 
 /// Người có email `name@example.com` tự xoá tài khoản của họ ở `slug`.
-async fn delete_own(app: &TestApp, slug: &str, name: &str) {
+pub(super) async fn delete_own(app: &TestApp, slug: &str, name: &str) {
     let email = format!("{name}@example.com");
     let token = crate::e2e::usable::kit::login_in(app, slug, &email, PASSWORD).await;
     let own = app.delete("/api/v1/auth/me").token(&token);

@@ -726,8 +726,9 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
 - Source and target must be different databases (move a tenant first if needed).
 - First, while the tenants still serve, data left of people who deleted their account is erased, as the nightly job
   [`privacy.forget_gone`](PRIVACY.md#people-whose-account-is-gone) does: a large tenant takes as long as that job. When
-  that is not possible yet (another tenant is being moved, a database does not answer) the run stays `planned` with the reason in `error`,
-  nothing changed, and its job tries again every 5 minutes.
+  that is not possible yet (another tenant is being moved, a database does not answer), or a tenant of the run was suspended meanwhile, the
+  run stays `planned` with the reason in `error`, nothing changed. A run started through the API tries again every 5 minutes; one started
+  with the command stops there: run it again with `--resume`.
 - Tenants answer `503 tenant_maintenance`; queued events and due jobs drain first, on a merge those of both tenants
   (`AUTOXIDE_RELOCATION_DRAIN_SECONDS`, 300, then the run fails and they serve again; those of turned-off modules are marked failed at the source tenant, and wait at
   the receiving one until the module is turned on). Rows copy in one

@@ -70,6 +70,14 @@ fn live(at: Timestamp) -> Cond<DelegationRow> {
 }
 
 impl DelegationService {
+    /// Các khách cha có thể đã uỷ quyền cho `tenant`. Khách đã xoá hẳn thì không: database của nó có thể không còn để mở.
+    async fn givers(&self, tenant: &TenantContext) -> Result<Vec<TenantId>, Error> {
+        let mut parents = self.tenants.tenant_ancestors(tenant.id()).await?;
+        let erased = self.tenants.erased_tenants(&parents).await?;
+        parents.retain(|parent| !erased.contains(parent));
+        Ok(parents)
+    }
+
     /// Khách cha `parent` cấp uỷ quyền (người gọi đã có `auth.delegations.manage`).
     pub(crate) async fn grant(
         &self,
@@ -279,7 +287,7 @@ impl DelegationService {
             return self.revoke_in(tenant, tenant, principal, id).await;
         }
         // Uỷ quyền đến: dòng nằm ở khách cha đã cấp; event ghi ở cả hai khách (audit của mỗi bên thấy).
-        for parent in self.tenants.tenant_ancestors(tenant.id()).await? {
+        for parent in self.givers(tenant).await? {
             let parent =
                 self.tenants.open_other_tenant(parent, &crate::cross_tenant::DELEGATION).await?;
             let incoming = parent
@@ -407,7 +415,7 @@ impl DelegationService {
         let mut found = Vec::new();
         let mut more = false;
         let mut total: Option<u64> = page.wants_total().then_some(0);
-        for parent in self.tenants.tenant_ancestors(tenant.id()).await? {
+        for parent in self.givers(tenant).await? {
             let parent =
                 self.tenants.open_other_tenant(parent, &crate::cross_tenant::DELEGATION).await?;
             let part = parent

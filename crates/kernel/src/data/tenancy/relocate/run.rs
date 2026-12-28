@@ -573,27 +573,22 @@ impl TenantRelocations {
     ) -> Result<T, Error> {
         let control = self.control().clone();
         let runner = runner.to_owned();
-        // `carry`: gia hạn theo cùng đồng hồ với lượt chạy (đồng hồ của test, `Timestamp::now`).
-        let renew = tokio::spawn(crate::time::carry(async move {
-            let mut ticker = tokio::time::interval(LEASE / 3);
-            ticker.tick().await;
-            loop {
-                ticker.tick().await;
+        let renew = move || {
+            let (control, runner) = (control.clone(), runner.clone());
+            async move {
                 let until = Timestamp::now() + SignedDuration::from_secs(120);
                 let renewed = Entity::update_many()
                     .col_expr(Column::RunnerUntil, Expr::value(until))
                     .filter(Column::Id.eq(id))
-                    .filter(Column::Runner.eq(runner.as_str()))
+                    .filter(Column::Runner.eq(runner))
                     .exec(control.write())
                     .await;
                 if let Err(error) = renewed {
                     tracing::warn!(relocation_id = %id, error = %error, "cannot extend the relocation lease");
                 }
             }
-        }));
-        let outcome = work.await;
-        renew.abort();
-        outcome
+        };
+        crate::tenancy::moves::renewing(LEASE / 3, renew, work).await
     }
 
     async fn advance(&self, row: &Model, runner: &str) -> Result<(), Error> {

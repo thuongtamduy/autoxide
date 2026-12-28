@@ -16,7 +16,7 @@
 //!   tảng. Ở đó họ chỉ là người của khách nhà. Trừ khi dữ liệu hai khách từng ở chung một chỗ (khách này tách từ khách kia, hay cả hai có
 //!   phần của một khách thứ ba, vd. khách cũ đã gộp vào khách nhà bây giờ): từ lúc tách, hai bên là hai bên kiểm soát, dữ liệu về người đó
 //!   có thể sang bằng lượt tách chứ không do họ vào làm. Tài khoản tạo sau lượt cuối đưa dữ liệu tới đây (và sau lượt đưa tài khoản từ
-//!   đây sang khách nhà, nếu có) thì chắc chắn do vào làm.
+//!   đây sang khách nhà, nếu có) thì chắc chắn do vào làm. Cũng chỉ cho thứ khách đó giữ lúc ấy: một lượt gộp vào sau lần xoá thì hết tính.
 
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap};
@@ -25,10 +25,11 @@ use autoxide_kernel::db::{Queries as _, Record, TenantKey, TenantLatest, TenantT
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{TenantContext, TenantDirectory, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
-use autoxide_kernel::unstable::tenancy::{TenantHomes, TenantStatus};
+use autoxide_kernel::unstable::tenancy::{TenantHomes, TenantSources, TenantStatus};
 use uuid::Uuid;
 
 use crate::cross_tenant::{HOME_TENANT, PLATFORM};
+use crate::role::entity::RoleRow;
 use crate::user::entity::UserRow;
 
 /// Một người đã xoá tài khoản ở đây, hay đã xin khách này xoá dữ liệu của họ (`auth_deleted_account`). Khoá chính (`tenant_id`, `user_id`).
@@ -248,9 +249,11 @@ impl Lost {
         let mut being_erased = false;
         for id in relatives.suspended {
             let relative = tenants.open_other_tenant(id, &HOME_TENANT).await?;
-            // Dòng của khách bị xoá trong một transaction, nên còn tài khoản nào đó là chưa bắt đầu.
-            let accounts = relative.db().read_latest().find::<UserRow>().exists().await?;
-            being_erased |= !accounts;
+            // Dòng của khách bị xoá trong một transaction, nên còn dòng nào là chưa bắt đầu. Khách nào cũng có role quản trị (gieo lúc dựng, chép
+            // theo lượt tách), kể cả khách chưa từng có tài khoản.
+            let read = relative.db().read_latest();
+            being_erased |=
+                !read.find::<RoleRow>().exists().await? && !read.find::<UserRow>().exists().await?;
         }
         Ok(Lost { last_erased: relatives.last_erased, being_erased })
     }
@@ -375,18 +378,17 @@ pub(crate) async fn counting_for(
     let mut latest: HashMap<Uuid, (Timestamp, Ended)> = HashMap::new();
     let mut note = |id: Uuid, at: Timestamp, ended: Ended| {
         let known = latest.entry(id).or_insert((at, ended));
-        // Cùng lúc là cùng một lần xoá, chép sang đây theo lượt tách: ở đây nó tính.
-        if known.0 < at || (known.0 == at && known.1 == Ended::Elsewhere) {
+        // Cùng lúc là cùng một lần xoá, chép sang đây theo lượt tách: dấu ở đây được xét trước, nên nó quyết.
+        if known.0 < at {
             *known = (at, ended);
         }
     };
-    let mut homes = tenants.tenant_ancestors(tenant.id()).await?;
-    homes.extend(tenant.sandbox_of());
+    // Khách nhà đã xoá hẳn: dấu mất cùng khách, nên không biết ai từng vào đây từ nó tới lúc nào.
+    let (homes, mut lost_home) = homes_of(tenants, tenant).await?;
     let mut opened = Vec::new();
-    let mut lost_home = false;
     for home in homes {
         let home = tenants.open_other_tenant(home, &HOME_TENANT).await?;
-        // Đã xoá hẳn: dấu mất cùng khách, nên không biết ai từng vào đây từ nó tới lúc nào.
+        // Vừa bị xoá hẳn, sau khi hỏi sổ.
         lost_home |= home.status() == TenantStatus::Deleted;
         opened.push(home);
     }
@@ -401,16 +403,20 @@ pub(crate) async fn counting_for(
         .filter(DeletedAccountRow::USER_ID.is_in(user_ids.iter().copied()))
         .all()
         .await?;
+    // Một lượt gộp đưa dữ liệu tới đây sau lần xoá thì lần đó không nói gì về thứ vừa sang, dù nó ở khách này hay ở khách nhà.
+    let since_merge = |sources: &TenantSources, at: Timestamp| {
+        sources.last_merge.is_none_or(|merged| at > merged)
+    };
     // Hỏi khi đã có dấu: hầu hết lần gọi không có dấu nào.
     let mut sources = None;
     if !here.is_empty() {
         let sources = sources.insert(tenants.tenant_sources(tenant.id()).await?);
-        let since = |at: Timestamp| sources.last_merge.is_none_or(|merged| at > merged);
         for row in &here {
             if let Some(at) = row.account_deleted_at {
-                note(row.user_id, at, counted(row.applies_here && since(at) && certain(row)));
+                let counts = row.applies_here && since_merge(sources, at) && certain(row);
+                note(row.user_id, at, counted(counts));
             }
-            if let Some(at) = row.erasure_requested_at.filter(|at| since(*at)) {
+            if let Some(at) = row.erasure_requested_at.filter(|at| since_merge(sources, *at)) {
                 note(row.user_id, at, Ended::Asked);
             }
         }
@@ -439,7 +445,8 @@ pub(crate) async fn counting_for(
         for row in &found {
             let Some(at) = row.account_deleted_at else { continue };
             let visited = !shared || created_after(row.user_id, since);
-            note(row.user_id, at, counted(visited && certain(row)));
+            let counts = visited && since_merge(sources, at) && certain(row);
+            note(row.user_id, at, counted(counts));
         }
     }
     let mut counting = Counting::default();
@@ -451,6 +458,19 @@ pub(crate) async fn counting_for(
         };
     }
     Ok(counting)
+}
+
+/// Các khách mà người có tài khoản ở đó vào `tenant` được: khách cha các cấp, khách gốc của sandbox; và có cái nào đã bị xoá hẳn. Không kể khách đã xoá hẳn: ở đó không
+/// còn ai, và database của nó có thể không còn để mở.
+pub(crate) async fn homes_of(
+    tenants: &TenantDirectory,
+    tenant: &TenantContext,
+) -> Result<(Vec<TenantId>, bool), Error> {
+    let mut homes = tenants.tenant_ancestors(tenant.id()).await?;
+    homes.extend(tenant.sandbox_of());
+    let erased = tenants.erased_tenants(&homes).await?;
+    homes.retain(|home| !erased.contains(home));
+    Ok((homes, !erased.is_empty()))
 }
 
 /// Tài khoản tạo sau `since`, giờ đọc từ ID của nó. Không biết một trong hai thì coi như không.

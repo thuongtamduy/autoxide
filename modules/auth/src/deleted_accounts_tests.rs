@@ -16,6 +16,8 @@ use crate::delegation_tests::{call, chain, person};
 use crate::deleted_accounts::{DeletedAccountRow, Deletion, after_merge};
 use crate::user::entity::{UserRow, realm_str};
 
+mod searching;
+
 async fn make_end_user(tenant: &TenantContext, id: Uuid) {
     let write = tenant.db().begin_write().await.unwrap();
     let update =
@@ -537,11 +539,14 @@ async fn gop_hai_dau_cua_mot_nguoi() {
         let ids = [Uuid::now_v7(), Uuid::now_v7()];
         for id in ids {
             let write = receiving.db().begin_write().await.unwrap();
+            crate::deleted_accounts::record_request(&write, receiving, id).await.unwrap();
             let buyer = Deletion { staff: false, last_account: false };
             crate::deleted_accounts::record(&write, receiving, id, buyer).await.unwrap();
             write.commit().await.unwrap();
         }
+        test.clock().advance(Duration::from_hours(1));
         deleted(merged, ids[0]).await;
+        let later = Timestamp::now();
         let write = receiving.db().begin_write().await.unwrap();
         after_merge(&merged.db().read_latest(), &write).await.unwrap();
         write.commit().await.unwrap();
@@ -549,6 +554,8 @@ async fn gop_hai_dau_cua_mot_nguoi() {
         for row in rows {
             let both = row.user_id == ids[0];
             assert_eq!((row.applies_here, row.staff, row.last_account), (false, both, both));
+            assert_eq!(row.account_deleted_at.unwrap() + Duration::from_mins(1) > later, both);
+            assert_eq!(row.erasure_requested_at, None);
         }
     })
     .await
@@ -656,6 +663,10 @@ async fn khach_ho_hang_bi_xoa_han() {
         delete(early).await;
         assert!(last_confirmed(parent, early).await);
         drop_account(&relative, kept).await;
+        // Lượt xoá hẳn bỏ mọi dòng của khách trong một transaction, cả role gieo sẵn.
+        let write = relative.db().begin_write().await.unwrap();
+        write.delete::<crate::role::entity::RoleRow>().exec().await.unwrap();
+        write.commit().await.unwrap();
         delete(unsure).await;
         assert!(!last_confirmed(parent, unsure).await);
         assert_eq!(presence.gone(parent, &[sure, unsure]).await.unwrap(), [sure]);

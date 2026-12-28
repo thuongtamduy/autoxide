@@ -6,11 +6,12 @@ use crate::time::Timestamp;
 
 /// How long an answer of the modules ([`super::super::RelocationCheck::before_freeze`]) holds for a run that has not frozen its tenants.
 const SETTLED_FOR: jiff::SignedDuration = jiff::SignedDuration::from_mins(5);
-/// How long the job of a run waits when a module cannot do its part yet.
+/// How long the job of a run that cannot start yet is put off.
 const HELD_FOR: std::time::Duration = std::time::Duration::from_secs(300);
 
-/// A module cannot do yet what has to come before the freeze (another tenant is being moved, a database does not answer). Nothing was
-/// frozen, so the job of the run is put off instead of failing: it goes on by itself once the module can.
+/// The run cannot freeze its tenants yet: a module cannot do what has to come first (another tenant is being moved, a database does not
+/// answer), or one of the tenants is suspended. Nothing was frozen, so the job of the run is put off instead of failing: it goes on by
+/// itself once it can.
 #[derive(Debug)]
 struct Held {
     why: String,
@@ -31,7 +32,7 @@ impl std::error::Error for Held {
 }
 
 fn held(row: &Model, error: Error) -> Error {
-    tracing::warn!(relocation_id = %row.id, code = error.code(), %error, "a tenant split or merge waits for what a module does first");
+    tracing::warn!(relocation_id = %row.id, code = error.code(), %error, "a tenant split or merge cannot start yet");
     let why =
         std::error::Error::source(&error).map_or_else(|| error.to_string(), ToString::to_string);
     error.with_source(Held { why, until: Deferred::by(HELD_FOR) })
@@ -59,6 +60,12 @@ impl TenantRelocations {
                 let mut found = false;
                 for id in &ids {
                     let tenant = self.registry.tenant(TenantId::from_uuid(*id)).await?;
+                    // Bị tạm ngưng trong lúc chờ: hoãn như khi module chưa sẵn sàng, mở lại thì lượt tự đi tiếp. Lượt chưa làm gì nên không có gì để
+                    // dừng, và trong lúc đó cũng không lập lượt khác hay xoá hẳn khách được.
+                    if tenant.status() != TenantStatus::Active {
+                        let status = tenant.status().as_str();
+                        return Err(held(row, errors::not_active(tenant.slug(), status)));
+                    }
                     found |=
                         policies.before_freeze(&tenant).await.map_err(|error| held(row, error))?;
                 }
@@ -74,7 +81,9 @@ impl TenantRelocations {
                 .set_status(&control, &ids, &[TenantStatus::Active], TenantStatus::Maintenance)
                 .await?;
             if changed != ids.len() as u64 {
-                return Err(errors::not_active(&row.source_tenant_id.to_string(), "not active"));
+                // Vừa đổi trạng thái, sau lần xem ở trên.
+                let error = errors::not_active(&row.source_tenant_id.to_string(), "not active");
+                return Err(held(row, error));
             }
             options.frozen_at = Some(Timestamp::now());
             Entity::update_options(&control.transaction, row, runner, &options).await?;
