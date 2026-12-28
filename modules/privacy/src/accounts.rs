@@ -1,4 +1,4 @@
-//! Người dùng mà module giữ dữ liệu còn tài khoản không, hỏi module tài khoản (`autoxide_kernel::unstable::accounts::AccountPresence`).
+//! Người dùng mà module giữ dữ liệu đã xoá tài khoản chưa, hỏi module tài khoản (`autoxide_kernel::unstable::accounts::AccountPresence`).
 //! App không có module tài khoản thì không hỏi được: không từ chối ai, không dọn ai.
 
 use std::sync::Arc;
@@ -6,7 +6,7 @@ use std::sync::Arc;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::Later;
-use autoxide_kernel::privacy::USER_DELETED;
+use autoxide_kernel::privacy::{PeoplePage, USER_DELETED};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::accounts::AccountPresence;
 use autoxide_kernel::unstable::event::unfinished_about;
@@ -28,8 +28,9 @@ impl PrivacyService {
     }
 
     /// Nhân sự ghi được gì đó về `subject_id`: chủ thể không tài khoản đã đăng ký; người dùng thuộc về khách này lúc này (có tài khoản ở đây,
-    /// hay đang có quyền vào bằng tài khoản ở khách khác); hay người còn tài khoản ở khách khác mà khách này đang giữ dữ liệu (đã hết quyền
-    /// vào vẫn có quyền yêu cầu về dữ liệu của mình). Còn lại 404: ghi thêm cho ID của tài khoản đã xoá là lưu tên và giấy tờ không có hạn.
+    /// hay đang có quyền vào bằng tài khoản ở khách khác); hay người mà khách này đang giữ dữ liệu, ở bất kỳ module nào, dù tài khoản của họ ở
+    /// khách khác hay không ai biết ở đâu (khách này tách ra từ khách khác): họ vẫn có quyền yêu cầu về dữ liệu của mình. Còn lại 404, cả
+    /// người đã xoá tài khoản: ghi thêm cho ID ấy là lưu tên và giấy tờ không có hạn.
     pub(crate) async fn require_someone(
         &self,
         tenant: &TenantContext,
@@ -41,7 +42,7 @@ impl PrivacyService {
         {
             return Ok(());
         }
-        if holds_data(tenant, subject_id).await? {
+        if self.holds_data(tenant, subject_id).await? {
             match accounts.gone(tenant, &[subject_id]).await {
                 Ok(gone) if gone.is_empty() => return Ok(()),
                 Ok(_) => {}
@@ -53,8 +54,18 @@ impl PrivacyService {
         Err(subject_not_found(subject_id))
     }
 
-    /// Module tài khoản báo cho mọi module của khách này, cả module này, xoá dữ liệu của những ai trong `ids` là người dùng không còn tài
-    /// khoản ở khách nào. Trả những người đó; việc xoá diễn ra khi event tới từng module.
+    /// Khách này, ở bất kỳ module nào, đang giữ gì đó về người dùng `user_id`. Module không trả lời được coi như không giữ.
+    async fn holds_data(&self, tenant: &TenantContext, user_id: Uuid) -> Result<bool, Error> {
+        if holds_records(tenant, user_id).await? {
+            return Ok(true);
+        }
+        // Trang một ID, ngay từ ID này: hỏi đúng một người mà không thêm hàm nào vào hợp đồng của module.
+        let page = PeoplePage::new(Uuid::from_u128(user_id.as_u128().saturating_sub(1)), 1);
+        Ok(self.export.people(tenant, &page).await?.ids.contains(&user_id))
+    }
+
+    /// Module tài khoản báo cho mọi module của khách này, cả module này, xoá dữ liệu của những ai trong `ids` đã xoá tài khoản
+    /// (`AccountPresence::gone`). Trả những người đó; việc xoá diễn ra khi event tới từng module.
     pub(crate) async fn forget_gone(
         &self,
         tenant: &TenantContext,
@@ -100,8 +111,8 @@ async fn users_among(tenant: &TenantContext, mut ids: Vec<Uuid>) -> Result<Vec<U
     Ok(ids)
 }
 
-/// Khách này đang giữ gì đó về người dùng `user_id`.
-async fn holds_data(tenant: &TenantContext, user_id: Uuid) -> Result<bool, Error> {
+/// Module này đang giữ gì đó về người dùng `user_id`, cả sổ đồng ý (`people` chỉ nêu phần còn dọn được).
+async fn holds_records(tenant: &TenantContext, user_id: Uuid) -> Result<bool, Error> {
     let read = tenant.db().read_latest();
     Ok(read.find::<ConsentState>().filter(ConsentState::USER_ID.eq(user_id)).exists().await?
         || read.find::<Request>().filter(Request::USER_ID.eq(user_id)).exists().await?

@@ -4,27 +4,27 @@
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{JobContext, JobHandler as _};
 use autoxide_kernel::stream::ByteStream;
-use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::{MemoryStorage, TestDatabase};
 use uuid::Uuid;
 
 use crate::api::{NewFile, RecordKey, ScanError, ScanVerdict, Scanner, Which};
-use crate::entity::{EvidenceRow, SCAN_CLEAN, SCAN_FAILED, SCAN_PENDING};
+use crate::entity::{EvidenceRow, SCAN_CLEAN, SCAN_FAILED, SCAN_INFECTED, SCAN_PENDING};
 use crate::scan::bulk::{RESCAN_FILES, RescanFiles, RescanFilesJob};
 use crate::scan::{SCAN_FILE, ScanFile, ScanFileJob, Scanning};
 use crate::takedown::tests::{Fixture, article, owned_by};
 
-/// Máy quét trả `answer` (`None`: đang chết); `hold` bật thì lần quét kế tiếp chờ `go` rồi báo nhiễm.
+/// Máy quét trả `answer` (`None`: đang chết); có `hold` thì lần quét kế tiếp chờ `go` rồi trả kết quả đó.
 struct Script {
     answer: Mutex<Option<ScanVerdict>>,
-    hold: Mutex<bool>,
+    hold: Mutex<Option<ScanVerdict>>,
     waiting: tokio::sync::Notify,
     go: tokio::sync::Notify,
 }
@@ -36,10 +36,11 @@ fn infected() -> ScanVerdict {
 #[autoxide_kernel::async_trait]
 impl Scanner for Script {
     async fn scan(&self, _: ByteStream) -> Result<ScanVerdict, ScanError> {
-        if std::mem::take(&mut *self.hold.lock().unwrap()) {
+        let held = self.hold.lock().unwrap().take();
+        if let Some(verdict) = held {
             self.waiting.notify_one();
             self.go.notified().await;
-            return Ok(infected());
+            return Ok(verdict);
         }
         let answer = self.answer.lock().unwrap().clone();
         answer.ok_or_else(|| ScanError::Retry(Error::internal("the scanner is down")))
@@ -70,7 +71,7 @@ impl Rig {
         let (mut files, database) = crate::testing::service_on(test, limits, storage).await;
         let script = Arc::new(Script {
             answer: Mutex::new(answer),
-            hold: Mutex::new(false),
+            hold: Mutex::new(None),
             waiting: tokio::sync::Notify::new(),
             go: tokio::sync::Notify::new(),
         });
@@ -188,7 +189,7 @@ async fn nhiem_toi_moi_ban_giu() {
             let scan = *rig.queued().await.last().unwrap();
             rig.answer(Some(infected()));
             if during {
-                *rig.script.hold.lock().unwrap() = true;
+                *rig.script.hold.lock().unwrap() = Some(infected());
                 let (ran, ()) = tokio::join!(rig.run(scan), async {
                     rig.script.waiting.notified().await;
                     rig.lose().await;
@@ -224,7 +225,7 @@ async fn ket_qua_ve_truoc_khong_chan_ket_qua_sau() {
         let (handler, context) = rig.job(old);
         handler.gave_up(&context, "down").await;
         assert_eq!(rig.open("1").await, "files.scan_failed");
-        *rig.script.hold.lock().unwrap() = true;
+        *rig.script.hold.lock().unwrap() = Some(infected());
         let (ran, ()) = tokio::join!(rig.run(Uuid::now_v7()), async {
             rig.script.waiting.notified().await;
             rig.answer(Some(ScanVerdict::Clean));
@@ -322,6 +323,78 @@ async fn luot_don_xep_lai_job_quet_da_mat() {
         assert_eq!(sweep(later).await, 2, "already waiting");
         rig.run_last().await;
         assert_eq!(rig.open("1").await, "open");
+    })
+    .await
+    .unwrap();
+}
+
+/// Lần quét bắt đầu khi file gốc còn đó mà trả "sạch" sau khi file đã bị báo nhiễm, được yêu cầu quét lại rồi mất: không mở chứng cứ. Bản
+/// giữ được quét riêng và nhận kết quả của lần đó.
+#[tokio::test]
+async fn sach_cua_lan_quet_cu_khong_mo_chung_cu_khi_file_da_mat() {
+    TestDatabase::run(async |test| {
+        let rig = Rig::new(test, None).await;
+        rig.hold("1").await;
+        let old = rig.queued().await[0];
+        *rig.script.hold.lock().unwrap() = Some(ScanVerdict::Clean);
+        let (ran, ()) = tokio::join!(rig.run(old), async {
+            rig.script.waiting.notified().await;
+            let tenant = &rig.fx.tenant;
+            let transaction = tenant.db().begin_write().await.unwrap();
+            rig.fx.files.scan_again(&transaction, tenant, rig.file).await.unwrap().unwrap();
+            transaction.commit().await.unwrap();
+            rig.answer(Some(infected()));
+            rig.run_last().await;
+            assert_eq!(rig.open("1").await, "files.infected");
+            rig.lose().await;
+            rig.answer(None);
+            rig.rescan(SCAN_INFECTED).await;
+            assert_eq!(rig.open("1").await, "files.scan_pending");
+            rig.script.go.notify_one();
+        });
+        ran.unwrap();
+        assert_eq!(rig.open("1").await, "files.scan_pending");
+        rig.answer(Some(infected()));
+        rig.run_last().await;
+        assert_eq!(rig.open("1").await, "files.infected");
+    })
+    .await
+    .unwrap();
+}
+
+/// Hai khách ở cùng một database giữ hai dòng chứng cứ cùng ID (chép lúc tách, rồi dời về một chỗ), rơi đúng vào ranh giới một trang của
+/// lượt dọn: không dòng nào bị sót. Khách ở đây không có trong sổ, nên mỗi dòng lượt dọn thấy được đếm là một dòng lỗi.
+#[tokio::test]
+async fn luot_don_khong_sot_dong_cung_id_o_ranh_gioi_trang() {
+    TestDatabase::run(async |test| {
+        let rig = Rig::new(test, None).await;
+        rig.hold("1").await;
+        let model = rig.evidence().await.remove(0);
+        let all = autoxide_testkit::all_tenants(&rig.fx.database);
+        let write = all.begin_write().await.unwrap();
+        write.delete::<EvidenceRow>().filter(EvidenceRow::ID.eq(model.id)).exec().await.unwrap();
+        let ids: Vec<Uuid> = (0..super::super::SWEEP_BATCH).map(|_| Uuid::now_v7()).collect();
+        let (one, two) = (TenantId::from_uuid(Uuid::now_v7()), TenantId::from_uuid(Uuid::now_v7()));
+        let now = Timestamp::now();
+        let row = |tenant: TenantId, id: Uuid| EvidenceRow {
+            tenant_id: TenantKey::new(tenant),
+            id,
+            file_id: Uuid::now_v7(),
+            created_at: now - Duration::from_days(9),
+            held_until: Some(now - Duration::from_days(1)),
+            ..model.clone()
+        };
+        let last = *ids.last().unwrap();
+        let rows = ids.iter().map(|id| row(one, *id)).chain([row(two, last)]);
+        write.insert_many(rows).exec().await.unwrap();
+        write.commit().await.unwrap();
+
+        let tenants = crate::testing::tenants(&rig.fx.database);
+        let seen = super::super::SWEEP_BATCH + 1;
+        let swept = rig.fx.files.sweep_unscanned(&tenants, &all, now).await.unwrap();
+        assert_eq!((swept.done, swept.failed), (0, seen));
+        let swept = rig.fx.files.sweep_evidence(&tenants, &all, now).await.unwrap();
+        assert_eq!((swept.done, swept.failed), (0, seen));
     })
     .await
     .unwrap();

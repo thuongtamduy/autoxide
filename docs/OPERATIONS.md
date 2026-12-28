@@ -334,8 +334,8 @@ other.
   placement means an incomplete directory (delete, rerun). To bring a placement back: restore main first if lost,
   create an empty database at the placement's address, stop the service, then `autoxide restore <dir> --placement
   <name>` (same name and id; its tenants get 503 meanwhile). Main restored from an older backup than its placements lacks
-  the accounts made since: start with the module `privacy` left out until they are back
-  ([why](PRIVACY.md#people-whose-account-is-gone)). No command restores one tenant into a live database:
+  the accounts made since (what their owners left in other tenants [stays](PRIVACY.md#people-whose-account-is-gone)) and has back those
+  deleted since: delete them again. No command restores one tenant into a live database:
   [RUNBOOK](RUNBOOK.md#restoring-one-tenant-from-a-backup).
 - **Checking a backup.** `backup.json` records the SHA-256 of `database.sqlite` and of every file. `autoxide backup
   verify <dir>` checks them without a database or configuration (and every placement of an `--all` backup); it exits
@@ -501,6 +501,11 @@ new file in the background before it can be downloaded (e.g. `docker run -d -p 1
 | `infected` | `409 files.infected`; quarantined, event `files.file_infected`, listed at `GET /api/v1/files/quarantine`; only `files.manage` deletes it (owner gets `409 files.quarantined`) |
 | `scan_failed` | `409 files.scan_failed`, after 10 retries (timeout `AUTOXIDE_FILES_SCAN_TIMEOUT_SECONDS`, 300) or when the scanner refuses the file; event `files.scan_failed` |
 | `unscanned` | allowed (scanning off, or uploaded before it was on) |
+
+**After a merge**, a file the two tenants knew different things about (one had not finished scanning it, or the scan failed there)
+is closed (`pending_scan`) and scanned again by itself, within about an hour. Evidence whose original file neither tenant has any
+more is scanned again too: within about an hour when it was taken more than a day ago, otherwise once that day is over (longer
+when `AUTOXIDE_FILES_SCAN_TIMEOUT_SECONDS` is raised a lot). A scan that failed at both tenants waits for staff.
 
 `POST /api/v1/files/{id}/scan` (`files.manage`) scans again. The overview figure `files.blocked_by_scan` counts the
 `infected` and `scan_failed` files not yet in the trash. Set clamd's `StreamMaxLength` ≥ `AUTOXIDE_FILES_MAX_BYTES`
@@ -769,6 +774,11 @@ The dry run lists the first two as warnings.
   account.
 - Two branches that use the same file or account cannot be split into the same database: the plan of the second lists
   `taken`. Use another placement.
+- **Personal data.** The two tenants are separate controllers from now on. Someone who deletes their account, or asks to be
+  forgotten, at one of them is not erased at the other, and neither is anyone when a tenant is suspended or erased. The transfer
+  agreement the law asks for says who answers these people (Decree 356/2025/ND-CP, Article 7, clause 1, point e); a request
+  that reaches the new tenant is carried out there even for someone without an account
+  ([how](PRIVACY.md#people-whose-account-is-gone)).
 - API keys of the branch stop working (a key names its tenant), and webhooks, record shares, delegations and SCIM
   connections stay with the old tenant: set up again what the new one needs.
 

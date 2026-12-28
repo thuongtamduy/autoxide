@@ -531,7 +531,7 @@ impl NewFile {
     /// outside the module only `files.manage` sees it.
     ///
     /// The user of the request or job that makes the file, **never an id only typed by a caller**: `files` lists the owners of
-    /// files among the people it holds data about, and what every module holds under an id without an account is erased. So
+    /// files among the people it holds data about, and what is held under an id is erased with that account. So
     /// [`RecordFiles::store`] refuses a user who has no account in the tenant and no access to it: `files.uploader_unknown`.
     pub fn uploaded_by(mut self, user: Uuid) -> Self {
         self.uploaded_by = Some(user);

@@ -1,0 +1,11 @@
+- `privacy`: the nightly job `privacy.forget_gone` acts on the record of an account deletion, kept by `auth` (table
+  `auth_deleted_account`, the user id alone), and no longer on accounts it cannot find. A deletion counts for the tenant that
+  carried it out, for a tenant split off after it and, for staff, for the tenants they may work in with that account; not for a
+  tenant split off before it, which is a separate controller. Restoring an older backup of the main database no longer needs the module
+  `privacy` left out.
+- `autoxide_kernel::unstable::accounts::AccountPresence::gone` and `forget_gone` name people whose account was deleted, not every id
+  without an account.
+- `privacy`: staff can record a request, a consent or a birth date for a person without an account in the tenant as soon as any module of
+  it holds data about them, not only `privacy`.
+- `files`: when tenants are merged and the virus scan of a file failed at one of them while the other still waits for its result, the
+  file is scanned again by itself. Before, it stayed `scan_failed` until staff asked.

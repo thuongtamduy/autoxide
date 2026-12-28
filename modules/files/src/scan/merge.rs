@@ -4,7 +4,8 @@
 //!
 //! - có bên báo nhiễm: file vào khu cách ly, mọi bản giữ bị chặn;
 //! - không ai báo nhiễm, nhưng có bên chưa rõ (chờ quét, quét hỏng) mà bản khác đang mở: đóng hết và quét lại. Bên chưa rõ có thể đã từng
-//!   báo nhiễm rồi được yêu cầu quét lại: dòng không còn nhớ, nên không để kết quả sạch của bên kia thắng.
+//!   báo nhiễm rồi được yêu cầu quét lại: dòng không còn nhớ, nên không để kết quả sạch của bên kia thắng;
+//! - một bên quét hỏng, bên kia còn chờ quét: cũng quét lại, vì có bên đang chờ kết quả. Mọi bản đều quét hỏng thì để yên: người quản lý quyết.
 //!
 //! Lượt quét lại do job của khách bị gộp vừa sang, job quét chứng cứ của khách nhận, hay lượt dọn mỗi giờ xếp
 //! (`FileService::settle_waiting`): bước gộp của kernel không có `TenantContext` để xếp job.
@@ -74,7 +75,9 @@ pub(crate) async fn agree(receiving: &TenantTx, known: Vec<Known>) -> Result<(),
             let told = infected.max_by_key(|one| one.threat.is_some());
             let (threat, at) = told.map_or((None, None), |one| (one.threat, one.scanned_at));
             super::quarantine(receiving, id, threat, at).await?;
-        } else if any(&[SCAN_PENDING, SCAN_FAILED]) && any(&[SCAN_CLEAN, SCAN_UNSCANNED]) {
+        } else if any(&[SCAN_PENDING, SCAN_FAILED]) && any(&[SCAN_CLEAN, SCAN_UNSCANNED])
+            || any(&[SCAN_PENDING]) && any(&[SCAN_FAILED])
+        {
             close_until_scanned(receiving, id).await?;
         }
     }

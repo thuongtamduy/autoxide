@@ -1,0 +1,31 @@
+//! `auth_deleted_account`: that an account was deleted, by its id alone. The only proof the nightly sweep of the data of people whose
+//! account is gone acts on: an account that is merely not found (its tenant was erased, a backup was restored) proves nothing.
+
+use autoxide_kernel::migration::prelude::*;
+
+pub(crate) struct Migration;
+
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
+        "m0019_deleted_accounts"
+    }
+
+    // Không khoá ngoại: tài khoản đã mất. Không điền từ `auth_events`: event cũ không cho biết tài khoản là nhân sự hay người dùng cuối, và
+    // không biết khách đã nhận dữ liệu của khách khác từ đó chưa. Mọi lần đọc theo khách và `user_id`, đúng đầu khoá chính.
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("auth_deleted_account")
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("user_id"))
+                .column(schema::uuid("deleted_in"))
+                .column(schema::boolean("staff"))
+                .column(schema::boolean("applies_here"))
+                .column(schema::timestamp_with_time_zone("recorded_at"))
+                .primary_key(["tenant_id", "user_id"]),
+        );
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("auth_deleted_account");
+    }
+}

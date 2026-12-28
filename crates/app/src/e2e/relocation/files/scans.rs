@@ -390,7 +390,7 @@ async fn an_older_clean_result_never_opens_evidence_found_infected() {
 }
 
 /// Khách nhận giữ chứng cứ còn chờ quét riêng (file gốc ở khách kia), job đã mất; file sang ở trạng thái nào thì chứng cứ cũng không
-/// chờ mãi: file sạch hay chưa từng quét thì cả hai được quét, quét hỏng thì theo file, nhiễm thì đóng ngay.
+/// chờ mãi: file sạch, chưa từng quét hay quét hỏng thì cả hai được quét, nhiễm thì đóng ngay.
 #[tokio::test]
 async fn waiting_evidence_is_settled_once_its_file_comes() {
     TestDatabase::run(async |test| {
@@ -401,7 +401,7 @@ async fn waiting_evidence_is_settled_once_its_file_comes() {
         for (status, merged, later) in [
             ("clean", waits, "open"),
             ("unscanned", waits, "open"),
-            ("scan_failed", waits, "files.scan_failed"),
+            ("scan_failed", waits, "open"),
             ("infected", "files.infected", "files.infected"),
         ] {
             let file = site.file(status, &[&site.staying]).await;
@@ -516,6 +516,131 @@ async fn the_sweeps_leave_a_tenant_being_split_alone() {
         test.clock().advance(Duration::from_hours(2));
         settle(&site.app).await;
         assert_eq!(seen().await, (vec!["scan_failed".to_owned()], vec![lone], 1, 0));
+    })
+    .await
+    .unwrap();
+}
+
+/// Đặt `scan_status` của mọi dòng của `table` ở khách `tenant`; file chưa ai xếp job quét.
+async fn set_scan(tenant: &TenantContext, table: &str, status: &str) {
+    let mut update = Query::update();
+    update
+        .table(Alias::new(table))
+        .value(Alias::new("scan_status"), status)
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()));
+    if table == "files_file" {
+        update.value(Alias::new("scan_id"), Option::<Uuid>::None);
+    }
+    tenant.database().write().execute(&update.to_owned()).await.unwrap();
+}
+
+/// Một bên quét hỏng, bên kia còn chờ quét: gộp xong thì file được quét lại, không phải chờ người quản lý.
+#[tokio::test]
+async fn a_failed_scan_is_done_again_when_the_other_side_still_waits() {
+    for (here, there) in [("scan_failed", "pending_scan"), ("pending_scan", "scan_failed")] {
+        TestDatabase::run(async |test| {
+            let (site, _scanner) = Script::site(test).await;
+            let file = site.file("proof", &[&site.staying, &site.going]).await;
+            settle(&site.app).await;
+            split_apart(&site).await;
+            set_scan(&site.tenant("a").await, "files_file", here).await;
+            set_scan(&site.tenant("a-north").await, "files_file", there).await;
+            site.merge().await;
+            assert_eq!(download(&site, "a", file).await, "files.scan_pending", "{here}, {there}");
+            pass(&site, test, 2).await;
+            assert_eq!(download(&site, "a", file).await, "open", "{here}, {there}");
+        })
+        .await
+        .unwrap();
+    }
+}
+
+/// Hai bên chỉ còn bản giữ của một file (không bên nào còn dòng file) và biết khác nhau về nó: gộp xong thì mọi bản đóng. Không còn dòng nào
+/// nói job quét đã mất, nên lượt dọn chờ hết hạn của một lần quét (một ngày) rồi mới xếp lại; sau đó mọi bản cùng nhận một kết quả.
+#[tokio::test]
+async fn evidence_without_a_file_on_either_side_is_scanned_again_after_a_day() {
+    for (here, there) in
+        [("clean", "pending_scan"), ("scan_failed", "clean"), ("pending_scan", "scan_failed")]
+    {
+        TestDatabase::run(async |test| {
+            let (site, _scanner) = Script::site(test).await;
+            let a = site.tenant("a").await;
+            let topic = shared_topic(&a).await;
+            let file = site.file("proof", &[&site.staying, &site.going]).await;
+            settle(&site.app).await;
+            let cases = [&site.staying, &site.going, &topic];
+            for case in cases {
+                let (files, which) = (site.blog.files(), Which::Only(&[file]));
+                let held =
+                    files.hold_evidence(&a, Actor::system(), &site.staying, which, case, None);
+                held.await.unwrap();
+            }
+            split_apart(&site).await;
+            for (slug, status) in [("a", here), ("a-north", there)] {
+                let tenant = site.tenant(slug).await;
+                lose_files(&tenant).await;
+                set_scan(&tenant, "files_evidence", status).await;
+            }
+            site.merge().await;
+            let context = format!("{here} at `a`, {there} at the branch");
+            let all = async |expected: Result<&str, &str>, when: &str| {
+                for case in cases {
+                    let opened = evidence(&site, "a", case, file).await;
+                    let opened = opened.as_ref().map(String::as_str).map_err(String::as_str);
+                    assert_eq!(opened, expected, "{context}, {when}");
+                }
+            };
+            all(Err("files.scan_pending"), "just merged").await;
+            pass(&site, test, 3).await;
+            all(Err("files.scan_pending"), "hours later").await;
+            pass(&site, test, 26).await;
+            all(Ok("proof"), "a day later").await;
+        })
+        .await
+        .unwrap();
+    }
+}
+
+/// Lượt dọn mỗi giờ gặp khách đang được tách: không xếp job cho file chưa ai yêu cầu quét, không xoá lượt tải lên bỏ dở đã quá hạn. Xong lượt
+/// tách thì cả hai việc được làm.
+#[tokio::test]
+async fn the_sweeps_leave_unasked_scans_and_open_uploads_until_the_split_ends() {
+    TestDatabase::run(async |test| {
+        let (site, _scanner) = Script::site(test).await;
+        let a = site.tenant("a").await;
+        let file = site.file("unasked", &[&site.staying]).await;
+        let service = site.app.api::<TenantRelocations>().unwrap();
+        quiet(&site.app, &["a"]).await;
+        set_scan(&a, "files_file", "pending_scan").await;
+        let open = Query::update()
+            .table(Alias::new("files_uploads"))
+            .value(Alias::new("status"), "pending")
+            .value(Alias::new("expires_at"), Timestamp::now() - Duration::from_hours(30))
+            .to_owned();
+        a.database().write().execute(&open).await.unwrap();
+        let run = service.start(Actor::system(), &site.splitting(), None, false).await.unwrap();
+        while service.step(run.id, "first").await.unwrap().state != "verified" {}
+
+        // Lần quét của file, số lượt tải lên, số job của khách nguồn.
+        let seen = async || {
+            let (database, root) = (a.database(), a.id().as_uuid());
+            (
+                one_row::values::<Option<Uuid>>(database, "files_file", "scan_id", root).await,
+                one_row::values::<Uuid>(database, "files_uploads", "id", root).await.len(),
+                one_row::values::<Uuid>(database, "files_jobs", "id", root).await.len(),
+            )
+        };
+        let before = seen().await;
+        assert_eq!((&before.0, before.1), (&vec![None], 1));
+        test.clock().advance(Duration::from_hours(2));
+        settle(&site.app).await;
+        assert_eq!(seen().await, before);
+
+        assert_eq!(service.run(run.id, "first").await.unwrap().state, "done");
+        site.app.registry().invalidate(a.id());
+        pass(&site, test, 2).await;
+        assert_eq!(seen().await.1, 0, "the open upload is past its date");
+        assert_eq!(download(&site, "a", file).await, "open");
     })
     .await
     .unwrap();

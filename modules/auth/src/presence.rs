@@ -1,7 +1,7 @@
-//! Một ID người dùng còn tài khoản ở đâu không (hợp đồng `autoxide_kernel::unstable::accounts::AccountPresence`), cho module giữ dữ
-//! liệu theo ID đó. Dữ liệu và tài khoản có thể ở hai khách: người của khách cha vào khách con bằng uỷ quyền, nhân sự nền tảng vào bằng
-//! lần cấp hỗ trợ, nhân sự của khách gốc vào sandbox. Người không còn ở đâu: báo cho mọi module của khách giữ dữ liệu, bằng đúng event của
-//! lần xoá tài khoản.
+//! Một ID người dùng đã xoá tài khoản chưa (hợp đồng `autoxide_kernel::unstable::accounts::AccountPresence`), cho module giữ dữ liệu theo ID
+//! đó. Dữ liệu và tài khoản có thể ở hai khách: người của khách cha vào khách con bằng uỷ quyền, nhân sự nền tảng vào bằng lần cấp hỗ trợ,
+//! nhân sự của khách gốc vào sandbox. Người đã xoá tài khoản và không còn tài khoản nào: báo cho mọi module của khách giữ dữ liệu, bằng đúng
+//! event của lần xoá tài khoản. Lần xoá nào tính cho khách nào: `deleted_accounts.rs`.
 
 use std::sync::Arc;
 
@@ -16,6 +16,7 @@ use uuid::Uuid;
 use crate::api_key::entity::KeyRow;
 use crate::cross_tenant::HOME_TENANT;
 use crate::delegation::DelegationService;
+use crate::deleted_accounts::counting_for;
 use crate::events;
 use crate::oauth::entity::GrantRow;
 use crate::support::SupportService;
@@ -31,20 +32,18 @@ pub(crate) struct Presence {
 #[autoxide_kernel::async_trait]
 impl AccountPresence for Presence {
     async fn gone(&self, tenant: &TenantContext, user_ids: &[Uuid]) -> Result<Vec<Uuid>, Error> {
-        let mut missing = user_ids.to_vec();
-        if missing.is_empty() {
-            return Ok(missing);
-        }
-        let read = tenant.db().read_latest();
-        let here = read.find::<UserRow>().filter(UserRow::ID.is_in(missing.clone()));
-        drop_found(&mut missing, here.select((UserRow::ID,)).all().await?);
-        if missing.is_empty() {
-            return Ok(missing);
+        // Cần bằng chứng đã xoá: không thấy tài khoản có thể chỉ vì khách của nó bị xoá hẳn. Hỏi trước vì rẻ, và hầu như luôn là không ai.
+        if user_ids.is_empty() || counting_for(&self.tenants, tenant, user_ids).await?.is_empty() {
+            return Ok(Vec::new());
         }
         // Không đoán khách nhà theo cây khách: khách có thể đã gộp hay tách từ lúc dữ liệu được ghi. Mỗi database một lần tra theo khoá
         // chính (`auth_user.id`). Trả lời sai ở đây là xoá dữ liệu của người còn sống: chỉ kết luận khi `finish` nói đã hỏi hết và không
-        // khách nào dời giữa chừng.
+        // khách nào dời giữa chừng. Bằng chứng đọc lại sau khi mở: một lượt gộp vừa xong trước đó có thể đã làm nó hết tính.
         let mut homes = self.tenants.tenant_homes(&HOME_TENANT).await?;
+        let mut missing = counting_for(&self.tenants, tenant, user_ids).await?;
+        if missing.is_empty() {
+            return Ok(missing);
+        }
         while let Some(place) = homes.next().await? {
             let read = place.all_tenants().read_latest();
             // tenant-scope: tài khoản của người này có thể ở bất kỳ khách nào; chỉ lấy ID.
@@ -81,9 +80,29 @@ impl AccountPresence for Presence {
         transaction.commit().await?;
         tracing::info!(
             people = gone.len(),
-            "people without an account any more: every module of the tenant deletes their data"
+            "people who deleted their account: every module of the tenant deletes their data"
         );
         Ok(gone)
+    }
+
+    async fn forget_on_request(
+        &self,
+        tenant: &TenantContext,
+        actor: Actor,
+        user_id: Uuid,
+    ) -> Result<bool, Error> {
+        if self.belongs(tenant, user_id).await? {
+            return Ok(false);
+        }
+        let transaction = tenant.db().begin_write().await?;
+        // Không phải nhân sự của khách này: lần xoá chỉ tính cho dữ liệu ở đây.
+        crate::deleted_accounts::record(&transaction, tenant, user_id, false).await?;
+        let event = events::UserDeleted { before: events::DeletedUser { id: user_id } };
+        let subject = events::user_subject(user_id);
+        self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
+        transaction.commit().await?;
+        tracing::info!(%user_id, "a person without an account here is erased on request");
+        Ok(true)
     }
 
     async fn still_signed_in(

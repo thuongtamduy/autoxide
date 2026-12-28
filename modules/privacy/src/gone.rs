@@ -1,12 +1,15 @@
-//! Job `privacy.forget_gone` (mỗi khách một lần mỗi ngày): dọn dữ liệu của người dùng không còn tài khoản ở khách nào.
+//! Job `privacy.forget_gone` (mỗi khách một lần mỗi ngày): dọn dữ liệu của người dùng đã xoá tài khoản mà khách còn giữ.
 //!
 //! Event `auth.user_deleted` dọn ngay, nhưng chỉ ở khách có tài khoản. Lần quét này hỏi mọi module đang giữ dữ liệu của ai
-//! (`PersonalData::people`), rồi nhờ module tài khoản phát event đó ở khách này cho người không còn tài khoản
+//! (`PersonalData::people`), rồi nhờ module tài khoản phát event đó ở khách này cho người đã xoá tài khoản
 //! (`AccountPresence::forget_gone`), nên mọi module của khách xoá phần của mình. Nó lo phần event gốc không tới được:
 //!
 //! - người có tài khoản ở khách khác (khách cha, nền tảng, khách gốc của sandbox) đã để lại dữ liệu ở khách này;
-//! - dòng ghi cho tài khoản đã xoá từ trước khi `settle.rs` có, hay do module khác ghi; giấy tờ trong sổ đồng ý của tài khoản xoá từ trước
-//!   khi có hạn giữ (`consent_proof.rs`).
+//! - dòng một module ghi muộn, sau khi event xoá đã tới nó.
+//!
+//! Chỉ dọn khi có bằng chứng người đó đã xoá tài khoản, bằng một lệnh tính cho dữ liệu của khách này. Không tìm thấy tài khoản KHÔNG phải là bằng
+//! chứng: khách của nó có thể đã bị xoá hẳn, ở lại phía bên kia một lượt tách, hay database vừa khôi phục từ bản cũ. Người như vậy giữ
+//! nguyên; họ yêu cầu khách này xoá thì nhân sự xoá (`subject_data.rs`).
 //!
 //! Hỏi theo lô; chạy lại, hay hai máy cùng chạy, không đổi gì thêm. Module tài khoản không trả lời chắc chắn được (một
 //! database không mở được, một khách đang dời) thì không dọn ai; lượt sau quét lại.
@@ -22,7 +25,6 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, Schedule};
 use autoxide_kernel::privacy::PeoplePage;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::time::{Duration, Timestamp};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -35,9 +37,6 @@ pub(crate) const FORGET_GONE: &str = "privacy.forget_gone";
 
 /// Số người mỗi lô.
 const BATCH: u64 = 500;
-/// Tài khoản vừa tạo thì chưa hỏi: module khác có thể ghi trước khi transaction tạo tài khoản commit. ID người dùng là UUIDv7, tự nêu lúc nó
-/// được tạo, nên không cần module nào cho biết giờ của dòng.
-const SETTLED: Duration = Duration::from_hours(24);
 /// Số trang mỗi job; còn thì job kế đi tiếp từ đó. Khách có hàng trăm nghìn người thì không job nào chạy quá lâu, và một job hỏng không làm
 /// lại từ đầu: người có ID lớn (tài khoản mới nhất) vẫn tới lượt.
 const PAGES: usize = if cfg!(test) { 2 } else { 200 };
@@ -69,14 +68,6 @@ pub(crate) async fn people(tenant: &TenantContext, page: &PeoplePage) -> Result<
     ]))
 }
 
-/// ID của một tài khoản vừa được tạo, sau `since`. ID không phải UUIDv7 thì không nêu giờ: coi như đã cũ.
-fn just_created(id: Uuid, since: Timestamp) -> bool {
-    let created = (id.get_version_num() == 7).then(|| id.get_timestamp()).flatten();
-    created.is_some_and(|at| {
-        i64::try_from(at.to_unix().0).unwrap_or(i64::MAX) >= since.as_unix_seconds()
-    })
-}
-
 /// Phần còn lại của một lượt quét. Lịch hằng đêm xếp job không có `after`: từ đầu.
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Sweep {
@@ -102,7 +93,7 @@ impl JobHandler for ForgetGone {
         if let Some(after) = sweep.after {
             return self.find_gone(tenant, after).await;
         }
-        // Trước, và không tuỳ phần sau: đóng yêu cầu của người đã xoá không cần biết ai còn tài khoản, nên khách đang dời hay module tài
+        // Trước, và không tuỳ phần sau: đóng yêu cầu của người đã xoá không cần hỏi module tài khoản, nên khách đang dời hay module tài
         // khoản lỗi không được giữ nó lại.
         let queued = self.0.finish_all_later(tenant).await;
         let found = self.find_gone(tenant, Uuid::nil()).await;
@@ -115,7 +106,7 @@ impl JobHandler for ForgetGone {
 }
 
 impl ForgetGone {
-    /// Tìm người không còn tài khoản mà khách còn giữ dữ liệu, có ID sau `after`, báo mọi module xoá. Sau [`PAGES`] trang thì xếp job đi tiếp.
+    /// Tìm người đã xoá tài khoản mà khách còn giữ dữ liệu, có ID sau `after`, báo mọi module xoá. Sau [`PAGES`] trang thì xếp job đi tiếp.
     async fn find_gone(&self, tenant: &TenantContext, after: Uuid) -> Result<(), Error> {
         if self.0.accounts()?.is_none() {
             return Ok(());
@@ -132,17 +123,14 @@ impl ForgetGone {
             // Mọi module, kể cả module đang tắt và module này: mỗi người hỏi một lần dù bao nhiêu module giữ dữ liệu của họ.
             let found = self.0.export.people(tenant, &page).await?;
             failed.extend(found.failed);
-            let mut people = found.ids;
-            let Some(last) = people.last() else { break };
+            let Some(last) = found.ids.last() else { break };
             page = page.next(*last);
-            let since = Timestamp::now() - SETTLED;
-            people.retain(|id| !just_created(*id, since));
-            forgotten += self.0.forget_gone_once(tenant, &people).await.map_err(put_off)?.len();
+            forgotten += self.0.forget_gone_once(tenant, &found.ids).await.map_err(put_off)?.len();
         }
         if forgotten > 0 {
             tracing::info!(
                 people = forgotten,
-                "data of people without an account any more is being removed"
+                "data of people who deleted their account is being removed"
             );
         }
         if failed.is_empty() {

@@ -1405,8 +1405,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
     danh lúc đăng ký; thông tin người bán ở thương mại điện tử) là việc của module sản phẩm, core không làm.
   Giới hạn: hai nhân viên ghi cho nhau, hay một nhân viên ghi cho tài khoản thứ hai của mình bằng email khác, kỹ thuật
   không chặn được: ít người giữ permission, xem audit. Tách khách thì ID nhân viên đã ghi mà ở lại khách nguồn không sang
-  khách mới (`forget_strangers`); người đã mời, đã duyệt API key hay đã cấu hình nhà cung cấp đăng nhập thì còn sang (chỉ UUID, xoá nhân viên ở
-  khách nguồn không dọn được bản đó). Core tin module ghi (chữ ký của nhà cung cấp, gắn câu trả lời với đúng tài khoản, không phát lại câu trả lời
+  khách mới (`split_access::forget_strangers`), cả người đã duyệt API key và người mời; lời mời còn chờ thì giữ người mời (rỗng nghĩa là người vận hành mời, không
+  ai kiểm quyền người mời lúc chấp nhận). Người đã cấu hình nhà cung cấp đăng nhập thì còn sang (chỉ UUID, xoá nhân viên ở khách nguồn không dọn được bản đó). Core tin module ghi (chữ ký của nhà cung cấp, gắn câu trả lời với đúng tài khoản, không phát lại câu trả lời
   cũ là việc của module đó). Sau tách / gộp, hay khi khoá gốc cũ bị bỏ, mã tham chiếu không đối soát được nữa. Lịch sử
   khai thác phải cung cấp cho cơ quan quản lý (Điều 18 khoản 6, sửa) do người vận hành thoả thuận với nhà cung cấp.
 - **Email trong core** (chủ dự án): SMTP qua job queue, đặt lại mật khẩu, xác minh email. Xác minh email không chặn
@@ -4034,15 +4034,37 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   transaction ghi: giữ một kết nối mà chờ kết nối nữa thì lúc tải nặng cùng kẹt. Tài khoản đã xoá từ trước thì nhân sự nhận
   `404 privacy.subject_not_found` ở mọi đường ghi. Module khác ghi thay thì không hỏi: nó có thể ghi trước khi tài khoản được tạo xong.
 
-- **Còn tài khoản hay không hỏi trên cả bản cài** (`unstable::accounts::AccountPresence`, `auth` cài, `privacy` hỏi; do AI chọn, 26/12/2026): dữ liệu
-  và tài khoản của một người có thể ở hai khách (uỷ quyền, hỗ trợ, sandbox). `gone` tra khoá chính `auth_user.id` ở MỌI database có khách đang
-  sống (`TenantDirectory::tenant_homes`). Trả lời sai ở đây là xoá dữ liệu của người còn sống, nên: database không mở được là lỗi; có lượt
-  dời, tách, gộp chạy trong lúc hỏi thì `503 kernel.tenants_moving` (dòng có thể sang database đã hỏi xong), job hoãn lại; không xét chế độ
-  một / nhiều khách; không đoán khách nhà theo cây khách; không dùng `every_database` (chỉ gồm database máy này chạy job). Chỉ dòng của khách
+- **Chỉ dọn người ĐÃ XOÁ tài khoản, có bằng chứng** (`unstable::accounts::AccountPresence`, `auth` cài, `privacy` hỏi; do AI chọn, 28/12/2026). Một ID có ba
+  trạng thái: còn tài khoản; đã xoá (dòng `auth_deleted_account`, chỉ ID, ghi cùng transaction xoá); không biết. Không tìm thấy tài khoản là "không
+  biết", không phải "đã xoá": khách của nó bị xoá hẳn, nó ở lại phía bên kia một lượt tách, database khôi phục từ bản cũ, ID do nhân viên gõ.
+  Lần xoá là yêu cầu gửi tới MỘT khách nên chỉ tính (`modules/auth/src/deleted_accounts.rs`): ở khách đó, cho dữ liệu nó giữ lúc ấy (một lượt gộp vào
+  sau thì hết tính); ở khách tách ra SAU lần xoá (dấu được chép); và với tài khoản nhân sự, ở khách họ vào làm được (khách con, sandbox, mọi
+  khách với nhân sự nền tảng), trừ khách nhận dữ liệu của khách nhà qua tách / gộp, hỏi sổ `kernel_relocations`
+  (`TenantDirectory::tenant_sources`), khi tài khoản có từ trước lượt đó.
+  Vì: xoá nhầm không gỡ được, sót thì còn đường xoá theo yêu cầu. Không suy từ `auth_events`: event bị dọn sau 7 ngày, không nói tài khoản là nhân sự
+  hay người dùng cuối. Không ghi sổ "ai từng vào khách nào": thêm một lần ghi ở đường nóng.
+  Có bằng chứng rồi mới tìm tài khoản ở MỌI database có khách đang sống (`TenantDirectory::tenant_homes`): còn ở đâu là còn. Database không mở được là
+  lỗi; có lượt dời, tách, gộp chạy trong lúc hỏi thì `503 kernel.tenants_moving` (dòng có thể sang database đã hỏi xong), job hoãn lại; không xét chế độ
+  một / nhiều khách; không dùng `every_database` (chỉ gồm database máy này chạy job). Chỉ dòng của khách
   đang đặt ở đúng database đó mới tính (bản sao `keep_source` thì không), và placement không có khách nào không bị hỏi. `belongs`: có tài khoản ở khách, hay đang có quyền vào.
   Lượt dời đã bỏ cuộc (`gave_up`) không chặn: không ai chạy nó nên không dòng nào đang di chuyển, và sổ khách nói nơi nào giữ bản đủ; tách /
   gộp dở dang thì vẫn chặn. Việc xoá khoá gốc (`secret/retire.rs`) thì vẫn tính lượt bỏ cuộc: bản dở còn giá trị niêm phong bằng khoá cũ.
-- **Người không còn tài khoản thì MỌI module của khách dọn** (`AccountPresence::forget_gone`; do AI chọn, 26/12/2026): module tài khoản ghi đúng event
+  Giới hạn: tài khoản xoá trước khi có bảng này là "không biết"; nhân sự khách cha làm ở khách tách ra từ chính nó thì không tự dọn (trừ tài khoản tạo
+  sau lượt tách hơn 24 giờ); `auth` tắt lúc gộp thì dấu cũ không được giới hạn lại.
+- **Khách mới tách là bên kiểm soát riêng; yêu cầu xoá ở khách cũ không lan sang** (do AI chọn, 28/12/2026). Không xoá ngầm, cũng không báo khách mới
+  biết ai đã xoá tài khoản ở khách cũ. Người đó xin khách mới, hay khách cũ chuyển yêu cầu theo thoả thuận, thì nhân sự khách mới xoá: `POST
+  /privacy/subjects/{id}/erase` nhận cả người dùng không có tài khoản lẫn đường vào ở khách này (`AccountPresence::forget_on_request`), và ghi thay được cho
+  người mà bất kỳ module nào của khách giữ dữ liệu.
+  Vì: luật giao nghĩa vụ cho bên NHẬN yêu cầu, không điều nào buộc bên chuyển giao báo tiếp cho bên nhận khi chia, tách; tự báo là cung cấp thêm dữ liệu
+  cá nhân (ai đã rời khách cũ) mà không có căn cứ.
+  Căn cứ (do AI rà 28/12/2026; Luật đọc bản Công báo số 971+972, NĐ 356 đọc ảnh bản ký số trang 4–8, URL ở mục "Căn cứ của module"): Luật
+  91/2025/QH15 (hiệu lực 01/01/2026) Điều 2 khoản 7, 9 (bên kiểm soát là bên quyết định mục đích, phương tiện), khoản 10 (bên thứ ba là bên ngoài bên kiểm
+  soát tham gia xử lý), Điều 4 khoản 5 (thực hiện khi NHẬN ĐƯỢC yêu cầu), Điều 14 khoản 3 (bên kiểm soát xoá, hay yêu cầu bên xử lý, bên thứ ba của
+  mình xoá), khoản 1 điểm a và khoản 2 (xoá theo yêu cầu, trừ trường hợp Điều 19), Điều 17 khoản 1 điểm c (chuyển giao để tiếp tục xử lý khi chia, tách, sáp nhập);
+  NĐ 356/2025/NĐ-CP (hiệu lực 01/01/2026) Điều 5 khoản 4 (thời hạn thực hiện yêu cầu xoá), Điều 7 khoản 1 điểm e (thoả thuận chuyển giao phải nêu trách
+  nhiệm thực hiện các quyền của chủ thể). NĐ 392/2026/NĐ-CP không sửa Điều 5, 7; tìm văn bản mới hơn tới 27/12/2026 không thấy.
+  Giới hạn: không văn bản nào nói riêng "yêu cầu xoá sau khi tách" — suy từ các điều trên; thoả thuận chuyển giao là việc của hai bên, core không giữ.
+- **Người đã xoá tài khoản thì MỌI module của khách dọn** (`AccountPresence::forget_gone`; do AI chọn, 26/12/2026): module tài khoản ghi đúng event
   `auth.user_deleted` ở khách giữ dữ liệu, không thêm hợp đồng xoá thứ hai cho module. Tìm người qua mọi module (`PersonalData::people`, mục "Lần quét" dưới).
   Không phát event ở mọi khách con khi xoá một tài khoản khách cha: phần lớn chưa từng vào, khách con sẽ biết
   ID nhân sự của khách cha.
@@ -4055,24 +4077,20 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **Đồng ý của chính chủ kiểm lại phiên trong transaction ghi** (`AccountPresence::still_signed_in`), sau khi giữ `consent::answer_key` — khoá mà lần khoá
   tài khoản cũng giữ tới lúc commit. Trong transaction đó vì hỏi bằng kết nối khác thì tải nặng cùng kẹt. Người vào từ khách khác không kiểm được: phiên
   của họ ở database khác.
-- **Lần quét `privacy.forget_gone`** mỗi khách một lần mỗi ngày tìm người không còn tài khoản ở đâu: event `auth.user_deleted` chỉ tới khách có tài
-  khoản. Một cơ chế cho cả người vào từ khách khác lẫn dòng mồ côi của bản cũ, nên không có migration dữ liệu riêng (migration cũng không
-  hỏi được module khác). Sổ đồng ý chỉ đọc dòng còn kèm giấy tờ chưa có hạn giữ, qua index một phần (`m0020`), không quét cả sổ mỗi đêm.
+- **Lần quét `privacy.forget_gone`** mỗi khách một lần mỗi ngày tìm người đã xoá tài khoản mà khách còn giữ dữ liệu: event `auth.user_deleted` chỉ tới khách có tài
+  khoản. Một cơ chế cho cả người vào từ khách khác lẫn dòng module ghi muộn. Sổ đồng ý chỉ đọc dòng còn kèm giấy tờ chưa có hạn giữ, qua index một phần (`m0020`), không quét cả sổ mỗi đêm.
   - **Ai còn dữ liệu ở đây: mỗi module tự nêu** (`PersonalData::people`, hàm có mặc định "không ai"; do AI chọn, 27/12/2026), theo trang
     ID; kernel gộp trang của mọi module (`PeoplePage::merge`) nên mỗi người bị hỏi một lần mỗi đêm. Module chỉ nêu tài khoản, và chỉ khi còn thứ
     mà bên nghe event xoá của chính nó sẽ xoá: nêu người đã dọn xong thì mỗi đêm một event thừa. `audit` không nêu ai: dòng "ai làm gì" phải giữ theo
     hạn luật định, phần còn lại được dọn khi module khác tìm ra người đó. ID do người dùng gõ vào mà không ai kiểm là tài khoản (người nhận chia
-    sẻ, ID nằm trong khoá bản ghi hay nội dung lệnh) thì không nêu: mọi thứ giữ dưới một ID không có tài khoản sẽ bị xoá.
+    sẻ, ID nằm trong khoá bản ghi hay nội dung lệnh) thì không nêu: có thể là tài khoản của người lạ, mà mọi thứ giữ dưới ID được nêu bị xoá theo tài khoản đó.
   - Mỗi bảng đọc một lần cho cả lượt (`PeoplePage` nhớ phần đã đọc trước), và mỗi job chỉ đi 200 trang rồi xếp job kế: khách rất lớn không bao giờ
     chạm trần thời gian rồi làm lại từ đầu.
-  - Giới hạn: khôi phục riêng database chính từ bản cũ thì tài khoản mới hơn bản đó coi như đã mất (`docs/PRIVACY.md`): tắt `privacy` tới khi có lại.
-  - **Tài khoản tạo trong 24 giờ chưa xét**, đọc giờ từ chính ID (UUIDv7): module có thể ghi trước khi transaction tạo tài khoản commit. Không
-    dựa vào giờ của dòng: như vậy mỗi module phải có cột giờ và nhớ lọc theo nó.
   - Người còn event xoá mà một module chưa xử lý xong thì không ghi thêm event (`unstable::event::unfinished_about`); module không nêu được
     danh sách (trả lỗi hay panic) thì bỏ qua nó, dọn người của module khác, rồi job báo hỏng để chạy lại; số đo `kernel_people_failures_total` nêu
     tên module, cảnh báo `AutoxidePersonalDataSweepIncomplete`.
-- **Nhân sự ghi thay người có tài khoản ở khách khác**: được khi người đó đang có quyền vào, hay khi khách này đang giữ dữ liệu của họ — hết quyền
-  vào không làm mất quyền yêu cầu về dữ liệu của mình.
+- **Nhân sự ghi thay người không có tài khoản ở khách này**: được khi người đó đang có quyền vào, hay khi một module của khách đang giữ dữ liệu của họ
+  (`PersonalData::people`) — hết quyền vào, hay sang cùng một lượt tách, không làm mất quyền yêu cầu về dữ liệu của mình.
 - **Hỏi đồng ý theo lô** (`Consents::has_consent_many`): cùng quy tắc, bốn câu mỗi 1000 người; hàm mặc định của trait
   hỏi từng người (bản giả của module khác trong test không phải sửa).
 - **Người thành niên có người đại diện theo pháp luật**: nhân sự (`privacy.consents.record`) ghi căn cứ
@@ -4137,8 +4155,8 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   Giới hạn: người đã xoá trước khi nâng cấp tính 3 năm từ lúc nâng cấp; tài khoản xoá trước đó mà chưa từng gửi yêu cầu thì
   module không biết đã xoá, nên bằng chứng của họ không có hạn. Ghi thêm cho tài khoản đã xoá:
   nhân sự bị 404 (hỏi loại `auth.user` ở sổ đối tượng của kernel); module khác ghi thì không hỏi (bản sao đọc trễ sẽ chặn nhầm
-  tài khoản vừa tạo), và một lần ghi đúng lúc tài khoản đang bị xoá có thể lọt: phần kèm của các dòng đó không có hạn. Không
-  đánh dấu "đã xoá" theo khách, vì tách rồi gộp khách sẽ chặn nhầm người còn tài khoản. Báo cho người đó phần còn giữ là việc của khách
+  tài khoản vừa tạo), và một lần ghi đúng lúc tài khoản đang bị xoá có thể lọt: phần kèm của các dòng đó không có hạn. Dấu
+  "đã xoá" không tự chặn ai: tách rồi gộp khách thì người có dấu có thể còn tài khoản, nên luôn hỏi cả hai. Báo cho người đó phần còn giữ là việc của khách
   (câu mẫu ở `docs/PRIVACY.md`). Vụ kiện đang chạy lúc hết 3 năm: khách tự xuất bằng chứng trước.
 - **Bản xuất dữ liệu cá nhân bỏ phần nói về người khác và nêu tên phần bỏ ở `left_out`**: bằng chứng của lần cha mẹ / người giám hộ
   trả lời thay (tả giấy tờ của họ), địa chỉ nhận tin khi người khác gửi thay hay chưa ai xác nhận, lý do nhân sự xác nhận

@@ -69,7 +69,7 @@ async fn fill(app: &TestApp, user: Uuid) {
     assert_eq!(status, StatusCode::CREATED, "{body}");
 }
 
-/// Dữ liệu mồ côi của bản cũ (tài khoản xoá từ lâu, không event nào tới nữa): dọn hết sau một ngày, người khác giữ nguyên; người không có tài
+/// Dữ liệu mồ côi (tài khoản đã xoá, không event nào tới nữa): dọn hết sau một ngày, người khác giữ nguyên; người không có tài
 /// khoản không bao giờ bị dọn; chạy lại không đổi gì thêm.
 #[tokio::test]
 async fn don_dong_mo_coi_cua_ban_cu() {

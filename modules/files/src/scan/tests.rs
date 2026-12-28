@@ -481,7 +481,7 @@ async fn ghi_dong_thoi() {
         let old = scan_id(&tenant, file.id).await;
         let fresh = files.rescan(&tenant, &manager(), file.id).await.unwrap();
         files
-            .record_verdict(&tenant, fresh.id, old, Verdict::Infected("Old".into()))
+            .record_verdict(&tenant, (fresh.id, old), true, Verdict::Infected("Old".into()))
             .await
             .unwrap();
         assert_eq!(status(&files, &tenant, file.id).await.scan_status, "pending_scan");

@@ -45,6 +45,9 @@ mod delegation;
 mod delegation_mfa_tests;
 #[cfg(test)]
 mod delegation_tests;
+mod deleted_accounts;
+#[cfg(test)]
+mod deleted_accounts_tests;
 mod doctor;
 mod email_report;
 mod events;

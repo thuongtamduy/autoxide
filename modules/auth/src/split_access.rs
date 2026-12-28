@@ -5,6 +5,7 @@
 //!   cấm giữ ngoài nhánh ở lại khách nguồn, lệnh cấm giữ trong nhánh rời đi. Người có membership ở cả hai bên thì bên thiếu
 //!   nhận thêm lệnh cấm đó, ở một nút người đó đã có membership (không ai thêm nút nào). Role vừa cho vừa cấm thì chỉ phần
 //!   cấm, trong một role riêng: phần cho của nó chưa chắc có hiệu lực ở bên kia.
+//! - ID của người không sang thì cũng không sang ([`forget_strangers`]): ở khách mới đó là ID của một người lạ.
 //! - Nhà cung cấp đăng nhập sang ở trạng thái như ở khách nguồn, để người của nhánh không mất đường vào; bên quản nó vẫn
 //!   đưa được người vào khách mới, nên kế hoạch nêu tên từng cái.
 
@@ -18,6 +19,9 @@ use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::tenancy::{RelocationContext, RelocationWarning};
 use uuid::Uuid;
 
+use crate::api_key::entity::KeyRow;
+use crate::identity_verification::IdentityVerificationRow;
+use crate::invitation::InvitationRow;
 use crate::oidc::provider::ProviderRow;
 use crate::role::entity::{RolePermissionRow, RoleRow, UserRoleRow};
 use crate::role::service::{DENY, NAME_MAX_LENGTH};
@@ -210,6 +214,69 @@ pub(crate) async fn warnings(context: &RelocationContext) -> Result<Vec<Relocati
 fn role_names(bans: &[Ban]) -> String {
     let names: BTreeSet<String> = bans.iter().map(|ban| format!("`{}`", ban.role.name)).collect();
     names.into_iter().collect::<Vec<_>>().join(", ")
+}
+
+/// Bỏ ở khách mới `created` ID của những người đã làm gì đó cho dòng vừa sang mà tài khoản của họ ở lại, như khi tài khoản họ bị xoá: nhân
+/// viên ghi xác thực danh tính (`document` ở lại nên vẫn biết là đã đối chiếu giấy tờ), người duyệt API key, người mời. Lời mời còn chờ giữ
+/// ID người mời: rỗng nghĩa là người vận hành mời, và lúc chấp nhận sẽ không ai kiểm người mời còn quyền không.
+pub(crate) async fn forget_strangers(
+    context: &RelocationContext,
+    created: &TenantTx,
+) -> Result<(), Error> {
+    let recorders = created
+        .find::<IdentityVerificationRow>()
+        .filter(IdentityVerificationRow::RECORDED_BY.is_not_null())
+        .select((IdentityVerificationRow::RECORDED_BY,))
+        .group_by(IdentityVerificationRow::RECORDED_BY);
+    for strangers in strangers(context, recorders.all().await?).chunks(PEOPLE) {
+        created
+            .update::<IdentityVerificationRow>()
+            .set(IdentityVerificationRow::RECORDED_BY, None)
+            .filter(IdentityVerificationRow::RECORDED_BY.is_in(strangers.to_vec()))
+            .exec()
+            .await?;
+    }
+    let approvers = created
+        .find::<KeyRow>()
+        .filter(KeyRow::APPROVED_BY.is_not_null())
+        .select((KeyRow::APPROVED_BY,))
+        .group_by(KeyRow::APPROVED_BY);
+    for strangers in strangers(context, approvers.all().await?).chunks(PEOPLE) {
+        created
+            .update::<KeyRow>()
+            .set(KeyRow::APPROVED_BY, None)
+            .filter(KeyRow::APPROVED_BY.is_in(strangers.to_vec()))
+            .exec()
+            .await?;
+    }
+    let ended = || InvitationRow::STATUS.ne(PENDING.to_owned());
+    let inviters = created
+        .find::<InvitationRow>()
+        .filter(InvitationRow::INVITED_BY.is_not_null())
+        .filter(ended())
+        .select((InvitationRow::INVITED_BY,))
+        .group_by(InvitationRow::INVITED_BY);
+    for strangers in strangers(context, inviters.all().await?).chunks(PEOPLE) {
+        created
+            .update::<InvitationRow>()
+            .set(InvitationRow::INVITED_BY, None)
+            .filter(InvitationRow::INVITED_BY.is_in(strangers.to_vec()))
+            .filter(ended())
+            .exec()
+            .await?;
+    }
+    Ok(())
+}
+
+/// Số ID mỗi câu cập nhật.
+const PEOPLE: usize = 500;
+/// `status` của lời mời còn chờ.
+const PENDING: &str = "pending";
+
+/// Những ai trong `people` không có tài khoản nào sang khách mới.
+fn strangers(context: &RelocationContext, people: Vec<(Option<Uuid>,)>) -> Vec<Option<Uuid>> {
+    let people = people.into_iter().map(|(id,)| id);
+    people.filter(|id| id.is_some_and(|id| !context.moved(id))).collect()
 }
 
 /// Ghi cho khách mới `created` các lệnh cấm giữ ngoài nhánh, trong transaction chép.

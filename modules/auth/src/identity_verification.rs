@@ -19,7 +19,6 @@ use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::tenancy::RelocationContext;
 use uuid::Uuid;
 
 use crate::events;
@@ -94,34 +93,6 @@ pub(crate) struct IdentityVerificationRow {
     pub document: Option<String>,
     /// Nhân viên ghi, chỉ khi ghi bằng chức năng có sẵn; `None` sau khi tài khoản của họ bị xoá.
     pub recorded_by: Option<Uuid>,
-}
-
-/// Tách: nhân viên đã ghi xác thực mà không sang khách mới thì ID của họ cũng không sang, như khi tài khoản họ bị xoá: ở khách
-/// mới đó là ID của một người lạ. `document` ở lại nên vẫn biết là nhân viên đã đối chiếu giấy tờ.
-pub(crate) async fn forget_strangers(
-    context: &RelocationContext,
-    created: &TenantTx,
-) -> Result<(), Error> {
-    let strangers: Vec<Option<Uuid>> = created
-        .find::<IdentityVerificationRow>()
-        .filter(IdentityVerificationRow::RECORDED_BY.is_not_null())
-        .select((IdentityVerificationRow::RECORDED_BY,))
-        .group_by(IdentityVerificationRow::RECORDED_BY)
-        .all()
-        .await?
-        .into_iter()
-        .map(|(id,)| id)
-        .filter(|id| id.is_some_and(|id| !context.moved(id)))
-        .collect();
-    for strangers in strangers.chunks(500) {
-        created
-            .update::<IdentityVerificationRow>()
-            .set(IdentityVerificationRow::RECORDED_BY, None)
-            .filter(IdentityVerificationRow::RECORDED_BY.is_in(strangers.to_vec()))
-            .exec()
-            .await?;
-    }
-    Ok(())
 }
 
 impl IdentityVerificationRow {

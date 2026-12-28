@@ -99,7 +99,8 @@ impl PrivacyService {
     /// Xoá chủ thể không tài khoản `id`: dữ liệu mọi module khác giữ về họ, rồi ở module này bỏ mã băm (giá trị không còn
     /// tra ra họ), ngày sinh và trạng thái đồng ý hiện tại (không còn đồng ý nào tính); dòng giữ làm dấu "đã xoá" (không
     /// ai ghi được đồng ý cho ID này nữa); sổ đồng ý giữ dưới ID trần làm bằng chứng (Nghị định 356/2025 Điều 6), tên
-    /// người giám hộ và `evidence` của nó có hạn (`consent_proof.rs`). Người dùng thì xoá tài khoản. Cần `privacy.requests.manage` ở nút gốc.
+    /// người giám hộ và `evidence` của nó có hạn (`consent_proof.rs`). Người dùng thì xoá tài khoản, trừ người không có tài khoản ở khách này
+    /// ([`erase_absent_user`](Self::erase_absent_user)). Cần `privacy.requests.manage` ở nút gốc.
     pub(crate) async fn erase_subject(
         &self,
         tenant: &TenantContext,
@@ -109,6 +110,9 @@ impl PrivacyService {
     ) -> Result<(), Error> {
         staff(principal, &REQUESTS_MANAGE)?;
         let subject = self.live_subject(tenant, id).await?;
+        if subject.kind == USER {
+            return self.erase_absent_user(tenant, principal, id, reach).await;
+        }
         let found = self.find_person(tenant, &subject, reach).await?;
         let modules = match &found.person {
             Some(person) => Some(self.export.subjects().erase(tenant, person).await?),
@@ -134,6 +138,31 @@ impl PrivacyService {
         }
         transaction.commit().await?;
         Ok(())
+    }
+
+    /// Xoá dữ liệu về người dùng `id` không có tài khoản, cũng không có đường vào, ở khách này: khách này tách ra từ khách giữ tài khoản, hay
+    /// khách đó không còn. Khách này là bên kiểm soát dữ liệu của họ nên phải thực hiện được yêu cầu xoá, mà không có tài khoản nào để xoá.
+    /// Đi đúng đường của lần xoá tài khoản: mọi module, cả module này, dọn khi event tới, yêu cầu xoá của họ tự đóng (`finishing.rs`).
+    async fn erase_absent_user(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+        reach: Reach,
+    ) -> Result<(), Error> {
+        if reach.value.is_some() {
+            return Err(Error::validation(vec![FieldError::new(
+                "value",
+                "forbidden",
+                "is only for a subject of kind `email` or `phone`",
+            )]));
+        }
+        let Some(accounts) = self.accounts()? else { return Err(subject_is_user(id)) };
+        if accounts.forget_on_request(tenant, Actor::from(principal), id).await? {
+            Ok(())
+        } else {
+            Err(subject_is_user(id))
+        }
     }
 
     /// Xoá một dòng chủ thể (`row`) và phần của module này về nó, kèm event.

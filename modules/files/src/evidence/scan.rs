@@ -94,6 +94,22 @@ impl FileService {
         Ok(swept)
     }
 
+    /// Trong `transaction`: file `file` không còn dòng mà có bản giữ chưa rõ kết quả thì xếp job quét chính bản giữ.
+    pub(crate) async fn scan_evidence_again(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        file: Uuid,
+    ) -> Result<(), Error> {
+        let row = transaction.find::<FileRow>().with_deleted().filter(FileRow::ID.eq(file));
+        let waiting = transaction.find::<EvidenceRow>().filter(EvidenceRow::FILE_ID.eq(file));
+        let waiting = waiting.filter(EvidenceRow::SCAN_STATUS.is_in(UNRESOLVED.map(str::to_owned)));
+        if row.exists().await? || !waiting.exists().await? {
+            return Ok(());
+        }
+        self.queue_evidence_scan(transaction, tenant, file).await
+    }
+
     async fn sweep_unasked_files(
         &self,
         tenants: &TenantDirectory,
@@ -133,14 +149,15 @@ impl FileService {
         swept: &mut Swept,
     ) -> Result<(), Error> {
         let read = sweep.read_latest();
-        let mut after = Uuid::nil();
+        let mut after = None;
         loop {
             // tenant-scope: job dọn tìm chứng cứ chờ quét của mọi khách trên database này. Không index: bảng nhỏ, mỗi giờ một lần.
             let waiting: Vec<(TenantKey, Uuid, Uuid, Timestamp, String)> = read
                 .find::<EvidenceRow>()
                 .filter(EvidenceRow::SCAN_STATUS.is_in(UNRESOLVED.map(str::to_owned)))
-                .filter(EvidenceRow::ID.gt(after))
+                .filter(super::past(after))
                 .order_asc(EvidenceRow::ID)
+                .order_asc(EvidenceRow::TENANT_ID)
                 .select((
                     EvidenceRow::TENANT_ID,
                     EvidenceRow::ID,
@@ -160,7 +177,7 @@ impl FileService {
                 .all()
                 .await?;
             for (tenant, id, file, held_at, status) in &waiting {
-                after = *id;
+                after = Some((*tenant, *id));
                 let there = files.iter().find(|(of, id, _)| of == tenant && id == file);
                 let left_behind = match there {
                     Some((_, _, of_file)) => of_file != SCAN_PENDING && of_file != status,

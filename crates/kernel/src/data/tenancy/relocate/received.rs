@@ -1,8 +1,8 @@
 //! Where the rows of a tenant went: the splits and merges after it, in the order they ran (links in mails already sent,
-//! `TenantDirectory::link_tenants`).
+//! `TenantDirectory::link_tenants`); and where they came from (`TenantDirectory::tenant_sources`).
 
 use std::collections::hash_map::Entry as Known;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 
@@ -71,4 +71,47 @@ pub(crate) async fn received_from(
         }
     }
     Ok(found)
+}
+
+/// The tenants whose rows a tenant received in splits and merges, those they had received before included. From
+/// [`TenantDirectory::tenant_sources`](crate::tenancy::TenantDirectory::tenant_sources).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct TenantSources {
+    /// Every tenant a row here may come from, erased and merged ones included, in no order. A tenant that split off a branch and
+    /// took it back is a source of itself.
+    pub tenants: HashSet<TenantId>,
+    /// When rows last arrived: nothing recorded elsewhere after it can have come along. `None` when `tenants` is empty.
+    pub last_arrival: Option<Timestamp>,
+}
+
+/// Reads [`TenantSources`] of `tenant` on the control database.
+//
+// Không xét thứ tự các lượt (nguồn nhận dữ liệu SAU khi đã tách khách này đi cũng tính): bên hỏi dùng câu trả lời để KHÔNG xoá, thừa một
+// nguồn thì an toàn, thiếu thì mất dữ liệu.
+pub(crate) async fn sources_of(
+    control: &Database,
+    tenant: TenantId,
+) -> Result<TenantSources, Error> {
+    let mut sources = TenantSources::default();
+    let mut to = vec![tenant.as_uuid()];
+    let mut asked = HashSet::from([tenant.as_uuid()]);
+    while !to.is_empty() {
+        let runs = Entity::find()
+            .filter(Column::TargetTenantId.is_in(to.iter().copied()))
+            .filter(Column::State.is_in([store::SWITCHED, store::CLEANED, store::DONE]))
+            .all(control.fresh_connection())
+            .await?;
+        to.clear();
+        for run in runs {
+            if run.target_tenant_id == Some(tenant.as_uuid()) {
+                sources.last_arrival = sources.last_arrival.max(Some(run.moved_at().0));
+            }
+            sources.tenants.insert(TenantId::from_uuid(run.source_tenant_id));
+            if asked.insert(run.source_tenant_id) {
+                to.push(run.source_tenant_id);
+            }
+        }
+    }
+    Ok(sources)
 }

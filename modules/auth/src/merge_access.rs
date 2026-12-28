@@ -439,7 +439,7 @@ impl RelocationCheck for MergeAccess {
         created: &TenantTx,
     ) -> Result<(), Error> {
         crate::split_access::carry_bans(context, created).await?;
-        crate::identity_verification::forget_strangers(context, created).await
+        crate::split_access::forget_strangers(context, created).await
     }
 
     async fn keep_on_split(
@@ -448,6 +448,14 @@ impl RelocationCheck for MergeAccess {
         source: &TenantTx,
     ) -> Result<(), Error> {
         crate::split_access::keep_bans(context, source).await
+    }
+
+    async fn complete_merge(
+        &self,
+        _context: &RelocationContext,
+        receiving: &TenantTx,
+    ) -> Result<(), Error> {
+        crate::deleted_accounts::after_merge(receiving).await
     }
 }
 

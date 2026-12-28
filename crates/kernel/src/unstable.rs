@@ -308,6 +308,7 @@ pub mod tenancy {
     pub use crate::data::tenancy::registry::{
         ChildTenant, DatabaseRegistry, FileStore, PLACEMENT_URL,
     };
+    pub use crate::data::tenancy::relocate::TenantSources;
     pub use crate::data::tenancy::relocate::{
         MergeRemap, Narrowed, NarrowedValue, OnMerge, RelocateTable, RelocationBlocker,
         RelocationCheck, RelocationConflict, RelocationContext, RelocationInput, RelocationKind,

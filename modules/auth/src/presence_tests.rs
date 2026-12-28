@@ -1,4 +1,4 @@
-//! Hợp đồng `AccountPresence`: tài khoản còn ở khách nào không, và ai đang thuộc về một khách — tài khoản ở chính nó, uỷ quyền của khách cha,
+//! Hợp đồng `AccountPresence`: ai đã xoá tài khoản (lần xoá nào tính cho khách nào: `deleted_accounts_tests.rs`), và ai đang thuộc về một khách — tài khoản ở chính nó, uỷ quyền của khách cha,
 //! lần cấp hỗ trợ của nền tảng, nhân sự khách gốc vào sandbox. Đọc bản vừa commit. Cả SQLite và Postgres.
 
 use autoxide_kernel::db::TenantKey;
@@ -33,10 +33,10 @@ async fn nguoi_cua_khach_cha_vao_bang_uy_quyen() {
         let far = person(&services, &stranger, "far@stranger.example").await;
         let nobody = Uuid::now_v7();
 
-        // Còn tài khoản ở bất kỳ khách nào cũng là còn, hỏi từ khách nào cũng vậy.
+        // Còn tài khoản ở bất kỳ khách nào là còn; ID không ai biết gì thì không phải đã xoá.
         let all = [agent, local, far, nobody];
         for tenant in [parent, child, &stranger] {
-            assert_eq!(presence.gone(tenant, &all).await.unwrap(), [nobody]);
+            assert!(presence.gone(tenant, &all).await.unwrap().is_empty());
         }
         assert!(presence.gone(child, &[]).await.unwrap().is_empty());
 

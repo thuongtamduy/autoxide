@@ -241,10 +241,10 @@ async fn a_ban_held_outside_the_branch_still_binds_after_a_split() {
     .unwrap();
 }
 
-/// Người của nhánh sang khách mới cùng lần xác thực danh tính của mình; ID nhân viên đã ghi lần đó chỉ sang khi chính nhân viên
-/// ấy cũng sang: ở khách mới, ID của người ở lại là ID của một người lạ. Khách nguồn không mất gì.
+/// Người của nhánh sang khách mới cùng lần xác thực danh tính, lời mời, API key của mình; ID người đã ghi, đã mời, đã duyệt chỉ sang khi chính
+/// người ấy cũng sang: ở khách mới, ID của người ở lại là ID của một người lạ. Khách nguồn không mất gì.
 #[tokio::test]
-async fn a_split_leaves_out_who_recorded_an_identity_when_they_stay() {
+async fn a_split_leaves_out_who_recorded_invited_or_approved_when_they_stay() {
     TestDatabase::run(async |test| {
         let app = app(test).await;
         let north = branch(&app).await;
@@ -272,6 +272,48 @@ async fn a_split_leaves_out_who_recorded_an_identity_when_they_stay() {
             ];
             super::one_row::insert(&main, "auth_identity_verification", row).await;
         }
+        // Lời mời và API key của nhánh: do quản trị ở lại, và do Lan. Lời mời còn chờ giữ người mời: rỗng nghĩa là không ai phải còn quyền.
+        for (by, status) in
+            [(chief, "accepted"), (going[0], "accepted"), (chief, "revoked"), (chief, "pending")]
+        {
+            let now = Timestamp::now();
+            let row = vec![
+                ("tenant_id", root.into()),
+                ("id", Uuid::now_v7().into()),
+                ("email", format!("{}@example.com", Uuid::now_v7()).into()),
+                ("name", "New".into()),
+                ("org_id", north.as_uuid().into()),
+                ("role_ids", "[]".into()),
+                ("invited_by", by.into()),
+                ("status", status.into()),
+                ("expires_at", now.into()),
+                ("created_at", now.into()),
+                ("updated_at", now.into()),
+            ];
+            super::one_row::insert(&main, "auth_invitation", row).await;
+        }
+        for by in [chief, going[0]] {
+            let row = vec![
+                ("tenant_id", root.into()),
+                ("id", Uuid::now_v7().into()),
+                ("user_id", going[1].into()),
+                ("name", "agent".into()),
+                ("prefix", "p".into()),
+                ("key_hash", Uuid::now_v7().to_string().into()),
+                ("org_id", north.as_uuid().into()),
+                ("created_at", Timestamp::now().into()),
+                ("kind", "agent".into()),
+                ("status", "active".into()),
+                ("records_only", false.into()),
+                ("approved_by", by.into()),
+            ];
+            super::one_row::insert(&main, "auth_api_key", row).await;
+        }
+        let named = async |database: &Database, table: &str, column: &str, tenant: Uuid| {
+            let mut found = values::<Option<Uuid>>(database, table, column, tenant).await;
+            found.sort();
+            found
+        };
         let recorders = async |database: &Database, tenant: Uuid| {
             let table = "auth_identity_verification";
             let mut found = values::<Option<Uuid>>(database, table, "recorded_by", tenant).await;
@@ -281,6 +323,11 @@ async fn a_split_leaves_out_who_recorded_an_identity_when_they_stay() {
         let moved = quiet_split(&app, "a", north, "a-north", "spare").await;
         let (spare, n) = (moved.database(), north.as_uuid());
         assert_eq!(recorders(spare, n).await, [None, None, Some(going[0])]);
+        let mut inviters = [None, None, Some(chief), Some(going[0])];
+        inviters.sort();
+        assert_eq!(named(spare, "auth_invitation", "invited_by", n).await, inviters);
+        let approvers = named(spare, "auth_api_key", "approved_by", n).await;
+        assert_eq!(approvers, [None, Some(going[0])]);
         let documents =
             values::<Option<String>>(spare, "auth_identity_verification", "document", n);
         assert_eq!(documents.await, vec![Some("passport".to_owned()); 3]);

@@ -558,23 +558,22 @@ impl FileService {
         now: Timestamp,
     ) -> Result<Swept, Error> {
         let read = sweep.read_latest();
-        let (mut swept, mut after) = (Swept::default(), None::<Uuid>);
+        let (mut swept, mut after) = (Swept::default(), None);
         loop {
-            let mut page =
-                read.find::<EvidenceRow>().filter(EvidenceRow::HELD_UNTIL.lte(Some(now)));
-            if let Some(after) = after {
-                page = page.filter(EvidenceRow::ID.gt(after));
-            }
             // tenant-scope: job dọn quét chứng cứ quá ngày giữ của mọi khách trên database này.
-            let due: Vec<(TenantKey, Uuid)> = page
+            let due: Vec<(TenantKey, Uuid)> = read
+                .find::<EvidenceRow>()
+                .filter(EvidenceRow::HELD_UNTIL.lte(Some(now)))
+                .filter(past(after))
                 .order_asc(EvidenceRow::ID)
+                .order_asc(EvidenceRow::TENANT_ID)
                 .select((EvidenceRow::TENANT_ID, EvidenceRow::ID))
                 .limit(SWEEP_BATCH)
                 .all()
                 .await?;
             let full = due.len() as u64 == SWEEP_BATCH;
             for (tenant, id) in due {
-                after = Some(id);
+                after = Some((tenant, id));
                 let tenant = TenantId::from_uuid(tenant.as_uuid());
                 // Module vừa gia hạn thì dòng không còn khớp.
                 let which = Cond::all()
@@ -595,6 +594,14 @@ impl FileService {
             }
         }
     }
+}
+
+/// Các dòng sau dòng `after` khi duyệt chứng cứ của mọi khách trên một database theo ID rồi theo khách. ID một mình chưa đủ: lượt tách chép
+/// chứng cứ kèm ID, và hai khách có thể về cùng một database, nên ranh giới trang rơi giữa hai dòng cùng ID thì sót một dòng.
+fn past(after: Option<(TenantKey, Uuid)>) -> Cond<EvidenceRow> {
+    let Some((tenant, id)) = after else { return Cond::all() };
+    let same = Cond::all().with(EvidenceRow::ID.eq(id)).with(EvidenceRow::TENANT_ID.gt(tenant));
+    Cond::any().with(EvidenceRow::ID.gt(id)).with(same)
 }
 
 /// Gộp khách, trong transaction ở khách nhận sau khi mọi dòng đã sang. `came`: chứng cứ của khách bị gộp. Bản hai bên cùng

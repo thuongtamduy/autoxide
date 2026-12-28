@@ -206,16 +206,18 @@ impl FileService {
             Ok(Ok(verdict)) => verdict,
         };
         metrics::histogram!("files_scan_seconds").record(started.elapsed().as_secs_f64());
-        self.record_verdict(tenant, id, scan_id, verdict).await
+        let of_file = file.is_some_and(|file| !crate::stored::is_erased(&file));
+        self.record_verdict(tenant, (id, scan_id), of_file, verdict).await
     }
 
     /// Ghi kết quả lần quét `scan_id` của file `id`, chỉ khi file còn chờ đúng lần quét đó; file nhiễm kèm event
-    /// `files.file_infected`. File đã bị xoá hẳn thì kết quả là của bản giữ làm chứng cứ.
+    /// `files.file_infected`. File đã bị xoá hẳn thì kết quả là của bản giữ làm chứng cứ; `of_file`: nội dung vừa quét là của chính file, nên
+    /// lần quét này bắt đầu trước khi file mất.
     async fn record_verdict(
         &self,
         tenant: &TenantContext,
-        id: Uuid,
-        scan_id: Uuid,
+        (id, scan_id): (Uuid, Uuid),
+        of_file: bool,
         verdict: Verdict,
     ) -> Result<(), Error> {
         let (status, threat) = match &verdict {
@@ -237,8 +239,14 @@ impl FileService {
             .returning()
             .await?;
         let Some(file) = updated.pop() else {
-            // Quét lại chen giữa thì kết quả này cũ; file đã bị xoá hẳn thì không.
-            crate::evidence::scanned_alone(&transaction, id, status).await?;
+            // Quét lại chen giữa thì kết quả này cũ. File đã bị xoá hẳn thì kết quả áp cho các bản giữ, trừ "sạch" của một lần quét bắt đầu
+            // khi file còn đó: file có thể đã được yêu cầu quét lại (vừa bị báo nhiễm) rồi mới mất, và không dòng nào còn nhớ. Quét chính
+            // bản giữ thay vì tin nó.
+            if of_file && status == SCAN_CLEAN {
+                self.scan_evidence_again(&transaction, tenant, id).await?;
+            } else {
+                crate::evidence::scanned_alone(&transaction, id, status).await?;
+            }
             return transaction.commit().await;
         };
         crate::evidence::record_scan(&transaction, file.id, status).await?;

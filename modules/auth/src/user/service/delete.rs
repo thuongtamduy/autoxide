@@ -2,6 +2,7 @@
 //! `DELETE /end-users/{id}`, chính mình qua `DELETE /me`, tài khoản dịch vụ qua `DELETE /service-accounts/{id}`.
 //! Một đường cho tất cả (tách khỏi `service.rs` theo trách nhiệm): dữ liệu đi kèm và event cho module khác như nhau.
 
+use autoxide_kernel::access::Realm;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
@@ -9,7 +10,7 @@ use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
-use super::entity::{self, UserRow};
+use super::entity::{self, UserRow, realm_of};
 use super::{UserService, not_a_person, revoke_durable_grants_in, user_not_found};
 use crate::events;
 
@@ -113,6 +114,13 @@ impl UserService {
             self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
         }
         transaction.delete::<UserRow>().filter(UserRow::ID.eq(id)).exec().await?;
+        crate::deleted_accounts::record(
+            &transaction,
+            tenant,
+            id,
+            realm_of(&row.realm) == Realm::Staff,
+        )
+        .await?;
         if admins_before > 0 && crate::role::count_active_admins(&transaction).await? == 0 {
             transaction.rollback().await?;
             return Err(crate::role::last_admin());
