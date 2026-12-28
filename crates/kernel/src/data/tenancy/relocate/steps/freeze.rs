@@ -100,8 +100,11 @@ impl TenantRelocations {
         let actor = row.created_by.map_or_else(Actor::system, Actor::user);
         let lease = self.lease(row, runner);
         if options.frozen_at.is_none() {
-            // Chờ mãi thì khách không lập được lượt khác, và lượt tự chạy vào một lúc không ai còn nhớ tới nó.
-            if row.created_at + WAITS_FOR < Timestamp::now() {
+            // Chờ mãi thì khách không lập được lượt khác, và lượt tự chạy vào một lúc không ai còn nhớ tới nó. Module vừa trả lời thì không phải chờ: việc của nó
+            // ở một khách lớn có thể mất hơn một ngày.
+            let now = Timestamp::now();
+            let answered = options.settled_at.is_some_and(|at| at + SETTLED_FOR >= now);
+            if row.created_at + WAITS_FOR < now && !answered {
                 let reason = row.error.as_deref().unwrap_or("nothing carried it on");
                 return self.fail(row, runner, &errors::expired(reason)).await;
             }

@@ -26,7 +26,7 @@ impl UserService {
         self
     }
 
-    /// Nơi hỏi người vừa bị xoá tài khoản còn tài khoản ở khách khác không (`deleted_accounts.rs`). Không có thì để lượt quét đêm hỏi.
+    /// Nơi hỏi người vừa bị xoá tài khoản còn tài khoản ở khách khác không (`deleted_accounts.rs`). Không có thì lần xoá ở lại "chưa xác nhận": không ai hỏi lại.
     pub(crate) fn with_tenants(mut self, tenants: TenantDirectory) -> Self {
         self.tenants = Some(tenants);
         self

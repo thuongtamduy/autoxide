@@ -32,8 +32,9 @@ async fn tai_khoan_o_khach_da_gop_di_khong_con_la_tai_khoan() {
         let presence = chain.app.api::<dyn AccountPresence>().unwrap();
         let old = chain.app.tenant("stranger").await.unwrap();
         let copied = person(&services, &old, "copied@stranger.example").await;
+        let asking = homes(&chain.app).await;
+        assert!(without_account(asking, vec![copied]).await.unwrap().is_empty());
         deleted(&chain.parent, copied).await;
-        assert!(presence.gone(&chain.parent, &[copied]).await.unwrap().is_empty());
         let write =
             autoxide_testkit::all_tenants(chain.app.database()).begin_write().await.unwrap();
         let sql = "UPDATE kernel_tenants SET status = 'merged' WHERE id = :id";

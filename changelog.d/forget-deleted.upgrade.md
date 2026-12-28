@@ -7,6 +7,10 @@
 - **Accounts deleted before this release** have no proof of the deletion on record, so `privacy.forget_gone` leaves what modules still
   hold about these people alone. Run the upgrade after the nightly run (from 02:00 to 05:00 Vietnam time) of the release you have, so
   that it handles the deletions of the last day. To erase someone it leaves, use `POST /api/v1/privacy/subjects/{id}/erase`.
+- **Only the deletion of a person's last account counts for the sweep.** A split or a merge can leave one person with an account in two
+  tenants. Deleting the first still erases what the modules of that tenant hold at that moment, but data written there afterwards stays
+  until someone asks that tenant to erase it, even once the second account is gone too. A deletion while a tenant is being moved, or a
+  database does not answer, is treated the same way when it cannot be told whether it was the last account.
 - **Tenants that were split.** Someone who deletes their account at one tenant is not erased at the other. When they ask the other tenant
   too, or your transfer agreement makes you pass requests on, staff of that tenant erase them there
   ([how](https://github.com/thuongtamduy/autoxide/blob/main/docs/PRIVACY.md#people-whose-account-is-gone)). A tenant you kept suspended

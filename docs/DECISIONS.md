@@ -2617,7 +2617,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: bảng control-plane có `tenant_id` không đi theo, không cảnh báo.
 - **Lượt tách / gộp chưa đóng băng khách nào không chờ quá một ngày** (do AI chọn, 28/12/2026; `relocate/steps/freeze.rs`, `relocate/runner.rs`). Lượt chờ dọn dữ liệu của người đã
   xoá tài khoản, hay chờ khách tạm ngưng, giữ chỗ của khách: chờ mãi thì khách không lập được lượt khác, và lượt tự chạy vào lúc không ai còn nhớ tới nó. Quá một ngày thì
-  `failed`, chưa đổi gì.
+  `failed`, chưa đổi gì (trừ khi module vừa làm xong việc phải làm trước: việc đó có thể dài hơn một ngày).
 - **Hợp đồng khai bảng khi tách / gộp là ổn định** (22/12/2026, do AI chọn, theo yêu cầu của module ở repo riêng):
   `autoxide_kernel::tenancy::{Relocation, OnSplit, CombineRow}` với `by_org`, `follow` (mọi tầng, cả bảng nối),
   `referenced`, `shared_from_above`, `shared_tree_from_above`, `binding_below`, `by_record`, `held_by`, `copy_on_split`,
@@ -4184,8 +4184,9 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   sau thì hết tính); ở khách tách ra SAU lần xoá (dấu được chép); và với tài khoản nhân sự, ở khách họ vào làm được (khách con, sandbox, mọi
   khách với nhân sự nền tảng), trừ khi dữ liệu hai khách từng ở chung một chỗ (khách này tách từ khách kia, hay cả hai có phần của một khách thứ
   ba, vd. khách cũ tách ra khách này rồi gộp vào khách nhà bây giờ) và tài khoản có từ trước lượt đó: hỏi sổ `kernel_relocations`
-  (`TenantDirectory::tenant_sources`, `TenantSources::shared_with`). Lượt gộp làm lần xoá cũ hết tính ở khách nhận: sửa dấu trong transaction chép
-  (`after_merge`), và so giờ với sổ (`last_merge`) cho lúc `auth` tắt khi gộp.
+  (`TenantDirectory::tenant_sources`, `TenantSources::shared_with`). Lượt gộp làm lần xoá cũ hết tính ở khách nhận: bỏ mọi dấu ở khách nhận trong transaction chép
+  (`after_merge`), và so giờ với sổ (`last_merge`) cho lúc `auth` tắt khi gộp. Khách nhận còn tự giữ lúc nó nhận (`auth_merge_received`): database chính khôi phục từ bản cũ hơn thì
+  sổ không có lượt gộp đó, và không biết dữ liệu từng ở đâu nên coi như hai bên từng chung dữ liệu.
   **Dấu đọc ở khách nhà** (khách cha các cấp, khách gốc của sandbox, nền tảng) chỉ tính khi, từ lần xoá đó tới nay, khách này và mọi khách nhà của nó không tách, không gộp
   (`last_relocation`, lúc dữ liệu tới nơi chứ không phải lúc đóng băng; thêm 5 phút cho lệch giờ giữa hai máy): ai vào được khách nào và dữ liệu nằm ở đâu chỉ đổi bằng
   lượt tách / gộp, nên khi đó cây lúc xoá đúng là cây bây giờ. Không suy xem lượt nào thật sự liên quan: từng làm vậy, và mỗi hình cây mới lại là một đường xoá nhầm.
@@ -4198,6 +4199,8 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   tính, dù về sau họ bỏ nốt cái kia: từng cho tính khi suy ra được họ không còn đường vào, và khách nhà đang xoá hẳn dở dang hay sổ khách đọc trễ là
   suy sai. Đổi lại, dòng ghi muộn ở khách của lần bỏ trước ở lại tới khi có người xin. Có nhiều dấu thì dấu muộn nhất, trong các nơi mà một tài khoản vào
   được khách này (chính nó, khách cha, khách gốc của sandbox, nền tảng), quyết. Cây khách đọc bản vừa commit (`tenant_ancestors`).
+  Người có dấu mà lại thấy còn tài khoản (database của khách giữ nó khôi phục từ bản cũ) thì dấu bị huỷ ngay lần hỏi đó (`disprove`): để lại thì khách ấy bị xoá hẳn về sau sẽ kéo theo
+  dữ liệu họ làm từ lúc trở lại.
   Không sửa dấu ở khách khác lúc xoá hẳn một khách: phải ghi vào mọi database đúng lúc đó, sót một cái là xoá nhầm.
   **Quét trước khi tách / gộp** (`RelocationCheck::before_freeze`, `privacy` cài): sau lượt đó dấu không còn tính cho dữ liệu đã đi hay vừa tới, nên thứ đang
   chờ lượt đêm phải dọn trước, khi khách còn phục vụ; không quét được, hay khách của lượt đang bị tạm ngưng, thì lượt ở lại `planned`, job của nó hoãn 5 phút một lần tới

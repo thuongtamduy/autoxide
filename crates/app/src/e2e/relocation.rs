@@ -662,12 +662,15 @@ async fn split_and_merge_with_every_module() {
             .filter(|row| {
                 !before.contains(row)
                     && !row.starts_with("notes_changes: ")
+                    && !row.starts_with("auth_merge_received: ")
                     && !privacy_ids.iter().any(|id| row.contains(&id.to_string()))
             })
             .collect();
         // `privacy`: mục đích, thông báo, sổ đồng ý, yêu cầu, sự cố của khách đã gộp chuyển sang khách nhận, không bỏ;
         // trạng thái đồng ý thì không (đồng ý cho khách đã gộp không thành đồng ý cho khách nhận): khách đã gộp không giữ
         // dòng nào (dọn như xoá hẳn khách), nên nó mất theo.
+        // `auth` ghi ở khách nhận lúc nó nhận dữ liệu: dấu xoá tài khoản có từ trước không nói gì về dữ liệu vừa sang.
+        assert_eq!(count(&main, "auth_merge_received", ("tenant_id", root)).await, 1);
         for table in PRIVACY_TABLES {
             let expected = if table == "privacy_consent_state" { 1 } else { 2 };
             assert_eq!(

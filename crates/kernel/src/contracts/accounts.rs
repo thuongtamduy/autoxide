@@ -64,8 +64,11 @@ pub trait AccountPresence: Send + Sync {
     ///   was split off from the other, or both hold a part of a third tenant): the two are separate controllers since then,
     ///   and nothing tells what came along from what the person did there (unless the account is newer than that).
     ///
-    /// Of several deletions, the latest among the accounts that let the person into `tenant` decides: whoever dropped one of two accounts
-    /// and went on working here with the other did not ask to have that work erased.
+    /// Only the deletion of their last account counts: whoever dropped one of two accounts and went on working here with the other did
+    /// not ask to have that work erased.
+    ///
+    /// Whoever has an account again (a database was restored from an older backup) did not leave: the deletion recorded before stops
+    /// counting, also once that account is gone with its tenant.
     ///
     /// Reads the last commit of every database a tenant lives on: one that does not answer is an error, and so is a tenant
     /// being moved, split or merged meanwhile (`503 kernel.tenants_moving`: ask again later). Ask in batches (up to about a

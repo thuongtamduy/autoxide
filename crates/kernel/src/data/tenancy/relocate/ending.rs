@@ -326,6 +326,11 @@ impl TenantRelocations {
             self.registry.invalidate(TenantId::from_uuid(id));
         }
         tracing::warn!(relocation_id = %row.id, error = %message, "tenant relocation ended before the switch; the tenants work again");
+        // Khách nguồn đã bị xoá hẳn khi lượt còn chờ: không ghi gì vào chỗ đã dọn.
+        let source = TenantId::from_uuid(row.source_tenant_id);
+        if self.registry.erased_tenants(&[source]).await?.contains(&source) {
+            return Ok(());
+        }
         // Lượt đã kết thúc: event không ghi được thì chỉ báo, không coi việc kết thúc là hỏng.
         let event = Failed::of(RelocationEvent::of(row, kind, &options));
         if let Err(error) = self.record(row.source_tenant_id, actor, row.id, &event).await {

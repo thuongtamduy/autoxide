@@ -171,7 +171,7 @@ async fn a_failed_merge_leaves_the_proofs_alone() {
         let twin = account(&app, "a-north", "dup").await;
         settle(&app).await;
         assert_eq!(service.run(run.id, "test").await.unwrap().state, "failed");
-        assert_eq!(proofs(&a).await, [(people[0], true)]);
+        assert_eq!(proofs(&a).await, [people[0]]);
         written_late(&a, people[0]).await;
         nights(&app, 2).await;
         assert_eq!(notes_of(&a, people[0]).await, 0);
@@ -186,12 +186,12 @@ async fn a_failed_merge_leaves_the_proofs_alone() {
         let mut seen = Vec::new();
         loop {
             let now = service.step(run.id, "test").await.unwrap();
-            seen.push((now.state.clone(), proofs(&a).await.iter().all(|(_, applies)| *applies)));
+            seen.push((now.state.clone(), !proofs(&a).await.is_empty()));
             if now.state == "done" {
                 break;
             }
         }
-        assert!(seen.iter().all(|(state, applies)| (state == "frozen") == *applies), "{seen:?}");
+        assert!(seen.iter().all(|(state, kept)| (state == "frozen") == *kept), "{seen:?}");
         nights(&app, 2).await;
         assert_eq!(notes_of(&a, people[0]).await, 1, "the branch's own note");
     })
