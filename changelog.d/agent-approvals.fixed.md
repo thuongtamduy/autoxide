@@ -8,3 +8,5 @@
   revoking only narrows access.
 - MCP tools `kernel.decide_approval` and `kernel.export_tenant` are no longer listed for API keys and OAuth clients, which
   they always refused.
+- OpenAPI: the `409` of every command that waits for a person names the codes of the approval step
+  (`kernel.approval_invalid`, `kernel.approval_approver_revoked`), also where the command documents a `409` of its own.

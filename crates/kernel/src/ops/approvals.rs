@@ -311,16 +311,22 @@ pub(crate) fn rules(module: &str, openapi: &mut OpenApi) -> Rules {
                     )
                     .build()
             };
-            operation.responses.responses.entry("409".to_owned()).or_insert_with(|| {
-                problem(
-                    "The `Autoxide-Approval` header names no approved request for exactly this \
-                     command by this credential (`kernel.approval_invalid`): it may be pending, \
-                     rejected, expired, already used, or for another command. Or the person who \
-                     approved it can no longer approve it (`kernel.approval_approver_revoked`): ask \
-                     again without the header.",
-                )
-                .into()
-            });
+            // Lệnh tự khai 409 của mình thì nối câu này vào mô tả đó, không bỏ qua.
+            const REFUSED: &str = "The `Autoxide-Approval` header names no approved request for exactly this \
+                command by this credential (`kernel.approval_invalid`): it may be pending, \
+                rejected, expired, already used, or for another command. Or the person who \
+                approved it can no longer approve it (`kernel.approval_approver_revoked`): ask \
+                again without the header.";
+            match operation.responses.responses.entry("409".to_owned()) {
+                std::collections::btree_map::Entry::Vacant(none) => {
+                    none.insert(problem(REFUSED).into());
+                }
+                std::collections::btree_map::Entry::Occupied(mut own) => {
+                    if let utoipa::openapi::RefOr::T(own) = own.get_mut() {
+                        own.description = format!("{} {REFUSED}", own.description.trim_end());
+                    }
+                }
+            }
             if takes.version || takes.absence {
                 operation.responses.responses.entry("412".to_owned()).or_insert_with(|| {
                     problem("The record changed since you read it (`precondition_failed`).").into()

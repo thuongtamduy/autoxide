@@ -243,7 +243,10 @@ pub(super) async fn consume(
             .value(Alias::new("status"), "expired")
             .cond_where(usable())
             .to_owned();
-        tenant.database().write().execute(&expire).await?;
+        // Không còn lượt nào để huỷ: lần gửi khác vừa dùng nó (lệnh có thể ĐÃ chạy) hay vừa huỷ. Không nói "chưa làm gì".
+        if tenant.database().write().execute(&expire).await?.rows_affected() == 0 {
+            return Ok(None);
+        }
         return Err(Error::conflict(
             "kernel.approval_approver_revoked",
             "Nothing was done: the person who approved this command can no longer approve it (their account is \
