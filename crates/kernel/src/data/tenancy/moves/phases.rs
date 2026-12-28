@@ -80,9 +80,12 @@ impl TenantMoves {
             .record(&crate::db::Raw::of(&transaction), &context, actor, Some(subject), &event)
             .await?;
         // Chép lâu hơn hạn lease mà bên khác đã nhận hay huỷ lượt dời: không commit dòng nào.
-        self.hold_lease(&transaction, at_control, moving, runner, &to.name).await?;
-        transaction.commit().await?;
-        verify(&tables, &source, &target, tenant).await?;
+        self.commit_held(transaction, at_control, moving, runner, &to.name).await?;
+        if let Err(error) = verify(&tables, &source, &target, tenant).await {
+            // Bên khác vừa huỷ lượt và xoá dòng ở đích thì nói đúng điều đó, không phải lệch số dòng.
+            self.hold_lease(moving, runner, &to.name).await?;
+            return Err(error);
+        }
         self.set_state(self.control().write(), moving, runner, &to.name, COPIED, Some(&copied))
             .await?;
         tracing::info!(move_id = %moving.id, tenant_id = %tenant, rows = event.rows, files, "tenant rows and files copied");
@@ -101,9 +104,7 @@ impl TenantMoves {
         let tables = self.tables(&source, &target).await?;
         if let Err(error) = verify(&tables, &source, &target, tenant).await {
             // Nguồn đổi sau khi chép (không được xảy ra khi khách `moving`): lần chạy sau chép lại.
-            let _ = self
-                .set_state(self.control().write(), moving, runner, &to.name, COPYING, None)
-                .await;
+            self.set_state(self.control().write(), moving, runner, &to.name, COPYING, None).await?;
             return Err(error);
         }
         let at = Timestamp::now();
@@ -157,8 +158,7 @@ impl TenantMoves {
             .iter()
             .map(|table| table.rows)
             .sum::<u64>();
-        self.hold_lease(&transaction, at_control, moving, runner, &to.name).await?;
-        transaction.commit().await?;
+        self.commit_held(transaction, at_control, moving, runner, &to.name).await?;
         let mut files = 0;
         if !keep && let Some((from_store, to_store)) = self.file_stores(&from, &to).await? {
             let held = Held { moves: self, moving, runner, to: &to.name };

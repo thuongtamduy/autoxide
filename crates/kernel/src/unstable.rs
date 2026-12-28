@@ -311,8 +311,9 @@ pub mod tenancy {
     pub use crate::data::tenancy::relocate::{
         MergeRemap, Narrowed, NarrowedValue, OnMerge, RelocateTable, RelocationBlocker,
         RelocationCheck, RelocationConflict, RelocationContext, RelocationInput, RelocationKind,
-        RelocationPlan, RelocationSwitch, RelocationTable, RelocationWarning, SealedColumn,
-        StrayUnit, SwitchHook, TablePolicy, TableReport, TenantRelocation, TenantRelocations,
+        RelocationPlan, RelocationSwitch, RelocationTable, RelocationTx, RelocationWarning,
+        SealedColumn, StrayUnit, SwitchHook, TablePolicy, TableReport, TenantRelocation,
+        TenantRelocations,
     };
     pub use crate::data::tenancy::request::{SignedInTenant, TenantHint};
     pub use crate::data::tenancy::sandbox::{

@@ -47,6 +47,16 @@ impl TenantRelocations {
     ) -> Result<TenantRelocation, Error> {
         let spec = input.spec();
         spec.check(true)?;
+        // Yêu cầu trước, khách sau: lượt của chính yêu cầu này đã đổi trạng thái khách, và lý do chặn sẽ che mất điều đó.
+        if let Some(id) = request {
+            let row = self.find(id).await?;
+            if row.finished_at.is_some() {
+                return Err(errors::request_closed(&id.to_string(), &row.state));
+            }
+            if row.state != store::REQUESTED {
+                return Err(errors::in_progress(&id.to_string()));
+            }
+        }
         let mut prepared = self.prepare(&spec, None).await?;
         if !prepared.blockers.is_empty() {
             return Err(prepared.blockers.swap_remove(0));
@@ -56,19 +66,7 @@ impl TenantRelocations {
             return Err(refusals.swap_remove(0));
         }
         let at = Timestamp::now();
-        let id = match request {
-            Some(id) => {
-                let row = self.find(id).await?;
-                if row.finished_at.is_some() {
-                    return Err(errors::request_closed(&id.to_string(), &row.state));
-                }
-                if row.state != store::REQUESTED {
-                    return Err(errors::in_progress(&id.to_string()));
-                }
-                id
-            }
-            None => store::new_id(),
-        };
+        let id = request.unwrap_or_else(store::new_id);
         let planned = plan.conflicts.is_empty();
         let state = if planned { store::PLANNED } else { store::FAILED };
         let model = store::entity::ActiveModel {
@@ -146,6 +144,7 @@ impl TenantRelocations {
         &self,
         prepared: &Prepared,
         options: &Options,
+        lease: &super::lease::Lease,
     ) -> Result<(), Error> {
         let plane = crate::tenancy::admin::plane(self.control());
         let target = plane.read_latest();
@@ -157,6 +156,7 @@ impl TenantRelocations {
             lock_tree(&control).await?;
         }
         insert_target(&control, prepared, options).await?;
+        lease.hold_in(&control.transaction).await?;
         control.commit().await
     }
 }

@@ -120,14 +120,32 @@ impl Seeds {
         tenant: &TenantContext,
         wrap: impl Fn(&'static str, Error) -> Error,
     ) -> Result<(), Error> {
-        super::dormant_seeds::mark(registry, self.dormant(), tenant.id()).await?;
-        for (module, seed) in self.all() {
-            seed.seed(tenant).await.map_err(|error| {
-                tracing::error!(module, tenant_id = %tenant.id(), error = %error, "seeding a tenant failed");
-                wrap(module, error)
-            })?;
+        self.mark_dormant(registry, tenant).await?;
+        for seed in self.all() {
+            Self::seed_module(seed, tenant, &wrap).await?;
         }
         Ok(())
+    }
+
+    /// The first part of [`seed_tenant`](Self::seed_tenant): marks the modules turned off.
+    pub(super) async fn mark_dormant(
+        &self,
+        registry: &DatabaseRegistry,
+        tenant: &TenantContext,
+    ) -> Result<(), Error> {
+        super::dormant_seeds::mark(registry, self.dormant(), tenant.id()).await
+    }
+
+    /// One module's part of [`seed_tenant`](Self::seed_tenant), for a caller with something to ask between two modules.
+    pub(super) async fn seed_module(
+        (module, seed): &NamedSeed,
+        tenant: &TenantContext,
+        wrap: &impl Fn(&'static str, Error) -> Error,
+    ) -> Result<(), Error> {
+        seed.seed(tenant).await.map_err(|error| {
+            tracing::error!(module, tenant_id = %tenant.id(), error = %error, "seeding a tenant failed");
+            wrap(module, error)
+        })
     }
 }
 

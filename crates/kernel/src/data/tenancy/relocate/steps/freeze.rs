@@ -17,9 +17,12 @@ impl TenantRelocations {
         let mut options = spec.options.clone();
         let ids = Self::frozen_tenants(row, spec.kind);
         let actor = row.created_by.map_or_else(Actor::system, Actor::user);
+        let lease = self.lease(row, runner);
         if options.frozen_at.is_none() {
             let control = self.begin_control().await?;
             lock_tenants(&control, &ids).await?;
+            // Mọi lần đổi trạng thái khách đều hỏi lượt trong cùng transaction: bên khác có thể đã huỷ hay chạy xong nó.
+            lease.hold_in(&control.transaction).await?;
             let changed = self
                 .set_status(&control, &ids, &[TenantStatus::Active], TenantStatus::Maintenance)
                 .await?;
@@ -59,6 +62,7 @@ impl TenantRelocations {
             let control = self.begin_control().await?;
             self.set_status(&control, &ids, &[TenantStatus::Moving], TenantStatus::Maintenance)
                 .await?;
+            lease.hold_in(&control.transaction).await?;
             control.commit().await?;
             loop {
                 let waiting = pending_work(&queues, &policies).await?;
@@ -79,6 +83,7 @@ impl TenantRelocations {
                 TenantStatus::Moving,
             )
             .await?;
+            lease.hold_in(&control.transaction).await?;
             control.commit().await?;
             tokio::time::sleep(self.settle()).await;
             // Việc đã nhận trước lúc `moving` (worker còn giữ) ghi được tới khi xong.
@@ -156,6 +161,7 @@ impl TenantRelocations {
         // module: lượt bị từ chối thì không để lại gì, việc đó vẫn chờ module bật lại. Lý do ghi ID lượt: tiến trình chết
         // sau lúc đánh dấu mà lần chạy lại bị từ chối thì `fail` gỡ đúng dấu của lượt này.
         let note = super::super::policy::left_behind_note(row.id);
+        let mut left_behind = Vec::new();
         for (table, kind) in tables.queues() {
             if let Some(condition) = policies.left_behind(table, kind, source_tenant) {
                 let update = sea_orm::sea_query::Query::update()
@@ -164,12 +170,12 @@ impl TenantRelocations {
                     .value(sea_orm::sea_query::Alias::new("last_error"), note.as_str())
                     .cond_where(condition)
                     .to_owned();
-                sea_orm::ConnectionTrait::execute(source.write(), &update).await?;
+                left_behind.push(update);
             }
         }
         // Ghi SAU khi hàng đợi đã rỗng lần cuối (event này không phải chờ chính nó): giao khi khách mở lại.
         let event = Started(RelocationEvent::of(row, spec.kind, &options));
-        self.record(row.source_tenant_id, actor, row.id, &event).await?;
+        self.record_held(&lease, row.source_tenant_id, actor, row.id, &event, left_behind).await?;
         // Bản đồ của `merge_remap` ghi cùng lần chuyển trạng thái, khi bên này còn giữ lease: bên chạy cũ đã mất lease
         // không ghi đè được bản đồ bên đang chạy đã dùng để chép.
         let json = options.json()?;

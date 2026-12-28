@@ -16,9 +16,9 @@
 //! tách / gộp gặp lượt xoay chưa xong thì từ chối ([`rotation_unfinished`]); doctor báo. Chạy lại hay chạy đồng thời vô
 //! hại: mỗi lô đọc lại đầu chuỗi dưới khoá, bằng chứng đã ký lại không còn khớp khoá cũ, xong thì không còn khoá chờ.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use autoxide_kernel::db::{AcceptedBy, Access, Handle, Queries as _, Tenant, TenantKey, Tx};
+use autoxide_kernel::db::{AcceptedBy, Access, Expr, Handle, Queries as _, Tenant, TenantKey, Tx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::privacy::USER_DELETED;
 use autoxide_kernel::secret::{constant_time_eq, hex, hmac_sha256};
@@ -29,6 +29,9 @@ use uuid::Uuid;
 
 use crate::chain::{self, ChainKeys, HeadState};
 use crate::entity::{AuditEntry, ChainHead, ChainedEntry, ForgottenSubject};
+
+/// Subject có bằng chứng đã xoá ([`subjects`]), kèm lần xoá sau cùng.
+pub(crate) type Forgotten = HashMap<String, Timestamp>;
 
 /// `action` của dòng bàn giao: khoá chuỗi của khách đã đổi và bằng chứng đã được ký lại bằng khoá mới.
 pub(crate) const KEY_CHANGED: &str = "audit.chain_key_changed";
@@ -60,9 +63,8 @@ fn signed_by(key: &DataKey, tenant: TenantKey, proof: &ForgottenSubject) -> bool
         && constant_time_eq(mac(key, tenant, &proof.subject).as_bytes(), proof.mac.as_bytes())
 }
 
-/// Ghi bằng chứng đã xoá tài khoản cho từng subject trong `subjects`, ký bằng `key`. Đã có thì giữ chữ ký, chỉ dời
-/// `created_at` tới lúc này: tài khoản có lại rồi bị xoá lần nữa, và bộ ghi so event với giờ đó (chữ ký không gồm nó).
-/// Gọi trong
+/// Ghi bằng chứng đã xoá tài khoản cho từng (subject, lúc bị xoá) trong `subjects`, ký bằng `key`; `created_at` là lúc bị
+/// xoá, bộ ghi so event với nó. Đã có thì ký lại và giữ lần xoá muộn hơn: tài khoản có lại rồi bị xoá lần nữa. Gọi trong
 /// transaction xoá dòng xoá tài khoản theo thời hạn lưu (`crate::retention`), chép dòng đã bỏ dữ liệu sang khách
 /// nhận khi tách / gộp (`crate::relocation`) và bỏ dữ liệu dòng băm kiểu cũ (`u0003_unkeyed_hashes`, với
 /// [`entry_proof`]); `key` là khoá sẽ ký đầu chuỗi trong cùng transaction (khoá đang hoạt động).
@@ -70,24 +72,34 @@ pub(crate) async fn remember<A: Access>(
     transaction: &Tx<A>,
     tenant: TenantKey,
     key: &DataKey,
-    subjects: impl IntoIterator<Item = String>,
+    subjects: impl IntoIterator<Item = (String, Timestamp)>,
 ) -> Result<(), Error>
 where
     Tenant: AcceptedBy<A>,
 {
-    for subject in subjects {
+    for (subject, at) in subjects {
+        let mac = mac(key, tenant, &subject);
+        let later = Expr::case_when(
+            ForgottenSubject::CREATED_AT.lt(at),
+            Expr::value(at),
+            ForgottenSubject::CREATED_AT.expr(),
+        );
         let row = ForgottenSubject {
             tenant_id: tenant,
-            mac: mac(key, tenant, &subject),
+            mac: mac.clone(),
             subject,
             key_id: key.id(),
-            created_at: Timestamp::now(),
+            created_at: at,
         };
         transaction
             .insert(row)
-            .on_conflict_update(
+            .on_conflict_set(
                 [ForgottenSubject::TENANT_ID.key(), ForgottenSubject::SUBJECT.key()],
-                [ForgottenSubject::CREATED_AT.updated()],
+                [
+                    ForgottenSubject::KEY_ID.set_to(Expr::value(key.id())),
+                    ForgottenSubject::MAC.set_to(Expr::value(mac)),
+                    ForgottenSubject::CREATED_AT.set_to(later),
+                ],
             )
             .exec()
             .await?;
@@ -201,18 +213,19 @@ pub(crate) fn needed<'a, R: Erasable + 'a>(rows: impl IntoIterator<Item = &'a R>
 /// subject `among` (subject và bằng chứng riêng dòng của các dòng đã bỏ dữ liệu trong một lô — kiểm chuỗi, dọn theo thời
 /// hạn, tách / gộp), theo index `(tenant_id, subject, action)` và khoá chính của `audit_forgotten`: bộ nhớ theo cỡ lô
 /// (cùng số dòng xoá tài khoản của các subject đó — thường một mỗi tài khoản), không bao giờ nạp mọi bằng chứng của khách.
+/// Mỗi subject kèm lần xoá sau cùng.
 pub(crate) async fn subjects<H: Handle>(
     handle: &H,
     tenant: TenantKey,
     keys: &ChainKeys,
     head: &ChainHead,
     among: Vec<String>,
-) -> Result<HashSet<String>, Error>
+) -> Result<Forgotten, Error>
 where
     Tenant: AcceptedBy<H::Access>,
 {
     if among.is_empty() {
-        return Ok(HashSet::new());
+        return Ok(Forgotten::new());
     }
     let proofs = handle
         .find::<ForgottenSubject>()
@@ -224,21 +237,25 @@ where
         .filter(ChainedEntry::ACTION.eq(USER_DELETED.to_owned()))
         .filter(ChainedEntry::SEQUENCE.is_not_null())
         .filter(ChainedEntry::SUBJECT.is_in(among.into_iter().map(Some)));
-    let mut forgotten: HashSet<String> = query
-        .select((ChainedEntry::SUBJECT,))
-        .all()
-        .await?
-        .into_iter()
-        .filter_map(|(subject,)| subject)
+    let mut forgotten = Forgotten::new();
+    let mut add = |subject: String, at: Timestamp| {
+        let latest = forgotten.entry(subject).or_insert(at);
+        *latest = (*latest).max(at);
+    };
+    for (subject, at) in
+        query.select((ChainedEntry::SUBJECT, ChainedEntry::OCCURRED_AT)).all().await?
+    {
         // Bằng chứng riêng dòng chỉ nhận từ `audit_forgotten` đã ký, không từ subject của một dòng xoá tài khoản.
-        .filter(|subject| !subject.starts_with(ENTRY_PROOF))
-        .collect();
+        if let Some(subject) = subject.filter(|subject| !subject.starts_with(ENTRY_PROOF)) {
+            add(subject, at);
+        }
+    }
     let trusted = trusted(head, tenant, keys);
     for proof in proofs.all().await? {
         let signed = trusted.contains(&proof.key_id)
             && keys.get(&proof.key_id).is_some_and(|key| signed_by(key, tenant, &proof));
         if signed {
-            forgotten.insert(proof.subject);
+            add(proof.subject, proof.created_at);
         }
     }
     Ok(forgotten)

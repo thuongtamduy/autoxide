@@ -43,8 +43,7 @@ pub(super) struct Held<'a> {
 
 impl Held<'_> {
     pub(super) async fn check(&self) -> Result<(), Error> {
-        let control = self.moves.control().write();
-        self.moves.hold_lease(control, false, self.moving, self.runner, self.to).await
+        self.moves.hold_lease(self.moving, self.runner, self.to).await
     }
 }
 

@@ -2,7 +2,7 @@
 //! requests. The steps (`planned` → … → `done`) are in `steps.rs`.
 
 use crate::time::Timestamp;
-use sea_orm::sea_query::{Condition, Expr};
+use sea_orm::sea_query::Expr;
 use sea_orm::{ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -22,7 +22,7 @@ use crate::job::{Job, JobContext, JobHandler, JobQueue, JobRegistration};
 use crate::module::StartContext;
 use crate::secret::SecretKey;
 use crate::tenancy::admin::Seeds;
-use crate::tenancy::moves::{MoveSetup, job_runner, renewing};
+use crate::tenancy::moves::{MoveSetup, free_for, job_runner, renewing};
 use crate::tenancy::{DatabaseRegistry, TenantContext};
 
 /// A party holds a run for at most this long without extending; while running it extends every third of that.
@@ -421,12 +421,7 @@ impl TenantRelocations {
             .col_expr(Column::RunnerUntil, Expr::value(until))
             .filter(Column::Id.eq(id))
             .filter(Column::State.is_in(store::UNFINISHED))
-            .filter(
-                Condition::any()
-                    .add(Column::RunnerUntil.is_null())
-                    .add(Column::RunnerUntil.lt(at))
-                    .add(Column::Runner.eq(runner)),
-            )
+            .filter(free_for(runner, at, Column::Runner, Column::RunnerUntil))
             .exec(self.control().write())
             .await?;
         let row = self.find(id).await?;
@@ -480,8 +475,9 @@ impl TenantRelocations {
         renewing(LEASE / 3, || self.renew(id, runner), work).await
     }
 
-    /// Extends the lease `runner` has on run `id`. A failure is only logged: the next one tries again.
-    async fn renew(&self, id: Uuid, runner: &str) {
+    /// Extends the lease `runner` has on run `id`; an error once another party took the run. A failure is only logged: the
+    /// next one tries again.
+    async fn renew(&self, id: Uuid, runner: &str) -> Result<(), Error> {
         let renewed = Entity::update_many()
             .col_expr(Column::RunnerUntil, Expr::value(Timestamp::now() + lease::TERM))
             .filter(Column::Id.eq(id))
@@ -490,9 +486,21 @@ impl TenantRelocations {
             .filter(Column::RunnerUntil.is_not_null())
             .exec(self.control().write())
             .await;
-        if let Err(error) = renewed {
-            tracing::warn!(relocation_id = %id, error = %error, "cannot extend the relocation lease");
+        match renewed {
+            Ok(renewed) if renewed.rows_affected == 1 => {}
+            // Không gia hạn được: chỉ mất lượt khi tên trên dòng đã là bên khác (bước vừa kết thúc lượt cũng bỏ hạn).
+            Ok(_) => {
+                if let Ok(row) = self.find(id).await
+                    && row.runner.as_deref() != Some(runner)
+                {
+                    return Err(errors::in_progress(&id.to_string()));
+                }
+            }
+            Err(error) => {
+                tracing::warn!(relocation_id = %id, error = %error, "cannot extend the relocation lease");
+            }
         }
+        Ok(())
     }
 
     async fn advance(&self, row: &Model, runner: &str) -> Result<(), Error> {

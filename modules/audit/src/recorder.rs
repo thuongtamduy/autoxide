@@ -176,7 +176,7 @@ impl Recorder {
             // dòng; tra theo khoá chính) vẫn còn.
             // Chỉ lần xoá xảy ra SAU event mới xoá dữ liệu của nó: gộp khách đưa tài khoản đã bị xoá ở đây trở lại (người đó
             // còn tài khoản ở khách kia), và dòng xoá của khách kia sang đây dù tài khoản ở đây còn sống — event về sau của
-            // tài khoản đang sống giữ đủ dữ liệu. Bằng chứng không nêu giờ xoá, chỉ giờ nó được ghi (không sớm hơn lần xoá).
+            // tài khoản đang sống giữ đủ dữ liệu.
             let user_subject = deleted_user(event).is_none()
                 && row.subject.as_deref().is_some_and(|subject| subject.starts_with(USER_SUBJECT));
             let erased = user_subject
@@ -194,7 +194,7 @@ impl Recorder {
                         .filter(
                             ForgottenSubject::SUBJECT.eq(row.subject.clone().unwrap_or_default()),
                         )
-                        .filter(ForgottenSubject::CREATED_AT.gte(row.occurred_at))
+                        .filter(ForgottenSubject::CREATED_AT.gte(row.occurred_at - DELETION_SKEW))
                         .exists()
                         .await?);
             let row = &if erased {

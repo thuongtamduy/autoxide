@@ -1,14 +1,13 @@
 //! The part of the copy step the kernel does itself: every table it copies, in ONE transaction at the target.
 
 use super::*;
-use crate::transfer::same_database;
 
 impl TenantRelocations {
     /// Copies the rows of `resolved` that go, and asks the modules to fold the rows both tenants have. The inner error
     /// is a refusal: everything is rolled back, and the caller ends the run so that the tenants serve again.
     pub(super) async fn copy_rows(
         &self,
-        (row, runner): (&Model, &str),
+        row: &Model,
         tables: &TenantTables,
         resolved: &[Resolved],
         context: &RelocationContext,
@@ -16,8 +15,6 @@ impl TenantRelocations {
     ) -> Result<Result<Vec<CopiedTable>, Error>, Error> {
         let run = row.id;
         let policies = self.setup.policies()?;
-        // Hỏi trước khi mở transaction: câu hỏi đi qua kết nối ghi, SQLite chỉ có một.
-        let at_control = same_database(self.control(), context.target()).await.map_err(transfer)?;
         let merge = context.kind() == RelocationKind::Merge;
         let target_tenant = context.target_tenant();
         // Một transaction ở đích cho mọi bảng kernel tự chép (chạy lại thì: tách — xoá rồi chép lại; gộp — đã commit thì
@@ -117,8 +114,7 @@ impl TenantRelocations {
             sync::mark_reset(transaction, &table.table, target_tenant, run).await?;
         }
         // Chép lâu hơn hạn lease mà bên khác đã nhận hay huỷ lượt: không commit dòng nào nữa.
-        self.lease(row, runner).hold_to_commit(transaction, at_control).await?;
-        target.commit().await?;
+        context.held_at_target(target).commit().await?;
         Ok(Ok(copied))
     }
 }

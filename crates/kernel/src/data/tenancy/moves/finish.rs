@@ -46,8 +46,7 @@ impl TenantMoves {
             let transaction = target.begin_write().await?;
             tables.delete(&transaction, tenant_id, |_| true).await.map_err(transfer)?;
             // Bị treo tới mất lease thì bên khác có thể đã dời xong: khách đang phục vụ bằng chính các dòng này.
-            self.hold_lease(&transaction, at_control, moving, runner, &to.name).await?;
-            transaction.commit().await?;
+            self.commit_held(transaction, at_control, moving, runner, &to.name).await?;
             // File đã chép sang nơi lưu của đích (nếu khác nơi lưu của nguồn).
             if let Some((from_store, to_store)) = self.file_stores(&from, &to).await? {
                 let held = Held { moves: self, moving, runner, to: &to.name };

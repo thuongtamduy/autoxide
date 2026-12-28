@@ -18,6 +18,7 @@ use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, OnConflict, Query};
 use uuid::Uuid;
 
 use super::RelocationContext;
+use super::lease::Lease;
 use super::policy::{Policies, Resolved, Treatment};
 use crate::database::Database;
 use crate::db::{AllTenantsTx, EveryTenant, InTenant, TenantDb, Tx};
@@ -155,7 +156,12 @@ async fn marked(
 //
 // Khoá chính của dấu làm trọng tài, không phải lần đọc trước đó: một bên chạy cũ còn giữ transaction chép (mất lease mà
 // chưa biết) và lần đóng này không bao giờ cùng thành công, ở cả hai database.
-pub(super) async fn close(target: &Database, receiving: Uuid, run: Uuid) -> Result<bool, Error> {
+pub(super) async fn close(
+    target: &Database,
+    receiving: Uuid,
+    run: Uuid,
+    lease: &Lease,
+) -> Result<bool, Error> {
     let mut insert = Query::insert();
     insert
         .into_table(Alias::new(MERGES))
@@ -167,9 +173,13 @@ pub(super) async fn close(target: &Database, receiving: Uuid, run: Uuid) -> Resu
                 .do_nothing()
                 .to_owned(),
         );
-    if target.write().execute(&insert).await?.rows_affected() == 1 {
+    let at_control = lease.at_control(target).await?;
+    let transaction = target.begin_write().await?;
+    if transaction.execute(&insert).await?.rows_affected() == 1 {
+        lease.commit(transaction, at_control).await?;
         return Ok(true);
     }
+    transaction.rollback().await?;
     Ok(matches!(marked(target, receiving, run).await?, Some(None)))
 }
 

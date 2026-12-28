@@ -342,12 +342,12 @@ async fn prune_batch(
             }
         }
         // Dòng xoá tài khoản sắp bị xoá (đã kiểm ở trên): giữ bằng chứng của nó ở `audit_forgotten`.
-        let erased: Vec<String> = segment
+        let erased: Vec<(String, Timestamp)> = segment
             .iter()
             .filter(|row| row.action == USER_DELETED)
-            .filter_map(|row| row.subject.clone())
+            .filter_map(|row| Some((row.subject.clone()?, row.occurred_at)))
             // Subject mang tiền tố bằng chứng dòng không phải tài khoản: không ghi thành bằng chứng riêng dòng đã ký.
-            .filter(|subject| !subject.starts_with(crate::forgotten::ENTRY_PROOF))
+            .filter(|(subject, _)| !subject.starts_with(crate::forgotten::ENTRY_PROOF))
             .collect();
         crate::forgotten::remember(&transaction, id, key, erased).await?;
         let deleted = transaction

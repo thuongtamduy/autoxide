@@ -151,6 +151,15 @@ async fn bang_chung_theo_lan_xoa_sau_cung() {
         let late = about(&tenant, "auth.user_updated", user, hour);
         recorder.handle(&late).await.unwrap();
         assert!(!keeps_data(&database, late.id).await, "an event from before the second deletion");
+        // Tài khoản lại có lại sau lần xoá đó: event xảy ra trước lúc dọn mà tới sau vẫn giữ dữ liệu.
+        let alive = about(&tenant, "auth.user_updated", user, Duration::from_mins(2));
+        recorder.handle(&alive).await.unwrap();
+        assert!(keeps_data(&database, alive.id).await, "of the account alive after the deletion");
+        // Bằng chứng cũ ký sai được thay bằng chữ ký đúng: chuỗi nhận các dòng đã bỏ dữ liệu.
+        let known = crate::chain::keys_of(&keys).await.unwrap();
+        let handle = all_tenants(&database).read_latest();
+        let verdict = crate::chain::verify(&handle, TenantKey::new(tenant.id()), &known).await;
+        assert!(matches!(verdict.unwrap(), crate::chain::Verdict::Intact(_)));
     })
     .await
     .unwrap();

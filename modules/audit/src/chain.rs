@@ -47,7 +47,7 @@ use autoxide_kernel::time::{Precision, Timestamp};
 use autoxide_kernel::unstable::doctor::{Finding, Probe};
 use autoxide_kernel::unstable::security::{DataKey, DataKeys, DataKeysOn, KeyKind};
 use autoxide_kernel::unstable::tenancy::TenantStatus;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use uuid::Uuid;
 
 use crate::entity::{AuditEntry, ChainHead, ChainedEntry};

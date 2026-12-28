@@ -2503,6 +2503,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Không nhả lease ngay lúc đó, vì transaction của bước có thể chưa rollback xong. Job dời / tách / gộp / migrate placement
   được chạy tới 24 giờ một lượt. SQLite: chép vào database chính giữ kết nối ghi duy nhất nên không gia hạn được giữa
   chừng; worker đợi thay vì dừng job (không worker nào khác nhận được lúc đó), và transaction chép tự gia hạn trước commit.
+- **Bên mất lượt không commit được gì**: mọi transaction của lượt dời / tách / gộp (dòng, trạng thái khách, event) chỉ
+  commit khi câu gia hạn lease còn trúng dòng của lượt (cùng trạng thái, cùng tên bên chạy). Khác database thì dòng của
+  lượt bị khoá ở database điều khiển cho tới khi đích commit xong. Mỗi lần thử của một job là một bên riêng; lần sau nhận
+  lượt của lần trước ngay. Giới hạn: file đang ghi dở và phần gieo dữ liệu đầu của một module (gieo lại vô hại) không nằm
+  trong transaction đó, chỉ được hỏi trước khi bắt đầu.
 - **Tách / gộp**: chính sách theo bảng do module khai (`Manifest::relocation`, hạng ổn định); bảng không khai mà kernel
   không chắc thì **chặn lượt** (`tenancy.relocation_table_undeclared`: kế hoạch, lúc bắt đầu, bước đóng băng), dù khách
   có dòng ở đó hay không; test của binary còn đòi khai mọi bảng của repo. Nguồn, đích là hai database khác nhau

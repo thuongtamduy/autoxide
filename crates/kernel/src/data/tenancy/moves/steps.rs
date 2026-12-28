@@ -139,6 +139,8 @@ impl TenantMoves {
                     .col_expr(Column::Error, Expr::value(message))
                     .col_expr(Column::UpdatedAt, Expr::value(Timestamp::now()))
                     .filter(Column::Id.eq(id))
+                    // Bên khác đã nhận lượt: lỗi của bên này không nói gì về lượt đó nữa.
+                    .filter(Column::Runner.eq(runner))
                     .exec(self.control().write())
                     .await;
                 Err(error)
@@ -154,12 +156,7 @@ impl TenantMoves {
             .col_expr(Column::UpdatedAt, Expr::value(Timestamp::now()))
             .filter(Column::Id.eq(id))
             .filter(Column::State.is_in(UNFINISHED))
-            .filter(
-                Condition::any()
-                    .add(Column::RunnerUntil.is_null())
-                    .add(Column::RunnerUntil.lt(Timestamp::now()))
-                    .add(Column::Runner.eq(runner)),
-            )
+            .filter(free_for(runner, Timestamp::now(), Column::Runner, Column::RunnerUntil))
             .exec(self.control().write())
             .await;
         match marked {
@@ -193,12 +190,7 @@ impl TenantMoves {
             .col_expr(Column::GaveUp, Expr::value(false))
             .filter(Column::Id.eq(id))
             .filter(Column::State.is_in(UNFINISHED))
-            .filter(
-                Condition::any()
-                    .add(Column::RunnerUntil.is_null())
-                    .add(Column::RunnerUntil.lt(at))
-                    .add(Column::Runner.eq(runner)),
-            )
+            .filter(free_for(runner, at, Column::Runner, Column::RunnerUntil))
             .exec(self.control().write())
             .await?;
         let moving = self.find(id).await?;
@@ -206,12 +198,7 @@ impl TenantMoves {
             return Ok(Some(moving));
         }
         if UNFINISHED.contains(&moving.state.as_str()) {
-            let placements = self.placements().await?;
-            let to = placements
-                .iter()
-                .find(|placement| placement.id == moving.to_placement_id)
-                .map_or_else(|| moving.to_placement_id.to_string(), |p| p.name.clone());
-            return Err(errors::tenant_move_running(&to));
+            return Err(self.taken_over(&moving).await?);
         }
         Ok(None)
     }
@@ -226,29 +213,38 @@ impl TenantMoves {
         Ok(())
     }
 
-    /// Last thing in a long transaction before its commit: this party is still the last that took the move, and its lease
-    /// (with `at_control`, a transaction on the control database, also its hold on the job) starts a new term.
-    pub(super) async fn hold_lease<C: ConnectionTrait>(
+    /// The statement that extends the lease of `moving` while `runner` is the last that took it.
+    fn extension(moving: &Model, runner: &str) -> Result<sea_orm::UpdateMany<Entity>, Error> {
+        let until = Timestamp::now() + SignedDuration::try_from(LEASE).map_err(Error::internal)?;
+        Ok(Entity::update_many()
+            .col_expr(Column::RunnerUntil, Expr::value(until))
+            .filter(Column::Id.eq(moving.id))
+            .filter(Column::State.eq(moving.state.as_str()))
+            .filter(Column::Runner.eq(runner)))
+    }
+
+    /// Extends the lease of `moving`; `tenant_move_running` when `runner` is no longer the last that took it.
+    pub(super) async fn hold_lease(
         &self,
-        transaction: &C,
+        moving: &Model,
+        runner: &str,
+        to: &str,
+    ) -> Result<(), Error> {
+        let held = Self::extension(moving, runner)?.exec(self.control().write()).await?;
+        if held.rows_affected == 1 { Ok(()) } else { Err(errors::tenant_move_running(to)) }
+    }
+
+    /// Commits `transaction` (`at_control`: on the control database) only while `runner` holds the move.
+    pub(super) async fn commit_held(
+        &self,
+        transaction: sea_orm::DatabaseTransaction,
         at_control: bool,
         moving: &Model,
         runner: &str,
         to: &str,
     ) -> Result<(), Error> {
-        let until = Timestamp::now() + SignedDuration::try_from(LEASE).map_err(Error::internal)?;
-        let held = Entity::update_many()
-            .col_expr(Column::RunnerUntil, Expr::value(until))
-            .filter(Column::Id.eq(moving.id))
-            .filter(Column::State.eq(moving.state.as_str()))
-            .filter(Column::Runner.eq(runner));
-        let held = if at_control {
-            extend_claim(transaction, runner).await?;
-            held.exec(transaction).await?
-        } else {
-            held.exec(self.control().write()).await?
-        };
-        if held.rows_affected == 1 { Ok(()) } else { Err(errors::tenant_move_running(to)) }
+        let (held, lost) = (Self::extension(moving, runner)?, errors::tenant_move_running(to));
+        commit_held(self.control(), transaction, at_control, runner, held, lost).await
     }
 
     /// Runs `work`, renewing the lease of move `id` every third of its duration until it finishes (or is dropped).
@@ -261,11 +257,11 @@ impl TenantMoves {
         renewing(LEASE / 3, || self.renew(id, runner), work).await
     }
 
-    /// Extends the lease `runner` has on move `id`. A failure (e.g. the SQLite control database is busy because of the
-    /// copy step itself) is only logged: the other party also needs that write connection to take the lease, so it
-    /// cannot interleave.
-    async fn renew(&self, id: Uuid, runner: &str) {
-        let Ok(term) = SignedDuration::try_from(LEASE) else { return };
+    /// Extends the lease `runner` has on move `id`; an error once another party took the move. A failure (e.g. the SQLite
+    /// control database is busy because of the copy step itself) is only logged: the other party also needs that write
+    /// connection to take the lease, so it cannot interleave.
+    async fn renew(&self, id: Uuid, runner: &str) -> Result<(), Error> {
+        let term = SignedDuration::try_from(LEASE).map_err(Error::internal)?;
         let renewed = Entity::update_many()
             .col_expr(Column::RunnerUntil, Expr::value(Timestamp::now() + term))
             .filter(Column::Id.eq(id))
@@ -274,9 +270,31 @@ impl TenantMoves {
             .filter(Column::RunnerUntil.is_not_null())
             .exec(self.control().write())
             .await;
-        if let Err(error) = renewed {
-            tracing::warn!(move_id = %id, error = %error, "cannot extend the tenant move lease");
+        match renewed {
+            Ok(renewed) if renewed.rows_affected == 1 => {}
+            // Không gia hạn được: chỉ mất lượt khi tên trên dòng đã là bên khác (bước vừa kết thúc lượt cũng bỏ hạn).
+            Ok(_) => {
+                if let Ok(moving) = self.find(id).await
+                    && moving.runner.as_deref() != Some(runner)
+                {
+                    return Err(self.taken_over(&moving).await?);
+                }
+            }
+            Err(error) => {
+                tracing::warn!(move_id = %id, error = %error, "cannot extend the tenant move lease");
+            }
         }
+        Ok(())
+    }
+
+    /// Why `moving` cannot be worked on now: another party holds it.
+    async fn taken_over(&self, moving: &Model) -> Result<Error, Error> {
+        let placements = self.placements().await?;
+        let to = placements
+            .iter()
+            .find(|placement| placement.id == moving.to_placement_id)
+            .map_or_else(|| moving.to_placement_id.to_string(), |p| p.name.clone());
+        Ok(errors::tenant_move_running(&to))
     }
 
     pub(super) async fn advance(&self, moving: &Model, runner: &str) -> Result<Model, Error> {

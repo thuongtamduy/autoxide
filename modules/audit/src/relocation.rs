@@ -9,6 +9,7 @@
 
 use autoxide_kernel::db::{AcceptedBy, Handle, Queries as _, Tenant, TenantKey, count};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::security::{DataKey, DataKeys};
 use autoxide_kernel::unstable::tenancy::{
     RelocateTable, RelocationContext, RelocationKind, TableReport,
@@ -256,9 +257,9 @@ impl RelocateTable for AuditRelocation {
         // mà mỗi lô kiểm lại dưới khoá (`chain::advance` chỉ dời đầu chuỗi đã ký đúng). Ở đây chỉ gieo đầu chuỗi (khách
         // mới của lượt tách) và kiểm lượt xoay khoá dở, dưới khoá đầu chuỗi.
         let check = context.begin_target().await?;
-        chain::seed_head(&check, tenant, &key).await?;
-        let head = chain::lock_head(&check, tenant).await?;
-        if crate::forgotten::handover_pending(&check, tenant, &head, &target_keys).await? {
+        chain::seed_head(&*check, tenant, &key).await?;
+        let head = chain::lock_head(&*check, tenant).await?;
+        if crate::forgotten::handover_pending(&*check, tenant, &head, &target_keys).await? {
             return Err(crate::forgotten::rotation_unfinished(tenant));
         }
         check.commit().await?;
@@ -341,13 +342,13 @@ async fn entry_proofs<H: Handle>(
     context: &RelocationContext,
     keys: &chain::ChainKeys,
     rows: &[AuditEntry],
-) -> Result<std::collections::HashSet<String>, Error>
+) -> Result<crate::forgotten::Forgotten, Error>
 where
     Tenant: AcceptedBy<H::Access>,
 {
     let cleared = crate::forgotten::needed(rows);
     if cleared.is_empty() {
-        return Ok(std::collections::HashSet::new());
+        return Ok(crate::forgotten::Forgotten::new());
     }
     let tenant = TenantKey::new(context.source_tenant());
     let Some(head) = snapshot
@@ -357,7 +358,7 @@ where
         .one()
         .await?
     else {
-        return Ok(std::collections::HashSet::new());
+        return Ok(crate::forgotten::Forgotten::new());
     };
     crate::forgotten::subjects(snapshot, tenant, keys, &head, cleared).await
 }
@@ -416,15 +417,15 @@ impl Target<'_> {
     async fn write(
         &self,
         rows: Vec<AuditEntry>,
-        proofs: &std::collections::HashSet<String>,
+        proofs: &crate::forgotten::Forgotten,
     ) -> Result<u64, Error> {
         let (tenant, key) = (self.tenant, self.key);
         let transaction = self.context.begin_target().await?;
-        let locked = chain::lock_head(&transaction, tenant).await?;
+        let locked = chain::lock_head(&*transaction, tenant).await?;
         let mut head = locked.clone();
         // Subject của các dòng đã bỏ dữ liệu được chép: chuỗi nguồn vừa kiểm nhận chúng (tài khoản đã xoá), nên khách
         // nhận giữ bằng chứng đã xoá của chúng, ký bằng khoá của nó — dòng xoá tài khoản có thể đã bị dọn ở nguồn.
-        let mut forgotten = std::collections::BTreeSet::new();
+        let mut forgotten = std::collections::BTreeMap::new();
         // Dòng khách nhận đã có (khoá chính (`tenant_id`, `id`)). Một câu cho cả lô.
         let present: std::collections::HashSet<Uuid> = transaction
             .find::<AuditEntry>()
@@ -454,9 +455,9 @@ impl Target<'_> {
             // nhớ subject — nhớ subject `auth.user:<id>` là coi tài khoản còn sống đó như đã xoá ở khách nhận.
             if crate::forgotten::erased(&row) {
                 let entry = crate::forgotten::entry_proof(row.id);
-                let by_entry = proofs.contains(&entry);
+                let by_entry = proofs.contains_key(&entry);
                 if by_entry {
-                    forgotten.insert(entry);
+                    forgotten.insert(entry, Timestamp::now());
                 }
                 // Subject: khi dòng không có bằng chứng riêng (chuỗi nguồn nhận nó nhờ tài khoản đã xoá), hay khi nguồn
                 // cũng tin tài khoản đó đã xoá — để event tới muộn về tài khoản đó ở khách nhận cũng ghi như đã xoá.
@@ -464,9 +465,11 @@ impl Target<'_> {
                     .subject
                     .as_ref()
                     .filter(|subject| !subject.starts_with(crate::forgotten::ENTRY_PROOF))
-                    .filter(|subject| !by_entry || proofs.contains(*subject))
+                    .filter(|subject| !by_entry || proofs.contains_key(*subject))
                 {
-                    forgotten.insert(subject.clone());
+                    // Lúc bị xoá ở nguồn: khách nhận có thể đang có tài khoản đó, event về sau của nó giữ dữ liệu.
+                    let at = proofs.get(subject).copied().unwrap_or_else(Timestamp::now);
+                    forgotten.insert(subject.clone(), at);
                 }
             }
             let moved = AuditEntry { tenant_id: tenant, payload_hash: Some(payload), ..row };
@@ -480,8 +483,8 @@ impl Target<'_> {
             transaction.rollback().await?;
             return Ok(covered);
         }
-        crate::forgotten::remember(&transaction, tenant, key, forgotten).await?;
-        chain::advance(&transaction, tenant, key, self.keys, &locked, head.sequence, &head.hash)
+        crate::forgotten::remember(&*transaction, tenant, key, forgotten).await?;
+        chain::advance(&*transaction, tenant, key, self.keys, &locked, head.sequence, &head.hash)
             .await?;
         #[cfg(test)]
         tests::fail_after_batch(tenant)?;

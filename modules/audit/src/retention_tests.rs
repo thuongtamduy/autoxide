@@ -594,7 +594,7 @@ async fn don_doan_co_dong_bo_du_lieu_rieng_dong() {
         // Khoá lấy trước transaction ghi (SQLite: transaction giữ kết nối ghi duy nhất).
         let key = crate::chain::active_key(&crate::chain::tests::tenant_keys(&database)).await.unwrap();
         let tx = all_tenants(&database).begin_write().await.unwrap();
-        crate::forgotten::remember(&tx, TenantKey::new(DEFAULT_TENANT), &key, [user.clone()]).await.unwrap();
+        crate::forgotten::remember(&tx, TenantKey::new(DEFAULT_TENANT), &key, [(user.clone(), Timestamp::now())]).await.unwrap();
         tx.commit().await.unwrap();
         let subjects = async || -> Vec<String> {
             let mut found: Vec<String> = all_tenants(&database)

@@ -274,3 +274,30 @@ async fn yeu_cau_da_thuc_hien_roi_huy_thi_lap_luot_moi() {
     .await
     .unwrap();
 }
+
+/// Thực hiện lại yêu cầu mà lượt của nó đang ở bất kỳ bước nào: lượt chưa xong, hay đã khép.
+#[tokio::test]
+async fn thuc_hien_lai_yeu_cau_o_moi_buoc_cua_luot() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let seeded = seed(&app).await;
+        let service = app.api::<TenantRelocations>().unwrap();
+        let a = tenant(&app, "a").await;
+        let input = split(seeded.north);
+        let asked = service.request(Actor::system(), &a, input.clone()).await.unwrap().id;
+        service.start(Actor::system(), &input, Some(asked), false).await.unwrap();
+        loop {
+            let state = service.get(asked).await.unwrap().state;
+            let again = service.start(Actor::system(), &input, Some(asked), false).await;
+            let code = again.unwrap_err().code().to_owned();
+            if state == "done" {
+                assert_eq!(code, "tenancy.relocation_request_closed");
+                break;
+            }
+            assert_eq!(code, "tenancy.relocation_in_progress", "{state}");
+            service.step(asked, "test").await.unwrap();
+        }
+    })
+    .await
+    .unwrap();
+}

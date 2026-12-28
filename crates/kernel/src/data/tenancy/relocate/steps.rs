@@ -20,6 +20,7 @@ use crate::error::Error;
 use crate::event::{Actor, Event};
 use crate::secret::{Sealer, is_sealed};
 use crate::sync::relocation as sync;
+use crate::tenancy::admin::Seeds;
 use crate::tenancy::admin::{MAX_TENANT_DEPTH, TenantRow, plane};
 use crate::tenancy::{PlacementId, TenantContext, TenantId, TenantStatus, TenantTableRows};
 use crate::transfer::{CopiedTable, Row, TenantTables, TransferError, primary_key, tenant_is};
@@ -152,6 +153,30 @@ impl TenantRelocations {
             .await
     }
 
+    /// Runs `also` and records `event` for tenant `tenant`, in one transaction on its own database that commits only
+    /// while the holder of `lease` holds the run.
+    async fn record_held<E: Event>(
+        &self,
+        lease: &super::lease::Lease,
+        tenant: Uuid,
+        actor: Actor,
+        relocation: Uuid,
+        event: &E,
+        also: Vec<sea_orm::sea_query::UpdateStatement>,
+    ) -> Result<(), Error> {
+        let context = self.registry.tenant(TenantId::from_uuid(tenant)).await?;
+        let at_control = lease.at_control(context.database()).await?;
+        let transaction = context.database().begin_write().await?;
+        for update in &also {
+            sea_orm::ConnectionTrait::execute(&transaction, update).await?;
+        }
+        let subject = Some(format!("kernel.relocation:{relocation}"));
+        self.outbox
+            .record(&crate::db::Raw::of(&transaction), &context, actor, subject, event)
+            .await?;
+        lease.commit(transaction, at_control).await
+    }
+
     /// Re-checks, tables and context of a saved run, for the step `runner` works on.
     async fn reopen(
         &self,
@@ -178,7 +203,7 @@ impl TenantRelocations {
                 .apply_remaps(&tables, &mut resolved, &mut context, Some(&stored), &retained)
                 .await?;
         }
-        Ok((prepared, tables, resolved, context.held_by(self.lease(row, runner))))
+        Ok((prepared, tables, resolved, context.held_by(self.lease(row, runner)).await?))
     }
 
     /// `frozen` → `copied`: copies in ONE transaction at the target every table according to policy, keeping primary keys
@@ -219,7 +244,7 @@ impl TenantRelocations {
             }
         }
         if prepared.kind == RelocationKind::Split {
-            self.create_target(&prepared, &options).await?;
+            self.create_target(&prepared, &options, &self.lease(row, runner)).await?;
         }
         // File trước dòng: chép file hỏng thì đích chưa có gì đổi; chạy lại chép lại.
         let files = self
@@ -247,14 +272,12 @@ impl TenantRelocations {
         let mut copied = match committed {
             // Phần của kernel đã commit (`combine.rs`): không chép lại.
             Some(copied) => copied,
-            None => {
-                match self.copy_rows((row, runner), &tables, &resolved, &context, &sealer).await? {
-                    Ok(copied) => copied,
-                    Err(refusal) => {
-                        return self.fail(row, runner, &refusal).await;
-                    }
+            None => match self.copy_rows(row, &tables, &resolved, &context, &sealer).await? {
+                Ok(copied) => copied,
+                Err(refusal) => {
+                    return self.fail(row, runner, &refusal).await;
                 }
-            }
+            },
         };
         // Bảng `Custom`: sau khi phần của kernel đã commit, mỗi bảng tự chép theo lô, mỗi lô một transaction ngắn (bảng
         // của một khách có thể tới hàng triệu dòng: một transaction cho cả bảng giữ khoá và bộ nhớ quá lâu). Lỗi giữa
@@ -266,8 +289,6 @@ impl TenantRelocations {
             }
         }
         if prepared.kind == RelocationKind::Split {
-            // Module ghi thẳng vào khách mới, mỗi module một transaction: bên đã mất lượt không gieo gì.
-            context.hold().await?;
             let tenant = TenantContext::new(
                 target_tenant,
                 options.slug.clone().unwrap_or_default(),
@@ -276,13 +297,16 @@ impl TenantRelocations {
                 PlacementId::from_uuid(prepared.placement.id),
                 context.target().clone(),
             );
-            self.seeds
-                .seed_tenant(&self.registry, &tenant, |module, error| {
-                    Error::internal(format!(
-                        "module `{module}` cannot prepare the new tenant: {error}"
-                    ))
-                })
-                .await?;
+            let wrap = |module: &'static str, error: Error| {
+                Error::internal(format!("module `{module}` cannot prepare the new tenant: {error}"))
+            };
+            context.hold().await?;
+            self.seeds.mark_dormant(&self.registry, &tenant).await?;
+            for seed in self.seeds.all() {
+                // Module ghi thẳng vào khách mới (gieo lại vô hại): hỏi trước mỗi module, bên đã mất lượt không gieo tiếp.
+                context.hold().await?;
+                Seeds::seed_module(seed, &tenant, &wrap).await?;
+            }
         }
         let rows: Vec<TenantTableRows> = copied.into_iter().map(TenantTableRows::from).collect();
         let json = serde_json::to_string(&rows).map_err(Error::internal)?;
@@ -306,8 +330,7 @@ impl TenantRelocations {
                 arrived(&tables, &context, table, condition, context.target().write()).await?;
             if present != wanted {
                 // Nguồn đổi sau khi chép (không được xảy ra khi khách `moving`): chép lại.
-                let _ =
-                    self.set_state(self.control().write(), row, runner, store::FROZEN, Ok).await;
+                self.set_state(self.control().write(), row, runner, store::FROZEN, Ok).await?;
                 return Err(errors::count_mismatch(&table.table, wanted, present));
             }
         }
@@ -320,9 +343,7 @@ impl TenantRelocations {
                     super::jobs::arrived(&tables, &waiting, &context).await?.len() as u64,
                 );
                 if present != wanted {
-                    let _ = self
-                        .set_state(self.control().write(), row, runner, store::FROZEN, Ok)
-                        .await;
+                    self.set_state(self.control().write(), row, runner, store::FROZEN, Ok).await?;
                     return Err(errors::count_mismatch(&waiting.queue, wanted, present));
                 }
             }
@@ -331,7 +352,7 @@ impl TenantRelocations {
         // xoá, đích hỏng giữa chừng) thì chép lại, không để dòng ở đích trỏ tới nội dung không còn ở đâu.
         let missing = self.blobs_missing(&context, &prepared).await?;
         if missing > 0 {
-            let _ = self.set_state(self.control().write(), row, runner, store::FROZEN, Ok).await;
+            self.set_state(self.control().write(), row, runner, store::FROZEN, Ok).await?;
             return Err(errors::files_missing(missing));
         }
         self.set_state(self.control().write(), row, runner, store::VERIFIED, Ok).await

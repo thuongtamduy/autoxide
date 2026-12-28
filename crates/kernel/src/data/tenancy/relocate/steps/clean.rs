@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::time::Timestamp;
-use crate::transfer::same_database;
 
 impl TenantRelocations {
     /// `switched` → `cleaned`: deletes at the source the rows that have gone (tables that point to others first,
@@ -25,7 +24,6 @@ impl TenantRelocations {
             }
         }
         let lease = self.lease(row, runner);
-        let at_control = same_database(self.control(), context.source()).await.map_err(transfer)?;
         let mut source = RelocationContext::begin_on(context.source()).await?;
         if !merge {
             // Trước khi xoá: module giữ lại thứ còn phải áp ở khách nguồn (lệnh cấm giữ ở nhánh), cùng transaction.
@@ -123,8 +121,7 @@ impl TenantRelocations {
                     .await?;
             }
         }
-        lease.hold_to_commit(&source.transaction, at_control).await?;
-        source.commit().await?;
+        context.held_at_source(source).commit().await?;
         // Bảng `Custom`: sau khi phần của kernel commit, mỗi bảng tự dọn theo lô (audit có thể hàng triệu dòng); lỗi thì
         // chạy lại bước này từ đầu, bảng xoá phần còn lại. Trước khi khách nguồn của lượt tách phục vụ lại.
         for table in resolved.iter().rev() {
@@ -135,10 +132,22 @@ impl TenantRelocations {
         if prepared.kind == RelocationKind::Split {
             // Phần đã đi đã xoá: khách nguồn phục vụ lại (trước khi dọn file — kho file hỏng không giữ khách 503).
             let control = self.begin_control().await?;
-            lease.hold_in(&control.transaction).await?;
             let source = prepared.source.id;
-            self.set_status(&control, &[source], &[TenantStatus::Moving], TenantStatus::Active)
+            let opened = self
+                .set_status(&control, &[source], &[TenantStatus::Moving], TenantStatus::Active)
                 .await?;
+            // Chạy lại bước này thì khách đã mở. Trạng thái khác: báo lỗi, không để lượt `done` với khách không phục vụ.
+            if opened != 1 {
+                let row =
+                    control.find::<TenantRow>().filter(TenantRow::ID.eq(source)).one().await?;
+                let status = row.map(|row| row.status).unwrap_or_default();
+                if status != TenantStatus::Active.as_str() {
+                    return Err(Error::internal(format!(
+                        "tenant {source} is `{status}`, not `moving`; the split cannot open it"
+                    )));
+                }
+            }
+            lease.hold_in(&control.transaction).await?;
             control.commit().await?;
         }
         deleted += self
@@ -159,6 +168,7 @@ impl TenantRelocations {
                 .into_iter()
                 .map(|(key, _)| key)
                 .collect();
+            context.hold().await?;
             deleted += crate::tenancy::erasure::delete_tenant_files(
                 &self.registry,
                 context.source_tenant().as_uuid(),
@@ -174,7 +184,7 @@ impl TenantRelocations {
         let options = Options::parse(&row.options)?;
         let actor = row.created_by.map_or_else(Actor::system, Actor::user);
         let event = Finished(RelocationEvent::of(row, prepared.kind, &options));
-        self.record(prepared.target_id, actor, row.id, &event).await?;
+        self.record_held(&lease, prepared.target_id, actor, row.id, &event, Vec::new()).await?;
         tracing::info!(relocation_id = %row.id, deleted, "tenant relocation cleaned the source");
         self.set_state(self.control().write(), row, runner, store::CLEANED, Ok).await
     }

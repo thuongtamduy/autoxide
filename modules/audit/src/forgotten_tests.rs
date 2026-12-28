@@ -133,7 +133,7 @@ async fn forge_with(database: &Database, signer: &DataKey, subject: &str) {
         .execute()
         .await
         .unwrap();
-    remember(&tx, id(), signer, [subject.to_owned()]).await.unwrap();
+    remember(&tx, id(), signer, [(subject.to_owned(), Timestamp::now())]).await.unwrap();
     tx.commit().await.unwrap();
 }
 
@@ -267,7 +267,7 @@ async fn khoa_cu_bi_lo_khong_rua_duoc_bang_chung_qua_dau_chuoi_gia() {
         .unwrap();
         let mut forged = vec![victim.clone()];
         forged.extend((0..=BATCH).map(|_| format!("auth.user:~{}", Uuid::now_v7())));
-        remember(&tx, id(), &old, forged).await.unwrap();
+        remember(&tx, id(), &old, forged.into_iter().map(|subject| (subject, Timestamp::now()))).await.unwrap();
         tx.commit().await.unwrap();
 
         assert!(recorder(&database).handle(&happened(&database, "auth.user_updated", &user())).await.is_err());
@@ -581,7 +581,14 @@ async fn ban_giao_ky_lai_bang_chung_ghi_chen_truoc_con_tro() {
             .await
             .unwrap();
         }
-        remember(&tx, id(), &retired, entries.iter().copied().map(entry_proof)).await.unwrap();
+        remember(
+            &tx,
+            id(),
+            &retired,
+            entries.iter().map(|id| (entry_proof(*id), Timestamp::now())),
+        )
+        .await
+        .unwrap();
         tx.commit().await.unwrap();
         assert!(entry_proof(entries[0]).as_str() < "auth.", "the proofs sort before the cursor");
 
@@ -705,7 +712,7 @@ async fn kiem_chuoi_tra_bang_chung_theo_lo() {
             .execute()
             .await
             .unwrap();
-        remember(&tx, id(), &key, [entry_proof(entry.id)]).await.unwrap();
+        remember(&tx, id(), &key, [(entry_proof(entry.id), Timestamp::now())]).await.unwrap();
         tx.commit().await.unwrap();
         for _ in 0..3 {
             recorder(&database)

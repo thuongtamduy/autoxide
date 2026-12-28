@@ -241,7 +241,9 @@ pub(super) async fn clear_tenant_with(
                     .filter(AuditEntry::ID.is_in(legacy.iter().copied()))
                     .exec()
                     .await?;
-                let proofs = legacy.iter().copied().map(crate::forgotten::entry_proof);
+                let at = autoxide_kernel::time::Timestamp::now();
+                let proofs =
+                    legacy.iter().copied().map(|id| (crate::forgotten::entry_proof(id), at));
                 crate::forgotten::remember(&transaction, tenant, &key, proofs).await?;
                 rows += legacy.len() as u64;
             }

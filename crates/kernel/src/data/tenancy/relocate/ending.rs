@@ -9,6 +9,7 @@ use sea_orm::sea_query::{Alias, Expr, Query};
 use sea_orm::{ColumnTrait, ConnectionTrait as _, EntityTrait, QueryFilter};
 use uuid::Uuid;
 
+use super::lease::Lease;
 use super::run::TenantRelocations;
 use super::start::lock_tenants;
 use super::steps::{Failed, RelocationEvent};
@@ -19,7 +20,7 @@ use crate::event::Actor;
 use crate::security::keys::schema::KEY_TABLES;
 use crate::tenancy::admin::TenantRow;
 use crate::tenancy::{TenantId, TenantStatus};
-use crate::transfer::{TenantTables, TransferError, same_database};
+use crate::transfer::{TenantTables, TransferError};
 
 /// States of a run that can still be ended: the switch step has not run, the source tenant has all its rows.
 const ENDABLE: [&str; 4] = [store::PLANNED, store::FROZEN, store::COPIED, store::VERIFIED];
@@ -163,7 +164,8 @@ impl TenantRelocations {
     ) -> Result<(), Error> {
         // Chỉ bên còn giữ lease được làm: bên chạy cũ đã mất lease mà gỡ dấu hay xoá dòng ở đích thì phá việc của bên
         // đang chạy tiếp.
-        self.lease(row, runner).hold().await?;
+        let lease = self.lease(row, runner);
+        lease.hold().await?;
         // `row` đọc lúc bắt đầu bước; lúc đóng băng ghi vào `options` sau đó.
         let row = &self.find(row.id).await?;
         let kind = Self::kind_of(row)?;
@@ -174,18 +176,18 @@ impl TenantRelocations {
         let mut closed = None;
         if copying && kind == RelocationKind::Merge {
             let target = self.target_database(row, kind).await?;
-            if !super::combine::close(&target, receiving, row.id).await? {
+            if !super::combine::close(&target, receiving, row.id, &lease).await? {
                 return Err(errors::not_cancellable(&row.id.to_string(), &row.state));
             }
             closed = Some(target);
         }
         // Gỡ dấu TRƯỚC khi lượt thành `failed`: chết giữa chừng thì lần sau vẫn gỡ lại.
         if options.frozen_at.is_some() {
-            self.unmark_left_behind(row).await?;
+            self.unmark_left_behind(row, &lease).await?;
         }
         if copying && kind == RelocationKind::Split {
             // Đích hỏng hẳn (lý do hay gặp để huỷ): khách nguồn vẫn được mở lại, lỗi nêu chỗ còn bản chép dở.
-            let undone = match tokio::time::timeout(UNDO_LIMIT, self.undo_copy(row, runner)).await {
+            let undone = match tokio::time::timeout(UNDO_LIMIT, self.undo_copy(row, &lease)).await {
                 Ok(undone) => undone,
                 Err(_) => Err(Error::internal("deleting them takes too long")),
             };
@@ -270,13 +272,15 @@ impl TenantRelocations {
     }
 
     /// Work of turned-off modules this run marked failed in the queues of the source tenant waits again for its module.
-    async fn unmark_left_behind(&self, row: &Model) -> Result<(), Error> {
+    async fn unmark_left_behind(&self, row: &Model, lease: &Lease) -> Result<(), Error> {
         let source = self.tenant_row(&row.source_tenant_id.to_string()).await?;
         let placement = self.placement_row(source.placement_id).await?;
         let source = self.database(&placement).await?;
         let tables = self.tables(&source, &source, false).await?;
         let note = super::policy::left_behind_note(row.id);
         let tenant = TenantId::from_uuid(row.source_tenant_id);
+        let at_control = lease.at_control(&source).await?;
+        let transaction = source.begin_write().await?;
         for (table, _) in tables.queues() {
             let update = Query::update()
                 .table(Alias::new(table))
@@ -284,14 +288,14 @@ impl TenantRelocations {
                 .value(Alias::new("last_error"), Option::<String>::None)
                 .cond_where(Policies::marked_by(tenant, &note))
                 .to_owned();
-            source.write().execute(&update).await?;
+            transaction.execute(&update).await?;
         }
-        Ok(())
+        lease.commit(transaction, at_control).await
     }
 
     /// Deletes what the copy step of a split wrote for the new tenant: its rows (except its keys, which another run
     /// takes over) and its files.
-    async fn undo_copy(&self, row: &Model, runner: &str) -> Result<(), Error> {
+    async fn undo_copy(&self, row: &Model, lease: &Lease) -> Result<(), Error> {
         let (Some(tenant), Some(placement)) = (row.target_tenant_id, row.placement_id) else {
             return Ok(());
         };
@@ -300,16 +304,14 @@ impl TenantRelocations {
         let tables = TenantTables::read(&target, &target, &modules, &control_plane)
             .await
             .map_err(transfer)?;
-        let lease = self.lease(row, runner);
-        let at_control = same_database(self.control(), &target).await.map_err(transfer)?;
+        let at_control = lease.at_control(&target).await?;
         let transaction = target.begin_write().await?;
         tables
             .delete(&transaction, TenantId::from_uuid(tenant), |table| !KEY_TABLES.contains(&table))
             .await
             .map_err(transfer)?;
         // Bị treo tới mất lease thì bên khác có thể đã chạy lượt tới xong: khách mới đang phục vụ bằng chính các dòng này.
-        lease.hold_to_commit(&transaction, at_control).await?;
-        transaction.commit().await?;
+        lease.commit(transaction, at_control).await?;
         lease.hold().await?;
         crate::tenancy::erasure::delete_tenant_files(
             &self.registry,

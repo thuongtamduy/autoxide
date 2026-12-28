@@ -198,6 +198,41 @@ pub struct RelocationContext {
     receiving: Option<TenantContext>,
     /// The party that runs the step; `None` for a plan, which writes nothing.
     lease: Option<super::lease::Lease>,
+    /// Whether the source / the target database is the control database.
+    source_at_control: bool,
+    target_at_control: bool,
+}
+
+/// A write transaction of one batch of a `Custom` table ([`RelocationContext::begin_target`],
+/// [`RelocationContext::begin_source`]): it commits only while the party that runs the step still holds the run. Read and
+/// write through it as through [`AllTenantsTx`](crate::db::AllTenantsTx).
+pub struct RelocationTx {
+    tx: crate::db::AllTenantsTx,
+    held: Option<(super::lease::Lease, bool)>,
+}
+
+impl std::ops::Deref for RelocationTx {
+    type Target = crate::db::AllTenantsTx;
+
+    fn deref(&self) -> &Self::Target {
+        &self.tx
+    }
+}
+
+impl RelocationTx {
+    /// Commits the batch. Nothing is committed and the error is `tenancy.relocation_in_progress` once another party took
+    /// the run over: hand it back.
+    pub async fn commit(self) -> Result<(), Error> {
+        match self.held {
+            Some((lease, at_control)) => lease.commit(self.tx.transaction, at_control).await,
+            None => self.tx.commit().await,
+        }
+    }
+
+    /// Rolls the batch back (dropping it does the same).
+    pub async fn rollback(self) -> Result<(), Error> {
+        self.tx.rollback().await
+    }
 }
 
 impl RelocationContext {
@@ -224,6 +259,8 @@ impl RelocationContext {
             remaps: Arc::default(),
             receiving: None,
             lease: None,
+            source_at_control: false,
+            target_at_control: false,
         }
     }
 
@@ -232,9 +269,22 @@ impl RelocationContext {
         self
     }
 
-    pub(super) fn held_by(mut self, lease: super::lease::Lease) -> Self {
+    /// This context for a step that writes, run by the holder of `lease`.
+    pub(super) async fn held_by(mut self, lease: super::lease::Lease) -> Result<Self, Error> {
+        self.source_at_control = lease.at_control(&self.source).await?;
+        self.target_at_control = lease.at_control(&self.target).await?;
         self.lease = Some(lease);
-        self
+        Ok(self)
+    }
+
+    /// `tx`, a transaction on the target database, to commit only while the party still holds the run.
+    pub(super) fn held_at_target(&self, tx: crate::db::AllTenantsTx) -> RelocationTx {
+        RelocationTx { tx, held: self.lease.clone().map(|lease| (lease, self.target_at_control)) }
+    }
+
+    /// Like [`held_at_target`](Self::held_at_target), on the source database.
+    pub(super) fn held_at_source(&self, tx: crate::db::AllTenantsTx) -> RelocationTx {
+        RelocationTx { tx, held: self.lease.clone().map(|lease| (lease, self.source_at_control)) }
     }
 
     /// The party that runs the step still holds the run: asked in loops that write outside one transaction.
@@ -343,18 +393,18 @@ impl RelocationContext {
 
     /// Opens a write transaction at the target database across every tenant, for one batch of
     /// [`RelocateTable::copy_into`]. Keep it short: write a batch, commit, open the next; never two at once. An error
-    /// (`tenancy.relocation_in_progress`) once another party took the run over: hand it back.
-    pub async fn begin_target(&self) -> Result<crate::db::AllTenantsTx, Error> {
+    /// (`tenancy.relocation_in_progress`), here or at the commit, once another party took the run over: hand it back.
+    pub async fn begin_target(&self) -> Result<RelocationTx, Error> {
         self.hold().await?;
-        Self::begin_on(&self.target).await
+        Ok(self.held_at_target(Self::begin_on(&self.target).await?))
     }
 
     /// Opens a write transaction at the source database across every tenant, for one batch of
     /// [`RelocateTable::clean_from`]. Keep it short: delete a batch, commit, open the next. Fails like
     /// [`begin_target`](Self::begin_target).
-    pub async fn begin_source(&self) -> Result<crate::db::AllTenantsTx, Error> {
+    pub async fn begin_source(&self) -> Result<RelocationTx, Error> {
         self.hold().await?;
-        Self::begin_on(&self.source).await
+        Ok(self.held_at_source(Self::begin_on(&self.source).await?))
     }
 
     /// Opens the transaction the kernel copies or cleans its own tables in, on `database`.

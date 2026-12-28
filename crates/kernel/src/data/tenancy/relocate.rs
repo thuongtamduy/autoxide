@@ -66,7 +66,7 @@ use crate::config::Setting;
 use crate::error::Error;
 use crate::event::EventInfo;
 
-pub use custom::{RelocateTable, RelocationCheck, RelocationContext, TableReport};
+pub use custom::{RelocateTable, RelocationCheck, RelocationContext, RelocationTx, TableReport};
 pub use declaration::{CombineRow, OnMerge, OnSplit, Relocation, SealedColumn, TablePolicy};
 pub(crate) use http::{RelocationRequestsWork, routes, tools};
 pub(crate) use kernel_tables::kernel_relocation;

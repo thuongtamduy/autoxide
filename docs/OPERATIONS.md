@@ -741,9 +741,10 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
   tenants serve again, the run is `failed` with `tenancy.relocation_cancelled`. Refused
   (`tenancy.relocation_not_cancellable`) once the tenants switched, and for a merge once its rows are in the receiving
   tenant (`frozen` with rows copied, `copied`, `verified`): resume it. `tenancy.relocation_in_progress`: a step is running,
-  or the process that ran it died less than two minutes ago. To cancel while a step runs, stop that process (the CLI
-  command, or the worker with the job `kernel.relocate`), wait two minutes, then cancel. A party that lost the run this
-  way writes nothing more.
+  or the process that ran it died less than two minutes ago. To cancel while a step runs, stop the CLI command, or
+  every worker (another one would take the job `kernel.relocate` and go on), wait two minutes, then cancel. A process
+  that lost the run commits no row, event or tenant status any more; a file it was writing, or the first data a module
+  was seeding for the new tenant, may still land at the target.
 - **When a run stops**: a refusal that trying again cannot clear ends the run as `failed` and the tenants serve again;
   another error (a database out of reach) leaves it to be resumed, and the job of the API tries again. A job out of tries
   writes the reason to `error` and ends the run too, unless it switched, or a merge copied its rows: resume that one.
@@ -752,8 +753,9 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
   while the rows copy: other writes wait, then fail as busy. Use a maintenance window.
 - API: `POST /api/v1/kernel/relocations` (`kernel.tenants.relocate`; dry run unless `"dry_run": false`; follow
   `GET …/relocations/{id}`). A tenant's administrators ask with `POST /api/v1/kernel/tenant/relocation-requests`
-  (`kernel.relocations.request`); staff run it with `"request_id"`. One request makes one run
-  (`tenancy.relocation_request_closed` once that run ended): start again without `request_id`.
+  (`kernel.relocations.request`); staff run it with `"request_id"`. One request makes one
+  run: while it goes on, `tenancy.relocation_in_progress`; once it ended (`done` or `failed`),
+  `tenancy.relocation_request_closed`: start again without `request_id`.
 
 #### After a split
 

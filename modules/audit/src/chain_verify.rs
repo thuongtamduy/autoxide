@@ -2,6 +2,7 @@
 //! request. Tách từ `chain.rs` theo trách nhiệm.
 
 use super::*;
+use crate::forgotten::Forgotten;
 
 /// Thời gian tối đa cho bước kiểm chuỗi của `autoxide doctor`: đọc lại cả audit log.
 pub(crate) const VERIFY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
@@ -26,7 +27,7 @@ pub(crate) struct Walker<'a> {
     /// Điểm chuyển `v2` của đầu chuỗi (`i64::MAX` khi đầu chuỗi chưa ký: coi mọi dòng là `v1`).
     v2_from: i64,
     /// Subject đã có event xoá tài khoản: dòng về chúng được phép đã bỏ dữ liệu.
-    forgotten: HashSet<String>,
+    forgotten: Forgotten,
     empty: String,
     /// Số thứ tự mong đợi của dòng kế tiếp.
     pub expected: i64,
@@ -40,7 +41,7 @@ impl<'a> Walker<'a> {
         tenant: TenantKey,
         keys: &'a ChainKeys,
         v2_from: i64,
-        forgotten: HashSet<String>,
+        forgotten: Forgotten,
         pruned: Option<&Pruned>,
     ) -> Self {
         Walker {
@@ -62,7 +63,7 @@ impl<'a> Walker<'a> {
     }
 
     /// Thay tập subject đã quên dùng cho các lô sau (đọc theo lô: [`proofs_needed`](Self::proofs_needed)).
-    pub(crate) fn use_forgotten(&mut self, forgotten: HashSet<String>) {
+    pub(crate) fn use_forgotten(&mut self, forgotten: Forgotten) {
         self.forgotten = forgotten;
     }
 
@@ -94,8 +95,8 @@ impl<'a> Walker<'a> {
             // Subject mang tiền tố bằng chứng dòng không được dùng như tài khoản (bằng chứng của DÒNG KHÁC).
             let allowed = row.subject.as_ref().is_some_and(|subject| {
                 !subject.starts_with(crate::forgotten::ENTRY_PROOF)
-                    && self.forgotten.contains(subject)
-            }) || self.forgotten.contains(&crate::forgotten::entry_proof(row.id));
+                    && self.forgotten.contains_key(subject)
+            }) || self.forgotten.contains_key(&crate::forgotten::entry_proof(row.id));
             if !allowed {
                 return Err(broken("its data was removed without an account deletion"));
             }
@@ -186,7 +187,7 @@ where
     // Đầu chuỗi chưa ký thì coi mọi dòng là `v1` để còn chỉ ra dòng hỏng; đầu chuỗi vẫn bị báo ở cuối.
     let v2_from = head.v2_from.unwrap_or(i64::MAX);
     // Bằng chứng tra theo từng lô dòng (chỉ subject của dòng đã bỏ dữ liệu trong lô): bộ nhớ theo cỡ lô.
-    let mut walker = Walker::new(tenant, keys, v2_from, HashSet::new(), pruned.as_ref());
+    let mut walker = Walker::new(tenant, keys, v2_from, Forgotten::new(), pruned.as_ref());
     let first = walker.expected;
     // Dòng còn sót trước mốc neo (đáng lẽ đã xoá cùng đoạn): ai đó chèn lại — chuỗi không còn khớp.
     if let Some(pruned) = &pruned

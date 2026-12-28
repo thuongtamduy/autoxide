@@ -40,7 +40,7 @@ mod claims;
 mod http;
 
 use crate::time::Timestamp;
-use sea_orm::sea_query::{Condition, Expr};
+use sea_orm::sea_query::Expr;
 use sea_orm::{ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, OnceLock};
@@ -67,7 +67,7 @@ use crate::transfer::{CopiedTable, TableKind, TenantTables, TransferError, same_
 pub(super) use claims::{CLAIM_WAIT, wait_claims};
 pub(crate) use finish::copy_gone;
 pub(crate) use http::{routes, tools};
-pub(super) use renewal::{Paced, extend_claim, job_runner, renewing};
+pub(super) use renewal::{Paced, commit_held, free_for, job_runner, renewing};
 
 mod files;
 mod finish;
@@ -536,7 +536,7 @@ impl TenantMoves {
 }
 
 /// Runner of the job `kernel.move_tenant` (a control-database job, belonging to no tenant): runs the move
-/// to completion. A rerun of the same job takes back its own lease immediately.
+/// to completion. A rerun of the same job takes the lease of its earlier try immediately.
 pub(crate) struct MoveTenantRunner(pub(crate) Arc<TenantMoves>);
 
 #[async_trait::async_trait]
