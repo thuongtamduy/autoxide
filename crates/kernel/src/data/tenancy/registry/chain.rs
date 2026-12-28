@@ -26,12 +26,35 @@ impl DatabaseRegistry {
     pub async fn tenant_ancestors(&self, id: TenantId) -> Result<Vec<TenantId>, Error> {
         use crate::tenancy::admin::{path_ids, path_of, plane};
         let plane = plane(self.control());
-        let Some(path) = path_of(&plane.read(), id.as_uuid()).await? else { return Ok(Vec::new()) };
+        // Quyền vào khách con và việc dọn dữ liệu của người đã nghỉ dựa vào đây: không đọc bản sao trễ. Một lần tra theo khoá chính.
+        let read = plane.read_latest();
+        let Some(path) = path_of(&read, id.as_uuid()).await? else { return Ok(Vec::new()) };
         // Đường dẫn là các id từ gốc xuống, đoạn cuối là chính khách: bỏ đoạn cuối, đảo lại để cha đứng đầu.
         let mut found = path_ids(&path)?;
         found.pop();
         found.reverse();
         Ok(found.into_iter().map(TenantId::from_uuid).collect())
+    }
+
+    /// Which of the tenants `ids` were erased for good.
+    pub(crate) async fn erased_tenants(
+        &self,
+        ids: &[TenantId],
+    ) -> Result<std::collections::HashSet<TenantId>, Error> {
+        use crate::db::Queries as _;
+        use crate::tenancy::admin::{TenantRow, plane};
+        if ids.is_empty() {
+            return Ok(Default::default());
+        }
+        let rows = plane(self.control())
+            .read_latest()
+            .find::<TenantRow>()
+            .filter(TenantRow::ID.is_in(ids.iter().map(TenantId::as_uuid)))
+            .filter(TenantRow::STATUS.eq(TenantStatus::Deleted.as_str().to_owned()))
+            .select((TenantRow::ID,))
+            .all()
+            .await?;
+        Ok(rows.into_iter().map(|(id,)| TenantId::from_uuid(id)).collect())
     }
 
     /// Every descendant tenant of tenant `id` (child, grandchild…), depth first by tenant id (see

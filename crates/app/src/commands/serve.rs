@@ -24,7 +24,7 @@ mod open_files;
 mod shutdown_tests;
 
 pub fn run() -> ExitCode {
-    let settings = match settings::load() {
+    let settings = match settings::load_for_server() {
         Ok(settings) => settings,
         Err(errors) => return report_invalid_configuration(&errors),
     };

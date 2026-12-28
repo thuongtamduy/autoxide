@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::data::tenancy::directory::DatabaseSweep;
+use crate::tenancy::relocate::{PLANNED_STATE, REQUESTED_STATE, UNFINISHED_STATES};
 use crate::time::Timestamp;
 
 /// What [`moves`] saw of the moves, splits and merges ever recorded: per table, the rows and the rows past their
@@ -16,8 +17,8 @@ pub(crate) struct MoveMark {
 
 /// The moves, splits and merges now under way.
 pub(crate) struct Moves {
-    /// Tenant moves a server runs or will run again, plus splits / merges between planning and their end (they copy rows
-    /// between databases; one only requested moves nothing).
+    /// Tenant moves a server runs or will run again, plus splits / merges between freezing and their end (they copy rows
+    /// between databases; one only requested or planned moves nothing).
     pub(crate) running: u64,
     /// When the oldest of `running` was started.
     pub(crate) since: Option<Timestamp>,
@@ -32,16 +33,19 @@ impl Moves {
     }
 }
 
+// Lượt tách / gộp chưa chép gì: mới xin, hay mới lập kế hoạch (tới hết bước đóng băng). Lượt ở đó hỏi được ai còn tài khoản
+// (`RelocationCheck::before_freeze`); nó đi tiếp trong lúc quét thì số đếm đổi.
+const NOT_MOVING: [&str; 2] = [REQUESTED_STATE, PLANNED_STATE];
+
 /// Reads [`Moves`] on the control database.
 pub(crate) async fn moves(control: &Database) -> Result<Moves, Error> {
     let mut counts = <[(u64, u64); 2]>::default();
-    let relocating = crate::tenancy::relocate::UNFINISHED_STATES;
     let column = |name: &str| Expr::col(Alias::new(name));
-    // Đếm cả dòng "đã qua bước yêu cầu": một yêu cầu tách / gộp có sẵn từ trước được chạy bằng cách sửa chính dòng đó
+    // Đếm cả dòng "đã qua bước lập kế hoạch": một yêu cầu tách / gộp có sẵn từ trước được chạy bằng cách sửa chính dòng đó
     // (không thêm dòng), nên chỉ đếm số dòng thì lượt chạy trọn trong lúc quét lọt qua.
     let tables = [
         ("kernel_tenant_moves", column("finished_at").is_not_null()),
-        ("kernel_relocations", column("state").ne(crate::tenancy::relocate::REQUESTED_STATE)),
+        ("kernel_relocations", column("state").is_not_in(NOT_MOVING)),
     ];
     // Đếm TRƯỚC, đọc lượt đang dở SAU: lượt vừa xong giữa hai câu đã nằm trong số đếm.
     for ((table, started), slot) in tables.into_iter().zip(counts.iter_mut()) {
@@ -79,7 +83,8 @@ pub(crate) async fn moves(control: &Database) -> Result<Moves, Error> {
     let unfinished = Query::select()
         .column(Alias::new("created_at"))
         .from(Alias::new("kernel_relocations"))
-        .and_where(column("state").is_in(relocating))
+        .and_where(column("state").is_in(UNFINISHED_STATES))
+        .and_where(column("state").is_not_in(NOT_MOVING))
         .to_owned();
     for row in control.write().query_all(&unfinished).await? {
         started_at.push(row.try_get("", "created_at")?);

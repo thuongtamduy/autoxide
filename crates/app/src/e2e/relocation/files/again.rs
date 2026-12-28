@@ -161,7 +161,8 @@ async fn the_source_is_cleaned_only_when_every_file_arrived() {
         let content = futures_util::stream::iter([Ok(bytes::Bytes::from_static(b"early"))]);
         store.put(&early, Box::pin(content)).await.unwrap();
         let day = autoxide_kernel::time::Duration::from_hours(25);
-        test.clock().advance(day);
+        // Nội dung đã cũ hơn một ngày (đồng hồ đi trước giờ thật ít nhất 8 giờ), lượt thì chưa: sau một ngày job của lượt tự chạy tiếp nó.
+        test.clock().advance(autoxide_kernel::time::Duration::from_hours(20));
         settle(&site.app).await;
         assert!(store.get(&early).await.unwrap().is_some(), "the new tenant is being filled");
 

@@ -193,7 +193,7 @@ impl FileService {
         let ended = self.sweep_ended(tenants, &sweep, now).await?;
         let stale = self.sweep_stale_scans(tenants, &sweep, now).await?;
         let evidence = self.sweep_evidence(tenants, &sweep, now).await?;
-        let unscanned = self.sweep_unscanned(tenants, &sweep, now - self.scan_deadline()).await?;
+        let unscanned = self.sweep_unscanned(tenants, &sweep, now).await?;
         let expired = self.sweep_expired(tenants, &sweep, now).await?;
         let parts = [&ended, &stale, &evidence, &unscanned, &expired];
         failed += parts.iter().map(|part| part.failed).sum::<u64>();

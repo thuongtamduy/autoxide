@@ -1460,8 +1460,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
     danh lúc đăng ký; thông tin người bán ở thương mại điện tử) là việc của module sản phẩm, core không làm.
   Giới hạn: hai nhân viên ghi cho nhau, hay một nhân viên ghi cho tài khoản thứ hai của mình bằng email khác, kỹ thuật
   không chặn được: ít người giữ permission, xem audit. Tách khách thì ID nhân viên đã ghi mà ở lại khách nguồn không sang
-  khách mới (`forget_strangers`); người đã mời, đã duyệt API key hay đã cấu hình nhà cung cấp đăng nhập thì còn sang (chỉ UUID, xoá nhân viên ở
-  khách nguồn không dọn được bản đó). Core tin module ghi (chữ ký của nhà cung cấp, gắn câu trả lời với đúng tài khoản, không phát lại câu trả lời
+  khách mới (`split_access::forget_strangers`), cả người đã duyệt API key và người mời; lời mời còn chờ thì giữ người mời (rỗng nghĩa là người vận hành mời, không
+  ai kiểm quyền người mời lúc chấp nhận). Người đã cấu hình nhà cung cấp đăng nhập thì còn sang (chỉ UUID, xoá nhân viên ở khách nguồn không dọn được bản đó). Core tin module ghi (chữ ký của nhà cung cấp, gắn câu trả lời với đúng tài khoản, không phát lại câu trả lời
   cũ là việc của module đó). Sau tách / gộp, hay khi khoá gốc cũ bị bỏ, mã tham chiếu không đối soát được nữa. Lịch sử
   khai thác phải cung cấp cho cơ quan quản lý (Điều 18 khoản 6, sửa) do người vận hành thoả thuận với nhà cung cấp.
 - **Email trong core** (chủ dự án): SMTP qua job queue, đặt lại mật khẩu, xác minh email. Xác minh email không chặn
@@ -2551,10 +2551,25 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   xuất hiện sau kế hoạch thì lượt dời tự `aborted`.
 - **Một khách chỉ ở một lượt dời / tách / gộp chưa xong**: transaction lập lượt khoá dòng của mọi khách liên quan (theo thứ
   tự ID) rồi mới kiểm. Không dùng unique index: khách nằm ở cột nguồn của lượt này và cột đích của lượt kia, và ở cả sổ
-  dời. Lượt tách giữ chỗ ID và slug của khách mới ngay lúc lập (dòng `provisioning`), lượt `failed` thì trả lại.
-- **Lượt tách / gộp dừng trước bước chuyển thì khách phải phục vụ lại được**: lời từ chối chạy lại cũng không qua, job hết
-  lượt thử, và lệnh huỷ đều kết thúc lượt bằng cùng một đường (xoá dòng đã chép, mở lại khách, `failed` kèm lý do). Lỗi
-  tạm (database không với tới) thì giữ lượt để chạy tiếp. Lượt gộp đã commit phần chép thì chỉ chạy tiếp: dòng đã lẫn vào
+  dời. Lượt tách giữ chỗ ID và slug của khách mới ngay lúc lập (dòng `provisioning`), lượt `failed` thì trả lại. Bản cũ
+  không trả lại: lượt tách mới của cùng nhánh nhận lại dòng `provisioning` / `abandoned` mà lượt hỏng để lại (chưa từng
+  mở, không ai đang dựng, không có khách con), và đánh dấu lượt hỏng đó để phần sót của nó dọn được.
+- **Hai lượt gộp ghép lại thành vòng thì lượt sau chờ** trước khi đóng băng (kiểm dưới khoá cây, `entangled`). **Trần độ
+  sâu chỉ kiểm trước khi đóng băng**: khách con tạo sau đó có thể làm nhánh vượt trần, nhưng dữ liệu đã sang nên lượt vẫn
+  xong; vượt vài tầng chỉ làm không tạo thêm được khách ở dưới.
+- **Lượt chờ hàng đợi cạn thì job của nó hoãn 2 giây một lần**, không giữ chỗ chạy job: việc nó chờ có thể cần đúng chỗ
+  đó. Lệnh tay thì đứng chờ.
+- **Lượt tách / gộp nào cũng tới một kết cục, không khách nào nằm lại ngoài phục vụ** (28/12/2026, do AI chọn). Một chỗ
+  quyết cho cả lệnh tay lẫn job (`relocate/ending.rs`, `ended_by`): sau một bước hỏng, lượt kết thúc khi (1) lời từ chối
+  chạy lại cũng không qua; (2) khách đã ngừng phục vụ và các bước ở cùng một trạng thái hỏng quá một giờ; (3) job hết
+  lượt thử mà không lần nào kịp báo lỗi (bị giết hay hết giờ). Còn lại thì giữ lượt để chạy tiếp. Lệnh huỷ đi cùng một
+  đường kết thúc: xoá dòng đã chép, mở lại khách, trả ID và slug của khách mới, `failed` kèm lý do.
+  Job hết lượt thử mà lượt chưa xong (kể cả lượt đã chuyển, chỉ còn dọn nguồn) thì xếp job kế sau 5 phút; bên khác đang
+  giữ lượt thì job hoãn 5 phút, không mất lượt thử. Mỗi lượt có thêm một job xem lại sau 24 giờ 5 phút, cho lượt lập bằng
+  lệnh rồi bị bỏ.
+  Vì một giờ: đủ cho một lần khởi động lại hay sửa database; ngắn hơn thì lượt của khách lớn bị bỏ oan.
+  Giới hạn: lần thử bị cắt vì chạy quá 24 giờ không ghi mốc hỏng, nên phải hết 10 lượt thử mới kết thúc; người vận hành
+  huỷ được sớm hơn. Lượt gộp đã commit phần chép thì chỉ chạy tiếp: dòng đã lẫn vào
   dòng của khách nhận. Trước khi kết thúc, lượt gộp ghi dấu "đã đóng" cùng khoá chính với dấu của bước chép, nên một bên
   chạy cũ không commit được phần chép sau đó.
 - **Lease gia hạn trong chính future của bước**, không bằng task riêng: job hết giờ (future bị bỏ) thì lease tự hết hạn.
@@ -2597,13 +2612,16 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   lẫn cột (chỉ cột thì nhật ký giao hàng của module bị coi là việc phải rút). Khai cột không có thật cũng chặn
   (`tenancy.relocation_columns_invalid`): SQLite đọc tên lạ trong `"…"` thành chuỗi nên điều kiện khớp 0 dòng, không lỗi.
   Giới hạn: bảng control-plane có `tenant_id` không đi theo, không cảnh báo.
+- **Lượt tách / gộp chưa đóng băng khách nào không chờ quá một ngày** (do AI chọn, 28/12/2026; `relocate/steps/freeze.rs`, `relocate/runner.rs`). Lượt chờ dọn dữ liệu của người đã
+  xoá tài khoản, hay chờ khách tạm ngưng, giữ chỗ của khách: chờ mãi thì khách không lập được lượt khác, và lượt tự chạy vào lúc không ai còn nhớ tới nó. Quá một ngày thì
+  `failed`, chưa đổi gì.
 - **Hợp đồng khai bảng khi tách / gộp là ổn định** (22/12/2026, do AI chọn, theo yêu cầu của module ở repo riêng):
   `autoxide_kernel::tenancy::{Relocation, OnSplit, CombineRow}` với `by_org`, `follow` (mọi tầng, cả bảng nối),
   `referenced`, `shared_from_above`, `shared_tree_from_above`, `binding_below`, `by_record`, `held_by`, `copy_on_split`,
   `stay`, `ephemeral`, `one_per_tenant`, `one_per_tenant_combined`, `access_scoped`, `sealed`, `sealed_when`,
   `follow_jobs`, `copy_jobs`, `stay_jobs`, `ephemeral_jobs`; testkit `relocation_violations`, `TestApp::{split_tenant, merge_tenant}`. Còn thử nghiệm:
   `table` / `TablePolicy`, `custom`, `handled_by`, `merge_remap`, `RelocationCheck` (cả `narrow`, `complete_split`,
-  `keep_on_split`, `complete_merge`), `SwitchHook` (lộ database hay ngữ
+  `keep_on_split`, `complete_merge`, `before_freeze`), `SwitchHook` (lộ database hay ngữ
   cảnh của lượt, hình dạng còn đổi).
   Giới hạn: `follow` một cha và theo `id`; bảng `referenced` từ nhiều bảng thì khai `copy_on_split`.
 - **Dòng nhánh dùng mà không giữ thì chép đúng dòng đó** (23/12/2026, do AI chọn): danh mục, hồ sơ đặt ở nút trên khai
@@ -3428,13 +3446,16 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   căn cứ, hạn và việc báo chủ thể do module giữ chịu trách nhiệm (ghi trong hợp đồng Rust và `docs/MODULE_GUIDE.md`), core
   không đặt hạn thay. Hạn lưu khai ở `files.evidence` (`Manifest::retention`).
   Giới hạn: xoá hẳn khách xoá cả file phải giữ và chứng cứ. File gốc mất rồi thì job quét virus quét
-  chính bản giữ, kết quả nhiễm áp cho mọi bản của file đó, và `POST /files/scan` quét lại được chúng. Tách / gộp khách mà file gốc không đi
-  cùng thì chứng cứ chờ quét mất job; lượt dọn mỗi giờ xếp lại sau khoảng một ngày, trong lúc đó không mở được (đóng khi nghi ngờ). Gộp khách
+  chính bản giữ, kết quả nhiễm áp cho mọi bản của file đó, và `POST /files/scan` quét lại được chúng. Bản giữ nhớ mã lần quét nó đang chờ (`files_evidence.scan_id`,
+  mỗi lần yêu cầu quét một mã và một job mới): file gốc đã mất thì kết quả nhiễm của lần nào cũng tính, kết quả sạch chỉ mở bản đang chờ đúng lần đó; file gốc còn thì chỉ lần quét mới nhất của nó tính. Tách / gộp
+  khách chép job theo dòng file, nên bản đang chờ quét bỏ mã cũ và lượt dọn mỗi giờ xếp lần quét mới khi file gốc không ở cùng; trong lúc đó
+  không mở được (đóng khi nghi ngờ). Gộp khách
   (`scan/merge.rs`): mọi điều hai bên biết về một nội dung, ở dòng file hay bản giữ, được gom lại. Có bên báo nhiễm thì cách ly mọi bản, kể cả
   file nhiễm vừa được yêu cầu quét lại mà còn bản giữ mang kết quả nhiễm. Không thì bên nào chưa rõ (chờ quét, quét hỏng) thắng kết quả
   sạch của bên kia, vì nó có thể đã báo nhiễm rồi được yêu cầu quét lại: mọi bản đóng ngay trong lượt gộp và chờ một lần quét mới, job cũ
-  hay lượt dọn mỗi giờ xếp. Đánh đổi: file sạch bị đóng tới khoảng một giờ; máy chủ đã gỡ máy quét thì đóng tới khi có lại. Bản giữ
-  không nhớ mã lần quét: file gốc đã mất mà hai lần quét chồng nhau thì kết quả sạch cũ về muộn có thể mở bản đang chờ quét lại. Bản xuất dữ liệu của người tải lên không nêu chứng cứ (không lưu ai tải
+  hay lượt dọn mỗi giờ xếp; kết quả của một lần quét xin trước lượt gộp không mở gì. Ngoại lệ: mọi bản cùng chờ đúng một lần quét thì chờ tiếp,
+  mọi bản đều quét hỏng thì người quản lý quyết. Đánh đổi: file sạch bị đóng tới khoảng một giờ; máy chủ đã gỡ máy quét thì lần quét đó bỏ cuộc và
+  file thành `scan_failed` như file thường, có lại máy quét thì người quản lý quét lại. Bản xuất dữ liệu của người tải lên không nêu chứng cứ (không lưu ai tải
   lên): module nêu ở phần của mình.
 - **Ảnh thu nhỏ**: crate `image` chỉ bật `gif`, `jpeg`, `png`, `webp` (không `rayon`); ảnh là dữ liệu không tin cậy
   (giới hạn pixel / bộ nhớ trước khi giải mã, `spawn_blocking` có timeout). Ảnh thu nhỏ TÍNH vào hạn mức
@@ -4153,15 +4174,61 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   transaction ghi: giữ một kết nối mà chờ kết nối nữa thì lúc tải nặng cùng kẹt. Tài khoản đã xoá từ trước thì nhân sự nhận
   `404 privacy.subject_not_found` ở mọi đường ghi. Module khác ghi thay thì không hỏi: nó có thể ghi trước khi tài khoản được tạo xong.
 
-- **Còn tài khoản hay không hỏi trên cả bản cài** (`unstable::accounts::AccountPresence`, `auth` cài, `privacy` hỏi; do AI chọn, 26/12/2026): dữ liệu
-  và tài khoản của một người có thể ở hai khách (uỷ quyền, hỗ trợ, sandbox). `gone` tra khoá chính `auth_user.id` ở MỌI database có khách đang
-  sống (`TenantDirectory::tenant_homes`). Trả lời sai ở đây là xoá dữ liệu của người còn sống, nên: database không mở được là lỗi; có lượt
-  dời, tách, gộp chạy trong lúc hỏi thì `503 kernel.tenants_moving` (dòng có thể sang database đã hỏi xong), job hoãn lại; không xét chế độ
-  một / nhiều khách; không đoán khách nhà theo cây khách; không dùng `every_database` (chỉ gồm database máy này chạy job). Chỉ dòng của khách
+- **Chỉ dọn người ĐÃ XOÁ tài khoản, có bằng chứng** (`unstable::accounts::AccountPresence`, `auth` cài, `privacy` hỏi; do AI chọn, 28/12/2026). Một ID có ba
+  trạng thái: còn tài khoản; đã xoá (dòng `auth_deleted_account`, chỉ ID, ghi cùng transaction xoá); không biết. Không tìm thấy tài khoản là "không
+  biết", không phải "đã xoá": khách của nó bị xoá hẳn, nó ở lại phía bên kia một lượt tách, database khôi phục từ bản cũ, ID do nhân viên gõ.
+  Lần xoá là yêu cầu gửi tới MỘT khách nên chỉ tính (`modules/auth/src/deleted_accounts.rs`): ở khách đó, cho dữ liệu nó giữ lúc ấy (một lượt gộp vào
+  sau thì hết tính); ở khách tách ra SAU lần xoá (dấu được chép); và với tài khoản nhân sự, ở khách họ vào làm được (khách con, sandbox, mọi
+  khách với nhân sự nền tảng), trừ khi dữ liệu hai khách từng ở chung một chỗ (khách này tách từ khách kia, hay cả hai có phần của một khách thứ
+  ba, vd. khách cũ tách ra khách này rồi gộp vào khách nhà bây giờ) và tài khoản có từ trước lượt đó: hỏi sổ `kernel_relocations`
+  (`TenantDirectory::tenant_sources`, `TenantSources::shared_with`). Lượt gộp làm lần xoá cũ hết tính ở khách nhận: sửa dấu trong transaction chép
+  (`after_merge`), và so giờ với sổ (`last_merge`) cho lúc `auth` tắt khi gộp.
+  **Dấu đọc ở khách nhà** (khách cha các cấp, khách gốc của sandbox, nền tảng) chỉ tính khi, từ lần xoá đó tới nay, khách này và mọi khách nhà của nó không tách, không gộp
+  (`last_relocation`, lúc dữ liệu tới nơi chứ không phải lúc đóng băng; thêm 5 phút cho lệch giờ giữa hai máy): ai vào được khách nào và dữ liệu nằm ở đâu chỉ đổi bằng
+  lượt tách / gộp, nên khi đó cây lúc xoá đúng là cây bây giờ. Không suy xem lượt nào thật sự liên quan: từng làm vậy, và mỗi hình cây mới lại là một đường xoá nhầm.
+  Đổi lại, sau một lượt tách / gộp ở khách cha, thứ ghi muộn ở khách con của người đã nghỉ trước lượt đó ở lại tới khi có người xin.
+  Khách nhà đã xoá hẳn thì hỏi sổ khách (`TenantDirectory::erased_tenants`), không mở: database của nó có thể không còn.
+  **Chỉ lần bỏ tài khoản CUỐI CÙNG mới tính.** Sau lượt tách một người có thể có tài khoản ở hai khách; bỏ một cái rồi họ vẫn làm tiếp được (kể cả ở chính khách
+  ấy, bằng cái kia), và cái kia có thể mất vì khách của nó bị xoá hẳn. Khách chưa từng tách / gộp (hay tài khoản tạo sau lượt đó) thì ghi `last_account` ngay;
+  còn lại hỏi mọi khách ngay SAU khi xoá (hỏi sau thì hai khách cùng xoá một lúc vẫn ra đúng). Không hỏi được hết lúc đó (có khách đang dời, database không
+  mở được) thì giữ, không hỏi lại: về sau không thấy tài khoản kia thì không biết họ đã bỏ nó hay nó mất cùng khách. Lần bỏ chưa phải cái cuối không bao giờ
+  tính, dù về sau họ bỏ nốt cái kia: từng cho tính khi suy ra được họ không còn đường vào, và khách nhà đang xoá hẳn dở dang hay sổ khách đọc trễ là
+  suy sai. Đổi lại, dòng ghi muộn ở khách của lần bỏ trước ở lại tới khi có người xin. Có nhiều dấu thì dấu muộn nhất, trong các nơi mà một tài khoản vào
+  được khách này (chính nó, khách cha, khách gốc của sandbox, nền tảng), quyết. Cây khách đọc bản vừa commit (`tenant_ancestors`).
+  Không sửa dấu ở khách khác lúc xoá hẳn một khách: phải ghi vào mọi database đúng lúc đó, sót một cái là xoá nhầm.
+  **Quét trước khi tách / gộp** (`RelocationCheck::before_freeze`, `privacy` cài): sau lượt đó dấu không còn tính cho dữ liệu đã đi hay vừa tới, nên thứ đang
+  chờ lượt đêm phải dọn trước, khi khách còn phục vụ; không quét được, hay khách của lượt đang bị tạm ngưng, thì lượt ở lại `planned`, job của nó hoãn 5 phút một lần tới
+  khi được (không tính là hỏng; lượt chạy bằng lệnh không có job, chạy tiếp bằng `--resume`), nhiều nhất 24 giờ từ lúc lập rồi `failed`: chờ mãi thì khách không lập được lượt khác,
+  và lượt tự chạy vào lúc không ai còn nhớ tới nó. Trước khi đóng băng, lượt kiểm lại mọi điều đã kiểm lúc lập (khách vẫn phục vụ nên nhánh, slug, placement đều có thể đã
+  đổi): điều không tự qua được thì `failed` ngay, không khách nào bị giữ. Lượt mới lập không chặn xoá hẳn một khách đã tạm ngưng: nó không đóng băng được khách đó. Vì vậy lượt mới ở `planned` không tính là đang dời dữ liệu. Lần quét quá 5 phút mà khách chưa đóng băng thì quét lại.
+  Còn hở: người xoá tài khoản ở khách cha trong lúc giữa lần quét đó và lúc đóng băng (nhiều nhất 5 phút). `privacy` tắt lúc đó thì không có bước này.
+  Xin xoá ở khách không giữ tài khoản (`forget_on_request`) chỉ để lại dấu khi người đó không còn tài khoản ở đâu: còn thì mai kia họ trở lại, và
+  dấu cũ sẽ xoá dữ liệu mới. Dấu đó ở cột riêng (`erasure_requested_at`) và chỉ nói về khách được xin, không thành bằng chứng cho khách khác. Module không
+  nêu được danh sách lúc nhân sự ghi yêu cầu thì trả 503, không trả 404.
+  Vì: xoá nhầm không gỡ được, sót thì còn đường xoá theo yêu cầu. Không suy từ `auth_events`: event bị dọn sau 7 ngày, không nói tài khoản là nhân sự
+  hay người dùng cuối. Không ghi sổ "ai từng vào khách nào": thêm một lần ghi ở đường nóng.
+  Có bằng chứng rồi mới tìm tài khoản ở MỌI database có khách đang sống (`TenantDirectory::tenant_homes`): còn ở đâu là còn. Database không mở được là
+  lỗi; có lượt dời, tách, gộp chạy trong lúc hỏi thì `503 kernel.tenants_moving` (dòng có thể sang database đã hỏi xong), job hoãn lại; không xét chế độ
+  một / nhiều khách; không dùng `every_database` (chỉ gồm database máy này chạy job). Chỉ dòng của khách
   đang đặt ở đúng database đó mới tính (bản sao `keep_source` thì không), và placement không có khách nào không bị hỏi. `belongs`: có tài khoản ở khách, hay đang có quyền vào.
   Lượt dời đã bỏ cuộc (`gave_up`) không chặn: không ai chạy nó nên không dòng nào đang di chuyển, và sổ khách nói nơi nào giữ bản đủ; tách /
   gộp dở dang thì vẫn chặn. Việc xoá khoá gốc (`secret/retire.rs`) thì vẫn tính lượt bỏ cuộc: bản dở còn giá trị niêm phong bằng khoá cũ.
-- **Người không còn tài khoản thì MỌI module của khách dọn** (`AccountPresence::forget_gone`; do AI chọn, 26/12/2026): module tài khoản ghi đúng event
+  Giới hạn: tài khoản xoá trước khi có bảng này, hay xoá lúc chưa hỏi được mọi khách, là "không biết"; nhân sự khách cha làm ở khách từng chung dữ liệu với nó thì không tự dọn (trừ tài khoản tạo
+  sau lượt tách hơn 24 giờ); người có hai tài khoản thì dòng ghi muộn ở khách của lần bỏ trước ở lại tới khi xin xoá; khách giữ dấu bị xoá hẳn thì dấu mất theo.
+- **Khách mới tách là bên kiểm soát riêng; yêu cầu xoá ở khách cũ không lan sang** (do AI chọn, 28/12/2026). Không xoá ngầm, cũng không báo khách mới
+  biết ai đã xoá tài khoản ở khách cũ. Người đó xin khách mới, hay khách cũ chuyển yêu cầu theo thoả thuận, thì nhân sự khách mới xoá: `POST
+  /privacy/subjects/{id}/erase` nhận cả người dùng không có tài khoản lẫn đường vào ở khách này (`AccountPresence::forget_on_request`), và ghi thay được cho
+  người mà bất kỳ module nào của khách giữ dữ liệu.
+  Vì: luật giao nghĩa vụ cho bên NHẬN yêu cầu, không điều nào buộc bên chuyển giao báo tiếp cho bên nhận khi chia, tách; tự báo là cung cấp thêm dữ liệu
+  cá nhân (ai đã rời khách cũ) mà không có căn cứ.
+  Căn cứ (do AI rà 28/12/2026; Luật đọc bản Công báo số 971+972, NĐ 356 đọc ảnh bản ký số trang 4–8, URL ở mục "Căn cứ của module"): Luật
+  91/2025/QH15 (hiệu lực 01/01/2026) Điều 2 khoản 7, 9 (bên kiểm soát là bên quyết định mục đích, phương tiện), khoản 10 (bên thứ ba là bên ngoài bên kiểm
+  soát tham gia xử lý), Điều 4 khoản 5 (thực hiện khi NHẬN ĐƯỢC yêu cầu), Điều 14 khoản 3 (bên kiểm soát xoá, hay yêu cầu bên xử lý, bên thứ ba của
+  mình xoá), khoản 1 điểm a và khoản 2 (xoá theo yêu cầu, trừ trường hợp Điều 19), Điều 17 khoản 1 điểm c (chuyển giao để tiếp tục xử lý khi chia, tách, sáp nhập);
+  NĐ 356/2025/NĐ-CP (hiệu lực 01/01/2026) Điều 5 khoản 4 (thời hạn thực hiện yêu cầu xoá), Điều 7 khoản 1 điểm e (thoả thuận chuyển giao phải nêu trách
+  nhiệm thực hiện các quyền của chủ thể). NĐ 392/2026/NĐ-CP không sửa Điều 5, 7; tìm văn bản mới hơn tới 27/12/2026 không thấy.
+  Giới hạn: không văn bản nào nói riêng "yêu cầu xoá sau khi tách" — suy từ các điều trên; thoả thuận chuyển giao là việc của hai bên, core không giữ.
+- **Người đã xoá tài khoản thì MỌI module của khách dọn** (`AccountPresence::forget_gone`; do AI chọn, 26/12/2026): module tài khoản ghi đúng event
   `auth.user_deleted` ở khách giữ dữ liệu, không thêm hợp đồng xoá thứ hai cho module. Tìm người qua mọi module (`PersonalData::people`, mục "Lần quét" dưới).
   Không phát event ở mọi khách con khi xoá một tài khoản khách cha: phần lớn chưa từng vào, khách con sẽ biết
   ID nhân sự của khách cha.
@@ -4174,24 +4241,20 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **Đồng ý của chính chủ kiểm lại phiên trong transaction ghi** (`AccountPresence::still_signed_in`), sau khi giữ `consent::answer_key` — khoá mà lần khoá
   tài khoản cũng giữ tới lúc commit. Trong transaction đó vì hỏi bằng kết nối khác thì tải nặng cùng kẹt. Người vào từ khách khác không kiểm được: phiên
   của họ ở database khác.
-- **Lần quét `privacy.forget_gone`** mỗi khách một lần mỗi ngày tìm người không còn tài khoản ở đâu: event `auth.user_deleted` chỉ tới khách có tài
-  khoản. Một cơ chế cho cả người vào từ khách khác lẫn dòng mồ côi của bản cũ, nên không có migration dữ liệu riêng (migration cũng không
-  hỏi được module khác). Sổ đồng ý chỉ đọc dòng còn kèm giấy tờ chưa có hạn giữ, qua index một phần (`m0020`), không quét cả sổ mỗi đêm.
+- **Lần quét `privacy.forget_gone`** mỗi khách một lần mỗi ngày tìm người đã xoá tài khoản mà khách còn giữ dữ liệu: event `auth.user_deleted` chỉ tới khách có tài
+  khoản. Một cơ chế cho cả người vào từ khách khác lẫn dòng module ghi muộn. Sổ đồng ý chỉ đọc dòng còn kèm giấy tờ chưa có hạn giữ, qua index một phần (`m0020`), không quét cả sổ mỗi đêm.
   - **Ai còn dữ liệu ở đây: mỗi module tự nêu** (`PersonalData::people`, hàm có mặc định "không ai"; do AI chọn, 27/12/2026), theo trang
     ID; kernel gộp trang của mọi module (`PeoplePage::merge`) nên mỗi người bị hỏi một lần mỗi đêm. Module chỉ nêu tài khoản, và chỉ khi còn thứ
     mà bên nghe event xoá của chính nó sẽ xoá: nêu người đã dọn xong thì mỗi đêm một event thừa. `audit` không nêu ai: dòng "ai làm gì" phải giữ theo
     hạn luật định, phần còn lại được dọn khi module khác tìm ra người đó. ID do người dùng gõ vào mà không ai kiểm là tài khoản (người nhận chia
-    sẻ, ID nằm trong khoá bản ghi hay nội dung lệnh) thì không nêu: mọi thứ giữ dưới một ID không có tài khoản sẽ bị xoá.
+    sẻ, ID nằm trong khoá bản ghi hay nội dung lệnh) thì không nêu: có thể là tài khoản của người lạ, mà mọi thứ giữ dưới ID được nêu bị xoá theo tài khoản đó.
   - Mỗi bảng đọc một lần cho cả lượt (`PeoplePage` nhớ phần đã đọc trước), và mỗi job chỉ đi 200 trang rồi xếp job kế: khách rất lớn không bao giờ
     chạm trần thời gian rồi làm lại từ đầu.
-  - Giới hạn: khôi phục riêng database chính từ bản cũ thì tài khoản mới hơn bản đó coi như đã mất (`docs/PRIVACY.md`): tắt `privacy` tới khi có lại.
-  - **Tài khoản tạo trong 24 giờ chưa xét**, đọc giờ từ chính ID (UUIDv7): module có thể ghi trước khi transaction tạo tài khoản commit. Không
-    dựa vào giờ của dòng: như vậy mỗi module phải có cột giờ và nhớ lọc theo nó.
   - Người còn event xoá mà một module chưa xử lý xong thì không ghi thêm event (`unstable::event::unfinished_about`); module không nêu được
     danh sách (trả lỗi hay panic) thì bỏ qua nó, dọn người của module khác, rồi job báo hỏng để chạy lại; số đo `kernel_people_failures_total` nêu
     tên module, cảnh báo `AutoxidePersonalDataSweepIncomplete`.
-- **Nhân sự ghi thay người có tài khoản ở khách khác**: được khi người đó đang có quyền vào, hay khi khách này đang giữ dữ liệu của họ — hết quyền
-  vào không làm mất quyền yêu cầu về dữ liệu của mình.
+- **Nhân sự ghi thay người không có tài khoản ở khách này**: được khi người đó đang có quyền vào, hay khi một module của khách đang giữ dữ liệu của họ
+  (`PersonalData::people`) — hết quyền vào, hay sang cùng một lượt tách, không làm mất quyền yêu cầu về dữ liệu của mình.
 - **Hỏi đồng ý theo lô** (`Consents::has_consent_many`): cùng quy tắc, bốn câu mỗi 1000 người; hàm mặc định của trait
   hỏi từng người (bản giả của module khác trong test không phải sửa).
 - **Người thành niên có người đại diện theo pháp luật**: nhân sự (`privacy.consents.record`) ghi căn cứ
@@ -4256,8 +4319,8 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   Giới hạn: người đã xoá trước khi nâng cấp tính 3 năm từ lúc nâng cấp; tài khoản xoá trước đó mà chưa từng gửi yêu cầu thì
   module không biết đã xoá, nên bằng chứng của họ không có hạn. Ghi thêm cho tài khoản đã xoá:
   nhân sự bị 404 (hỏi loại `auth.user` ở sổ đối tượng của kernel); module khác ghi thì không hỏi (bản sao đọc trễ sẽ chặn nhầm
-  tài khoản vừa tạo), và một lần ghi đúng lúc tài khoản đang bị xoá có thể lọt: phần kèm của các dòng đó không có hạn. Không
-  đánh dấu "đã xoá" theo khách, vì tách rồi gộp khách sẽ chặn nhầm người còn tài khoản. Báo cho người đó phần còn giữ là việc của khách
+  tài khoản vừa tạo), và một lần ghi đúng lúc tài khoản đang bị xoá có thể lọt: phần kèm của các dòng đó không có hạn. Dấu
+  "đã xoá" không tự chặn ai: tách rồi gộp khách thì người có dấu có thể còn tài khoản, nên luôn hỏi cả hai. Báo cho người đó phần còn giữ là việc của khách
   (câu mẫu ở `docs/PRIVACY.md`). Vụ kiện đang chạy lúc hết 3 năm: khách tự xuất bằng chứng trước.
 - **Bản xuất dữ liệu cá nhân bỏ phần nói về người khác và nêu tên phần bỏ ở `left_out`**: bằng chứng của lần cha mẹ / người giám hộ
   trả lời thay (tả giấy tờ của họ), địa chỉ nhận tin khi người khác gửi thay hay chưa ai xác nhận, lý do nhân sự xác nhận
@@ -4472,7 +4535,9 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **Cảnh báo và dashboard** viết tay ở `deploy/`, mỗi cảnh báo có `action`; sổ tay sự cố ở `docs/RUNBOOK.md`.
 
 ### Chẩn đoán, tắt máy, nền tảng
-- **`autoxide doctor`** không đổi dữ liệu thật, không gọi dịch vụ tốn tiền; bản database ngoài danh sách, SQLite
+- **Lệnh nào cũng làm việc cho cả bản cài** (do AI chọn, 28/12/2026): `AUTOXIDE_WORKER_PLACEMENTS` chỉ chia job và event giữa các máy chủ, chỉ `serve` theo nó
+  (`Settings::for_command`). Vì: `doctor` hay `keys rotate-kek` chạy trên máy chỉ nhận vài placement mà bỏ qua im lặng phần còn lại là báo "ổn" cho thứ chưa xem.
+- **`autoxide doctor`** thấy mọi khách trên mọi placement, như lúc máy chủ chạy; không đổi dữ liệu thật, không gọi dịch vụ tốn tiền; bản database ngoài danh sách, SQLite
   thiếu QPSG, backup quá cũ chỉ cảnh báo.
 - **jemalloc ở binary `autoxide`** (`crates/app/src/main.rs`; Windows MSVC không có); kernel và module không chọn bộ cấp
   phát — binary của người viết module tự chọn.

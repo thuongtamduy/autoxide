@@ -282,6 +282,19 @@ impl Policies {
         Ok(refusals)
     }
 
+    /// Asks every module for the work that must come before `tenant` freezes ([`super::RelocationCheck::before_freeze`]);
+    /// whether there was any.
+    pub(super) async fn before_freeze(
+        &self,
+        tenant: &crate::tenancy::TenantContext,
+    ) -> Result<bool, Error> {
+        let mut found = false;
+        for check in &self.checks {
+            found |= check.before_freeze(tenant).await?;
+        }
+        Ok(found)
+    }
+
     /// What the modules tell the operator about split `context`, in registration order.
     pub(crate) async fn split_warnings(
         &self,

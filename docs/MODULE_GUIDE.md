@@ -411,6 +411,11 @@ tells which units and rows go, `leaves` which of them the source keeps no row of
 keeps at the old tenant a restriction held in the branch, before the clean step deletes the branch's rows. `split_warnings` tells the operator in the
 plan. `auth` does all three.
 
+**Work that cannot wait until after the run** goes in `RelocationCheck::before_freeze`: what the module could no longer tell once rows
+of two tenants are together, or part of them left. It is asked for each tenant that will freeze, while it still serves; record events
+or queue due jobs and return `true`, and the freeze step waits until they ran. Return an error when it cannot be done yet: nothing is
+frozen, and the job of the run asks again every 5 minutes, for a day at most. `privacy` does this.
+
 Two tenants that grew apart can hold the same built-in row under a unique name (an `admin` role): a merge would stop on a
 `unique` conflict. Declare `.merge_remap("x_roles", &[("x_members", "role_id")], hook)`: on a merge, the `MergeRemap`
 hook returns one-to-one `(merged tenant's id, receiving tenant's id)` pairs read from both tenants; the kernel does not
@@ -910,8 +915,10 @@ needed).
 - Implement `PersonalData::people` too: the ids of the users whose data that handler deletes, one page (`page.read(find,
   column)` per table, `page.merge([…])`). The person's account may be in another tenant (staff of the parent tenant), whose
   deletion sends no event here: the nightly check of `privacy` finds them through this list
-  ([PRIVACY](PRIVACY.md#people-whose-account-is-gone)). List only ids known to be user accounts (never one a caller typed
-  and nobody checked), and only while something is left to delete. Example: `modules/notes/src/service/privacy.rs`.
+  ([PRIVACY](PRIVACY.md#people-whose-account-is-gone)). It erases only people whose account deletion is on record and counts in this
+  tenant; an id without an account is not enough. List only ids known to be user accounts (never one a caller typed
+  and nobody checked), and only while something is left to delete. Also through this list, staff find that the tenant holds data
+  about someone without an account here, and can erase it when that person asks. Example: `modules/notes/src/service/privacy.rs`.
 - Subscribe to `privacy::USER_DELETED` and delete the user's rows (`privacy::deleted_user(event)`); it may arrive
   twice.
 - `Manifest::retention`: one `privacy::RetentionPolicy` per kind (`<module>.<kind>`, `DataCategory`,

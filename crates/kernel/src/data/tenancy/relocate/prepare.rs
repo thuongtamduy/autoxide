@@ -82,6 +82,50 @@ impl Spec {
     }
 }
 
+/// Where the run being checked stands.
+#[derive(Clone, Copy)]
+pub(super) enum Stage<'a> {
+    /// Not saved yet.
+    New,
+    /// Saved, its tenants still served: everything it needs may have changed since.
+    Planned(&'a Model),
+    /// It holds its tenants: state it set itself is ignored.
+    Frozen(&'a Model),
+}
+
+impl<'a> Stage<'a> {
+    const fn run(self) -> Option<&'a Model> {
+        match self {
+            Stage::New => None,
+            Stage::Planned(run) | Stage::Frozen(run) => Some(run),
+        }
+    }
+
+    const fn frozen(self) -> bool {
+        matches!(self, Stage::Frozen(_))
+    }
+
+    /// Whether the new tenant of a split may still have to be created.
+    fn creates(self) -> bool {
+        self.run().is_none_or(|run| [store::PLANNED, store::FROZEN].contains(&run.state.as_str()))
+    }
+}
+
+impl Prepared {
+    /// Why this run can never go on: the first blocker that does not pass.
+    pub(super) fn take_lasting_blocker(&mut self) -> Option<Error> {
+        let lasting = |blocker: &Error| self.ended || errors::is_lasting(blocker);
+        let at = self.blockers.iter().position(lasting)?;
+        Some(self.blockers.swap_remove(at))
+    }
+
+    /// Why this run cannot go on now; a lasting reason before one that may pass.
+    pub(super) fn take_blocker(&mut self) -> Option<Error> {
+        self.take_lasting_blocker()
+            .or_else(|| (!self.blockers.is_empty()).then(|| self.blockers.swap_remove(0)))
+    }
+}
+
 /// Result of the check.
 pub(crate) struct Prepared {
     pub(crate) kind: RelocationKind,
@@ -91,8 +135,14 @@ pub(crate) struct Prepared {
     pub(crate) org: OrgId,
     pub(crate) placement: PlacementRow,
     pub(crate) blockers: Vec<Error>,
+    /// One of the tenants was erased, or merged into another.
+    ended: bool,
     /// The source and target databases, when they can be opened and are fully migrated.
     pub(crate) databases: Option<(Database, Database)>,
+}
+
+fn has_ended(tenant: &TenantRow) -> bool {
+    TenantStatus::parse(&tenant.status).is_some_and(TenantStatus::is_final)
 }
 
 impl TenantRelocations {
@@ -125,19 +175,27 @@ impl TenantRelocations {
             .map_err(|error| tenancy::tenant_move_unreachable(&placement.name, &error.message()))
     }
 
-    /// An unfinished run of tenant `tenant` (source or target), other than run `except`.
-    async fn unfinished(&self, tenant: Uuid, except: Option<Uuid>) -> Result<Option<Uuid>, Error> {
-        let rows = Entity::find()
+    /// A run that holds tenant `tenant` (source or target), or, for a run not saved yet, will: read through `connection`.
+    //
+    // Lượt đã lưu chỉ còn ở `planned` thì chưa giữ khách nào: ai đóng băng trước thì khách hết `active`, và bên kia chờ. Coi nó là chặn thì hai lượt
+    // cùng lập (bản cũ không khoá lúc lập) chờ nhau mãi.
+    pub(super) async fn holding_run<C: ConnectionTrait>(
+        connection: &C,
+        tenant: Uuid,
+        stage: Stage<'_>,
+    ) -> Result<Option<Uuid>, Error> {
+        let mut runs = Entity::find()
             .filter(
                 sea_orm::Condition::any()
                     .add(Column::SourceTenantId.eq(tenant))
                     .add(Column::TargetTenantId.eq(tenant)),
             )
-            .filter(Column::State.is_in(store::UNFINISHED))
-            .all(self.control().write())
-            .await?;
-        if let Some(row) = rows.into_iter().find(|row| Some(row.id) != except) {
-            return Ok(Some(row.id));
+            .filter(Column::State.is_in(store::UNFINISHED));
+        if let Some(run) = stage.run() {
+            runs = runs.filter(Column::Id.ne(run.id)).filter(Column::State.ne(store::PLANNED));
+        }
+        if let Some(run) = runs.one(connection).await? {
+            return Ok(Some(run.id));
         }
         // Lượt dời khách giữa placement đang dở cũng chặn.
         let select = Query::select()
@@ -146,31 +204,39 @@ impl TenantRelocations {
             .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant))
             .and_where(Expr::col(Alias::new("state")).is_in(["copying", "copied", "switched"]))
             .to_owned();
-        let row = self.control().write().query_one(&select).await?;
-        Ok(match row {
+        Ok(match connection.query_one(&select).await? {
             Some(row) => Some(row.try_get::<Uuid>("", "id")?),
             None => None,
         })
     }
 
-    /// Checks run `spec` (`resume`: the saved run is continuing, so state set by the run itself is ignored).
-    pub(super) async fn prepare(
+    /// Why the tenant `row` cannot take part in the run at `stage`: it is not served, or another run holds it.
+    async fn tenant_blockers(
         &self,
-        spec: &Spec,
-        resume: Option<&Model>,
-    ) -> Result<Prepared, Error> {
-        let source = self.tenant_row(&spec.tenant).await?;
+        row: &TenantRow,
+        stage: Stage<'_>,
+    ) -> Result<Vec<Error>, Error> {
         let mut blockers = Vec::new();
-        let resuming = resume.map(|row| row.id);
-        if source.id == DEFAULT_TENANT.as_uuid() {
+        if row.id == DEFAULT_TENANT.as_uuid() {
             blockers.push(errors::platform());
         }
-        if resume.is_none() && source.status != TenantStatus::Active.as_str() {
-            blockers.push(errors::not_active(&source.slug, &source.status));
+        if stage.frozen() {
+            return Ok(blockers);
         }
-        if let Some(id) = self.unfinished(source.id, resuming).await? {
+        if row.status != TenantStatus::Active.as_str() {
+            blockers.push(errors::not_active(&row.slug, &row.status));
+        }
+        if let Some(id) = Self::holding_run(self.control().write(), row.id, stage).await? {
             blockers.push(errors::in_progress(&id.to_string()));
         }
+        Ok(blockers)
+    }
+
+    /// Checks run `spec`, which stands at `stage`.
+    pub(super) async fn prepare(&self, spec: &Spec, stage: Stage<'_>) -> Result<Prepared, Error> {
+        let source = self.tenant_row(&spec.tenant).await?;
+        let mut blockers = self.tenant_blockers(&source, stage).await?;
+        let mut ended = has_ended(&source);
         let source_placement = self.placement_row(source.placement_id).await?;
         let source_db = self.database(&source_placement).await;
         let (target_id, target_slug, org, target_placement) = match spec.kind {
@@ -184,22 +250,35 @@ impl TenantRelocations {
                     .filter(PlacementRow::NAME.eq(name.clone()))
                     .one()
                     .await?;
-                let target_placement = match (found, resume) {
+                let target_placement = match (found, stage.run()) {
                     (Some(found), _) => found,
                     (None, Some(row)) => {
                         self.placement_row(row.placement_id.unwrap_or_default()).await?
                     }
                     (None, None) => return Err(tenancy::tenant_placement_not_found(&name)),
                 };
-                if resume.is_none() {
-                    let tenants = plane.read_latest();
-                    if tenants.find::<TenantRow>().filter(TenantRow::ID.eq(org)).exists().await? {
-                        blockers.push(errors::tenant_exists(&org.to_string()));
+                let tenants = plane.read_latest();
+                let found = tenants.find::<TenantRow>().filter(TenantRow::ID.eq(org)).one().await?;
+                let in_the_way = match (stage, &found) {
+                    (_, None) | (Stage::Frozen(_), _) => false,
+                    // Khách mới của chính lượt này: có từ lúc lập lượt.
+                    (Stage::Planned(_), Some(found)) => {
+                        found.status != TenantStatus::Provisioning.as_str()
                     }
+                    (Stage::New, Some(found)) => {
+                        !super::leftovers::never_opened(self.control().write(), found).await?
+                    }
+                };
+                if in_the_way {
+                    blockers.push(errors::tenant_exists(&org.to_string()));
+                }
+                // Lượt lập bởi bản cũ chưa giữ slug từ đầu: tới bước chép, khách khác vẫn lấy được nó.
+                if stage.creates() {
                     let slug = spec.options.slug.clone().unwrap_or_default();
                     let taken = tenants
                         .find::<TenantRow>()
                         .filter(TenantRow::SLUG.eq(slug.clone()))
+                        .filter(TenantRow::ID.ne(org))
                         .exists()
                         .await?;
                     if taken {
@@ -219,7 +298,7 @@ impl TenantRelocations {
                     blockers.push(errors::org_invalid(&org.to_string(), &source.slug));
                 }
                 // Khách mới giữ cha là khách nguồn: nằm ngay dưới nguồn, không được vượt trần độ sâu.
-                if resume.is_none()
+                if !stage.frozen()
                     && spec.options.keep_parent
                     && path_depth(&source.path) >= MAX_TENANT_DEPTH
                 {
@@ -230,15 +309,8 @@ impl TenantRelocations {
             RelocationKind::Merge => {
                 let target = self.tenant_row(spec.into.as_deref().unwrap_or_default()).await?;
                 let under = spec.under_org.unwrap_or_default();
-                if target.id == DEFAULT_TENANT.as_uuid() {
-                    blockers.push(errors::platform());
-                }
-                if resume.is_none() && target.status != TenantStatus::Active.as_str() {
-                    blockers.push(errors::not_active(&target.slug, &target.status));
-                }
-                if let Some(id) = self.unfinished(target.id, resuming).await? {
-                    blockers.push(errors::in_progress(&id.to_string()));
-                }
+                blockers.extend(self.tenant_blockers(&target, stage).await?);
+                ended |= has_ended(&target);
                 let below =
                     self.registry.tenant_descendants(TenantId::from_uuid(source.id)).await?;
                 // Vòng theo đường dẫn, hay theo `parent_id` (dữ liệu cũ có vòng: đích là con trực tiếp của nguồn mà
@@ -251,7 +323,7 @@ impl TenantRelocations {
                 }
                 // Con của nguồn thành con của đích: nhánh sâu nhất dưới nguồn (tính từ nguồn) đặt dưới đích.
                 let branch = below.iter().map(|child| child.depth as usize).max().unwrap_or(0);
-                if resume.is_none() && path_depth(&target.path) + branch > MAX_TENANT_DEPTH {
+                if !stage.frozen() && path_depth(&target.path) + branch > MAX_TENANT_DEPTH {
                     blockers.push(tenancy::tenant_too_deep(MAX_TENANT_DEPTH));
                 }
                 let target_placement = self.placement_row(target.placement_id).await?;
@@ -310,6 +382,7 @@ impl TenantRelocations {
             org: OrgId::from_uuid(org),
             placement: target_placement,
             blockers,
+            ended,
             databases,
         })
     }

@@ -344,6 +344,14 @@ impl crate::tenancy::RelocationCheck for CheckWhenInstalled {
         }
     }
 
+    async fn before_freeze(&self, tenant: &TenantContext) -> Result<bool, Error> {
+        if installed(self.module, tenant).await? {
+            self.inner.before_freeze(tenant).await
+        } else {
+            Ok(false)
+        }
+    }
+
     async fn narrow(
         &self,
         context: &crate::tenancy::relocate::RelocationContext,

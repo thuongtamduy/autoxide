@@ -327,7 +327,7 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
             "erase_subject",
             "Erase a data subject without an account: what every other module holds about them, then their identifier, \
              birth date and current consents; the consent history stays under the bare id as proof. If a module fails, \
-             call again to finish.",
+             call again to finish. Also takes a user who has neither an account nor access in this tenant.",
             move |tenant: TenantContext, principal: Principal, input: SubjectDataInput| {
                 let service = erase.clone();
                 async move {

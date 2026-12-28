@@ -85,6 +85,15 @@ pub(crate) enum UnfinishedRun {
     Relocation(Uuid),
 }
 
+/// Whether a split / merge that is only planned (it froze no tenant yet, they are served) counts as unfinished.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Waiting {
+    Counts,
+    /// For a tenant that is not served any more: such a run can only freeze active tenants, so it ends by itself. The new
+    /// tenant of a split counts all the same: the run goes on without it.
+    Ignored,
+}
+
 impl UnfinishedRun {
     pub(crate) fn id(self) -> Uuid {
         match self {
@@ -115,6 +124,7 @@ pub(crate) async fn lock_placement_of<C: ConnectionTrait>(
 pub(crate) async fn unfinished_run<C: ConnectionTrait>(
     connection: &C,
     tenant: Uuid,
+    waiting: Waiting,
 ) -> Result<Option<UnfinishedRun>, Error> {
     let moves = Query::select()
         .column(Alias::new("id"))
@@ -127,7 +137,7 @@ pub(crate) async fn unfinished_run<C: ConnectionTrait>(
         return Ok(Some(UnfinishedRun::Move(row.try_get::<Uuid>("", "id")?)));
     }
     let relocations = Query::select()
-        .column(Alias::new("id"))
+        .columns(["id", "kind", "source_tenant_id", "state", "options"].map(Alias::new))
         .from(Alias::new("kernel_relocations"))
         .cond_where(
             sea_orm::Condition::any()
@@ -137,12 +147,21 @@ pub(crate) async fn unfinished_run<C: ConnectionTrait>(
         .and_where(
             Expr::col(Alias::new("state")).is_in(crate::tenancy::relocate::RELOCATION_UNFINISHED),
         )
-        .limit(1)
         .to_owned();
-    match connection.query_one(&relocations).await? {
-        Some(row) => Ok(Some(UnfinishedRun::Relocation(row.try_get::<Uuid>("", "id")?))),
-        None => Ok(None),
+    for row in connection.query_all(&relocations).await? {
+        let state: String = row.try_get("", "state")?;
+        let options: String = row.try_get("", "options")?;
+        let created = row.try_get::<Uuid>("", "source_tenant_id")? != tenant
+            && row.try_get::<String>("", "kind")?
+                == crate::tenancy::relocate::RelocationKind::Split.as_str();
+        if waiting == Waiting::Counts
+            || created
+            || crate::tenancy::relocate::holds_tenants(&state, &options)?
+        {
+            return Ok(Some(UnfinishedRun::Relocation(row.try_get::<Uuid>("", "id")?)));
+        }
     }
+    Ok(None)
 }
 
 impl TenantAdmin {

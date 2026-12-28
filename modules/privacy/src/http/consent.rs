@@ -596,7 +596,7 @@ pub(super) async fn list_user_consent_history(
     responses(
         (status = 200, description = "The person's consent to the purpose now.", body = Data<ConsentStateResponse>),
         (status = 403, description = "Missing permission `privacy.consents.record` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). Or consent was given while the tenant is read-only; code `tenant_read_only`.", body = Problem),
-        (status = 404, description = "No purpose with this id (`privacy.purpose_not_found`), or no account or registered subject with this `user_id` — never there or deleted (`privacy.subject_not_found`).", body = Problem),
+        (status = 404, description = "No purpose with this id (`privacy.purpose_not_found`), or nobody known with this `user_id`: no account or registered subject, and no module of the tenant holds data about them, or the account was deleted (`privacy.subject_not_found`).", body = Problem),
         (status = 409, description = "The notice changed (`privacy.notice_outdated`), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), or its key changed since the notice was published (`privacy.notice_required`). For an approved AI agent: the person withdrew or objected after the agent asked (`privacy.refused_since_asked`), a request of theirs to restrict or object still holds (`privacy.restriction_in_force`), or the approval cannot be used (`kernel.approval_invalid`).", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )

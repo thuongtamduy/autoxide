@@ -315,3 +315,43 @@ async fn file_phai_giu_va_chung_cu_len_xuong_duoc() {
     .await
     .unwrap();
 }
+
+/// Migration `m0013`: chứng cứ có sẵn giữ nguyên, chưa chờ lần quét nào; `down` rồi `up` lại chạy được (cả hai database).
+#[tokio::test]
+async fn chung_cu_co_san_chua_cho_lan_quet_nao() {
+    TestDatabase::run(async |test| {
+        let database = connect(test).await;
+        migrator(12).up(&database).await.unwrap();
+        let id = Uuid::now_v7();
+        let write = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
+        write
+            .sql(
+                "INSERT INTO files_evidence (tenant_id, id, record, file_id, name, content_type, size, sha256, \
+                 scan_status, file_created_at, created_at) VALUES (:tid, :id, 'blog.case:1', :file, 'a.txt', \
+                 'text/plain', 1, 'ab', 'pending_scan', :at, :at)",
+            )
+            .bind("tid", Uuid::now_v7())
+            .bind("id", id)
+            .bind("file", Uuid::now_v7())
+            .bind("at", Timestamp::now())
+            .execute()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        let rows = async || {
+            autoxide_testkit::all_tenants(&database)
+                .read()
+                .sql("SELECT id, scan_status, scan_id FROM files_evidence")
+                .all::<(Uuid, String, Option<Uuid>)>()
+                .await
+                .unwrap()
+        };
+        migrator(13).up(&database).await.unwrap();
+        assert_eq!(rows().await, [(id, "pending_scan".to_owned(), None)]);
+        migrator(13).down(&database, "files", 1).await.unwrap();
+        migrator(13).up(&database).await.unwrap();
+        assert_eq!(rows().await, [(id, "pending_scan".to_owned(), None)]);
+    })
+    .await
+    .unwrap();
+}

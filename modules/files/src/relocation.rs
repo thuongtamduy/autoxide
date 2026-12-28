@@ -170,6 +170,7 @@ impl RelocationCheck for FilesFollowRecords {
         context: &RelocationContext,
         created: &TenantTx,
     ) -> Result<(), Error> {
+        crate::evidence::await_new_scans(created).await?;
         let source = context.source_latest();
         let mut after = None;
         loop {
@@ -215,6 +216,7 @@ impl RelocationCheck for FilesFollowRecords {
         context: &RelocationContext,
         source: &TenantTx,
     ) -> Result<(), Error> {
+        crate::evidence::await_new_scans(source).await?;
         let mut after = None;
         loop {
             let mut find = source.find::<FileRow>().with_deleted();
@@ -302,7 +304,8 @@ impl RelocationCheck for FilesFollowRecords {
             }
             let merged = find.order_asc(FileRow::ID).limit(BATCH).all().await?;
             let Some(last) = merged.last() else {
-                return merge_evidence(context, receiving).await;
+                merge_evidence(context, receiving).await?;
+                return crate::evidence::await_new_scans(receiving).await;
             };
             after = Some(last.id);
             let ids: Vec<Uuid> = merged.iter().map(|file| file.id).collect();

@@ -91,6 +91,11 @@ impl TestApp {
         // Rút hàng đợi lần nữa ngay trước lượt: việc tới hạn trong lúc lập kế hoạch (job hẹn giờ, máy chậm) không có ai
         // chạy khi lượt đang chờ. Không chạy kèm song song: event giao lúc khách `moving` bị hoãn 30 giây.
         self.settle(step).await?;
+        // Việc các module làm trước khi khách đóng băng (`RelocationCheck::before_freeze`): lượt dừng ở `planned` cho hàng đợi chạy nó.
+        let first = service.step(started.id, "testkit").await.map_err(|e| fail(step, e))?;
+        if first.state == "planned" {
+            self.settle(step).await?;
+        }
         let done = service.run(started.id, "testkit").await.map_err(|e| fail(step, e))?;
         if done.state != "done" {
             let why = done.error.unwrap_or_default();

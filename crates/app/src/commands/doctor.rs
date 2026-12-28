@@ -188,7 +188,12 @@ async fn diagnose_local(settings: Settings) -> Vec<Line> {
     // Record của module khớp schema rồi mới khởi động; lỗi nào cũng báo ở `modules`.
     let started = if migrated {
         match modules.check_records(&database).await {
-            Ok(()) => modules.start(&database),
+            // Sổ database như lúc chạy thật (`runtime.rs`): bước kiểm của module thấy mọi khách trên mọi placement.
+            Ok(()) => modules.start_in(&autoxide_host::tenancy::registry(
+                database.clone(),
+                config.database.clone(),
+                config.tenancy.clone(),
+            )),
             Err(error) => Err(error),
         }
     } else {

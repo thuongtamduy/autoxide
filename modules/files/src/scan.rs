@@ -30,7 +30,7 @@ pub(crate) mod merge;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey, TenantTx};
+use autoxide_kernel::db::{AllTenants, Cond, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
@@ -120,25 +120,22 @@ impl FileService {
         let Some(scan_id) = file.scan_id.filter(|_| file.scan_status == SCAN_PENDING) else {
             return Ok(());
         };
-        // Một job cho mỗi lần yêu cầu quét.
-        let options = EnqueueOptions::default()
-            .unique_while_pending(format!("scan:{scan_id}"))
-            .max_attempts(SCAN_ATTEMPTS);
-        let job = ScanFileJob { file_id: file.id, scan_id };
-        self.jobs.enqueue(transaction, tenant, &job, options).await.map(drop)
+        self.enqueue_scan(transaction, tenant, file.id, scan_id).await
     }
 
-    /// Đẩy job quét chứng cứ giữ từ file `file` mà dòng file đã mất trước khi quét xong (`evidence.rs`).
-    pub(crate) async fn queue_evidence_scan(
+    /// Đẩy job của lần quét `scan_id`: nội dung file `file`, hay bản giữ của nó khi dòng file đã mất (`evidence/scan.rs`). Một job cho mỗi lần
+    /// yêu cầu quét, nên lần yêu cầu mới không bao giờ bị job của lần cũ, còn chờ hay đang chạy, chiếm chỗ.
+    pub(crate) async fn enqueue_scan(
         &self,
         transaction: &TenantTx,
         tenant: &TenantContext,
         file: Uuid,
+        scan_id: Uuid,
     ) -> Result<(), Error> {
         let options = EnqueueOptions::default()
-            .unique_while_pending(format!("evidence:{file}"))
+            .unique_while_pending(format!("scan:{scan_id}"))
             .max_attempts(SCAN_ATTEMPTS);
-        let job = ScanFileJob { file_id: file, scan_id: Uuid::now_v7() };
+        let job = ScanFileJob { file_id: file, scan_id };
         self.jobs.enqueue(transaction, tenant, &job, options).await.map(drop)
     }
 
@@ -170,7 +167,9 @@ impl FileService {
             |file: &FileRow| file.scan_status == SCAN_PENDING && file.scan_id == Some(scan_id);
         let stored = match &file {
             // Job quét chứng cứ xếp khi file chưa có ở khách này, nay file đã sang; hay chỉ là job cũ của file (không còn gì chờ).
-            Some(file) if !current(file) => return self.settle_waiting(tenant, id).await.map(drop),
+            Some(file) if !current(file) => {
+                return self.settle_waiting(tenant, id, Timestamp::now()).await.map(drop);
+            }
             Some(file) if !crate::stored::is_erased(file) => {
                 let stored = self.store(tenant).get(&file.storage_key()).await?;
                 stored.ok_or_else(|| {
@@ -238,7 +237,7 @@ impl FileService {
             .await?;
         let Some(file) = updated.pop() else {
             // Quét lại chen giữa thì kết quả này cũ; file đã bị xoá hẳn thì không.
-            crate::evidence::scanned_alone(&transaction, id, status).await?;
+            crate::evidence::scanned_alone(&transaction, id, scan_id, status).await?;
             return transaction.commit().await;
         };
         crate::evidence::record_scan(&transaction, file.id, status).await?;
@@ -291,7 +290,7 @@ impl FileService {
             .await?;
         if failed == 0 {
             // Quét lại chen giữa thì kết quả này cũ, không báo gì; file đã bị xoá hẳn thì chỉ còn chứng cứ nhận nó.
-            crate::evidence::scanned_alone(&transaction, id, SCAN_FAILED).await?;
+            crate::evidence::scanned_alone(&transaction, id, scan_id, SCAN_FAILED).await?;
             return transaction.commit().await;
         }
         crate::evidence::record_scan(&transaction, id, SCAN_FAILED).await?;
@@ -343,18 +342,33 @@ impl FileService {
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<Option<FileRow>, Error> {
+        self.scan_again_if(transaction, tenant, id, Cond::all()).await
+    }
+
+    /// Như [`scan_again`](Self::scan_again), chỉ khi dòng file còn khớp `which`. Chứng cứ chưa rõ kết quả của file chờ cùng lần quét mới: file
+    /// có mất trước khi quét xong thì kết quả của lần này, không phải lần cũ, vẫn tới được nó.
+    pub(crate) async fn scan_again_if(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        id: Uuid,
+        which: Cond<FileRow>,
+    ) -> Result<Option<FileRow>, Error> {
+        let scan_id = Uuid::now_v7();
         let updated = transaction
             .update::<FileRow>()
             .with_deleted()
             .set(FileRow::SCAN_STATUS, SCAN_PENDING.to_owned())
             .set(FileRow::SCAN_THREAT, None::<String>)
             .set(FileRow::SCANNED_AT, None::<Timestamp>)
-            .set(FileRow::SCAN_ID, Some(Uuid::now_v7()))
+            .set(FileRow::SCAN_ID, Some(scan_id))
             .set(FileRow::UPDATED_AT, Timestamp::now())
             .filter(FileRow::ID.eq(id))
+            .filter(which)
             .returning()
             .await?;
         let Some(file) = updated.into_iter().next() else { return Ok(None) };
+        crate::evidence::await_scan(transaction, id, scan_id).await?;
         self.queue_scan(transaction, tenant, &file).await?;
         Ok(Some(file))
     }
@@ -373,7 +387,7 @@ impl FileService {
     }
 
     /// Lần quét `scan_id` (UUIDv7, mang lúc xin quét) đã chờ quá [`scan_deadline`](Self::scan_deadline) lúc `now`.
-    fn scan_overdue(&self, scan_id: Uuid, now: Timestamp) -> bool {
+    pub(crate) fn scan_overdue(&self, scan_id: Uuid, now: Timestamp) -> bool {
         requested_at(scan_id).is_some_and(|requested| requested + self.scan_deadline() < now)
     }
 
@@ -466,7 +480,7 @@ fn requested_at(scan_id: Uuid) -> Option<Timestamp> {
 }
 
 /// UUIDv7 nhỏ nhất sinh lúc `at`: mọi mã quét xin trước `at` nhỏ hơn nó (so theo byte, như index của hai database).
-fn v7_bound(at: Timestamp) -> Uuid {
+pub(crate) fn v7_bound(at: Timestamp) -> Uuid {
     let millis = u64::try_from(at.as_unix_millis().max(0)).unwrap_or(0);
     Uuid::from_u128(u128::from(millis & 0xFFFF_FFFF_FFFF) << 80)
 }

@@ -2,7 +2,7 @@
 
 use super::files::tenant_prefix;
 use super::*;
-use crate::tenancy::erasure::unfinished_run;
+use crate::tenancy::erasure::{Waiting, unfinished_run};
 
 impl TenantMoves {
     /// Checks moving tenant `tenant` to placement `to`: every blocking reason (it does not stop at the first)
@@ -45,7 +45,7 @@ impl TenantMoves {
                 }
                 // Lượt tách / gộp chưa xong nói rõ hơn trạng thái nó đặt cho khách: nêu trước.
                 let control = self.control().fresh_connection();
-                if let Some(run) = unfinished_run(control, row.id).await? {
+                if let Some(run) = unfinished_run(control, row.id, Waiting::Counts).await? {
                     blockers
                         .push(crate::tenancy::relocate::errors::in_progress(&run.id().to_string()));
                 }

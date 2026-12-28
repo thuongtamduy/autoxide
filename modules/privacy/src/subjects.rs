@@ -647,8 +647,8 @@ pub(crate) async fn forget_user(tenant: &TenantContext, user_id: Uuid) -> Result
 pub(crate) fn subject_is_user(id: Uuid) -> Error {
     Error::conflict(
         "privacy.subject_is_user",
-        "Data subject `{id}` is a user account: export or delete its data through the account \
-         (`GET /api/v1/auth/me/export`, account deletion).",
+        "Data subject `{id}` is a user account: export its data through the account (`GET /api/v1/auth/me/export`) or \
+         the export of a request of theirs, and delete it by deleting the account.",
     )
     .with_param("id", id)
 }

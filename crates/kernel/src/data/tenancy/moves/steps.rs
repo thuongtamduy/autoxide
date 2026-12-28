@@ -1,7 +1,7 @@
 //! Starting, running step by step, leasing, and recording the state of one move.
 
 use super::*;
-use crate::tenancy::erasure::unfinished_run;
+use crate::tenancy::erasure::{Waiting, unfinished_run};
 use crate::tenancy::lease;
 use crate::time::Timestamp;
 use jiff::SignedDuration;
@@ -88,7 +88,7 @@ impl TenantMoves {
             return Err(errors::tenant_move_not_active(TenantStatus::Moving.as_str()));
         }
         // Câu ghi trên giữ dòng của khách: lượt tách / gộp vừa được lập (nó khoá cùng dòng) đã thấy được ở đây.
-        if let Some(run) = unfinished_run(transaction, row.id).await? {
+        if let Some(run) = unfinished_run(transaction, row.id, Waiting::Counts).await? {
             return Err(crate::tenancy::relocate::errors::in_progress(&run.id().to_string()));
         }
         let moving = model.insert(transaction).await?;

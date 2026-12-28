@@ -202,8 +202,8 @@ async fn slug_bi_lay_sau_khi_dong_bang_thi_luot_ket_thuc() {
     .unwrap();
 }
 
-/// Bản cài đã có hai lượt `planned` trên một khách (lập trước khi có khoá): lượt sau tự kết thúc mà không mở khách mà lượt
-/// trước đang đóng băng, rồi lượt trước chạy tới xong.
+/// Bản cài đã có hai lượt `planned` cùng tách một nhánh (lập trước khi có khoá): lượt sau chờ khi lượt trước đang giữ khách,
+/// bị huỷ thì không đụng khách mới mà lượt trước đang chép vào, và lượt trước chạy tới xong.
 #[tokio::test]
 async fn hai_luot_da_lap_tu_truoc_khong_khoa_chet_nhau() {
     TestDatabase::run(async |test| {
@@ -239,13 +239,12 @@ async fn hai_luot_da_lap_tu_truoc_khong_khoa_chet_nhau() {
             .unwrap()
             .to_owned();
         app.database().write().execute(&insert).await.unwrap();
-        // Hai lượt cùng dở: lượt đầu đóng băng khách rồi dừng ở bước chép vì thấy lượt sau.
-        assert_eq!(steps(&service, first.id, 1).await, "frozen");
-        let blocked = service.step(first.id, "test").await.unwrap_err();
-        assert_eq!(blocked.code(), "tenancy.relocation_in_progress");
-        assert_eq!(service.get(first.id).await.unwrap().state, "frozen");
-        let ended = service.step(second, "test").await.unwrap();
-        assert_eq!(ended.state, "failed", "{ended:?}");
+        assert_eq!(steps(&service, first.id, 2).await, "copied");
+        let blocked = service.step(second, "test").await.unwrap_err();
+        assert_eq!(blocked.code(), "tenancy.relocation_not_active");
+        assert_eq!(service.get(second).await.unwrap().state, "planned");
+        assert_eq!(service.cancel(Actor::system(), second).await.unwrap().state, "failed");
+        assert_eq!(tenant(&app, "a-north").await.status().as_str(), "provisioning");
         assert_ne!(tenant(&app, "a").await.status().as_str(), "active");
         assert_eq!(service.run(first.id, "test").await.unwrap().state, "done");
         assert_eq!(tenant(&app, "a").await.status().as_str(), "active");

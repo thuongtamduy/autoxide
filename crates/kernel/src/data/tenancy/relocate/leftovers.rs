@@ -1,7 +1,7 @@
 //! What a split that ended before its switch could not delete at the target (its database was busy or out of reach): kept
 //! as a mark on the failed run, deleted by cancelling that run again.
 
-use sea_orm::sea_query::Expr;
+use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
 use sea_orm::{
     ColumnTrait, Condition, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect,
     Select,
@@ -10,11 +10,12 @@ use uuid::Uuid;
 
 use super::run::TenantRelocations;
 use super::store::{Column, Entity, FAILED, Model, Options};
-use super::{errors, lease};
-use crate::db::Queries as _;
+use super::{RelocationKind, errors, lease};
+use crate::db::{GlobalTx, Queries as _};
 use crate::error::Error;
+use crate::tenancy::TenantStatus;
 use crate::tenancy::admin::TenantRow;
-use crate::tenancy::erasure::unfinished_run;
+use crate::tenancy::erasure::{CONTROL_TABLES, Waiting, unfinished_run};
 use crate::tenancy::moves::free_for;
 use crate::time::Timestamp;
 
@@ -113,6 +114,76 @@ pub(super) async fn take_from_deleters<C: ConnectionTrait>(
     Ok(())
 }
 
+/// Whether tenant `row` is what a failed split of an earlier version left behind: that version did not give the id back.
+pub(super) async fn never_opened<C: ConnectionTrait>(
+    control: &C,
+    row: &TenantRow,
+) -> Result<bool, Error> {
+    let statuses = [TenantStatus::Provisioning.as_str(), TenantStatus::Abandoned.as_str()];
+    if !statuses.contains(&row.status.as_str())
+        || unfinished_run(control, row.id, Waiting::Counts).await?.is_some()
+        || crate::tenancy::lease::is_held(control, row.id).await?
+    {
+        return Ok(false);
+    }
+    let split = Condition::all()
+        .add(Column::TargetTenantId.eq(row.id))
+        .add(Column::Kind.eq(RelocationKind::Split.as_str()));
+    Ok(failed(split).one(control).await?.is_some())
+}
+
+/// Frees the id and slug of `row` for the split that `control` saves, when it is what a failed split of an earlier version
+/// left behind ([`never_opened`]); refused (`tenancy.relocation_tenant_exists`) otherwise. Its rows and files stay at its
+/// placement, marked on that failed run like those a run of this version leaves.
+pub(super) async fn take_back(control: &GlobalTx, row: &TenantRow) -> Result<(), Error> {
+    let transaction = &control.transaction;
+    let there = Condition::all()
+        .add(Column::TargetTenantId.eq(row.id))
+        .add(Column::PlacementId.eq(row.placement_id));
+    let freed = never_opened(transaction, row).await? && remove_unopened(control, row.id).await?;
+    if !freed {
+        return Err(errors::tenant_exists(&row.id.to_string()));
+    }
+    // Một lượt mang dấu là đủ: ở một chỗ chỉ có một phần sót của khách này.
+    if let Some(run) = failed(there).one(transaction).await? {
+        let options = Options::parse(&run.options)?;
+        if options.left.is_none() {
+            let left = Some("the version that ran it did not delete them".to_owned());
+            Entity::update_many()
+                .col_expr(Column::Options, Expr::value(Options { left, ..options }.json()?))
+                .filter(Column::Id.eq(run.id))
+                .exec(transaction)
+                .await?;
+        }
+    }
+    Ok(())
+}
+
+/// Removes tenant `tenant`, which never opened, and what the control database keeps beside its row. One that got a child
+/// tenant meanwhile is set aside instead (`abandoned`, never served): `false`. Under the lock of the tenant tree.
+pub(super) async fn remove_unopened(control: &GlobalTx, tenant: Uuid) -> Result<bool, Error> {
+    let children = control.find::<TenantRow>().filter(TenantRow::PARENT_ID.eq(Some(tenant)));
+    if children.exists().await? {
+        control
+            .update::<TenantRow>()
+            .set(TenantRow::STATUS, TenantStatus::Abandoned.as_str().to_owned())
+            .set(TenantRow::UPDATED_AT, Timestamp::now())
+            .filter(TenantRow::ID.eq(tenant))
+            .exec()
+            .await?;
+        return Ok(false);
+    }
+    for table in CONTROL_TABLES {
+        let delete = Query::delete()
+            .from_table(Alias::new(table))
+            .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant))
+            .to_owned();
+        control.transaction.execute(&delete).await?;
+    }
+    control.delete::<TenantRow>().filter(TenantRow::ID.eq(tenant)).exec().await?;
+    Ok(true)
+}
+
 impl TenantRelocations {
     /// Deletes what the failed run `row` left at its target placement; nothing to do for a run that left nothing. Holds the
     /// run meanwhile, like a step: the branch cannot be split off again until it is over ([`take_from_deleters`]).
@@ -151,7 +222,7 @@ impl TenantRelocations {
     ) -> Result<(), Error> {
         // Hỏi SAU khi đã giữ lượt: ai tách lại nhánh này cũng lấy lượt đi trước, nên còn giữ là còn "chưa có khách".
         let control = self.control().fresh_connection();
-        if let Some(run) = unfinished_run(control, tenant).await? {
+        if let Some(run) = unfinished_run(control, tenant, Waiting::Counts).await? {
             return Err(errors::in_progress(&run.id().to_string()));
         }
         let plane = crate::tenancy::admin::plane(self.control());

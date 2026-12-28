@@ -45,6 +45,9 @@ mod delegation;
 mod delegation_mfa_tests;
 #[cfg(test)]
 mod delegation_tests;
+mod deleted_accounts;
+#[cfg(test)]
+mod deleted_accounts_tests;
 mod doctor;
 mod email_report;
 mod events;
@@ -314,7 +317,8 @@ impl Module for AuthModule {
             UserService::new(Passwords::new().with_policy(policy.clone()), outbox.clone())
                 .with_mfa_policy(mfa_policy.clone())
                 .with_shares(shares.clone())
-                .with_lock_out(context.later()),
+                .with_lock_out(context.later())
+                .with_tenants(tenants.clone()),
         );
         let secrets = context.require::<autoxide_kernel::secret::SecretKey>()?;
         // Không đặt `AUTOXIDE_AUTH_TOKEN_SECRET`: khoá dẫn từ khoá gốc của kernel, chung cho mọi máy chủ.

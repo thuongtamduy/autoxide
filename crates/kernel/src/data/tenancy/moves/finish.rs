@@ -2,7 +2,7 @@
 
 use super::files::{Held, delete_files, tenant_prefix};
 use super::*;
-use crate::tenancy::erasure::{UnfinishedRun, lock_placement_of, unfinished_run};
+use crate::tenancy::erasure::{UnfinishedRun, Waiting, lock_placement_of, unfinished_run};
 use crate::tenancy::lease;
 use crate::tenancy::lease::ANY_STATUS;
 
@@ -255,7 +255,7 @@ impl Copy<'_> {
         if current == Some(self.placement.id) {
             return Err(errors::tenant_purge_current(&self.placement.name));
         }
-        match unfinished_run(control, self.tenant).await? {
+        match unfinished_run(control, self.tenant, Waiting::Counts).await? {
             Some(UnfinishedRun::Move(_)) => Err(errors::tenant_moving()),
             _ if current != Some(self.home) => Err(errors::tenant_moving()),
             // Tách / gộp chỉ ghi ở nơi khách đang dùng.

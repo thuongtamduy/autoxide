@@ -29,7 +29,7 @@
 //! continues.
 
 mod copies;
-pub(crate) use copies::{UnfinishedRun, lock_placement_of, unfinished_run};
+pub(crate) use copies::{UnfinishedRun, Waiting, lock_placement_of, unfinished_run};
 
 use crate::time::Timestamp;
 use sea_orm::ConnectionTrait;
@@ -50,6 +50,16 @@ use crate::response::{Data, Problem};
 use crate::storage::Storage;
 
 pub use copies::TenantErasedCopy;
+
+/// What the control database keeps of a tenant beside its row: gone with the tenant.
+pub(super) const CONTROL_TABLES: [&str; 6] = [
+    "kernel_tenant_domains",
+    "kernel_tenant_exports",
+    "kernel_tenant_plans",
+    "kernel_usage",
+    "kernel_usage_holds",
+    "kernel_usage_records",
+];
 
 /// Permanently erases a tenant: separate from `kernel.tenants.manage` because it cannot be undone.
 pub const TENANTS_DELETE: Permission = Permission::new(
@@ -207,8 +217,10 @@ impl TenantAdmin {
             return Err(tenant_not_suspended());
         }
         // Lượt dời / tách / gộp còn dở: dữ liệu có thể nằm ở hai placement và lượt đó còn ghi tiếp — xoá lúc này để
-        // sót dữ liệu (hay lượt đó chép lại sau khi xoá). Khách `suspended` không bắt đầu lượt mới được.
-        if let Some(run) = unfinished_run(self.registry().control().write(), row.id).await? {
+        // sót dữ liệu (hay lượt đó chép lại sau khi xoá). Khách `suspended` không bắt đầu lượt mới được, và lượt mới lập, chưa đóng băng khách nào,
+        // cũng không đi tiếp được: nó tự dừng khi thấy khách đã xoá.
+        let control = self.registry().control().write();
+        if let Some(run) = unfinished_run(control, row.id, Waiting::Ignored).await? {
             return Err(copies::tenant_erase_moving(run.id()));
         }
         // Lượt dựng / gieo lại giữ lease của khách (`tenancy::lease`, hạn tính bằng đồng hồ database điều khiển): xoá
@@ -404,14 +416,7 @@ impl TenantAdmin {
             return Err(tenant_not_suspended());
         }
         // Cùng các dòng gói và sổ lượng dùng của khách (gói đã gán không còn bị coi là "còn khách dùng").
-        for table in [
-            "kernel_tenant_domains",
-            "kernel_tenant_exports",
-            "kernel_tenant_plans",
-            "kernel_usage",
-            "kernel_usage_holds",
-            "kernel_usage_records",
-        ] {
+        for table in CONTROL_TABLES {
             let delete = Query::delete()
                 .from_table(Alias::new(table))
                 .and_where(Expr::col(Alias::new("tenant_id")).eq(row.id))

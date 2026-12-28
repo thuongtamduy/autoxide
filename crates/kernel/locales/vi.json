@@ -326,6 +326,7 @@
   "tenancy.relocation_drain_timeout": "{rows} event hay job đến hạn của các khách trong lượt này chưa chạy xong kịp; các khách đã hoạt động lại. Thử lại sau, hoặc tăng AUTOXIDE_RELOCATION_DRAIN_SECONDS.",
   "tenancy.relocation_in_progress": "Khách này đang có một lần tách / gộp chưa xong (`{id}`). Chờ nó xong, chạy tiếp bằng `--resume`, hoặc huỷ nó khi nó chưa chuyển khách (`tenant relocation-cancel`).",
   "tenancy.relocation_left_copy": "Nhánh của lượt `{id}` đã được tách lại và là khách `{tenant}`, ở một vị trí dữ liệu khác. Xoá phần lượt đó để lại bằng `{program} tenant purge-copy {tenant} --placement {placement}`.",
+  "tenancy.relocation_expired": "Lần tách / gộp này lập đã hơn một ngày mà chưa bắt đầu được: {reason}. Chưa có gì thay đổi. Hãy lập lần mới.",
   "tenancy.relocation_not_active": "Khách `{tenant}` đang ở trạng thái `{status}`; chỉ tách / gộp được khách đang hoạt động.",
   "tenancy.relocation_not_one_per_tenant": "Bảng `{table}` khai là mỗi khách một dòng, nhưng không có khoá unique nào chỉ gồm `tenant_id` giữ điều đó; gộp khách có thể mất dòng. Thêm khoá đó, hoặc khai bảng cách khác trong `Manifest::relocation` của module.",
   "tenancy.relocation_cancelled": "Lượt tách / gộp đã bị huỷ trước khi chuyển khách; không có gì được chuyển đi.",

@@ -392,8 +392,10 @@ impl DatabaseRegistry {
             all.push((MAIN_PLACEMENT, "main".to_owned(), self.0.control.clone()));
         }
         for placement in self.ready_placements().await? {
-            let database =
-                self.open_placement(placement.id, placement.url, placement.read_url).await?;
+            let opened = self.open_placement(placement.id, placement.url, placement.read_url).await;
+            let database = opened.inspect_err(|error| {
+                tracing::error!(placement = %placement.name, %error, "cannot open the database of the placement");
+            })?;
             all.push((placement.id, placement.name, database));
         }
         Ok(all)

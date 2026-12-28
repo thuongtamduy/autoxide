@@ -69,7 +69,7 @@
   "privacy.request_subject_deleted": "Tài khoản của chủ thể trong yêu cầu `{id}` đã bị xoá; không còn việc xử lý nào để tiếp tục.",
   "privacy.request_token_expired": "Link gửi yêu cầu này đã hết hạn. Hãy đề nghị bên gửi cấp link mới, hoặc liên hệ họ để đưa ra yêu cầu.",
   "privacy.subject_id_taken": "ID `{id}` đã thuộc một chủ thể dữ liệu khác (hay một chủ thể đã xoá) của khách này.",
-  "privacy.subject_is_user": "Chủ thể dữ liệu `{id}` là tài khoản người dùng: xuất hay xoá dữ liệu qua tài khoản (`GET /api/v1/auth/me/export`, xoá tài khoản).",
+  "privacy.subject_is_user": "Chủ thể dữ liệu `{id}` là tài khoản người dùng: xuất dữ liệu qua tài khoản (`GET /api/v1/auth/me/export`) hay qua bản xuất của một yêu cầu của họ, và xoá bằng cách xoá tài khoản.",
   "privacy.subject_without_account": "Chủ thể `{id}` của yêu cầu này không có tài khoản. Xuất dữ liệu của họ bằng `POST /api/v1/privacy/subjects/{id}/export`.",
   "field:is required: the email address or phone number of the person, to find what the other modules hold (only a hash of it is kept here); if nobody knows it any more, send `skip_modules: true`": "bắt buộc: địa chỉ email hay số điện thoại của người đó, để tìm dữ liệu các module khác giữ (ở đây chỉ giữ mã băm); nếu không ai còn biết, gửi `skip_modules: true`",
   "field:is not the email address or phone number this subject was registered with": "không phải địa chỉ email hay số điện thoại đã đăng ký của chủ thể này",

@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use super::registry::homes::TenantHomes;
 use super::registry::{ChildTenant, FileStore};
+use super::relocate::TenantSources;
 use super::{DatabaseRegistry, PlacementId, TenancyMode, TenantContext, TenantId};
 use crate::database::Database;
 use crate::error::Error;
@@ -358,6 +359,24 @@ impl TenantDirectory {
     #[autoxide_macros::unstable_pub]
     pub async fn tenant_ancestors(&self, id: TenantId) -> Result<Vec<TenantId>, Error> {
         self.registry.tenant_ancestors(id).await
+    }
+
+    /// Which of the tenants `ids` were erased for good (IDs only, no data). Asked before opening tenants that may be long gone: an erased
+    /// one keeps its row in the register, but the database it was in may not exist any more, so opening it can fail for ever.
+    #[autoxide_macros::unstable_pub]
+    pub async fn erased_tenants(
+        &self,
+        ids: &[TenantId],
+    ) -> Result<std::collections::HashSet<TenantId>, Error> {
+        self.registry.erased_tenants(ids).await
+    }
+
+    /// Where the rows of tenant `id` may come from: the tenants it was split off from or received in a merge, theirs
+    /// included (IDs only, no data). For a module that must know whether something recorded about a person in another tenant
+    /// says anything about the rows here: since the split, the two are separate controllers of them.
+    #[autoxide_macros::unstable_pub]
+    pub async fn tenant_sources(&self, id: TenantId) -> Result<TenantSources, Error> {
+        crate::tenancy::relocate::sources_of(self.registry.control(), id).await
     }
 
     /// One page of the descendant tenants of tenant `id` (IDs and names only, no data), in tree order: each tenant

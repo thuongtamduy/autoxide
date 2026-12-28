@@ -91,6 +91,17 @@ pub trait RelocationCheck: Send + Sync {
     /// (translated like any error); empty when it can. `Err` only when the check itself fails (database error).
     async fn refusals(&self, context: &RelocationContext) -> Result<Vec<Error>, Error>;
 
+    /// Work about one tenant of the run that must be done before its rows travel or meet those of another tenant, because the
+    /// module could not tell afterwards (erasing what is left of somebody who deleted their account: the proof says nothing
+    /// about rows that arrive later). Asked for the source tenant and, on a merge, the receiving one, while they
+    /// are still served; nothing is copied yet. Record events or queue due jobs for `tenant`, not more than once if asked
+    /// again (a run that did not go on within minutes asks again): the freeze step waits until they ran. Returns whether there was
+    /// such work. An error leaves the run `planned`, with the tenants served; its job tries again every few minutes. Asked
+    /// whatever [`applies`](Self::applies) answers. Default: nothing.
+    async fn before_freeze(&self, _tenant: &TenantContext) -> Result<bool, Error> {
+        Ok(false)
+    }
+
     /// Merge only: what the module takes away from its own rows on their way to the receiving tenant. What was in
     /// effect across the whole merged tenant takes effect in its branch only (its old root unit,
     /// [`merged_root`](RelocationContext::merged_root)); what cannot be limited to the branch does not come; when

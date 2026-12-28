@@ -399,6 +399,27 @@ async fn dong_y_bang_phien_vua_bi_cat() {
     .unwrap();
 }
 
+/// Dấu mà lần xoá tài khoản `user` ở `tenant` để lại.
+pub(super) async fn deleted_account(tenant: &TenantContext, user: Uuid) {
+    let id = tenant.id().as_uuid();
+    let insert = Query::insert()
+        .into_table(Alias::new("auth_deleted_account"))
+        .columns(
+            ["tenant_id", "user_id", "staff", "applies_here", "last_account", "account_deleted_at"]
+                .map(Alias::new),
+        )
+        .values_panic([
+            id.into(),
+            user.into(),
+            true.into(),
+            true.into(),
+            true.into(),
+            Timestamp::now().into(),
+        ])
+        .to_owned();
+    tenant.database().write().execute(&insert).await.unwrap();
+}
+
 /// Lượt dời đang chạy thì chưa biết ai còn tài khoản; job của nó đã bỏ cuộc thì không dòng nào di chuyển nữa, và nơi khách đang đặt vẫn nói
 /// đúng ai còn: người còn sống không bị dọn, người đã mất thì được dọn. Chạy tiếp lượt dời thì lại chờ.
 #[tokio::test]
@@ -417,6 +438,7 @@ async fn luot_doi_da_bo_cuoc_khong_giu_viec_don() {
         let nobody = Uuid::now_v7();
         let presence = app.api::<dyn AccountPresence>().unwrap();
         let tenant = app.default_tenant();
+        deleted_account(&tenant, nobody).await;
         let ask = async || presence.gone(&tenant, &[alive, nobody]).await;
         assert_eq!(ask().await.unwrap(), [nobody]);
 

@@ -110,7 +110,7 @@ async fn nothing_is_stored_or_swept_during_a_split() {
 }
 
 /// Với module tài khoản thật: người tải lên phải thuộc khách này. ID gõ tay, và tài khoản của khách khác không có quyền vào đây,
-/// bị từ chối: lưu dưới ID đó thì lượt quét người mất tài khoản sẽ xoá mọi thứ mang nó.
+/// bị từ chối: lưu dưới ID đó thì file mất theo tài khoản của một người lạ.
 #[tokio::test]
 async fn an_uploader_has_an_account_in_the_tenant() {
     TestDatabase::run(async |test| {

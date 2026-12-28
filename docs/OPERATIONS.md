@@ -334,8 +334,8 @@ other.
   placement means an incomplete directory (delete, rerun). To bring a placement back: restore main first if lost,
   create an empty database at the placement's address, stop the service, then `autoxide restore <dir> --placement
   <name>` (same name and id; its tenants get 503 meanwhile). Main restored from an older backup than its placements lacks
-  the accounts made since: start with the module `privacy` left out until they are back
-  ([why](PRIVACY.md#people-whose-account-is-gone)). No command restores one tenant into a live database:
+  the accounts made since (what their owners left in other tenants [stays](PRIVACY.md#people-whose-account-is-gone)) and has back those
+  deleted since: delete them again. No command restores one tenant into a live database:
   [RUNBOOK](RUNBOOK.md#restoring-one-tenant-from-a-backup).
 - **Checking a backup.** `backup.json` records the SHA-256 of `database.sqlite` and of every file. `autoxide backup
   verify <dir>` checks them without a database or configuration (and every placement of an `--all` backup); it exits
@@ -501,6 +501,11 @@ new file in the background before it can be downloaded (e.g. `docker run -d -p 1
 | `infected` | `409 files.infected`; quarantined, event `files.file_infected`, listed at `GET /api/v1/files/quarantine`; only `files.manage` deletes it (owner gets `409 files.quarantined`) |
 | `scan_failed` | `409 files.scan_failed`, after 10 retries (timeout `AUTOXIDE_FILES_SCAN_TIMEOUT_SECONDS`, 300) or when the scanner refuses the file; event `files.scan_failed` |
 | `unscanned` | allowed (scanning off, or uploaded before it was on) |
+
+**After a merge**, a file the two tenants knew different things about (one had not finished scanning it, or the scan failed there)
+is closed (`pending_scan`) and scanned again by itself, within about an hour. So is evidence that still waits for a scan after a
+split or a merge and whose original file is not at the same tenant. A scan that failed at both tenants waits for staff. Without a
+scanner such a file becomes `scan_failed` once the scan gives up, within about a day; staff scan it again when there is one.
 
 `POST /api/v1/files/{id}/scan` (`files.manage`) scans again. The overview figure `files.blocked_by_scan` counts the
 `infected` and `scan_failed` files not yet in the trash. Set clamd's `StreamMaxLength` ≥ `AUTOXIDE_FILES_MAX_BYTES`
@@ -730,6 +735,17 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
   the freeze step, the copy step writes nothing (or rolls back), the run fails with `tenancy.relocation_rows_refused` and
   the tenants serve again: change that row on one side (a dry run lists it), then start a new run.
 - Source and target must be different databases (move a tenant first if needed).
+- First, while the tenants still serve, data left of people who deleted their account is erased, as the nightly job
+  [`privacy.forget_gone`](PRIVACY.md#people-whose-account-is-gone) does: a large tenant takes as long as that job. When
+  that is not possible yet (another tenant is being moved, a database does not answer), or a tenant of the run was suspended meanwhile, the
+  run stays `planned` with the reason in `error`, nothing changed. A run started through the API tries again every 5 minutes; one started
+  with the command stops there: run it again with `--resume`. A run that still waits a day after it was planned becomes `failed`, also one
+  the command planned and nobody resumed.
+- Right before it freezes the tenants, the run checks again what the plan checked. When something it needs is gone meanwhile (the branch,
+  the receiving unit, the slug, a tenant that was erased or moved to the target database) it becomes `failed` and the tenants keep serving.
+- Two merges under way that would together put a tenant below itself do not run at the same time: the second waits in
+  `planned`.
+- A run that is still `planned` does not keep a suspended tenant from being erased; the run then becomes `failed`.
 - Tenants answer `503 tenant_maintenance`; queued events and due jobs drain first, on a merge those of both tenants
   (`AUTOXIDE_RELOCATION_DRAIN_SECONDS`, 300, then the run fails and they serve again; those of turned-off modules are marked failed at the source tenant, and wait at
   the receiving one until the module is turned on). Rows copy in one
@@ -758,9 +774,15 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
   that lost the run commits no row, event or tenant status any more; a file it was writing, or the first data a module
   was seeding for the new tenant, may still land at the target.
 - **When a run stops**: a refusal that trying again cannot clear ends the run as `failed` and the tenants serve again;
-  another error (a database out of reach) leaves it to be resumed, and the job of the API tries again. A job out of tries
-  writes the reason to `error` and ends the run too, unless it switched, or a merge copied its rows: resume that one. If
-  the server stopped before it had ended the run, a worker does it about two minutes later.
+  another error (a database out of reach) leaves it to be resumed, and the job of the API goes on by itself once it can.
+  When the steps keep failing for an hour while the tenants are out of service, the run ends the same way at the next
+  try, by the job or `--resume`. It also ends when the job is out of tries because the server stopped or the time ran out
+  in each of them. Exceptions, where the data is already at the other tenant: a merge that copied its rows, and any run past
+  the switch. Those only go on; repair what `error` names, then wait for the next try (at most an hour) or use `--resume`.
+- A job looks at every run a day after it was planned: one started with the command and left there goes on, or becomes
+  `failed` if it never froze its tenants.
+- A version before this one left the new tenant of a failed split behind (`provisioning`, or `abandoned`), and the branch
+  could not be split again. Split it again: the run takes the id back.
 - **Limits**: one try of the job runs 24 hours plus the drain time at most. Rows copy in one transaction, so a try cut off
   starts the copy again from nothing. On SQLite a split or merge into the main database holds its only write connection
   while the rows copy: other writes wait, then fail as busy. Use a maintenance window.
@@ -804,6 +826,11 @@ The dry run lists the first two as warnings.
   account.
 - Two branches that use the same file or account cannot be split into the same database: the plan of the second lists
   `taken`. Use another placement.
+- **Personal data.** The two tenants are separate controllers from now on. Someone who deletes their account, or asks to be
+  forgotten, at one of them is not erased at the other, and neither is anyone when a tenant is suspended or erased. The transfer
+  agreement the law asks for says who answers these people (Decree 356/2025/ND-CP, Article 7, clause 1, point e); a request
+  that reaches the new tenant is carried out there even for someone without an account
+  ([how](PRIVACY.md#people-whose-account-is-gone)).
 - API keys of the branch stop working (a key names its tenant), and webhooks, record shares, delegations and SCIM
   connections stay with the old tenant: set up again what the new one needs.
 

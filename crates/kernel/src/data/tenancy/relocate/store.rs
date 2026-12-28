@@ -76,6 +76,16 @@ impl Model {
         let frozen_at = Options::parse(&self.options).ok().and_then(|options| options.frozen_at);
         (frozen_at.unwrap_or(self.created_at), self.id)
     }
+
+    /// When the rows of this run arrived: until then a tenant outside the run may have recorded something without them. Not for the order of
+    /// two runs of one tenant ([`moved_at`](Self::moved_at)).
+    //
+    // Bản cũ không ghi lúc chuyển: lấy lúc xong, hay lần sửa cuối của dòng, đều muộn hơn.
+    pub(crate) fn arrived_at(&self) -> Timestamp {
+        let switched_at =
+            Options::parse(&self.options).ok().and_then(|options| options.switched_at);
+        switched_at.or(self.finished_at).unwrap_or(self.updated_at)
+    }
 }
 
 /// Options of a run, stored in the `options` column.
@@ -103,9 +113,18 @@ pub(crate) struct Options {
     pub(crate) from_root: Option<Uuid>,
     #[serde(default)]
     pub(crate) to_root: Option<Uuid>,
+    /// When the modules were asked for what has to come first and had work ([`super::RelocationCheck::before_freeze`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) settled_at: Option<Timestamp>,
     /// When the tenant began maintenance (waiting for empty queues counts from here).
     #[serde(default)]
     pub(crate) frozen_at: Option<Timestamp>,
+    /// When the tenants were switched: from then on the rows that went belong to the receiving tenant.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) switched_at: Option<Timestamp>,
+    /// The state in which every step of the run has failed so far, and since when.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) failing: Option<Failing>,
     /// Merge: the answers of the `merge_remap` hooks at the end of the freeze step, by table; the copy and verify
     /// steps use these instead of asking again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -120,6 +139,13 @@ pub(crate) struct Options {
     pub(crate) left: Option<String>,
 }
 
+/// Since when the steps of a run fail in one state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Failing {
+    pub(crate) state: String,
+    pub(crate) since: Timestamp,
+}
+
 /// Starts the part of a run's error that says what it left at the target.
 const LEFT: &str = " (rows already copied may remain at the target placement: ";
 
@@ -131,6 +157,11 @@ impl Options {
     pub(crate) fn json(&self) -> Result<String, Error> {
         serde_json::to_string(self).map_err(Error::internal)
     }
+}
+
+/// Whether an unfinished run in `state` with `options` took its tenants out of service: a planned one that froze nothing did not.
+pub(crate) fn holds_tenants(state: &str, options: &str) -> Result<bool, Error> {
+    Ok(state != PLANNED || Options::parse(options)?.frozen_at.is_some())
 }
 
 /// A saved run, for callers.

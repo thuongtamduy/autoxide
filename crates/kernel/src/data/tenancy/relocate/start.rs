@@ -5,20 +5,19 @@ use crate::time::Timestamp;
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
 use uuid::Uuid;
 
-use super::prepare::{Prepared, Spec};
-use super::run::{Relocate, RelocationInput, TenantRelocations};
+use super::prepare::{Prepared, Spec, Stage};
+use super::run::{RelocationInput, TenantRelocations};
 use super::store::{self, Column, Entity, Options};
 use super::{RelocationKind, TenantRelocation, errors};
 use crate::db::{GlobalTx, Queries as _};
 use crate::error::Error;
 use crate::event::Actor;
 use crate::i18n::Language;
-use crate::job::EnqueueOptions;
 use crate::tenancy::admin::{
     MAX_TENANT_DEPTH, TenantRow, hold_placement, lock_tree, path_depth, path_of,
 };
-use crate::tenancy::erasure::unfinished_run;
-use crate::tenancy::{TenantStatus, errors as tenancy};
+use crate::tenancy::erasure::{Waiting, unfinished_run};
+use crate::tenancy::{TenantId, TenantStatus, errors as tenancy};
 
 /// A run about to be saved.
 struct NewRun<'a> {
@@ -31,6 +30,7 @@ struct NewRun<'a> {
     /// Nothing conflicts: the run may go on (otherwise it is only kept as `failed`, with its report).
     planned: bool,
     enqueue: bool,
+    at: Timestamp,
 }
 
 impl TenantRelocations {
@@ -59,7 +59,7 @@ impl TenantRelocations {
                 return Err(errors::in_progress(&id.to_string()));
             }
         }
-        let mut prepared = self.prepare(&spec, None).await?;
+        let mut prepared = self.prepare(&spec, Stage::New).await?;
         if !prepared.blockers.is_empty() {
             return Err(prepared.blockers.swap_remove(0));
         }
@@ -91,7 +91,8 @@ impl TenantRelocations {
             updated_at: Set(at),
             finished_at: Set((!planned).then_some(at)),
         };
-        let new = NewRun { id, spec: &spec, prepared: &prepared, request, model, planned, enqueue };
+        let new =
+            NewRun { id, spec: &spec, prepared: &prepared, request, model, planned, enqueue, at };
         // Hai lượt khoá chung khách theo cùng thứ tự nên không khoá chết nhau; vẫn chạy lại được khi database báo bận.
         let saved = &new;
         self.control().write_with_retry(move || async move { self.save(saved).await }).await?;
@@ -128,16 +129,13 @@ impl TenantRelocations {
                 model.insert(transaction).await?;
             }
         }
-        if new.planned && new.enqueue {
-            self.jobs
-                .enqueue_database(
-                    &crate::db::Raw::of(transaction),
-                    &Relocate { relocation_id: new.id },
-                    EnqueueOptions::default(),
-                )
-                .await?;
+        if new.planned {
+            self.enqueue_run(transaction, new.id, new.at, new.enqueue).await?;
         }
-        control.commit().await
+        control.commit().await?;
+        // Khách mới của lượt tách lấy ID mà một khách dở dang của bản cũ có thể vừa trả.
+        self.registry.invalidate(TenantId::from_uuid(new.prepared.target_id));
+        Ok(())
     }
 
     /// The new tenant on a split (`provisioning`), if not yet present: a run planned by an earlier version did not
@@ -173,17 +171,20 @@ async fn claim(control: &GlobalTx, new: &NewRun<'_>) -> Result<(), Error> {
     if split {
         hold_placement(control, prepared.placement.id).await?;
     }
-    if split && new.spec.options.keep_parent {
-        lock_tree(control).await?;
-    }
-    let mut ids = vec![prepared.source.id];
-    if !split {
-        ids.push(prepared.target_id);
-    }
+    lock_tree(control).await?;
+    let ids = [prepared.source.id, prepared.target_id];
     let rows = lock_tenants(control, &ids).await?;
-    for id in ids {
+    // Xem lại dưới khoá: ai đó có thể vừa chạy xong chính yêu cầu này, và khách mới của họ không phải là lý do để nêu.
+    if let Some(request) = new.request {
+        let row = Entity::find_by_id(request).one(&control.transaction).await?;
+        if row.is_none_or(|row| row.state != store::REQUESTED) {
+            return Err(errors::in_progress(&request.to_string()));
+        }
+    }
+    let ids = if split { &ids[..1] } else { &ids[..] };
+    for &id in ids {
         // Lượt khác giành khách trước nói lên nhiều hơn trạng thái nó đã đặt: kiểm trước.
-        if let Some(run) = unfinished_run(&control.transaction, id).await? {
+        if let Some(run) = unfinished_run(&control.transaction, id, Waiting::Counts).await? {
             return Err(errors::in_progress(&run.id().to_string()));
         }
         match rows.iter().find(|row| row.id == id) {
@@ -194,6 +195,9 @@ async fn claim(control: &GlobalTx, new: &NewRun<'_>) -> Result<(), Error> {
     }
     if split {
         super::leftovers::take_from_deleters(&control.transaction, prepared.target_id).await?;
+        if let Some(row) = rows.iter().find(|row| row.id == prepared.target_id) {
+            super::leftovers::take_back(control, row).await?;
+        }
         insert_target(control, prepared, &new.spec.options).await?;
     }
     Ok(())

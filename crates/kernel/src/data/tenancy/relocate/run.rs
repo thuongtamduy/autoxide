@@ -4,13 +4,12 @@
 use crate::time::Timestamp;
 use sea_orm::sea_query::Expr;
 use sea_orm::{ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set};
-use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Duration;
 use uuid::Uuid;
 
 use super::lease::{self, Lease};
-use super::prepare::{Prepared, Spec};
+use super::prepare::{Prepared, Spec, Stage};
 use super::store::{self, Column, Entity, Model, Options};
 use super::{RelocationBlocker, RelocationKind, RelocationPlan, TenantRelocation, errors};
 use crate::config::{ConfigReader, Invalid};
@@ -18,19 +17,25 @@ use crate::database::Database;
 use crate::error::Error;
 use crate::event::{Actor, Outbox};
 use crate::i18n::{Language, Translations};
-use crate::job::{Job, JobContext, JobHandler, JobQueue, JobRegistration};
+use crate::job::{JobQueue, JobRegistration};
 use crate::module::StartContext;
 use crate::secret::SecretKey;
 use crate::tenancy::admin::Seeds;
-use crate::tenancy::moves::{MoveSetup, free_for, job_runner, renewing};
+use crate::tenancy::moves::{MoveSetup, free_for, renewing};
 use crate::tenancy::{DatabaseRegistry, TenantContext};
 
 /// A party holds a run for at most this long without extending; while running it extends every third of that.
 const LEASE: Duration = Duration::from_secs(120);
 
-/// How long one try of the job `kernel.relocate` may run, besides the wait for the queues to drain: copying is one
-/// transaction, and one cut off starts again from nothing.
-const JOB_LIMIT: Duration = Duration::from_hours(24);
+/// What the freeze step does while the queues of the tenants drain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Drain {
+    /// Stays until they are empty.
+    Waits,
+    /// Returns a deferral after a moment: a job that waited would hold one of the few places in which the jobs it waits
+    /// for run.
+    Yields,
+}
 
 /// What to split or merge (CLI, REST).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -244,16 +249,26 @@ impl TenantRelocations {
     ) -> Result<RelocationPlan, Error> {
         let spec = input.spec();
         spec.check(true)?;
-        let prepared = self.prepare(&spec, None).await?;
+        let prepared = self.prepare(&spec, Stage::New).await?;
         Ok(self.plan_of(&prepared, language).await?.0)
     }
 
     /// Runs run `id` to completion (`done` / `failed`). `runner` tells apart the running party (CLI, job).
     /// On an error: the run stops at its current state and the error is recorded in `error`; calling again
-    /// continues it.
+    /// continues it. One whose steps keep failing for an hour while its tenants wait ends as `failed`, as long as it has
+    /// not switched them (a merge: written its rows).
     pub async fn run(&self, id: Uuid, runner: &str) -> Result<TenantRelocation, Error> {
+        self.run_as(id, runner, Drain::Waits).await
+    }
+
+    pub(super) async fn run_as(
+        &self,
+        id: Uuid,
+        runner: &str,
+        drain: Drain,
+    ) -> Result<TenantRelocation, Error> {
         loop {
-            let relocation = self.step(id, runner).await?;
+            let relocation = self.step_as(id, runner, drain).await?;
             if !store::UNFINISHED.contains(&relocation.state.as_str()) {
                 // Lượt đã chuyển cài đặt theo cây giữa hai khách, xoá cài đặt của khách bị gộp: bỏ cache của cả hai trên máy chủ
                 // này; máy chủ khác thấy sau thời gian sống của cache.
@@ -446,16 +461,27 @@ impl TenantRelocations {
 
     /// Does one step of run `id` then returns the run. An error is recorded in the run's `error`.
     pub async fn step(&self, id: Uuid, runner: &str) -> Result<TenantRelocation, Error> {
+        self.step_as(id, runner, Drain::Waits).await
+    }
+
+    async fn step_as(
+        &self,
+        id: Uuid,
+        runner: &str,
+        drain: Drain,
+    ) -> Result<TenantRelocation, Error> {
         let Some(row) = self.acquire(id, runner).await? else {
             return self.get(id).await;
         };
-        let advanced = self.holding(id, runner, self.advance(&row, runner)).await;
+        let advanced = self.holding(id, runner, self.advance_or_end(&row, runner, drain)).await;
         let released = self.release(id, runner).await;
         match advanced {
             Ok(()) => {
                 released?;
                 self.get(id).await
             }
+            // Chỉ là nhường chỗ: vài giây nữa job nhìn lại hàng đợi.
+            Err(error) if super::steps::is_draining(&error) => Err(error),
             Err(error) => {
                 let message = crate::tenancy::moves::describe(&error);
                 tracing::warn!(relocation_id = %id, error = %message, "tenant relocation stopped");
@@ -503,26 +529,19 @@ impl TenantRelocations {
         Ok(())
     }
 
-    async fn advance(&self, row: &Model, runner: &str) -> Result<(), Error> {
+    pub(super) async fn advance(
+        &self,
+        row: &Model,
+        runner: &str,
+        drain: Drain,
+    ) -> Result<(), Error> {
         // `Box::pin`: mỗi bước là một future lớn; cấp phát trên heap giữ kiểu của `step` nhỏ.
         match row.state.as_str() {
-            store::PLANNED => {
-                let frozen = Box::pin(self.freeze(row, runner)).await;
-                Box::pin(self.or_end(row, runner, frozen)).await
-            }
-            store::FROZEN => {
-                let copied = Box::pin(self.copy(row, runner)).await;
-                Box::pin(self.or_end(row, runner, copied)).await
-            }
-            store::COPIED => {
-                let verified = Box::pin(self.verify(row, runner)).await;
-                Box::pin(self.or_end(row, runner, verified)).await
-            }
+            store::PLANNED => Box::pin(self.freeze(row, runner, drain)).await,
+            store::FROZEN => Box::pin(self.copy(row, runner)).await,
+            store::COPIED => Box::pin(self.verify(row, runner)).await,
             store::VERIFIED => {
-                let switched = Box::pin(self.switch(row, runner)).await;
-                if switched.is_err() {
-                    return Box::pin(self.or_end(row, runner, switched)).await;
-                }
+                Box::pin(self.switch(row, runner)).await?;
                 // Khách nhận phục vụ từ bước chuyển: sổ của nó đúng ngay, không chờ bước dọn (có thể lâu).
                 self.recount(row, false).await;
                 Ok(())
@@ -550,38 +569,6 @@ impl TenantRelocations {
             under_org: (kind == RelocationKind::Merge).then_some(row.org_id).flatten(),
             options,
         })
-    }
-}
-
-/// Job that runs run `relocation_id` to completion.
-#[derive(Debug, Serialize, Deserialize)]
-pub(super) struct Relocate {
-    pub(super) relocation_id: Uuid,
-}
-
-impl Job for Relocate {
-    const KIND: &'static str = super::RELOCATE;
-}
-
-/// Runner of the job `kernel.relocate` (a control-database job).
-pub(crate) struct RelocateRunner(pub(crate) Arc<TenantRelocations>);
-
-#[async_trait::async_trait]
-impl JobHandler for RelocateRunner {
-    async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let payload: Relocate =
-            serde_json::from_value(job.payload.clone()).map_err(Error::internal)?;
-        let done = self.0.run(payload.relocation_id, &job_runner(job)).await?;
-        tracing::info!(relocation_id = %done.id, state = %done.state, "tenant relocation job finished");
-        Ok(())
-    }
-
-    /// The job ran out of retries (its last attempt failed or ran out of time, or the worker stopped during it): a run
-    /// that has not switched ends, so its tenants do not stay out of service; the error is on the run either way.
-    async fn gave_up(&self, job: &JobContext, error: &str) {
-        if let Ok(payload) = serde_json::from_value::<Relocate>(job.payload.clone()) {
-            self.0.give_up(payload.relocation_id, &job_runner(job), error).await;
-        }
     }
 }
 
@@ -652,12 +639,6 @@ impl Wiring {
     }
 
     pub(crate) fn jobs(&self) -> Vec<JobRegistration> {
-        self.service
-            .iter()
-            .map(|service| {
-                JobRegistration::new(super::RELOCATE, Arc::new(RelocateRunner(service.clone())))
-                    .timeout(JOB_LIMIT + service.drain)
-            })
-            .collect()
+        self.service.iter().map(super::runner::registration).collect()
     }
 }

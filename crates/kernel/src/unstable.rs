@@ -288,7 +288,7 @@ pub mod tenancy {
         NewTenant, Placement, Tenant, TenantChanges, TenantFilter,
     };
     pub use crate::data::tenancy::admin::{TenantAdmin, require_platform};
-    pub use crate::data::tenancy::config::TenancyConfig;
+    pub use crate::data::tenancy::config::{TenancyConfig, WorkerPlacements};
     pub use crate::data::tenancy::country::parse_country;
     pub use crate::data::tenancy::directory::DatabaseSweep;
     pub use crate::data::tenancy::domains::{
@@ -308,6 +308,7 @@ pub mod tenancy {
     pub use crate::data::tenancy::registry::{
         ChildTenant, DatabaseRegistry, FileStore, PLACEMENT_URL,
     };
+    pub use crate::data::tenancy::relocate::TenantSources;
     pub use crate::data::tenancy::relocate::{
         MergeRemap, Narrowed, NarrowedValue, OnMerge, RelocateTable, RelocationBlocker,
         RelocationCheck, RelocationConflict, RelocationContext, RelocationInput, RelocationKind,

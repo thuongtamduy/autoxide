@@ -20,6 +20,7 @@ use sea_orm::sea_query::{Alias, Expr, Query};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+mod before_freeze;
 mod cancel;
 mod depth;
 mod docs;
@@ -30,7 +31,9 @@ mod lifecycle;
 mod links;
 mod move_taken;
 mod narrow;
+mod overtaken;
 mod owed_events;
+mod planned;
 mod provision_target;
 mod purging;
 mod remap;

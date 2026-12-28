@@ -15,7 +15,9 @@ use autoxide_kernel::tenancy::Relocation;
 pub(crate) fn relocation() -> Relocation {
     Relocation::new()
         .referenced("auth_user", "auth_user_role", "user_id")
-        .copy_on_split(&["auth_role", "auth_oidc_provider"])
+        // Dấu "đã xoá tài khoản" (`deleted_accounts.rs`): khách mới nhận đúng dữ liệu mà lần xoá trước lúc tách đã nói tới. Gộp thì
+        // `deleted_accounts::after_merge` giới hạn lại.
+        .copy_on_split(&["auth_role", "auth_oidc_provider", "auth_deleted_account"])
         .follow("auth_role_permission", "role_id", "auth_role")
         // Luật kích hoạt là cấu hình của role: đi theo role.
         .follow("auth_role_activation_rules", "role_id", "auth_role")

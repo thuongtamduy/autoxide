@@ -9721,8 +9721,10 @@ type Mutation {
 	Every other module erases what it holds about them, then their identifier (the email or phone number no longer finds
 	them), birth date and current consents are removed and their open requests closed; the consent history stays under
 	the bare id as proof. If a module fails, the subject stays and `503 kernel.subject_data_failed` names it: send the same call
-	again to finish (for an AI agent, with a new approval). For a user, delete the account instead. Requires `privacy.requests.manage` for the whole tenant. An AI
-	agent's call waits for a person's approval (202).
+	again to finish (for an AI agent, with a new approval). For a user, delete the account instead; only a user (kind `user`) who has neither
+	an account nor access in this tenant is erased here: every module of this tenant deletes its part within moments, as after an
+	account deletion, their open requests close by themselves, and no other tenant is touched. Requires `privacy.requests.manage`
+	for the whole tenant. An AI agent's call waits for a person's approval (202).
 	
 	REST: `POST /api/v1/privacy/subjects/{id}/erase`. Permission: `privacy.requests.manage`.
 	"""

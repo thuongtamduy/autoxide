@@ -45,14 +45,17 @@ mod records;
 mod remap;
 mod resolver;
 mod run;
+mod runner;
 mod start;
 mod steps;
 mod store;
 
 /// State of a split / merge only requested (nothing planned or copied yet).
+pub(crate) use store::PLANNED as PLANNED_STATE;
 pub(crate) use store::REQUESTED as REQUESTED_STATE;
 /// States of a split / merge between planning and its end (rows may be travelling between databases).
 pub(crate) use store::UNFINISHED as UNFINISHED_STATES;
+pub(crate) use store::holds_tenants;
 mod shares;
 mod stray;
 
@@ -76,7 +79,8 @@ pub use narrow::Narrowed;
 #[cfg(feature = "unstable")]
 pub use narrow::NarrowedValue;
 pub(crate) use policy::Policies;
-pub(crate) use received::received_from;
+pub use received::TenantSources;
+pub(crate) use received::{received_from, sources_of};
 #[cfg(feature = "unstable")]
 pub use remap::MergeRemap;
 pub(crate) use run::Wiring;
@@ -438,6 +442,30 @@ pub(crate) mod errors {
         .with_param("id", id)
     }
 
+    /// Whether `error` only says that another party has the run (or another run has the tenant).
+    pub fn is_held(error: &Error) -> bool {
+        error.code() == "tenancy.relocation_in_progress"
+    }
+
+    /// Whether running the step again cannot clear `error`: a rule refuses the run (a unit that is gone, a tree too deep, a
+    /// slug taken), as opposed to a database out of reach, a tenant or a run held by another party, a schema about to be
+    /// migrated, a copy to compare again, or a step that only puts itself off.
+    pub fn is_lasting(error: &Error) -> bool {
+        use crate::error::ErrorKind::{Conflict, Forbidden, NotFound, Validation};
+        let refusal = matches!(error.kind(), Conflict | Validation | NotFound | Forbidden);
+        let passing = [
+            "tenancy.relocation_not_active",
+            "tenancy.relocation_schema_differs",
+            "tenancy.relocation_count_mismatch",
+            "tenancy.relocation_files_missing",
+            "tenant_placement_behind",
+        ];
+        refusal
+            && !is_held(error)
+            && !passing.contains(&error.code())
+            && crate::job::defer::Deferred::of(error).is_none()
+    }
+
     /// The request of a tenant was carried out already, and that run has ended.
     pub fn request_closed(id: &str, state: &str) -> Error {
         Error::conflict(
@@ -467,6 +495,16 @@ pub(crate) mod errors {
         )
         .with_param("id", id)
         .with_param("state", state)
+    }
+
+    /// A run still planned a day after `start`. `reason`: what it last waited for.
+    pub fn expired(reason: &str) -> Error {
+        Error::conflict(
+            "tenancy.relocation_expired",
+            "The split or merge was planned more than a day ago and did not start: {reason}. Nothing changed. Start a \
+             new one.",
+        )
+        .with_param("reason", reason)
     }
 
     pub fn not_found(id: &str) -> Error {

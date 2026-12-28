@@ -1,4 +1,4 @@
-//! Ai không còn tài khoản ở khách nào, hỏi trên bản cài nhiều database (`auth` + `privacy` thật): khách dời database giữa lúc hỏi, bản sao để
+//! Ai đã xoá tài khoản và không còn tài khoản ở khách nào, hỏi trên bản cài nhiều database (`auth` + `privacy` thật): khách dời database giữa lúc hỏi, bản sao để
 //! lại ở nơi cũ, tiến trình chạy nhầm chế độ một khách, placement không có khách nào mà không mở được. Người còn sống không bao giờ bị dọn;
 //! người đã mất thì được dọn. Cả SQLite và Postgres.
 
@@ -130,7 +130,12 @@ async fn kept(tenant: &TenantContext, user: Uuid) -> [i64; 4] {
 }
 const FULL: [i64; 4] = [1, 1, 1, 1];
 const GONE: [i64; 4] = [0; 4];
-/// Xoá thẳng dòng tài khoản: không event nào.
+/// Tài khoản bị xoá, có dấu, mà không event nào tới ai: phần còn lại là việc của lượt quét.
+async fn deleted(tenant: &TenantContext, user: Uuid) {
+    vanish(tenant, user).await;
+    super::privacy_deletion::deleted_account(tenant, user).await;
+}
+/// Dòng tài khoản biến mất, không có dấu nào của một lần xoá: như database khôi phục từ bản cũ.
 async fn vanish(tenant: &TenantContext, user: Uuid) {
     let delete = Query::delete()
         .from_table(Alias::new("auth_user"))
@@ -168,6 +173,8 @@ async fn doi_khach_giua_luc_hoi() {
         let (parent, child) = (fresh(&app, "zz").await, fresh(&app, "child").await);
         purpose(&app, "child").await;
         let agent = person(&app, &parent, "agent").await;
+        // Có dấu đã xoá mà vẫn còn tài khoản (trở lại qua một lượt gộp): chỉ câu trả lời "còn ở đâu không" giữ được dữ liệu của họ.
+        super::privacy_deletion::deleted_account(&parent, agent).await;
         fill(&app, &child, agent).await;
         drain(&app).await;
         app.clock().advance(Duration::from_hours(25));
@@ -261,7 +268,7 @@ async fn ban_sao_giu_lai_sau_khi_doi() {
         let parent = fresh(&app, "zz").await;
         days(&app, 2).await;
         assert_eq!(kept(&child, agent).await, FULL);
-        vanish(&parent, agent).await;
+        deleted(&parent, agent).await;
         days(&app, 4).await;
         assert_eq!(kept(&child, agent).await, GONE, "tài khoản đã xoá ở mọi khách đang phục vụ");
     })
@@ -327,7 +334,7 @@ async fn placement_moi_them_chua_migrate() {
             ))
             .await
             .unwrap();
-        vanish(&shop, ada).await;
+        deleted(&shop, ada).await;
         for _ in 0..16 {
             app.clock().advance(Duration::from_hours(6));
             drain(&app).await;
@@ -369,12 +376,48 @@ async fn database_cua_khach_da_xoa_han() {
             .to_owned();
         app.registry().control().write().execute(&broken).await.unwrap();
         autoxide_host::tenancy::close_placements(app.registry()).await;
-        vanish(&shop, ada).await;
+        deleted(&shop, ada).await;
         for _ in 0..16 {
             app.clock().advance(Duration::from_hours(6));
             drain(&app).await;
         }
         assert_eq!(kept(&shop, ada).await, GONE, "bốn đêm");
+    })
+    .await
+    .unwrap();
+}
+
+/// Database chính khôi phục từ bản sao lưu cũ hơn: tài khoản tạo sau bản đó không còn, không ai xoá nó. Dữ liệu ở khách có database riêng giữ
+/// nguyên; người thật sự đã xoá tài khoản thì được dọn.
+#[tokio::test]
+async fn khoi_phuc_ban_cu_khong_phai_la_xoa_tai_khoan() {
+    TestDatabase::run(async |test| {
+        let app =
+            real(base(test).tenant("home").child_tenant("child", "home", false).principal_in(
+                "child",
+                "dpo",
+                all(),
+            ))
+            .build()
+            .await
+            .unwrap();
+        let (home, child) = (fresh(&app, "home").await, fresh(&app, "child").await);
+        purpose(&app, "child").await;
+        let mut people = Vec::new();
+        for name in ["lost", "left", "local"] {
+            let at = if name == "local" { &child } else { &home };
+            let id = person(&app, at, name).await;
+            fill(&app, &child, id).await;
+            people.push(id);
+        }
+        drain(&app).await;
+        vanish(&home, people[0]).await;
+        deleted(&home, people[1]).await;
+        vanish(&child, people[2]).await;
+        days(&app, 3).await;
+        assert_eq!(kept(&child, people[0]).await, FULL, "tài khoản không còn, không ai xoá");
+        assert_eq!(kept(&child, people[1]).await, GONE, "đã xoá tài khoản");
+        assert_eq!(kept(&child, people[2]).await, FULL, "tài khoản của chính khách này");
     })
     .await
     .unwrap();

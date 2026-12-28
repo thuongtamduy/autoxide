@@ -11,6 +11,7 @@ pub(crate) mod branch_disclosure;
 pub(crate) mod child_context;
 pub(crate) mod connections;
 mod content;
+mod doctor_tenants;
 pub(crate) mod faults;
 pub(crate) mod file_upload;
 pub(crate) mod files_detach;

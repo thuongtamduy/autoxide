@@ -1,5 +1,5 @@
 //! Ending a run that has not switched: the tenants serve again at their old place, as if it had never started. A step
-//! that meets a refusal, the background job once it is out of tries, and the operator's cancel all end it the same way
+//! that meets a refusal or keeps failing, and the operator's cancel, all end it the same way
 //! ([`TenantRelocations::end`]).
 
 use std::time::Duration;
@@ -10,13 +10,15 @@ use sea_orm::{ColumnTrait, ConnectionTrait as _, DatabaseTransaction, EntityTrai
 use uuid::Uuid;
 
 use super::lease::Lease;
-use super::run::TenantRelocations;
+use super::run::{Drain, TenantRelocations};
 use super::start::lock_tenants;
 use super::steps::{Failed, RelocationEvent};
-use super::store::{self, Column, Entity, Model, Options};
+use super::store::{self, Column, Entity, Failing, Model, Options};
 use super::{Policies, RelocationKind, TenantRelocation, errors};
-use crate::error::{Error, ErrorKind};
+use crate::db::Queries as _;
+use crate::error::Error;
 use crate::event::Actor;
+use crate::job::defer::Deferred;
 use crate::security::keys::schema::KEY_TABLES;
 use crate::tenancy::admin::TenantRow;
 use crate::tenancy::{TenantId, TenantStatus};
@@ -30,34 +32,26 @@ const ENDABLE: [&str; 4] = [store::PLANNED, store::FROZEN, store::COPIED, store:
 // Dưới trần của móc `gave_up` của job (60 giây) và của một request: quá hạn thì khách vẫn được mở lại.
 const UNDO_LIMIT: Duration = Duration::from_secs(20);
 
+/// Whether the job of a run that failed will try again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tries {
+    Left,
+    Used,
+}
+
 fn transfer(error: TransferError) -> Error {
     Error::internal(error.to_string())
 }
 
-/// Whether running the step again cannot clear `error`: a rule refuses the run (a unit that is gone, a tree too deep, a
-/// slug taken), as opposed to a database out of reach, a lease held by another party, a schema about to be migrated or a
-/// copy to compare again.
-fn is_refusal(error: &Error) -> bool {
-    let kind = matches!(
-        error.kind(),
-        ErrorKind::Conflict | ErrorKind::Validation | ErrorKind::NotFound | ErrorKind::Forbidden
-    );
-    let passing = [
-        "tenancy.relocation_in_progress",
-        "tenancy.relocation_schema_differs",
-        "tenancy.relocation_count_mismatch",
-        "tenancy.relocation_files_missing",
-        "tenant_placement_behind",
-    ];
-    kind && !passing.contains(&error.code())
-}
+/// How long the steps of a run may keep failing in one state while its tenants are out of service, before the run ends.
+const FAILS_FOR: jiff::SignedDuration = jiff::SignedDuration::from_hours(1);
 
 impl TenantRelocations {
     /// Cancels run `id` before it switches the tenants: copied rows at the target are deleted, the new tenant of a split
     /// (not open yet) goes, the tenants serve again and the run is `failed` with `tenancy.relocation_cancelled`. For a run
-    /// that already failed, deletes what it could not delete at the target then, if anything. Refused (`tenancy.relocation_not_cancellable`) for a request not started,
-    /// once the tenants switched, and once a merge has written its rows into the receiving tenant; refused
-    /// (`tenancy.relocation_in_progress`) while a step of the run works.
+    /// that already failed, deletes what it could not delete at the target then, if anything. Refused
+    /// (`tenancy.relocation_not_cancellable`) for a request not started, once the tenants switched, and once a merge has
+    /// written its rows into the receiving tenant; refused (`tenancy.relocation_in_progress`) while a step of the run works.
     pub async fn cancel(&self, actor: Actor, id: Uuid) -> Result<TenantRelocation, Error> {
         let runner = format!("cancel-{}", Uuid::now_v7());
         let found = self.find(id).await?;
@@ -85,9 +79,8 @@ impl TenantRelocations {
         self.get(id).await
     }
 
-    /// The job that ran `id` as `runner` is out of tries (`error`: its last failure): the error is written to the run,
-    /// and a run that has not switched ends, so the tenants serve again. Past that point it stays as it is, to be
-    /// resumed. A run another party holds is left to it.
+    /// The job that ran `id` as `runner` is out of tries (`error`: its last failure): the error is written to the run, which
+    /// ends if it can ([`ended_by`](Self::ended_by)). A run another party holds is left to it.
     pub(super) async fn give_up(&self, id: Uuid, runner: &str, error: &str) {
         // Móc này có thể chạy (lại) sau khi người vận hành đã tự chạy tiếp lượt: lease của họ được trả giữa hai bước.
         if let Ok(row) = self.find(id).await
@@ -100,29 +93,85 @@ impl TenantRelocations {
             tracing::warn!(relocation_id = %id, state = %row.state, "relocation not ended after its job gave up: another party went on with it");
             return;
         }
-        let row = match self.acquire(id, runner).await {
-            Ok(Some(row)) => row,
+        match self.acquire(id, runner).await {
+            Ok(Some(_)) => {}
             Ok(None) => return,
             Err(error) => {
                 tracing::warn!(relocation_id = %id, error = %error, "relocation not ended after its job gave up");
                 return;
             }
-        };
+        }
         let error =
             Error::internal(format!("the background job of the run is out of tries: {error}"));
         self.note(id, runner, &error).await;
-        if ENDABLE.contains(&row.state.as_str()) {
-            let actor = row.created_by.map_or_else(Actor::system, Actor::user);
-            let end = self.end(&row, runner, &error, actor);
-            if let Err(kept) = self.holding(id, runner, end).await {
-                tracing::error!(relocation_id = %id, state = %row.state, error = %kept, "tenant relocation gave up and could not be ended: resume or cancel it");
-            }
-        } else {
-            tracing::error!(relocation_id = %id, state = %row.state, "tenant relocation gave up after the switch: resume it to clean the source");
+        if let Err(error) =
+            self.holding(id, runner, self.ended_by(id, runner, error, Tries::Used)).await
+        {
+            tracing::error!(relocation_id = %id, error = %error, "a tenant relocation is not over and its job is out of tries; another job follows");
         }
         if let Err(error) = self.release(id, runner).await {
             tracing::warn!(relocation_id = %id, error = %error, "relocation lease not released");
         }
+    }
+
+    /// One step of run `row`; when it fails, the run may end instead of leaving its tenants out of service
+    /// ([`ended_by`](Self::ended_by)).
+    pub(super) async fn advance_or_end(
+        &self,
+        row: &Model,
+        runner: &str,
+        drain: Drain,
+    ) -> Result<(), Error> {
+        let Err(error) = self.advance(row, runner, drain).await else { return Ok(()) };
+        self.ended_by(row.id, runner, error, Tries::Left).await
+    }
+
+    /// What failure `error` means for run `id`, held by `runner`: `Ok` once it ended the run, otherwise `error` again and
+    /// the run stays where it is. It ends the run when no later try can clear it, when the steps of the run have failed for
+    /// [`FAILS_FOR`] with its tenants out of service, or when the job is out of tries and none of them told what failed
+    /// (each was cut off). Never once the tenants switched or a merge wrote its rows: then the run can only go on.
+    //
+    // MỘT chỗ quyết "lượt hỏng thì lùi", cho lệnh tay lẫn job.
+    async fn ended_by(
+        &self,
+        id: Uuid,
+        runner: &str,
+        error: Error,
+        tries: Tries,
+    ) -> Result<(), Error> {
+        // Hoãn không phải lỗi; mất lượt vào tay bên khác thì lượt là việc của bên đó.
+        if errors::is_held(&error) || Deferred::of(&error).is_some() {
+            return Err(error);
+        }
+        let row = self.find(id).await?;
+        if !ENDABLE.contains(&row.state.as_str())
+            || !(errors::is_lasting(&error) || self.failed_enough(&row, runner, tries).await?)
+        {
+            return Err(error);
+        }
+        match self.fail(&row, runner, &error).await {
+            Err(kept) if kept.code() == "tenancy.relocation_not_cancellable" => Err(error),
+            ended => ended,
+        }
+    }
+
+    /// Records that run `row` failed in its state, unless it did before; whether it has for too long.
+    async fn failed_enough(&self, row: &Model, runner: &str, tries: Tries) -> Result<bool, Error> {
+        // Khách còn phục vụ: lượt chờ được (tới hạn của bước đóng băng).
+        if !store::holds_tenants(&row.state, &row.options)? {
+            return Ok(false);
+        }
+        let mut options = Options::parse(&row.options)?;
+        let now = Timestamp::now();
+        if let Some(failing) = options.failing.take().filter(|failing| failing.state == row.state) {
+            return Ok(failing.since + FAILS_FOR <= now);
+        }
+        if tries == Tries::Used {
+            return Ok(true);
+        }
+        options.failing = Some(Failing { state: row.state.clone(), since: now });
+        self.save_options(self.control().write(), row, runner, &options).await?;
+        Ok(false)
     }
 
     /// Writes `error` to run `id` while `runner` is the last party that took it. A failure is only logged.
@@ -136,24 +185,6 @@ impl TenantRelocations {
             .await;
         if let Err(error) = written {
             tracing::warn!(relocation_id = %id, error = %error, "relocation error not written to its run");
-        }
-    }
-
-    /// `outcome` of a step before the switch; a refusal no later try can clear ends the run instead of leaving the
-    /// tenants frozen, unless a merge has already written its rows.
-    pub(super) async fn or_end(
-        &self,
-        row: &Model,
-        runner: &str,
-        outcome: Result<(), Error>,
-    ) -> Result<(), Error> {
-        let Err(error) = outcome else { return Ok(()) };
-        if !is_refusal(&error) {
-            return Err(error);
-        }
-        match self.fail(row, runner, &error).await {
-            Err(kept) if kept.code() == "tenancy.relocation_not_cancellable" => Err(error),
-            ended => ended,
         }
     }
 
@@ -185,7 +216,16 @@ impl TenantRelocations {
         if kind == RelocationKind::Split
             && [store::COPIED, store::VERIFIED].contains(&row.state.as_str())
         {
-            self.set_state(self.control().write(), &row, runner, store::FROZEN, Ok).await?;
+            // Giữ mốc bắt đầu hỏng: lần kết thúc này không xong thì lần kế vẫn kết thúc, không chờ thêm một giờ.
+            let mut options = Options::parse(&row.options)?;
+            if let Some(failing) = &mut options.failing {
+                store::FROZEN.clone_into(&mut failing.state);
+            }
+            let json = options.json()?;
+            self.set_state(self.control().write(), &row, runner, store::FROZEN, |query| {
+                Ok(query.col_expr(Column::Options, Expr::value(json)))
+            })
+            .await?;
             row = self.find(row.id).await?;
         }
         let row = &row;
@@ -220,6 +260,9 @@ impl TenantRelocations {
         let ids = Self::frozen_tenants(row, kind);
         let target = row.target_tenant_id.filter(|_| kind == RelocationKind::Split);
         let control = self.begin_control().await?;
+        if target.is_some() {
+            crate::tenancy::admin::lock_tree(&control).await?;
+        }
         let locked: Vec<Uuid> = ids.iter().copied().chain(target).collect();
         lock_tenants(&control, &locked).await?;
         // Lượt chưa đóng băng khách nào (không giành được chúng) thì không đụng trạng thái: chúng đang do việc khác giữ.
@@ -234,13 +277,21 @@ impl TenantRelocations {
         }
         if let (Some(target), Some(placement)) = (target, row.placement_id) {
             // Khách mới chưa từng mở: trả lại ID và slug của nó.
-            control
-                .delete::<TenantRow>()
+            let unopened = control
+                .find::<TenantRow>()
                 .filter(TenantRow::ID.eq(target))
                 .filter(TenantRow::STATUS.eq(TenantStatus::Provisioning.as_str().to_owned()))
-                .filter(TenantRow::PLACEMENT_ID.eq(placement))
-                .exec()
+                .filter(TenantRow::PLACEMENT_ID.eq(placement));
+            // Bản cũ cho lập hai lượt tách cùng một nhánh: khách đó có thể là của lượt kia, đang chép vào nó.
+            let another = Entity::find()
+                .filter(Column::Id.ne(row.id))
+                .filter(Column::TargetTenantId.eq(target))
+                .filter(Column::State.is_in(store::UNFINISHED))
+                .one(&control.transaction)
                 .await?;
+            if another.is_none() && unopened.exists().await? {
+                super::leftovers::remove_unopened(&control, target).await?;
+            }
         }
         let json = options.json()?;
         self.set_state(&control.transaction, row, runner, store::FAILED, |query| {

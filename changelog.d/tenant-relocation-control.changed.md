@@ -1,7 +1,9 @@
 - Splitting, merging and moving tenants: a tenant takes part in one unfinished run at a time, also when several are started
   at once; a split takes the id and slug of its new tenant when it starts.
-- A split or merge that meets a refusal before the switch, or whose background job is out of tries, ends as `failed` with
-  the reason and its tenants serve again. The jobs that move, split and merge tenants and migrate placements may run 24
+- A split or merge that meets a refusal before the switch, or whose steps keep failing for an hour while its tenants are
+  out of service, ends as `failed` with the reason and its tenants serve again. Its background job goes on until the run is
+  over, and gives its place to other jobs while it waits for the queues of the tenants. Two merges that would together
+  put a tenant below itself run one after the other. A branch whose split failed can be split again. The jobs that move, split and merge tenants and migrate placements may run 24
   hours per try.
 - Moving a tenant to a placement where another tenant holds the ids of its rows is refused with
   `tenant_move_rows_refused`; the dry run names the table.

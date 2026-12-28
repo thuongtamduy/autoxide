@@ -7,17 +7,14 @@
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::db::{Cond, Queries as _};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::entity::{
-    FileRow, SCAN_CLEAN, SCAN_FAILED, SCAN_INFECTED, SCAN_PENDING, SCAN_UNSCANNED,
-};
+use crate::entity::{EvidenceRow, FileRow, SCAN_CLEAN, SCAN_FAILED, SCAN_INFECTED, SCAN_UNSCANNED};
 use crate::permissions::FILES_MANAGE;
 use crate::service::FileService;
 
@@ -46,7 +43,7 @@ impl Job for RescanFilesJob {
 
 impl FileService {
     /// Xếp việc quét lại mọi file của khách mang một trong `statuses` (`files.manage`); trả các trạng thái đã nhận
-    /// (sắp, bỏ trùng). Lệnh lặp lại khi lượt trước của cùng trạng thái chưa bắt đầu thì không xếp thêm.
+    /// (sắp, bỏ trùng). Lệnh lặp lại khi lô đầu của lượt trước cùng trạng thái chưa xong thì không xếp thêm.
     pub(crate) async fn rescan_files(
         &self,
         tenant: &TenantContext,
@@ -114,27 +111,18 @@ impl FileService {
             select = select.filter(FileRow::ID.gt(after));
         }
         // Index `files_file_scan_idx` (`tenant_id`, `scan_status`, `id`).
-        let ids: Vec<(Uuid,)> =
-            select.order_asc(FileRow::ID).select((FileRow::ID,)).limit(BATCH).all().await?;
+        let files = select.order_asc(FileRow::ID).limit(BATCH).for_update().all().await?;
+        let ids: Vec<Uuid> = files.into_iter().map(|file| file.id).collect();
+        // Rồi khoá chứng cứ của chúng theo ID, như lệnh bỏ giữ: bên dưới sửa theo từng file, thứ tự khác.
+        let held =
+            transaction.find::<EvidenceRow>().filter(EvidenceRow::FILE_ID.is_in(ids.clone()));
+        held.order_asc(EvidenceRow::ID).for_update().all().await?;
         let mut last = None;
-        for (id,) in &ids {
+        for id in &ids {
             last = Some(*id);
             // Điều kiện trạng thái lặp lại trong `UPDATE`: lần quét lại từng file chen giữa thì không đè.
-            let updated = transaction
-                .update::<FileRow>()
-                .with_deleted()
-                .set(FileRow::SCAN_STATUS, SCAN_PENDING.to_owned())
-                .set(FileRow::SCAN_THREAT, None::<String>)
-                .set(FileRow::SCANNED_AT, None::<Timestamp>)
-                .set(FileRow::SCAN_ID, Some(Uuid::now_v7()))
-                .set(FileRow::UPDATED_AT, Timestamp::now())
-                .filter(FileRow::ID.eq(*id))
-                .filter(FileRow::SCAN_STATUS.eq(job.status.clone()))
-                .returning()
-                .await?;
-            for file in &updated {
-                self.queue_scan(&transaction, tenant, file).await?;
-            }
+            let which = Cond::all().with(FileRow::SCAN_STATUS.eq(job.status.clone()));
+            self.scan_again_if(&transaction, tenant, *id, which).await?;
         }
         // Hết file thì sang chứng cứ không còn file gốc.
         let evidence = (ids.len() as u64) < BATCH;

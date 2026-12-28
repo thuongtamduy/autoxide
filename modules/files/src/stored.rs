@@ -193,7 +193,7 @@ impl FileService {
     }
 
     /// Người tải lên mà module nêu phải là tài khoản thuộc khách này (có ở đây, hay đang có quyền vào từ khách khác). `files` nêu chủ
-    /// file cho lượt quét người đã mất tài khoản: một ID gõ sai sẽ bị coi là tài khoản đã xoá, và MỌI module xoá thứ mang ID đó.
+    /// file cho lượt quét người đã xoá tài khoản: một ID gõ sai có thể là của người lạ, và file sẽ mất theo tài khoản của họ.
     async fn require_uploader(
         &self,
         tenant: &TenantContext,

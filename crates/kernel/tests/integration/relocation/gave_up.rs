@@ -13,6 +13,8 @@ async fn started(app: &TestApp, input: &RelocationInput) -> (Uuid, Uuid) {
         .from(Alias::new("kernel_jobs"))
         .and_where(Expr::col(Alias::new("kind")).eq("kernel.relocate"))
         .and_where(Expr::col(Alias::new("completed_at")).is_null())
+        // Job thứ hai của lượt chỉ xem lại sau một ngày.
+        .order_by(Alias::new("run_at"), sea_orm::sea_query::Order::Asc)
         .to_owned();
     let job = app.database().write().query_one(&select).await.unwrap().unwrap();
     (id, job.try_get("", "id").unwrap())
