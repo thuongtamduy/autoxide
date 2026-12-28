@@ -129,8 +129,9 @@ async fn request_export(
     principal: Principal,
     Path(id): Path<String>,
 ) -> Result<Created<TenantExport>, Error> {
-    let tenant = allowed(&exports, &principal, &id).await?;
+    // Trước khi tra khách: câu trả lời cho API key không được phụ thuộc khách nào tồn tại.
     fresh(&principal)?;
+    let tenant = allowed(&exports, &principal, &id).await?;
     let export = exports.request(Actor::from(&principal), tenant, "manual").await?;
     Ok(Created::new(format!("/kernel/tenants/{tenant}/exports/{}", export.id), export))
 }
@@ -251,8 +252,9 @@ async fn download_export(
     principal: Principal,
     Path((id, export_id)): Path<(String, Uuid)>,
 ) -> Result<Response, Error> {
-    let tenant = allowed(&exports, &principal, &id).await?;
+    // Trước khi tra khách, như `request_export`.
     fresh(&principal)?;
+    let tenant = allowed(&exports, &principal, &id).await?;
     exports.content(Actor::from(&principal), tenant, export_id).await
 }
 
@@ -388,8 +390,8 @@ pub(crate) fn tools(exports: Arc<TenantExports>) -> Vec<crate::mcp::Tool> {
                 let exports = start.clone();
                 async move {
                     let id = own(&principal, input.tenant);
-                    let tenant = allowed(&exports, &principal, &id).await?;
                     fresh(&principal)?;
+                    let tenant = allowed(&exports, &principal, &id).await?;
                     exports.request(Actor::from(&principal), tenant, "manual").await
                 }
             },

@@ -467,15 +467,13 @@ fn document_rate_limit(operation: &mut Operation) {
 const SESSION_ONLY: &str = "x-session-only";
 
 /// Parts of the stable error codes an operation names when it refuses every API key (it needs a person signed in
-/// with a password): `<module>.session_required`, `auth.api_key_cannot_…`, and the kernel's approval decisions
-/// (only a person decides).
-const API_KEY_REFUSED: [&str; 3] =
-    ["session_required`", "api_key_cannot_", "`kernel.approval_forbidden`"];
+/// with a password): `<module>.session_required`, `auth.api_key_cannot_…`.
+const API_KEY_REFUSED: [&str; 2] = ["session_required`", "api_key_cannot_"];
 
 /// An operation that accepts the bearer token also accepts an API key, unless it declares [`SESSION_ONLY`] or names a
 /// code of [`API_KEY_REFUSED`] in its description or responses.
-// Khai tường minh là cách đúng cho endpoint mới; dò mã lỗi trong lời mô tả còn ở lại vì các endpoint tài khoản và quyết
-// định duyệt hiện chỉ nêu điều đó bằng mã lỗi: gỡ khi chúng khai `x-session-only`.
+// Khai tường minh là cách đúng cho endpoint mới; dò mã lỗi trong lời mô tả còn ở lại vì các endpoint tài khoản hiện chỉ
+// nêu điều đó bằng mã lỗi: gỡ khi chúng khai `x-session-only`.
 fn document_api_key(operation: &mut Operation) {
     let Some(security) = operation.security.as_mut() else { return };
     let bearer = SecurityRequirement::new(BEARER_AUTH, Vec::<String>::new());
@@ -639,7 +637,6 @@ mod tests {
         for refused in [
             "The request used an API key; code `auth.session_required`.",
             "The request used an API key; code `auth.api_key_cannot_create_keys`.",
-            "You may not decide it; code `kernel.approval_forbidden`.",
         ] {
             let mut person = operation(refused);
             document_api_key(&mut person);
