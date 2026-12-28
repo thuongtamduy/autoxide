@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use super::helpers::HelperUpgrade;
 use super::{DataUpgrade, Migration, ModuleMigrations, Plan, UpgradeContext, history};
+use crate::config::DatabaseBackend;
 use crate::database::Database;
 use crate::error::Error;
 use crate::module::{is_identifier, module_name_problems};
@@ -425,17 +426,27 @@ impl Entry {
     ) -> Result<(), Error> {
         match self {
             Entry::Schema(_) | Entry::Helper(_) => {
-                let transaction = database.begin_write().await?;
-                // Migration schema (thêm index trên bảng lớn…) không theo trần thời gian câu của Postgres.
-                crate::database::unbounded(&transaction).await?;
                 let mut plan = Plan::new(database.backend());
                 self.plan(&mut plan, set.module, direction);
-                plan.run(&transaction).await?;
-                match direction {
-                    Direction::Up => history::record(&transaction, table, self.name()).await?,
-                    Direction::Down => history::forget(&transaction, table, self.name()).await?,
+                if !plan.needs_foreign_keys_off() {
+                    return self.run_steps(plan, table, database.write(), direction).await;
                 }
-                Ok(transaction.commit().await?)
+                // Dựng lại bảng trên SQLite: kết nối riêng, foreign key tắt từ lúc mở (trong transaction thì không tắt
+                // được). Kết nối ghi chung giữ foreign key bật suốt; kết nối riêng bỏ đi ở mọi nhánh, kể cả khi panic
+                // hay future bị huỷ (`Drop` đóng pool, transaction dở bị huỷ theo).
+                let connection = database.without_foreign_keys().await?;
+                let outcome = self.run_steps(plan, table, &connection, direction).await;
+                let closed = connection.close().await;
+                outcome?;
+                closed?;
+                // Kết nối ghi còn giữ schema đọc từ trước, mà SQLite chỉ đọc lại khi một câu thật sự chạm database: `INSERT
+                // INTO t VALUES (…)` ở migration sau sẽ bị đếm theo số cột cũ. Câu này buộc nó đọc lại.
+                sea_orm::ConnectionTrait::execute_unprepared(
+                    database.write(),
+                    "SELECT COUNT(*) FROM sqlite_schema",
+                )
+                .await?;
+                Ok(())
             }
             Entry::Upgrade(upgrade) => {
                 let module = set.module;
@@ -457,6 +468,43 @@ impl Entry {
                     }
                 }?;
                 Ok(())
+            }
+        }
+    }
+
+    // Một transaction ghi trên `connection`: các bước của `plan` rồi dòng lịch sử. Lỗi thì huỷ transaction trước khi trả
+    // về, để người gọi đóng kết nối là nhả ngay quyền ghi.
+    async fn run_steps(
+        &self,
+        plan: Plan,
+        table: &str,
+        connection: &sea_orm::DatabaseConnection,
+        direction: Direction,
+    ) -> Result<(), Error> {
+        let transaction = crate::database::begin_immediate(connection).await?;
+        let steps = async {
+            if plan.rebuilds_a_table() && plan.backend() == DatabaseBackend::Postgres {
+                // Câu chép dòng chạy sau khi chờ khoá bảng: phải thấy dòng vừa commit trong lúc chờ, dù máy chủ đặt mức
+                // cô lập mặc định cao hơn. Đặt trước câu đọc đầu tiên thì mới có tác dụng.
+                let isolation = "SET TRANSACTION ISOLATION LEVEL READ COMMITTED";
+                sea_orm::ConnectionTrait::execute_unprepared(&transaction, isolation).await?;
+            }
+            // Migration schema (thêm index trên bảng lớn…) không theo trần thời gian câu của Postgres.
+            crate::database::unbounded(&transaction).await?;
+            plan.run(&transaction).await?;
+            match direction {
+                Direction::Up => history::record(&transaction, table, self.name()).await?,
+                Direction::Down => history::forget(&transaction, table, self.name()).await?,
+            }
+            Ok::<(), Error>(())
+        };
+        match steps.await {
+            Ok(()) => Ok(transaction.commit().await?),
+            Err(error) => {
+                if let Err(rollback) = transaction.rollback().await {
+                    tracing::warn!(error = %rollback, "cannot roll back a failed migration");
+                }
+                Err(error)
             }
         }
     }

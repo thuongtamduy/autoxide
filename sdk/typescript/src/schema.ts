@@ -342,8 +342,9 @@ export type ApprovalRequest = {
   /** The user whose agent key asked. */
   requested_by: string;
   /**
-   * `pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when
-   * it did).
+   * `pending`, `approved`, `rejected`, `expired` (nobody decided in time, or an AI agent's command was approved but
+   * not sent again in time, or not before the person who approved it lost the right to) or `used` (approved, then sent
+   * again: it ran, or was refused when it did).
    */
   status: string;
   /**
@@ -1657,8 +1658,9 @@ export type Data_ApprovalRequest = {
     /** The user whose agent key asked. */
     requested_by: string;
     /**
-     * `pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when
-     * it did).
+     * `pending`, `approved`, `rejected`, `expired` (nobody decided in time, or an AI agent's command was approved but
+     * not sent again in time, or not before the person who approved it lost the right to) or `used` (approved, then sent
+     * again: it ran, or was refused when it did).
      */
     status: string;
     /**
@@ -4226,7 +4228,10 @@ export type Data_TenantDomain = {
      */
     failed_checks: number;
     id: string;
-    /** Last time the DNS record was looked up. */
+    /**
+     * Last time the DNS record was looked up; for a `verified` domain, the last daily check or the last lookup
+     * that found the record. Kept when a removed or failed domain is added again.
+     */
     last_checked_at?: string | null;
     /**
      * Node of the tenant's organization tree the domain belongs to (e.g. one store's own
@@ -7735,8 +7740,9 @@ export type Page_ApprovalRequest = {
     /** The user whose agent key asked. */
     requested_by: string;
     /**
-     * `pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when
-     * it did).
+     * `pending`, `approved`, `rejected`, `expired` (nobody decided in time, or an AI agent's command was approved but
+     * not sent again in time, or not before the person who approved it lost the right to) or `used` (approved, then sent
+     * again: it ran, or was refused when it did).
      */
     status: string;
     /**
@@ -10000,7 +10006,10 @@ export type Page_TenantDomain = {
      */
     failed_checks: number;
     id: string;
-    /** Last time the DNS record was looked up. */
+    /**
+     * Last time the DNS record was looked up; for a `verified` domain, the last daily check or the last lookup
+     * that found the record. Kept when a removed or failed domain is added again.
+     */
     last_checked_at?: string | null;
     /**
      * Node of the tenant's organization tree the domain belongs to (e.g. one store's own
@@ -12367,7 +12376,10 @@ export type TenantDomain = {
    */
   failed_checks: number;
   id: string;
-  /** Last time the DNS record was looked up. */
+  /**
+   * Last time the DNS record was looked up; for a `verified` domain, the last daily check or the last lookup
+   * that found the record. Kept when a removed or failed domain is added again.
+   */
   last_checked_at?: string | null;
   /**
    * Node of the tenant's organization tree the domain belongs to (e.g. one store's own
@@ -18142,6 +18154,7 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         422: Problem;
         429: Problem;
         default: Problem;

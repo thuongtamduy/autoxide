@@ -16,7 +16,7 @@
 //!   at its limit.
 //! - A write batch (`/kernel/sync/batch`) counts the batch request and each of its writes, like a GraphQL request
 //!   and each of its fields: a write runs through the module's routes, this layer included, with the credential
-//!   authenticated again (it does not carry the batch request's result or mark).
+//!   authenticated again (it does not carry the batch request's result).
 //! - Over the limit: 429 `tenant_rate_limited` with `Retry-After` and the `RateLimit-Policy` / `RateLimit` headers
 //!   of policy `tenant`.
 
@@ -197,27 +197,19 @@ pub(crate) async fn signed_in(parts: &mut Parts) -> Result<Option<Principal>, Er
     }
 }
 
-/// Marks a request already counted, so the commands of a write batch (which carry the batch's extensions) are
-/// not counted again.
-#[derive(Clone, Copy)]
-struct Counted;
-
 /// The HTTP layer of a module's routes.
 pub(crate) async fn limit(limiter: Arc<TenantLimiter>, request: Request, next: Next) -> Response {
     let (mut parts, body) = request.into_parts();
-    if parts.extensions.get::<Counted>().is_none() {
-        // Chỉ người gọi đã xác thực mới tính vào khách: request ẩn danh nêu tên khách (header, tên miền) không
-        // được làm cạn hạn mức của khách đó.
-        let tenant = match signed_in(&mut parts).await {
-            Ok(principal) => principal.as_ref().and_then(budget_tenant),
-            Err(error) => return error.into_response(),
-        };
-        if let Some(tenant) = tenant {
-            if let Err(error) = limiter.admit(tenant).await {
-                return error.into_response();
-            }
-            parts.extensions.insert(Counted);
-        }
+    // Chỉ người gọi đã xác thực mới tính vào khách: request ẩn danh nêu tên khách (header, tên miền) không
+    // được làm cạn hạn mức của khách đó.
+    let tenant = match signed_in(&mut parts).await {
+        Ok(principal) => principal.as_ref().and_then(budget_tenant),
+        Err(error) => return error.into_response(),
+    };
+    if let Some(tenant) = tenant
+        && let Err(error) = limiter.admit(tenant).await
+    {
+        return error.into_response();
     }
     next.run(Request::from_parts(parts, body)).await
 }

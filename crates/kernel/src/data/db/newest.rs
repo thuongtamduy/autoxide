@@ -18,7 +18,7 @@ pub(crate) const BINDS_PER_STATEMENT: usize = 30_000;
 
 impl<H: Handle, R: Record> Find<'_, H, R> {
     /// For each of `keys`, the matching row with the greatest `newest`; among rows tied on `newest`, the one with
-    /// the greatest primary key (a UUIDv7 id: the later one), so the answer is stable. A key with no row gives none; a key listed twice gives its row once.
+    /// the greatest primary key (a UUIDv7 id: the later one), so the answer is stable. A `NULL` in `newest` counts as the greatest, as in [`order_desc`](Self::order_desc); filter it out when it means "not yet". A key with no row gives none; a key listed twice gives its row once.
     /// A `UNION ALL` with one branch per key that picks the newest primary key — `WHERE key = ? ORDER BY newest
     /// DESC, id DESC LIMIT 1` — and an outer fetch of those rows by primary key, so the cost is one index seek per
     /// key, however many rows each key has (a `MAX … GROUP BY` reads them all). Back it with an index on
@@ -103,11 +103,15 @@ impl<H: Handle, R: Record> Find<'_, H, R> {
         let mut union: Option<SelectStatement> = None;
         for value in keys {
             let mut branch = slim.clone();
-            branch
-                .and_where(key.sq().eq(value.into_value().0))
-                .order_by_expr(newest.sq(), sea_query::Order::Desc)
-                .order_by_expr(qualified::<R>(primary), sea_query::Order::Desc)
-                .limit(1);
+            branch.and_where(key.sq().eq(value.into_value().0));
+            super::order::by_column(
+                &mut branch,
+                newest,
+                sea_query::Order::Desc,
+                sea_query::NullOrdering::First,
+                &self.present,
+            );
+            branch.order_by_expr(qualified::<R>(primary), sea_query::Order::Desc).limit(1);
             let mut outer = Query::select();
             outer.expr(sea_query::Expr::SubQuery(None, Box::new(branch.into())));
             match &mut union {

@@ -99,23 +99,16 @@ impl ClientAddress {
         if self.trusted_ranges.is_empty() || !connection.is_some_and(|ip| self.is_trusted(ip)) {
             return None;
         }
-        let last = |name: &HeaderName| {
-            headers
-                .get_all(name)
-                .iter()
-                .filter_map(|value| value.to_str().ok())
-                .flat_map(|line| line.split(','))
-                .map(str::trim)
-                .rfind(|entry| !entry.is_empty())
-                .map(str::to_owned)
-        };
-        let forwarded = last(&header::FORWARDED).and_then(|element| {
-            element.split(';').find_map(|pair| {
-                let (key, value) = pair.trim().split_once('=')?;
-                key.eq_ignore_ascii_case("host").then(|| value.trim().trim_matches('"').to_owned())
-            })
-        });
-        forwarded.or_else(|| last(&X_FORWARDED_HOST)).filter(|host| !host.is_empty())
+        let forwarded = elements(headers, &header::FORWARDED)
+            .last()
+            .and_then(|element| pairs(element).find(|(key, _)| key.eq_ignore_ascii_case(b"host")))
+            .map(|(_, host)| host);
+        // `host=` không đọc được (byte ngoài ASCII) thì hỏi `X-Forwarded-Host`, như khi không có nó: proxy chỉ ghi header kia
+        // có thể đã chuyển nguyên `Forwarded` của client. Trong MỘT header thì không lùi về phần tử bên trái (client viết).
+        let host = forwarded
+            .and_then(ascii)
+            .or_else(|| elements(headers, &X_FORWARDED_HOST).last().and_then(ascii))?;
+        Some(host.trim_matches('"').to_owned()).filter(|host| !host.is_empty())
     }
 
     /// Which part of a request with `headers`, arriving from connection address `connection`, names the client.
@@ -130,12 +123,8 @@ impl ClientAddress {
         // Mọi dòng của header, nối theo thứ tự thành một danh sách. `Forwarded` (RFC 7239): giá trị `for=` của mỗi
         // phần tử, như `X-Forwarded-For` mang địa chỉ.
         let forwarded = name == header::FORWARDED;
-        let entries: Vec<&str> = headers
-            .get_all(name)
-            .iter()
-            .filter_map(|value| value.to_str().ok())
-            .flat_map(|line| line.split(','))
-            .map(|entry| if forwarded { forwarded_for(entry) } else { entry.trim() })
+        let entries: Vec<&str> = elements(headers, name)
+            .map(|element| if forwarded { forwarded_for(element) } else { readable(element) })
             .filter(|entry| !entry.is_empty())
             .collect();
         if entries.is_empty() {
@@ -215,20 +204,75 @@ enum Choice<'h> {
     Entry(&'h str),
 }
 
-/// The `for=` value of one `Forwarded` element (RFC 7239), unquoted, `[…]` of a portless IPv6 address removed;
-/// `_missing` (an unreadable entry) when the element has none, so the element still counts and stops the walk.
-fn forwarded_for(element: &str) -> &str {
-    let value = element.split(';').find_map(|pair| {
-        let (key, value) = pair.trim().split_once('=')?;
-        if !key.trim().eq_ignore_ascii_case("for") {
-            return None;
+/// `text` split at `separator`, left to right; with `quotes`, one inside a quoted string does not split.
+// Quét từ PHẢI sang: phần bên phải do proxy tin cậy viết nên đúng cú pháp, phần bên trái có thể do client viết. Quét từ
+// trái thì một dấu ngoặc kép client không đóng nuốt luôn phần tử của proxy. Ngoặc kép có `\` đứng trước (số lẻ) là chữ
+// trong chuỗi, không phải đầu chuỗi (RFC 9110, `quoted-pair`).
+fn split_list(text: &[u8], separator: u8, quotes: bool) -> impl Iterator<Item = &[u8]> {
+    let mut parts = Vec::new();
+    let mut end = text.len();
+    let mut quoted = false;
+    for (at, byte) in text.iter().enumerate().rev() {
+        if quotes && *byte == b'"' {
+            let escapes = text[..at].iter().rev().take_while(|byte| **byte == b'\\').count();
+            quoted = !quoted || escapes % 2 == 1;
+        } else if *byte == separator && !quoted {
+            parts.push(&text[at + 1..end]);
+            end = at;
         }
-        let value = value.trim().trim_matches('"');
-        Some(value.strip_prefix('[').and_then(|inner| inner.strip_suffix(']')).unwrap_or(value))
-    });
+    }
+    parts.push(&text[..end]);
+    parts.into_iter().rev()
+}
+
+/// The elements of a list header: every line, in order, split at `,`; empty ones left out. Only `Forwarded` has quoted
+/// strings.
+// Tách trên BYTE, không qua `to_str`: client gửi được byte ngoài ASCII, và proxy nối phần của nó vào cùng dòng. Đọc cả
+// dòng thành chữ thì một byte lạ của client làm mất luôn phần tử của proxy.
+fn elements<'h>(headers: &'h HeaderMap, name: &HeaderName) -> impl Iterator<Item = &'h [u8]> {
+    let quotes = name == header::FORWARDED;
+    headers
+        .get_all(name)
+        .iter()
+        .flat_map(move |line| split_list(line.as_bytes(), b',', quotes))
+        .map(<[u8]>::trim_ascii)
+        .filter(|element| !element.is_empty())
+}
+
+/// The `key=value` pairs of one `Forwarded` element (RFC 7239), values still quoted.
+fn pairs(element: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
+    split_list(element, b';', true).filter_map(|pair| {
+        let equals = pair.iter().position(|byte| *byte == b'=')?;
+        Some((pair[..equals].trim_ascii(), pair[equals + 1..].trim_ascii()))
+    })
+}
+
+/// `bytes` as text when it is ASCII.
+fn ascii(bytes: &[u8]) -> Option<&str> {
+    std::str::from_utf8(bytes).ok().filter(|text| text.is_ascii())
+}
+
+/// What stands for an element that is not ASCII: it is no address, so it still counts, stops the walk, and choosing it
+/// gives the connection address with a warning, like any other unreadable value.
+const NOT_ASCII: &str = "(not ASCII)";
+
+/// An element as text; [`NOT_ASCII`] when it is not.
+fn readable(element: &[u8]) -> &str {
+    ascii(element).unwrap_or(NOT_ASCII)
+}
+
+/// The `for=` value of one `Forwarded` element (RFC 7239), unquoted, `[…]` of a portless IPv6 address removed;
+/// `_missing` (an unreadable entry) when the element has none or an empty one, so the element still counts and stops the walk.
+fn forwarded_for(element: &[u8]) -> &str {
+    // Chỉ giá trị `for=` phải đọc được: proxy chép `Host` của client vào `host=` của chính phần tử nó ghi.
+    let value =
+        pairs(element).find(|(key, _)| key.eq_ignore_ascii_case(b"for")).map(|(_, value)| {
+            let value = readable(value).trim_matches('"');
+            value.strip_prefix('[').and_then(|inner| inner.strip_suffix(']')).unwrap_or(value)
+        });
     // Phần tử không có `for=` vẫn là một phần tử (đếm proxy không lệch) và không đọc được (dừng ở đó, như giá trị rác
     // của `X-Forwarded-For`): bỏ nó đi thì phần tử bên trái — có thể do client viết — thành phần tử được chọn.
-    value.unwrap_or("_missing")
+    value.filter(|value| !value.is_empty()).unwrap_or("_missing")
 }
 
 /// An IP address in a proxy header: `203.0.113.9`, `203.0.113.9:4711`, `2001:db8::1`
@@ -411,6 +455,105 @@ mod tests {
             proxies(1).resolve(&headers(&["[2001:db8::1]:4711"]), connection),
             Some(ip("2001:db8::1"))
         );
+    }
+
+    fn raw(name: HeaderName, lines: &[&[u8]]) -> HeaderMap {
+        let mut map = HeaderMap::new();
+        for line in lines {
+            map.append(name.clone(), HeaderValue::from_bytes(line).unwrap());
+        }
+        map
+    }
+
+    // Phần tử client gửi mang byte ngoài ASCII không kéo theo phần tử proxy nối vào cùng dòng.
+    #[test]
+    fn byte_ngoai_ascii_chi_hong_dung_phan_tu_do() {
+        let website = Some(ip("10.0.0.5"));
+        let client = Some(ip("203.0.113.9"));
+        let list = |lines: &[&[u8]]| raw(HeaderName::from_static("x-forwarded-for"), lines);
+        for resolver in [proxies(1), ranges("10.0.0.0/8")] {
+            let forged = list(&[b"\xff, 203.0.113.9:4711"]);
+            assert_eq!(resolver.resolve(&forged, website), client);
+            let port = resolver.resolve_port(&forged, Some("10.0.0.5:80".parse().unwrap()));
+            assert_eq!(port, Some(4711));
+            assert_eq!(resolver.resolve(&list(&[b"\xff", b"203.0.113.9"]), website), client);
+            // Chính phần tử được chọn không đọc được: địa chỉ kết nối (có cảnh báo), không lùi về phần tử bên trái —
+            // client viết được nó.
+            assert_eq!(resolver.resolve(&list(&[b"6.6.6.6, \xff"]), website), website);
+            assert_eq!(
+                resolver.resolve(&list(&[b"6.6.6.6", "\u{e9}".as_bytes()]), website),
+                website
+            );
+        }
+        // Phần tử hỏng vẫn là một phần tử: đếm hai proxy không lệch.
+        assert_eq!(proxies(2).resolve(&list(&[b"6.6.6.6, \xff, 10.0.0.7"]), website), website);
+        assert_eq!(proxies(2).resolve(&list(&[b"\xff, 203.0.113.9, 10.0.0.7"]), website), client);
+
+        // `Forwarded`: proxy chép `Host` của client vào chính phần tử của nó; `for=` bên cạnh vẫn đọc được.
+        let mut forwarded = ranges("10.0.0.0/8");
+        forwarded.header = Some(header::FORWARDED);
+        for line in [
+            b"for=\xff, for=203.0.113.9;proto=https".as_slice(),
+            b"for=6.6.6.6, for=203.0.113.9;host=\"\xff\"",
+        ] {
+            assert_eq!(forwarded.resolve(&raw(header::FORWARDED, &[line]), website), client);
+        }
+        let unreadable = raw(header::FORWARDED, &[b"for=6.6.6.6, for=\"\xff\""]);
+        assert_eq!(forwarded.resolve(&unreadable, website), website);
+    }
+
+    #[test]
+    fn ten_mien_chuyen_tiep_bo_qua_byte_la_cua_client() {
+        let resolver = ranges("10.0.0.0/8");
+        let proxy = Some(ip("10.0.0.5"));
+        let host = HeaderName::from_static("x-forwarded-host");
+        let found = |map: &HeaderMap| resolver.forwarded_host(map, proxy);
+        let forged = raw(host.clone(), &[b"\xff, shop.example"]);
+        assert_eq!(found(&forged).as_deref(), Some("shop.example"));
+        let forged = raw(header::FORWARDED, &[b"host=\xff, for=\xff;host=shop.example"]);
+        assert_eq!(found(&forged).as_deref(), Some("shop.example"));
+        // Tên miền proxy gần nhất ghi không đọc được: không có tên miền nào, không lùi về giá trị client viết.
+        assert_eq!(found(&raw(host.clone(), &[b"forged.example, \xff"])), None);
+        // Proxy chỉ ghi `X-Forwarded-Host`, `Forwarded` là của client: `host=` không đọc được không che header kia.
+        let mut both = raw(host, &[b"shop.example"]);
+        both.append(header::FORWARDED, HeaderValue::from_bytes(b"for=1.2.3.4;host=\xff").unwrap());
+        assert_eq!(found(&both).as_deref(), Some("shop.example"));
+        // Dấu ngăn trong ngoặc kép là chữ của giá trị.
+        let quoted = raw(
+            header::FORWARDED,
+            &[b"for=1.2.3.4;by=\"a;host=forged.example\";host=shop.example"],
+        );
+        assert_eq!(found(&quoted).as_deref(), Some("shop.example"));
+    }
+
+    // Proxy chép `Host` của client vào ngoặc kép của phần tử nó ghi: `,` và `;` trong đó không mở phần tử hay cặp mới. Dấu
+    // ngoặc kép client không đóng, ở bên trái, không nuốt phần tử của proxy.
+    #[test]
+    fn ngoac_kep_trong_forwarded_khong_chon_duoc_dia_chi() {
+        let website = Some(ip("10.0.0.5"));
+        let client = Some(ip("203.0.113.9"));
+        let mut by_range = ranges("10.0.0.0/8");
+        by_range.header = Some(header::FORWARDED);
+        let mut by_count = proxies(1);
+        by_count.header = Some(header::FORWARDED);
+        for resolver in [&by_range, &by_count] {
+            for line in [
+                b"for=203.0.113.9;host=\"x,for=6.6.6.6\"".as_slice(),
+                b"host=\"x;for=6.6.6.6;y=\";for=203.0.113.9",
+                b"for=203.0.113.9;host=\"x\\\",for=6.6.6.6;y=\\\"\"",
+                b"for=\"6.6.6.6, for=203.0.113.9",
+                b"for=6.6.6.6;x=\", for=203.0.113.9;host=\"a\"",
+                b"for=6.6.6.6;x=\"\\, for=\"203.0.113.9\"",
+            ] {
+                let found = resolver.resolve(&raw(header::FORWARDED, &[line]), website);
+                assert_eq!(found, client, "{}", String::from_utf8_lossy(line));
+            }
+            // `for=` rỗng của proxy: vẫn là phần tử được chọn, không lùi về phần tử bên trái.
+            for line in [b"for=6.6.6.6, for=\"\"".as_slice(), b"for=6.6.6.6, for="] {
+                let found = resolver.resolve(&raw(header::FORWARDED, &[line]), website);
+                assert_eq!(found, website, "{}", String::from_utf8_lossy(line));
+            }
+        }
     }
 
     #[tokio::test]

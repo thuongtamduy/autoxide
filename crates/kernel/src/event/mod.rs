@@ -46,6 +46,7 @@ pub(crate) use catalog::EventCatalog;
 pub(crate) use dispatcher::{Dispatcher, MAX_ATTEMPTS};
 pub use origin::RequestOrigin;
 pub use outbox::Outbox;
+pub(crate) use outbox::PreparedEvent;
 pub(crate) use stream::StreamHub;
 pub use subscription::{EventHandler, Subscription};
 

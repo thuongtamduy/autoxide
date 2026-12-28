@@ -522,8 +522,8 @@ impl McpServer {
         let budget = super::tenant_rate_limit::budget_tenant(&caller.principal);
         let started = std::time::Instant::now();
         let limited = self.admit(budget).await.err();
-        // Hạn mức `kernel.api_requests` kiểm và đếm trong `call_tool`, sau các chốt của gói: lời gọi bị từ chối
-        // (429 ở đây, gói thiếu module, khách chỉ đọc) không tiêu lượng.
+        // Hạn mức `kernel.api_requests` kiểm và đếm trong `call_tool`: lời gọi bị từ chối (429 ở đây, gói thiếu
+        // module, khách chỉ đọc, cần người duyệt) không tiêu lượng.
         let outcome = match limited {
             Some(error) => Err(error),
             None => {

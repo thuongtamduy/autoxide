@@ -21,14 +21,20 @@ pub struct FakeDns {
 /// same domain first). Clones share the hold.
 #[derive(Clone, Debug)]
 pub struct DnsHold {
-    started: Arc<tokio::sync::Notify>,
+    started: tokio::sync::watch::Sender<usize>,
     gate: Arc<tokio::sync::Semaphore>,
 }
 
 impl DnsHold {
     /// Waits until a lookup has started (and is held). Returns at once if one already started.
     pub async fn started(&self) {
-        self.started.notified().await;
+        self.started_count(1).await;
+    }
+
+    /// Waits until `count` lookups have started (and are held), e.g. to check that they run side by side.
+    pub async fn started_count(&self, count: usize) {
+        // Chỉ lỗi khi mọi bên gửi đã mất; `self` giữ một bên gửi nên không xảy ra.
+        let _ = self.started.subscribe().wait_for(|started| *started >= count).await;
     }
 
     /// Lets every held and later lookup go on.
@@ -65,7 +71,7 @@ impl FakeDns {
     /// Holds every lookup from now on until the returned [`DnsHold`] is released.
     pub fn hold(&self) -> DnsHold {
         let hold = DnsHold {
-            started: Arc::new(tokio::sync::Notify::new()),
+            started: tokio::sync::watch::Sender::new(0),
             gate: Arc::new(tokio::sync::Semaphore::new(0)),
         };
         *self.held.lock().unwrap_or_else(PoisonError::into_inner) = Some(hold.clone());
@@ -91,8 +97,8 @@ impl DnsTxtLookup for FakeDns {
     async fn txt(&self, name: &str) -> Result<Vec<String>, Error> {
         let held = self.held.lock().unwrap_or_else(PoisonError::into_inner).clone();
         if let Some(hold) = held {
-            // `notify_one` giữ một "vé" khi chưa ai chờ: `started()` gọi sau vẫn thấy.
-            hold.started.notify_one();
+            // Đếm cả khi chưa ai chờ: `started()` gọi sau vẫn thấy.
+            hold.started.send_modify(|started| *started += 1);
             // Semaphore chỉ đóng khi bị `close()` — ở đây không bao giờ: lỗi coi như đã thả.
             let _ = hold.gate.acquire().await;
         }

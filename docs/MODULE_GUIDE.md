@@ -440,6 +440,27 @@ A sandbox is a test copy of a tenant: its configuration, none of its personal da
   secrets or partner accounts.
 
 
+### Rebuilding a table
+
+SQLite's `ALTER TABLE` cannot change the type or nullability of a column, the primary key or a constraint. Use
+`plan.rebuild_table(Rebuild::to(Table::new("shop_order")…))` with every column and constraint the table has afterwards;
+it runs on both databases and keeps the rows, the rows of other tables that reference them, and the indexes and triggers.
+
+- Do not put it together from `create_table`, `drop_table` and `rename_table`: on SQLite `drop_table` applies the
+  `ON DELETE` of the foreign keys that reference the table, as deleting its rows would.
+- Declare everything the table keeps: a `CHECK`, `UNIQUE`, default or foreign key of its own that is left out is gone.
+- A column left out must be named: `Rebuild::to(…).drop_column("legacy_code")`. Drop an index that uses it first
+  (`plan.drop_index`), else the migration fails with `kernel.migration_rebuild_used`. The body of a Postgres trigger
+  function is not checked: change it in the same migration.
+- Values are copied as they are; a new column type converts them by the rules of each database, which differ. Convert
+  them, or fill a column that becomes `NOT NULL`, with a [data step](#data-steps) before the rebuild.
+- Give the rebuild a migration of its own: on SQLite foreign keys are off while that migration runs, so a `DELETE` in it
+  does not cascade. Rows left referencing nothing fail it with `kernel.migration_foreign_keys`, and nothing changes.
+- On Postgres it copies every row under an exclusive lock and does not keep grants, comments, storage parameters,
+  extended statistics, publications, rules, `REPLICA IDENTITY` or `UNLOGGED` of the table; it refuses a table with row
+  level security, partitions or a view on it (`kernel.migration_rebuild_lossy`). For such a table, or a large one, use `alter_table` there and rebuild on SQLite only
+  (`match plan.backend()`).
+
 ### Data steps
 
 A column computed in Rust (a folded search column, a normalized code) added to a table that has rows needs a data step

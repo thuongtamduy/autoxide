@@ -177,16 +177,43 @@ pub(super) fn build(
     Ok(details)
 }
 
-/// `text` with every character a person cannot see, or that changes the direction of what follows (C1 controls,
-/// zero-width and bidi marks, line and paragraph separators, BOM), written as `\uXXXX` (JSON already escapes C0
+/// Characters nobody sees, or that change the direction of what follows, inclusive ranges.
+//
+// Unicode 18.0.0 (`DerivedCoreProperties.txt`, `PropList.txt`; bản 17.0.0 cùng tập): đủ `Default_Ignorable_Code_Point` (kể cả mã
+// để dành: trình hiển thị cũng bỏ qua chúng) và `Bidi_Control` (nằm trọn trong tập trên). Thêm DEL + C1 và hai dấu ngắt
+// dòng U+2028 / U+2029. Nâng Unicode thì so lại hai file đó.
+const HIDDEN: [(u32, u32); 18] = [
+    (0x7F, 0x9F),
+    (0xAD, 0xAD),
+    (0x34F, 0x34F),
+    (0x61C, 0x61C),
+    (0x115F, 0x1160),
+    (0x17B4, 0x17B5),
+    (0x180B, 0x180F),
+    (0x200B, 0x200F),
+    (0x2028, 0x202E),
+    (0x2060, 0x206F),
+    (0x3164, 0x3164),
+    (0xFE00, 0xFE0F),
+    (0xFEFF, 0xFEFF),
+    (0xFFA0, 0xFFA0),
+    (0xFFF0, 0xFFF8),
+    (0x1BCA0, 0x1BCA3),
+    (0x1D173, 0x1D17A),
+    (0xE0000, 0xE0FFF),
+];
+
+/// `text` with every character of [`HIDDEN`] written as `\uXXXX`, one above U+FFFF as its two UTF-16 halves
+/// (`\udb40\udc41`), as JSON writes it: a value stays the JSON of what the command carries (JSON already escapes C0
 /// controls).
 pub(super) fn visible(text: &str) -> String {
     let mut shown = String::with_capacity(text.len());
     for character in text.chars() {
         let code = u32::from(character);
-        let hidden = matches!(code, 0x7F..=0x9F | 0x200B..=0x200F | 0x2028..=0x202E | 0x2060..=0x2069 | 0xFEFF);
-        if hidden {
-            shown.push_str(&format!("\\u{code:04x}"));
+        if HIDDEN.iter().any(|(first, last)| (*first..=*last).contains(&code)) {
+            for half in character.encode_utf16(&mut [0; 2]) {
+                shown.push_str(&format!("\\u{half:04x}"));
+            }
         } else {
             shown.push(character);
         }
@@ -452,6 +479,37 @@ mod tests {
         assert!(!text.contains('\u{202e}') && !text.contains('\u{200b}'), "{text}");
         assert!(details.fields[0].value.contains("\\u202e"), "{:?}", details.fields[0]);
         assert!(details.fields[1].value.contains("\\u200b"));
+    }
+
+    #[test]
+    fn moi_ky_tu_khong_thay_duoc_viet_thanh_ma_va_doc_lai_dung() {
+        // Đầu và cuối mọi khoảng của tập Unicode, và vài mã giữa (chữ Hangul rỗng, tag, variation selector).
+        let hidden = [
+            0xAD, 0x34F, 0x61C, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x180B, 0x180E, 0x180F, 0x200B,
+            0x200F, 0x2028, 0x202A, 0x202E, 0x2060, 0x2065, 0x206F, 0x3164, 0xFE00, 0xFE0F, 0xFEFF,
+            0xFFA0, 0xFFF0, 0xFFF8, 0x1BCA0, 0x1BCA3, 0x1D173, 0x1D17A, 0xE0000, 0xE0001, 0xE0041,
+            0xE007F, 0xE0100, 0xE01EF, 0xE0FFF,
+        ];
+        for code in hidden {
+            let character = char::from_u32(code).unwrap();
+            let address = format!("ann{character}@example.com");
+            let details = of(&BodySchema::default(), None, &json!({ "to": address }));
+            let shown = &details.fields[0].value;
+            assert!(shown.is_ascii(), "U+{code:04X}: {shown}");
+            // Vẫn là JSON của đúng giá trị sẽ chạy (tìm và xoá theo người đọc lại nó).
+            assert_eq!(
+                serde_json::from_str::<Value>(shown).unwrap(),
+                json!(address),
+                "U+{code:04X}"
+            );
+            // Tên trường cũng vậy.
+            let details = of(&BodySchema::default(), None, &json!({ format!("t{character}o"): 1 }));
+            assert!(details.fields[0].name.is_ascii(), "U+{code:04X}");
+        }
+        assert_eq!(visible("a\u{3164}b\u{e0041}"), "a\\u3164b\\udb40\\udc41");
+        // Chữ thấy được giữ nguyên, kể cả ngay cạnh các khoảng.
+        let seen = "Nguyễn Ánh 한국 ខ្មែរ العربية 日本 😀 \u{ac}\u{ae}\u{1161}\u{3165}\u{fffc}";
+        assert_eq!(visible(seen), seen);
     }
 
     #[test]

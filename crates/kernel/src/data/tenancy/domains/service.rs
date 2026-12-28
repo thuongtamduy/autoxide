@@ -18,7 +18,8 @@ impl TenantDomains {
         orgs: OrgSlot,
         platform_host: Option<String>,
     ) -> Self {
-        TenantDomains { registry, outbox, dns, orgs, platform_host }
+        let events = ControlEvents::new(registry.clone(), outbox);
+        TenantDomains { registry, events, dns, orgs, platform_host }
     }
 
     /// The installation runs in multi-tenant mode (the only case where own domains take effect).
@@ -60,7 +61,8 @@ impl TenantDomains {
     /// Adds domain `raw` for tenant `tenant` (status `pending`, new verification token). Resubmitting
     /// a domain the tenant already has (`pending` / `verified`) returns it unchanged. A domain another tenant
     /// has verified: `tenant_domain_taken`; another tenant merely waiting on it does not block - whoever
-    /// verifies first gets it.
+    /// verifies first gets it. A tenant waits on at most [`MAX_PENDING`] domains at once
+    /// (`tenant_domain_pending_limit`): every waiting domain costs a DNS lookup every 10 minutes.
     pub async fn add(
         &self,
         actor: Actor,
@@ -107,8 +109,12 @@ impl TenantDomains {
                 };
                 // Cùng khách gửi hai lần cùng lúc: unique index `(domain, tenant_id)` chặn bên sau.
                 let tx = mine.begin_write().await?;
+                room_for_pending(&tx, tenant.id()).await?;
                 match tx.insert(row.clone()).exec().await {
-                    Ok(_) => tx.commit().await?,
+                    Ok(_) => {
+                        self.record(&tx, actor, &row, &DomainAdded(changed(&row))).await?;
+                        tx.commit().await?;
+                    }
                     Err(error) if is_unique_violation(&error) => {
                         tx.rollback().await?;
                         return self.add_again(tenant, &domain).await;
@@ -121,13 +127,15 @@ impl TenantDomains {
                 // Dòng `failed` / `revoked` của chính khách này: nhận lại từ đầu, mã xác minh mới.
                 let now = Timestamp::now();
                 let tx = mine.begin_write().await?;
+                room_for_pending(&tx, tenant.id()).await?;
                 let updated = tx
                     .update::<DomainRow>()
                     .set(DomainRow::ORG_ID, None)
                     .set(DomainRow::STATUS, PENDING.to_owned())
                     .set(DomainRow::VERIFICATION_TOKEN, token)
                     .set(DomainRow::VERIFIED_AT, None)
-                    .set(DomainRow::LAST_CHECKED_AT, None)
+                    // Giữ `last_checked_at`: đặt về NULL thì gỡ rồi thêm lại là chen lên đầu hàng chờ, và vài khách làm
+                    // vậy đều đặn thì tên miền của khách khác không bao giờ tới lượt.
                     .set(DomainRow::CHECK_ERROR, None)
                     .set(DomainRow::CHECK_FAILURES, 0)
                     .set(DomainRow::CREATED_AT, now)
@@ -137,25 +145,27 @@ impl TenantDomains {
                     .filter(DomainRow::UPDATED_AT.eq(row.updated_at))
                     .exec()
                     .await?;
-                tx.commit().await?;
                 if updated == 0 {
                     // Lệnh khác của chính khách này vừa đổi dòng (vừa nhận lại cùng lúc).
+                    tx.rollback().await?;
                     return self.add_again(tenant, &domain).await;
                 }
-                self.find(&row).await?
+                let row = written(&tx, row.id).await?;
+                self.record(&tx, actor, &row, &DomainAdded(changed(&row))).await?;
+                tx.commit().await?;
+                row
             }
         };
         self.registry.invalidate_domain(&domain);
-        let event = DomainAdded(changed(&row));
-        self.record(tenant, actor, &row, &event).await?;
         tracing::info!(tenant_id = %tenant.id(), domain = %row.domain, "tenant domain added");
         Ok(describe(row))
     }
 
     /// Looks up the TXT record of domain `id` of tenant `tenant` right now and returns the new status. A
     /// `failed` domain can be verified again; an already verified domain is returned as it was, unless the
-    /// most recent daily recheck did not find the record: then it is rechecked at once (after fixing the
-    /// record, the count restarts from 0).
+    /// most recent daily recheck did not find the record: then it is rechecked at once. Finding the record restarts
+    /// the count from 0; not finding it changes nothing but the reason shown: only the daily checks count towards
+    /// `failed`, so calling this while the DNS change spreads never costs the domain.
     pub async fn verify(
         &self,
         actor: Actor,
@@ -168,7 +178,7 @@ impl TenantDomains {
                 return Ok(describe(row));
             }
             let database = self.control().clone();
-            return self.recheck(&database, row).await.map(describe);
+            return self.recheck(&database, row, Asked::ByHand).await.map(describe);
         }
         let row = self.check(actor, row).await?;
         Ok(describe(row))
@@ -197,12 +207,13 @@ impl TenantDomains {
             .filter(DomainRow::STATUS.ne(REVOKED.to_owned()))
             .exec()
             .await?;
+        if updated > 0 {
+            let row = DomainRow { status: REVOKED.to_owned(), updated_at: now, ..row.clone() };
+            self.record(&tx, actor, &row, &DomainRevoked(changed(&row))).await?;
+        }
         tx.commit().await?;
         self.registry.invalidate_domain(&row.domain);
         if updated > 0 {
-            let row = DomainRow { status: REVOKED.to_owned(), updated_at: now, ..row };
-            let event = DomainRevoked(changed(&row));
-            self.record(tenant, actor, &row, &event).await?;
             tracing::info!(tenant_id = %tenant.id(), domain = %row.domain, "tenant domain revoked");
         }
         Ok(())
@@ -259,14 +270,11 @@ impl TenantDomains {
             .filter(DomainRow::STATUS.ne(REVOKED.to_owned()))
             .exec()
             .await?;
-        tx.commit().await?;
         if updated == 0 {
             // Vừa bị thu hồi (hay nhận lại bởi khách khác) giữa lúc đọc và lúc ghi.
             return Err(tenant_domain_revoked());
         }
-        // `RequestDomain` đọc nút từ ảnh chụp tên miền: bỏ bản cũ để request kế tiếp ở máy chủ này thấy nút mới.
-        self.registry.invalidate_domain(&row.domain);
-        let after = self.find(&row).await?;
+        let after = written(&tx, row.id).await?;
         let event = DomainUpdated {
             id: after.id,
             domain: after.domain.clone(),
@@ -274,7 +282,10 @@ impl TenantDomains {
             org_id: after.org_id,
             previous_org_id: row.org_id,
         };
-        self.record(tenant, actor, &after, &event).await?;
+        self.record(&tx, actor, &after, &event).await?;
+        tx.commit().await?;
+        // `RequestDomain` đọc nút từ ảnh chụp tên miền: bỏ bản cũ để request kế tiếp ở máy chủ này thấy nút mới.
+        self.registry.invalidate_domain(&row.domain);
         tracing::info!(
             tenant_id = %tenant.id(),
             domain = %after.domain,
@@ -363,10 +374,6 @@ impl TenantDomains {
         self.find_in(database, &row).await
     }
 
-    async fn find(&self, row: &DomainRow) -> Result<DomainRow, Error> {
-        self.find_in(self.control(), row).await
-    }
-
     /// Row `row` as committed now (after a write), read through its tenant's handle.
     pub(super) async fn find_in(
         &self,
@@ -404,23 +411,54 @@ impl TenantDomains {
         if row.status == REVOKED { Err(tenant_domain_not_found()) } else { Ok(row) }
     }
 
-    /// Writes `event` of domain `row` to the `kernel` outbox in the tenant's database.
+    /// Records `event` of domain `row` in `transaction`, the one that changes the row (`control_events`).
     pub(super) async fn record<E: Event>(
         &self,
-        tenant: &TenantContext,
+        transaction: &TenantTx,
         actor: Actor,
         row: &DomainRow,
         event: &E,
     ) -> Result<(), Error> {
         let subject = format!("kernel.domain:{}", row.id);
-        self.outbox
-            .record(
-                &crate::db::Raw::of(tenant.database().write()),
-                tenant,
-                actor,
-                Some(subject),
-                event,
-            )
-            .await
+        let tenant = TenantId::from_uuid(row.tenant_id.as_uuid());
+        self.events.record(transaction, tenant, actor, subject, event).await
     }
+}
+
+/// Domain `id` as `transaction` has just written it.
+pub(super) async fn written(transaction: &TenantTx, id: Uuid) -> Result<DomainRow, Error> {
+    transaction
+        .find::<DomainRow>()
+        .filter(DomainRow::ID.eq(id))
+        .one()
+        .await?
+        .ok_or_else(tenant_domain_not_found)
+}
+
+/// Refuses one more `pending` domain of `tenant` when it already waits on [`MAX_PENDING`].
+async fn room_for_pending(transaction: &TenantTx, tenant: TenantId) -> Result<(), Error> {
+    if has_room(transaction, tenant).await? {
+        Ok(())
+    } else {
+        Err(tenant_domain_pending_limit(MAX_PENDING))
+    }
+}
+
+/// Whether `tenant` may have one more `pending` domain, until the end of `transaction`.
+//
+// Khoá dòng khách trước khi đếm: hai lệnh thêm cùng lúc thì lệnh sau đếm cả dòng của lệnh trước (Postgres READ
+// COMMITTED: không khoá thì cả hai cùng thấy "còn chỗ").
+pub(super) async fn has_room(transaction: &TenantTx, tenant: TenantId) -> Result<bool, Error> {
+    transaction
+        .find::<TenantRow>()
+        .for_update()
+        .filter(TenantRow::ID.eq(tenant.as_uuid()))
+        .one()
+        .await?;
+    let pending = transaction
+        .find::<DomainRow>()
+        .filter(DomainRow::STATUS.eq(PENDING.to_owned()))
+        .count()
+        .await?;
+    Ok(pending < MAX_PENDING)
 }

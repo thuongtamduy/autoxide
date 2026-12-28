@@ -99,7 +99,8 @@ Create / use / revoke / rate limits: [`guides/api-keys.md`](guides/api-keys.md).
   approval request ([flow](guides/mcp.md#commands-that-wait-for-a-person)). One approval = one run, valid 24 hours,
   that credential only (409 `kernel.approval_invalid`), never reaching further than the agent did when it asked, and,
   where the endpoint takes `If-Match`, for that version of the record, or for "no record yet" with `If-None-Match: *`
-  where it takes that (412 `kernel.approval_outdated`). MCP
+  where it takes that (412 `kernel.approval_outdated`). The approver must still be able to approve when the agent
+  resends (409 `kernel.approval_approver_revoked`, the approval expires). MCP
   tools marked so answer 403 `approval_required`: call REST.
 
 ### AI agents and MCP
@@ -213,8 +214,9 @@ Only through a **support grant** (never a delegation, see §2 Guardrails): `basi
   `auth.support_request_closed`).
 - **Approval**: kind `auth.support_access` in `/kernel/approvals`; `auth.support_access.approve` at the root, step-up.
   The grant gets the asked scope and hours; role permissions frozen at grant time.
-- **Scope `read`**: only `read`-risk permissions; any method but `GET` / `HEAD` / `OPTIONS` and any non-`read_only`
-  MCP tool → 403 `read_only_access` before the handler.
+- **Scope `read`**: only `read`-risk permissions; any method but `GET` / `HEAD` / `OPTIONS` (except a `POST` its module
+  declares as only reading, `Routes::reads_only`) and any non-`read_only` MCP tool → 403 `read_only_access` before the
+  handler.
 - **`legal_request`**: `POST /api/v1/auth/support-grants` with required `legal_reference`, any mode; scope `read` when
   `withhold_notice = true` (grant, events and request log hidden from the tenant until
   `POST /support-grants/{id}/disclose`); the tenant cannot revoke it (403 `auth.support_grant_legal_request`).

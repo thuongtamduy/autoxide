@@ -109,3 +109,38 @@ async fn verify_bao_khi_mat_khoa() {
     .await
     .unwrap();
 }
+
+/// Hai cách viết cùng một file SQLite (`%20` và dấu cách) là một khoá, và không sinh thư mục tên `%20`. Postgres không
+/// có đường dẫn file: cùng bài chạy với hai tên máy khác nhau của một database thì vẫn một khoá (advisory lock).
+#[tokio::test]
+async fn hai_cach_viet_url_cua_mot_database_la_mot_khoa() {
+    TestDatabase::run(async |database| {
+        let (encoded, plain) = match database.url().split_once("/test.sqlite") {
+            Some((directory, _)) => (
+                format!("{directory}/my%20app/app.sqlite"),
+                format!("{directory}/my app/app.sqlite?mode=rwc"),
+            ),
+            None => {
+                (database.url().to_owned(), database.url().replace("postgres://", "postgresql://"))
+            }
+        };
+        let (encoded, plain) = (config_for(&encoded), config_for(&plain));
+        let first = MigrationLock::acquire(&encoded, Duration::from_secs(5)).await.unwrap();
+        MigrationLock::acquire(&plain, Duration::from_millis(300)).await.unwrap_err();
+        assert_eq!(MigrationLock::lock_files(&encoded), MigrationLock::lock_files(&plain));
+        for file in MigrationLock::lock_files(&encoded) {
+            let directory = file.parent().unwrap();
+            assert!(directory.ends_with("my app") && directory.is_dir(), "{}", file.display());
+            assert!(!directory.with_file_name("my%20app").exists());
+        }
+        first.release().await.unwrap();
+        MigrationLock::acquire(&plain, Duration::from_secs(5))
+            .await
+            .unwrap()
+            .release()
+            .await
+            .unwrap();
+    })
+    .await
+    .unwrap();
+}

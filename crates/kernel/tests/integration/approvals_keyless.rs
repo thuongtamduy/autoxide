@@ -63,7 +63,8 @@ async fn khong_credential_va_api_key_la_hai_yeu_cau_khong_dung_cheo() {
                 .with_actor_kind(ActorKind::Agent)
         };
         let app = TestApp::builder(test)
-            .user("owner", 1, &["kernel.domains.manage"])
+            // Người duyệt là user khác: hai "người" giả cùng ID, cùng không credential thì lúc dùng bản duyệt không rõ tra ra ai.
+            .user("owner", 2, &["kernel.domains.manage"])
             .principal("keyless", agent())
             .principal("keyed", agent().via_api_key(Uuid::from_u128(10)))
             .build()

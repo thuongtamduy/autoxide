@@ -34,11 +34,12 @@ pub(crate) fn routes(service: Arc<NotificationsService>) -> Routes {
         publish,
         rollback,
         unpublish,
-        preview,
         test_send,
         get_branding,
         put_branding,
     ]
+    // Xem trước chỉ dựng và trả lại, không lưu, không gửi (`POST` vì dữ liệu mẫu không vừa URL).
+    .merge(routes![preview].reads_only())
     .with_state(service)
 }
 
