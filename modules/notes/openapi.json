@@ -1151,7 +1151,7 @@
                 }
               }
             },
-            "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+            "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "422": {
             "content": {
