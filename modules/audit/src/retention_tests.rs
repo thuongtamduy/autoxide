@@ -284,9 +284,10 @@ async fn don_dong_xoa_tai_khoan_van_giu_bang_chung_da_xoa() {
         assert_eq!(sequences(&database).await, [3]);
         assert_eq!(verdict(&database).await, Verdict::Intact(3));
 
-        // Rất muộn, sau khi dòng xoá đã bị dọn: vẫn ghi như đã bỏ dữ liệu.
+        // Xảy ra trước lần xoá mà tới rất muộn, sau khi dòng xoá đã bị dọn: vẫn ghi như đã bỏ dữ liệu.
         let later_still =
-            happened(&database, "auth.user_updated", &user, json!({"after": {"name": "Ada 3"}}));
+            happened(&database, "auth.user_updated", &user, json!({"after": {"name": "Ada 3"}}))
+                .occurred_at(cutoff - autoxide_kernel::time::Duration::from_hours(1));
         recorder.handle(&later_still).await.unwrap();
         let rows = all_tenants(&database).read().find::<AuditEntry>().all().await.unwrap();
         assert!(rows.iter().all(|row| row.after.is_none()), "{rows:?}");

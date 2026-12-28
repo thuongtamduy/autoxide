@@ -196,6 +196,8 @@ pub struct RelocationContext {
     remaps: Arc<super::remap::Remaps>,
     /// Merge: the receiving tenant.
     receiving: Option<TenantContext>,
+    /// The party that runs the step; `None` for a plan, which writes nothing.
+    lease: Option<super::lease::Lease>,
 }
 
 impl RelocationContext {
@@ -221,12 +223,26 @@ impl RelocationContext {
             travel: Arc::new(travel),
             remaps: Arc::default(),
             receiving: None,
+            lease: None,
         }
     }
 
     pub(crate) fn receiving(mut self, tenant: TenantContext) -> Self {
         self.receiving = Some(tenant);
         self
+    }
+
+    pub(super) fn held_by(mut self, lease: super::lease::Lease) -> Self {
+        self.lease = Some(lease);
+        self
+    }
+
+    /// The party that runs the step still holds the run: asked in loops that write outside one transaction.
+    pub(super) async fn hold(&self) -> Result<(), Error> {
+        match &self.lease {
+            Some(lease) => lease.hold().await,
+            None => Ok(()),
+        }
     }
 
     pub(crate) fn set_remaps(&mut self, remaps: super::remap::Remaps) {
@@ -326,14 +342,18 @@ impl RelocationContext {
     }
 
     /// Opens a write transaction at the target database across every tenant, for one batch of
-    /// [`RelocateTable::copy_into`]. Keep it short: write a batch, commit, open the next.
+    /// [`RelocateTable::copy_into`]. Keep it short: write a batch, commit, open the next; never two at once. An error
+    /// (`tenancy.relocation_in_progress`) once another party took the run over: hand it back.
     pub async fn begin_target(&self) -> Result<crate::db::AllTenantsTx, Error> {
+        self.hold().await?;
         Self::begin_on(&self.target).await
     }
 
     /// Opens a write transaction at the source database across every tenant, for one batch of
-    /// [`RelocateTable::clean_from`]. Keep it short: delete a batch, commit, open the next.
+    /// [`RelocateTable::clean_from`]. Keep it short: delete a batch, commit, open the next. Fails like
+    /// [`begin_target`](Self::begin_target).
     pub async fn begin_source(&self) -> Result<crate::db::AllTenantsTx, Error> {
+        self.hold().await?;
         Self::begin_on(&self.source).await
     }
 

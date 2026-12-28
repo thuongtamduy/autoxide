@@ -152,10 +152,11 @@ impl TenantRelocations {
             .await
     }
 
-    /// Re-checks, tables and context of a saved run.
+    /// Re-checks, tables and context of a saved run, for the step `runner` works on.
     async fn reopen(
         &self,
         row: &Model,
+        runner: &str,
     ) -> Result<(Prepared, TenantTables, Vec<Resolved>, RelocationContext), Error> {
         let spec = Self::spec_of(row)?;
         let mut prepared = self.prepare(&spec, Some(row)).await?;
@@ -177,13 +178,13 @@ impl TenantRelocations {
                 .apply_remaps(&tables, &mut resolved, &mut context, Some(&stored), &retained)
                 .await?;
         }
-        Ok((prepared, tables, resolved, context))
+        Ok((prepared, tables, resolved, context.held_by(self.lease(row, runner))))
     }
 
     /// `frozen` → `copied`: copies in ONE transaction at the target every table according to policy, keeping primary keys
     /// and changing `tenant_id`; then the `Custom` tables, each in batches of its own transactions (re-runnable).
     pub(super) async fn copy(&self, row: &Model, runner: &str) -> Result<(), Error> {
-        let (mut prepared, tables, mut resolved, mut context) = self.reopen(row).await?;
+        let (mut prepared, tables, mut resolved, mut context) = self.reopen(row, runner).await?;
         if !prepared.blockers.is_empty() {
             return Err(prepared.blockers.swap_remove(0));
         }
@@ -265,6 +266,8 @@ impl TenantRelocations {
             }
         }
         if prepared.kind == RelocationKind::Split {
+            // Module ghi thẳng vào khách mới, mỗi module một transaction: bên đã mất lượt không gieo gì.
+            context.hold().await?;
             let tenant = TenantContext::new(
                 target_tenant,
                 options.slug.clone().unwrap_or_default(),
@@ -292,7 +295,7 @@ impl TenantRelocations {
 
     /// `copied` → `verified`: every row that goes / is copied (by primary key) already exists at the target.
     pub(super) async fn verify(&self, row: &Model, runner: &str) -> Result<(), Error> {
-        let (prepared, tables, resolved, context) = self.reopen(row).await?;
+        let (prepared, tables, resolved, context) = self.reopen(row, runner).await?;
         // Lượt gộp: mọi bảng đã được so trong transaction chép, và dấu của transaction đó nói nó đã commit. Khoá ở nguồn
         // không còn nói đúng thứ phải có ở đích: module bỏ lại dòng (`narrow.rs`), gộp dòng và có thể sửa, xoá dòng con
         // vừa sang.
@@ -344,7 +347,7 @@ impl TenantRelocations {
     /// merged tenant becomes `merged`, domains bound to a node in the branch and child tenants follow; on a merge the
     /// receiving tenant reopens (on a split the source tenant reopens in `clean`).
     pub(super) async fn switch(&self, row: &Model, runner: &str) -> Result<(), Error> {
-        let (prepared, _, _, context) = self.reopen(row).await?;
+        let (prepared, _, _, context) = self.reopen(row, runner).await?;
         let mut options = Options::parse(&row.options)?;
         let (source, target) = (prepared.source.id, prepared.target_id);
         // Nút của nhánh (khi tách) đọc TRƯỚC khi mở transaction ghi của database điều khiển: đích có thể chính là

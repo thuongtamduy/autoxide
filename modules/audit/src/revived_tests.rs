@@ -14,7 +14,7 @@ use autoxide_testkit::{TestApp, TestDatabase, all_tenants};
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::chain::tests::{database, recorder};
+use crate::chain::tests::{database, keys, recorder};
 use crate::entity::{AuditEntry, ForgottenSubject};
 
 /// Event `name` về tài khoản `user` ở khách `tenant`, xảy ra `ago` trước.
@@ -112,6 +112,68 @@ async fn gop_khach_noi_tai_khoan_da_bi_xoa_khong_xoa_dau_tai_khoan_con_song() {
         let new = about(&a, "auth.user_updated", user, Duration::ZERO);
         recorder.handle(&new).await.unwrap();
         assert!(keeps_data(a.database(), new.id).await);
+    })
+    .await
+    .unwrap();
+}
+
+/// Tài khoản có lại rồi bị xoá lần nữa, cả hai dòng xoá đã bị dọn: event của lần sống thứ hai tới muộn không ghi lại dữ
+/// liệu, dù bằng chứng đã có từ lần xoá đầu.
+#[tokio::test]
+async fn bang_chung_theo_lan_xoa_sau_cung() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        let recorder = recorder(&database);
+        let tenant = DatabaseRegistry::single(database.clone()).default_tenant();
+        let subject = format!("auth.user:{}", Uuid::now_v7());
+        let user: Uuid = subject.rsplit(':').next().unwrap().parse().unwrap();
+        let hour = Duration::from_hours(1);
+        // Bằng chứng của lần xoá đầu, từ hai giờ trước.
+        let tx = all_tenants(&database).begin_write().await.unwrap();
+        tx.insert(ForgottenSubject {
+            tenant_id: TenantKey::new(tenant.id()),
+            subject: subject.clone(),
+            key_id: Uuid::now_v7(),
+            mac: "0".repeat(64),
+            created_at: Timestamp::now() - hour - hour,
+        })
+        .exec()
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        // Lần xoá thứ hai, rồi dòng của nó bị dọn.
+        recorder
+            .handle(&about(&tenant, USER_DELETED, user, Duration::from_mins(10)))
+            .await
+            .unwrap();
+        let keys = keys(&database).for_tenant(&tenant);
+        assert!(crate::retention::prune(&tenant, &keys, Timestamp::now(), 1000).await.unwrap() > 0);
+        let late = about(&tenant, "auth.user_updated", user, hour);
+        recorder.handle(&late).await.unwrap();
+        assert!(!keeps_data(&database, late.id).await, "an event from before the second deletion");
+    })
+    .await
+    .unwrap();
+}
+
+/// Event xoá giao lại sau khi tài khoản có lại: chỉ bỏ dữ liệu của event tới lúc xoá.
+#[tokio::test]
+async fn event_xoa_giao_lai_khong_cham_tai_khoan_co_lai() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        let recorder = recorder(&database);
+        let tenant = DatabaseRegistry::single(database.clone()).default_tenant();
+        let user = Uuid::now_v7();
+        let hour = Duration::from_hours(1);
+        let old = about(&tenant, "auth.user_updated", user, hour + hour);
+        recorder.handle(&old).await.unwrap();
+        let deleted = about(&tenant, USER_DELETED, user, hour);
+        recorder.handle(&deleted).await.unwrap();
+        let new = about(&tenant, "auth.user_updated", user, Duration::ZERO);
+        recorder.handle(&new).await.unwrap();
+        recorder.handle(&deleted).await.unwrap();
+        assert!(!keeps_data(&database, old.id).await, "from before the deletion");
+        assert!(keeps_data(&database, new.id).await, "of the account alive again");
     })
     .await
     .unwrap();

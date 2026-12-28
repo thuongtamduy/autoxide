@@ -1,6 +1,7 @@
 //! Stored files of what travels: listed, copied before the rows, checked before the clean step, deleted at the source last.
 
 use super::*;
+use crate::tenancy::moves::Paced;
 
 impl TenantRelocations {
     /// File storage of placement `placement`: its own storage, or the shared storage; `None` when the
@@ -47,7 +48,11 @@ impl TenantRelocations {
         else {
             return Ok(0);
         };
+        let mut check = Paced::default();
         for (key, moved) in &blobs {
+            if check.due() {
+                context.hold().await?;
+            }
             // File biến mất giữa lúc liệt kê và lúc đọc (khách không phục vụ, chỉ job dọn xoá):
             // bỏ qua.
             let Some(file) = from.get(key).await? else { continue };
@@ -95,7 +100,11 @@ impl TenantRelocations {
             RelocationKind::Split => ownerless(tables, resolved, context, &*from).await?,
         };
         let mut deleted = 0;
+        let mut check = Paced::default();
         for (key, moved) in &blobs {
+            if check.due() {
+                context.hold().await?;
+            }
             if to.get(moved).await?.is_some() {
                 from.delete(key).await?;
                 deleted += 1;

@@ -13,7 +13,7 @@ async fn contact(database: &Database, id: Uuid, owner: Uuid) {
 }
 
 /// Khoá của dòng `shop_contacts` của khách `tenant`.
-async fn contact_of(database: &Database, tenant: TenantId) -> Uuid {
+pub(super) async fn contact_of(database: &Database, tenant: TenantId) -> Uuid {
     let select = Query::select()
         .column(Alias::new("id"))
         .from(Alias::new("shop_contacts"))

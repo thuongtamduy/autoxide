@@ -4,6 +4,7 @@ use std::convert::Infallible;
 use std::time::Duration;
 
 use sea_orm::ConnectionTrait;
+use tokio::time::Instant;
 
 use crate::error::Error;
 use crate::job::JobContext;
@@ -46,6 +47,20 @@ where
         biased;
         outcome = work => outcome,
         never = forever(every, renew) => match never {},
+    }
+}
+
+/// Paces a check in a loop of short writes: due at the first one, then once every ten seconds, well inside a lease.
+#[derive(Default)]
+pub(in crate::data::tenancy) struct Paced(Option<Instant>);
+
+impl Paced {
+    pub(in crate::data::tenancy) fn due(&mut self) -> bool {
+        let due = self.0.is_none_or(|last| last.elapsed() >= Duration::from_secs(10));
+        if due {
+            self.0 = Some(Instant::now());
+        }
+        due
     }
 }
 

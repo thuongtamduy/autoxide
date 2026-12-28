@@ -91,7 +91,9 @@ async fn forgotten_users(database: &Database, count: usize) -> Vec<String> {
     tokio::time::sleep(std::time::Duration::from_millis(5)).await;
     assert_eq!(prune_now(database, cutoff).await.unwrap(), count as u64);
     for subject in &users {
-        recorder.handle(&happened(database, "auth.user_updated", subject)).await.unwrap();
+        // Xảy ra trước lần xoá, tới sau khi dòng xoá đã bị dọn.
+        let late = happened(database, "auth.user_updated", subject).occurred_at(yesterday());
+        recorder.handle(&late).await.unwrap();
     }
     assert_eq!(proofs(database).await.len(), count);
     assert!(entries(database).await.iter().all(|row| row.after.is_none()));

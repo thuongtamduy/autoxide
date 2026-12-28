@@ -2,7 +2,6 @@
 //! requests. The steps (`planned` → … → `done`) are in `steps.rs`.
 
 use crate::time::Timestamp;
-use jiff::SignedDuration;
 use sea_orm::sea_query::{Condition, Expr};
 use sea_orm::{ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set};
 use serde::{Deserialize, Serialize};
@@ -10,6 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use uuid::Uuid;
 
+use super::lease::{self, Lease};
 use super::prepare::{Prepared, Spec};
 use super::store::{self, Column, Entity, Model, Options};
 use super::{RelocationBlocker, RelocationKind, RelocationPlan, TenantRelocation, errors};
@@ -27,7 +27,6 @@ use crate::tenancy::{DatabaseRegistry, TenantContext};
 
 /// A party holds a run for at most this long without extending; while running it extends every third of that.
 const LEASE: Duration = Duration::from_secs(120);
-const LEASE_TERM: SignedDuration = SignedDuration::from_secs(120);
 
 /// How long one try of the job `kernel.relocate` may run, besides the wait for the queues to drain: copying is one
 /// transaction, and one cut off starts again from nothing.
@@ -408,40 +407,15 @@ impl TenantRelocations {
         Ok(())
     }
 
-    /// Renews the lease of `row` while this party is the last that took it (same state, same runner); an error
-    /// `in_progress` when another party took it over. Asked before work outside the control database that a
-    /// stale party must not do.
-    pub(super) async fn hold_lease(&self, row: &Model, runner: &str) -> Result<(), Error> {
-        self.hold_lease_in(self.control().write(), row, runner).await
-    }
-
-    /// [`hold_lease`](Self::hold_lease) through `connection`, the control database or a transaction on it.
-    //
-    // Hạn đã qua mà chưa ai giành thì vẫn là của bên này: câu ghi và lần giành đều đổi cùng một dòng, không cùng qua được.
-    // Trên SQLite bước chép vào database chính giữ kết nối ghi duy nhất lâu hơn hạn, không gia hạn được giữa chừng.
-    pub(super) async fn hold_lease_in<C: ConnectionTrait>(
-        &self,
-        connection: &C,
-        row: &Model,
-        runner: &str,
-    ) -> Result<(), Error> {
-        let held = Entity::update_many()
-            .col_expr(Column::RunnerUntil, Expr::value(Timestamp::now() + LEASE_TERM))
-            .filter(Column::Id.eq(row.id))
-            .filter(Column::State.eq(row.state.as_str()))
-            .filter(Column::Runner.eq(runner))
-            .exec(connection)
-            .await?;
-        if held.rows_affected != 1 {
-            return Err(errors::in_progress(&row.id.to_string()));
-        }
-        Ok(())
+    /// The hold of `runner` on run `row`, in the state read there.
+    pub(super) fn lease(&self, row: &Model, runner: &str) -> Lease {
+        Lease::of(self.control(), row, runner)
     }
 
     /// Takes the lease of run `id`. `None`: the run has ended. Another party holds it: `in_progress`.
     pub(super) async fn acquire(&self, id: Uuid, runner: &str) -> Result<Option<Model>, Error> {
         let at = Timestamp::now();
-        let until = at + LEASE_TERM;
+        let until = at + lease::TERM;
         let taken = Entity::update_many()
             .col_expr(Column::Runner, Expr::value(runner))
             .col_expr(Column::RunnerUntil, Expr::value(until))
@@ -509,7 +483,7 @@ impl TenantRelocations {
     /// Extends the lease `runner` has on run `id`. A failure is only logged: the next one tries again.
     async fn renew(&self, id: Uuid, runner: &str) {
         let renewed = Entity::update_many()
-            .col_expr(Column::RunnerUntil, Expr::value(Timestamp::now() + LEASE_TERM))
+            .col_expr(Column::RunnerUntil, Expr::value(Timestamp::now() + lease::TERM))
             .filter(Column::Id.eq(id))
             .filter(Column::Runner.eq(runner))
             // Lease đã trả thì không gia hạn lại: câu này có thể tới database sau lần trả.
@@ -532,9 +506,15 @@ impl TenantRelocations {
                 let copied = Box::pin(self.copy(row, runner)).await;
                 Box::pin(self.or_end(row, runner, copied)).await
             }
-            store::COPIED => Box::pin(self.verify(row, runner)).await,
+            store::COPIED => {
+                let verified = Box::pin(self.verify(row, runner)).await;
+                Box::pin(self.or_end(row, runner, verified)).await
+            }
             store::VERIFIED => {
-                Box::pin(self.switch(row, runner)).await?;
+                let switched = Box::pin(self.switch(row, runner)).await;
+                if switched.is_err() {
+                    return Box::pin(self.or_end(row, runner, switched)).await;
+                }
                 // Khách nhận phục vụ từ bước chuyển: sổ của nó đúng ngay, không chờ bước dọn (có thể lâu).
                 self.recount(row, false).await;
                 Ok(())

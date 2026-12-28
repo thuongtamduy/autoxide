@@ -59,6 +59,9 @@ impl TenantRelocations {
         let id = match request {
             Some(id) => {
                 let row = self.find(id).await?;
+                if row.finished_at.is_some() {
+                    return Err(errors::request_closed(&id.to_string(), &row.state));
+                }
                 if row.state != store::REQUESTED {
                     return Err(errors::in_progress(&id.to_string()));
                 }

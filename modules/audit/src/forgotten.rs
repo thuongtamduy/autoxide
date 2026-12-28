@@ -60,7 +60,9 @@ fn signed_by(key: &DataKey, tenant: TenantKey, proof: &ForgottenSubject) -> bool
         && constant_time_eq(mac(key, tenant, &proof.subject).as_bytes(), proof.mac.as_bytes())
 }
 
-/// Ghi bằng chứng đã xoá tài khoản cho từng subject trong `subjects` (đã có thì giữ), ký bằng `key`. Gọi trong
+/// Ghi bằng chứng đã xoá tài khoản cho từng subject trong `subjects`, ký bằng `key`. Đã có thì giữ chữ ký, chỉ dời
+/// `created_at` tới lúc này: tài khoản có lại rồi bị xoá lần nữa, và bộ ghi so event với giờ đó (chữ ký không gồm nó).
+/// Gọi trong
 /// transaction xoá dòng xoá tài khoản theo thời hạn lưu (`crate::retention`), chép dòng đã bỏ dữ liệu sang khách
 /// nhận khi tách / gộp (`crate::relocation`) và bỏ dữ liệu dòng băm kiểu cũ (`u0003_unkeyed_hashes`, với
 /// [`entry_proof`]); `key` là khoá sẽ ký đầu chuỗi trong cùng transaction (khoá đang hoạt động).
@@ -83,10 +85,10 @@ where
         };
         transaction
             .insert(row)
-            .on_conflict_do_nothing([
-                ForgottenSubject::TENANT_ID.key(),
-                ForgottenSubject::SUBJECT.key(),
-            ])
+            .on_conflict_update(
+                [ForgottenSubject::TENANT_ID.key(), ForgottenSubject::SUBJECT.key()],
+                [ForgottenSubject::CREATED_AT.updated()],
+            )
             .exec()
             .await?;
     }

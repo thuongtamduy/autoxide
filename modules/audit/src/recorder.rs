@@ -242,9 +242,9 @@ impl Recorder {
     }
 
     /// Tài khoản bị xoá: bỏ phần dữ liệu (`before`, `after`, `details` — có email, tên) của
-    /// mọi dòng cùng `subject` với event xoá (các event về chính tài khoản đó), chỉ giữ ai
-    /// làm gì lúc nào. Chạy lại vô hại. `payload_hash` giữ nguyên nên chuỗi băm
-    /// vẫn kiểm được.
+    /// mọi dòng cùng `subject` với event xoá (các event về chính tài khoản đó) xảy ra tới lúc xoá,
+    /// chỉ giữ ai làm gì lúc nào. Dòng về sau là của tài khoản có lại (gộp khách): event xoá giao lại không chạm tới.
+    /// Chạy lại vô hại. `payload_hash` giữ nguyên nên chuỗi băm vẫn kiểm được.
     async fn forget(&self, event: &Delivered) -> Result<(), Error> {
         let Some(subject) = &event.subject else {
             return Ok(());
@@ -257,6 +257,7 @@ impl Recorder {
             .set(AuditEntry::DETAILS, None)
             .filter(AuditEntry::SUBJECT.eq(Some(subject.clone())))
             .filter(AuditEntry::ID.ne(event.id))
+            .filter(AuditEntry::OCCURRED_AT.lte(occurred_at(event) + DELETION_SKEW))
             .exec()
             .await?;
         transaction.commit().await?;

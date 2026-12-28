@@ -322,6 +322,7 @@
   "tenancy.relocation_not_active": "Khách `{tenant}` đang ở trạng thái `{status}`; chỉ tách / gộp được khách đang hoạt động.",
   "tenancy.relocation_not_one_per_tenant": "Bảng `{table}` khai là mỗi khách một dòng, nhưng không có khoá unique nào chỉ gồm `tenant_id` giữ điều đó; gộp khách có thể mất dòng. Thêm khoá đó, hoặc khai bảng cách khác trong `Manifest::relocation` của module.",
   "tenancy.relocation_cancelled": "Lượt tách / gộp đã bị huỷ trước khi chuyển khách; không có gì được chuyển đi.",
+  "tenancy.relocation_request_closed": "Yêu cầu `{id}` đã được thực hiện và lượt của nó đã kết thúc (`{state}`). Bắt đầu lượt tách / gộp mới, không kèm `request_id`.",
   "tenancy.relocation_not_cancellable": "Không huỷ được lượt tách / gộp `{id}` (`{state}`): chỉ huỷ được lượt đã bắt đầu và chưa chuyển khách; lượt gộp thì tới khi dòng của nó đã sang khách nhận. Chạy tiếp bằng `--resume` để làm cho xong.",
   "tenancy.relocation_not_found": "Không có lần tách / gộp `{id}`.",
   "tenancy.relocation_org_invalid": "Nút `{org}` không phải một nút dưới gốc của khách `{tenant}`.",

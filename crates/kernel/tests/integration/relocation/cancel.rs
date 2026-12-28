@@ -253,3 +253,24 @@ async fn hai_luot_da_lap_tu_truoc_khong_khoa_chet_nhau() {
     .await
     .unwrap();
 }
+
+/// Yêu cầu của khách đã thực hiện rồi huỷ: nói rõ yêu cầu đã khép, và lập lượt mới (không kèm yêu cầu) thì được.
+#[tokio::test]
+async fn yeu_cau_da_thuc_hien_roi_huy_thi_lap_luot_moi() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let seeded = seed(&app).await;
+        let service = app.api::<TenantRelocations>().unwrap();
+        let a = tenant(&app, "a").await;
+        let input = split(seeded.north);
+        let asked = service.request(Actor::system(), &a, input.clone()).await.unwrap().id;
+        service.start(Actor::system(), &input, Some(asked), false).await.unwrap();
+        service.cancel(Actor::system(), asked).await.unwrap();
+        let again = service.start(Actor::system(), &input, Some(asked), false).await.unwrap_err();
+        assert_eq!(again.code(), "tenancy.relocation_request_closed");
+        let new = service.start(Actor::system(), &input, None, false).await.unwrap();
+        assert_eq!(new.state, "planned");
+    })
+    .await
+    .unwrap();
+}

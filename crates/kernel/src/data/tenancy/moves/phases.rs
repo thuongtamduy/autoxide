@@ -1,6 +1,6 @@
 //! The three data phases: copy, switch, clean the source.
 
-use super::files::{copy_files, delete_files, tenant_prefix, verify};
+use super::files::{Held, copy_files, delete_files, storage_error, tenant_prefix, verify};
 use super::*;
 use jiff::SignedDuration;
 
@@ -38,11 +38,10 @@ impl TenantMoves {
         // File trước dòng: chép file hỏng thì đích chưa có gì đổi; chạy lại chép lại từ đầu.
         let files = match self.file_stores(&from, &to).await? {
             Some((from_store, to_store)) => {
-                copy_files(&*from_store, &*to_store, &tenant_prefix(moving.tenant_id))
+                let held = Held { moves: self, moving, runner, to: &to.name };
+                copy_files(&*from_store, &*to_store, &tenant_prefix(moving.tenant_id), &held)
                     .await
-                    .map_err(|error| {
-                        errors::tenant_move_storage_unavailable(&to.name, &error.to_string())
-                    })?
+                    .map_err(|error| storage_error(&to.name, error))?
             }
             None => 0,
         };
@@ -149,6 +148,7 @@ impl TenantMoves {
         }
         let tables = self.tables(&source, &target).await?;
         let keep = moving.keep_source;
+        let at_control = same_database(self.control(), &source).await.map_err(transfer)?;
         let transaction = source.begin_write().await?;
         let deleted = tables
             .delete(&transaction, tenant, |table| !keep || tables.kind(table) != TableKind::Data)
@@ -157,14 +157,15 @@ impl TenantMoves {
             .iter()
             .map(|table| table.rows)
             .sum::<u64>();
+        self.hold_lease(&transaction, at_control, moving, runner, &to.name).await?;
         transaction.commit().await?;
         let mut files = 0;
         if !keep && let Some((from_store, to_store)) = self.file_stores(&from, &to).await? {
-            files = delete_files(&*from_store, &*to_store, &tenant_prefix(moving.tenant_id))
+            let held = Held { moves: self, moving, runner, to: &to.name };
+            let prefix = tenant_prefix(moving.tenant_id);
+            files = delete_files(&*from_store, &*to_store, &prefix, Some(&held))
                 .await
-                .map_err(|error| {
-                    errors::tenant_move_storage_unavailable(&from.name, &error.to_string())
-                })?;
+                .map_err(|error| storage_error(&from.name, error))?;
         }
         if !keep {
             // Nguồn đã sạch: bản `keep_source` cũ ở đó (lượt dời trước) cũng đã mất.

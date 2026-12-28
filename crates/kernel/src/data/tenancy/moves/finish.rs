@@ -1,6 +1,6 @@
 //! Abort, delete the backup copy, read and describe a move.
 
-use super::files::{delete_files, tenant_prefix};
+use super::files::{Held, delete_files, tenant_prefix};
 use super::*;
 
 impl TenantMoves {
@@ -42,12 +42,17 @@ impl TenantMoves {
         let cleaned = async {
             let target = self.database(&to).await?;
             let tables = self.tables(&source, &target).await?;
+            let at_control = same_database(self.control(), &target).await.map_err(transfer)?;
             let transaction = target.begin_write().await?;
             tables.delete(&transaction, tenant_id, |_| true).await.map_err(transfer)?;
+            // Bị treo tới mất lease thì bên khác có thể đã dời xong: khách đang phục vụ bằng chính các dòng này.
+            self.hold_lease(&transaction, at_control, moving, runner, &to.name).await?;
             transaction.commit().await?;
             // File đã chép sang nơi lưu của đích (nếu khác nơi lưu của nguồn).
             if let Some((from_store, to_store)) = self.file_stores(&from, &to).await? {
-                delete_files(&*to_store, &*from_store, &tenant_prefix(moving.tenant_id)).await?;
+                let held = Held { moves: self, moving, runner, to: &to.name };
+                let prefix = tenant_prefix(moving.tenant_id);
+                delete_files(&*to_store, &*from_store, &prefix, Some(&held)).await?;
             }
             Ok::<_, Error>(())
         }
@@ -59,6 +64,10 @@ impl TenantMoves {
                 if let Err(error) = self.copy_gone(moving.tenant_id, to.id).await {
                     tracing::warn!(move_id = %moving.id, error = %error, "cannot clear the copy marks of earlier moves");
                 }
+            }
+            // Bên khác đã nhận lượt dời: không còn gì để huỷ ở đây.
+            Err(error) if error.code() == "tenant_move_running" => {
+                return Err(errors::tenant_move_running(&to.name));
             }
             Err(error) => {
                 tracing::warn!(move_id = %moving.id, error = %error, "cannot delete the copied rows at the target; purge them later")
@@ -129,10 +138,11 @@ impl TenantMoves {
         transaction.commit().await?;
         let mut files = 0;
         if let Some((copy_store, live_store)) = self.file_stores(copy, current).await? {
-            files =
-                delete_files(&*copy_store, &*live_store, &tenant_prefix(row.id)).await.map_err(
-                    |error| errors::tenant_move_storage_unavailable(placement, &error.to_string()),
-                )?;
+            files = delete_files(&*copy_store, &*live_store, &tenant_prefix(row.id), None)
+                .await
+                .map_err(|error| {
+                    errors::tenant_move_storage_unavailable(placement, &error.to_string())
+                })?;
         }
         self.copy_gone(row.id, copy.id).await?;
         tracing::info!(tenant_id = %row.id, placement, files, "copy of the tenant's data deleted");

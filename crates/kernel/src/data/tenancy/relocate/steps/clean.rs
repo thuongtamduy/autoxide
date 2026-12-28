@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::time::Timestamp;
+use crate::transfer::same_database;
 
 impl TenantRelocations {
     /// `switched` → `cleaned`: deletes at the source the rows that have gone (tables that point to others first,
@@ -12,7 +13,7 @@ impl TenantRelocations {
         row: &Model,
         runner: &str,
     ) -> Result<(), Error> {
-        let (prepared, tables, resolved, context) = self.reopen(row).await?;
+        let (prepared, tables, resolved, context) = self.reopen(row, runner).await?;
         let merge = prepared.kind == RelocationKind::Merge;
         // Việc hẹn giờ đã sang cùng bản ghi: xoá ở nguồn, cùng transaction với bản ghi, trước khi khách nào chạy lại được.
         // Gộp: đúng những job có ở khách nhận (job trùng việc khách nhận đang chờ, job của bản ghi bị bỏ lại thì không sang).
@@ -23,6 +24,8 @@ impl TenantRelocations {
                 waiting.going = super::super::jobs::arrived(&tables, waiting, &context).await?;
             }
         }
+        let lease = self.lease(row, runner);
+        let at_control = same_database(self.control(), context.source()).await.map_err(transfer)?;
         let mut source = RelocationContext::begin_on(context.source()).await?;
         if !merge {
             // Trước khi xoá: module giữ lại thứ còn phải áp ở khách nguồn (lệnh cấm giữ ở nhánh), cùng transaction.
@@ -120,6 +123,7 @@ impl TenantRelocations {
                     .await?;
             }
         }
+        lease.hold_to_commit(&source.transaction, at_control).await?;
         source.commit().await?;
         // Bảng `Custom`: sau khi phần của kernel commit, mỗi bảng tự dọn theo lô (audit có thể hàng triệu dòng); lỗi thì
         // chạy lại bước này từ đầu, bảng xoá phần còn lại. Trước khi khách nguồn của lượt tách phục vụ lại.
@@ -131,6 +135,7 @@ impl TenantRelocations {
         if prepared.kind == RelocationKind::Split {
             // Phần đã đi đã xoá: khách nguồn phục vụ lại (trước khi dọn file — kho file hỏng không giữ khách 503).
             let control = self.begin_control().await?;
+            lease.hold_in(&control.transaction).await?;
             let source = prepared.source.id;
             self.set_status(&control, &[source], &[TenantStatus::Moving], TenantStatus::Active)
                 .await?;

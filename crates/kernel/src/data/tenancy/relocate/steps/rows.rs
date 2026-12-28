@@ -1,7 +1,6 @@
 //! The part of the copy step the kernel does itself: every table it copies, in ONE transaction at the target.
 
 use super::*;
-use crate::tenancy::moves::extend_claim;
 use crate::transfer::same_database;
 
 impl TenantRelocations {
@@ -118,14 +117,7 @@ impl TenantRelocations {
             sync::mark_reset(transaction, &table.table, target_tenant, run).await?;
         }
         // Chép lâu hơn hạn lease mà bên khác đã nhận hay huỷ lượt: không commit dòng nào nữa.
-        if at_control {
-            // Đích là chính database điều khiển: ghi trong transaction này (SQLite chỉ có một kết nối ghi, transaction đang
-            // giữ nó). Gia hạn luôn phần giữ job của lượt, để không worker nào nhận nó ngay khi khoá ghi được nhả.
-            self.hold_lease_in(transaction, row, runner).await?;
-            extend_claim(transaction, runner).await?;
-        } else {
-            self.hold_lease(row, runner).await?;
-        }
+        self.lease(row, runner).hold_to_commit(transaction, at_control).await?;
         target.commit().await?;
         Ok(Ok(copied))
     }

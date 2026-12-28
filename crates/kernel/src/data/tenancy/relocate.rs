@@ -34,6 +34,7 @@ mod http;
 mod jobs;
 mod kernel_tables;
 mod keys;
+mod lease;
 mod narrow;
 mod plan;
 mod policy;
@@ -433,6 +434,17 @@ pub(crate) mod errors {
              `--resume`, or cancel it before it switches the tenants (`tenant relocation-cancel`).",
         )
         .with_param("id", id)
+    }
+
+    /// The request of a tenant was carried out already, and that run has ended.
+    pub fn request_closed(id: &str, state: &str) -> Error {
+        Error::conflict(
+            "tenancy.relocation_request_closed",
+            "The request `{id}` was already carried out and its run has ended (`{state}`). Start the split or merge \
+             again without `request_id`.",
+        )
+        .with_param("id", id)
+        .with_param("state", state)
     }
 
     /// Why a run cancelled by an operator is `failed`.
