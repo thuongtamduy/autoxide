@@ -2190,8 +2190,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Vì: khách truy được từng thao tác của từng lần cấp / phiên xem; hai cột vì nhân sự "xem như" qua lần cấp `support`
   có cả hai.
   Mỗi field GraphQL và mỗi lệnh của lô `/kernel/sync/batch` có một dòng của riêng nó (đường dẫn, trạng thái, mã lỗi của
-  lệnh), ngoài dòng của request ngoài. Lệnh của lô không tới được endpoint (key hay `if_match` không gửi được thành
-  header, lô hết giờ trước khi tới lượt) thì không có dòng riêng: chỉ nằm trong kết quả của lô.
+  lệnh), ngoài dòng của request ngoài. Lệnh của lô bị từ chối trước khi xác thực (giới hạn theo địa chỉ, theo API key) hay
+  không chạy được (key hay `if_match` không gửi được thành header, lô hết giờ trước khi tới lượt) ghi theo người gọi lô.
   Hàng đầy: dòng thường bỏ ngay (`kernel_request_log_dropped_total`); dòng có đường vào khác `direct` / đang xem như
   chờ chỗ ở nền tối đa 5 giây, nhiều nhất 1000 dòng chờ cùng lúc (request không chờ), quá hạn / quá trần mới bỏ
   (`kernel_request_log_traced_dropped_total`, log cảnh báo). Vì: người ghi giải phóng 200 dòng mỗi `INSERT`; vài giây

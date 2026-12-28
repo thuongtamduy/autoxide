@@ -25,8 +25,11 @@ const WRITE: Permission = Permission::new("vault.write", "Write entries.");
 #[endpoint(post, path = "/entries/{name}", permission = "vault.write",
     params(("name" = String, Path, description = "Which entry.")),
     responses((status = 200, description = "Written.", body = Data<String>)))]
-async fn write(Path(name): Path<String>) -> Data<String> {
-    Data { data: name }
+async fn write(Path(name): Path<String>) -> Result<Data<String>, Error> {
+    if name == "same-code" {
+        return Err(Error::conflict("idempotency_result_unknown", "The handler's own words."));
+    }
+    Ok(Data { data: name })
 }
 
 /// Mint a secret shown once.
@@ -135,6 +138,14 @@ async fn loi_tu_choi_da_luu_phat_lai_tu_code() {
         assert_eq!(again.header("idempotent-replayed"), "true");
         assert_eq!(again.body(), first.body());
         assert_eq!(again.header("content-language"), "vi", "as answered the first time");
+
+        // Lỗi của handler trùng mã với lời từ chối của lớp idempotency: vẫn là câu trả lời của handler.
+        let first = post(&app, "/api/v1/vault/entries/same-code", "en", "e-2", client).await;
+        assert!(first.text().contains("The handler's own words."), "{}", first.text());
+        let again = post(&app, "/api/v1/vault/entries/same-code", "vi", "e-2", client).await;
+        assert_eq!(again.header("idempotent-replayed"), "true");
+        assert_eq!(again.body(), first.body());
+        assert_eq!(again.header("content-language"), "en");
     })
     .await
     .unwrap();

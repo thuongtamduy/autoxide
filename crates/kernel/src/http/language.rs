@@ -27,13 +27,13 @@ impl<S: Send + Sync> axum::extract::FromRequestParts<S> for Language {
 }
 
 /// The language a request with `headers` asks for.
-pub(super) fn asked(headers: &HeaderMap) -> Language {
+fn asked(headers: &HeaderMap) -> Language {
     Language::negotiate(headers.get(header::ACCEPT_LANGUAGE).and_then(|value| value.to_str().ok()))
 }
 
 /// The body of `error` in `language`: translated title, message and field messages; `type` points at the module's
 /// error page when it declares one (`Manifest::error_docs`).
-pub(super) fn problem(translations: &Translations, error: &Error, language: Language) -> Problem {
+fn problem(translations: &Translations, error: &Error, language: Language) -> Problem {
     let mut problem = Problem::from(error);
     problem.type_uri = translations.problem_type(error.code());
     problem.title = translations.status_title(problem.status, language);

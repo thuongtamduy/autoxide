@@ -221,7 +221,6 @@ pub fn build(
         resources: std::mem::take(&mut extras.sync),
         router: std::sync::OnceLock::new(),
         request_timeout: config.request_timeout,
-        translations: translations.clone(),
     });
     let mut sync_routes = Vec::new();
     // Phần `webhooks` (thân module gửi ra ngoài) của tài liệu module: `merge` / `nest` của utoipa không mang nó theo,

@@ -516,12 +516,15 @@ impl Refusal {
     }
 
     /// The refusal `stored` holds, `None` when it is the answer of the run itself.
-    // Nhận ra theo mã ổn định trong thân Problem đã lưu: dạng của dòng không đổi, dòng lưu bởi bản trước cũng đọc được.
+    // Câu trả lời của handler luôn mang `Content-Language` (lớp ngôn ngữ đứng trong lớp này) còn lời từ chối thì không: một
+    // handler dùng trùng mã không bị nhầm. Dạng của dòng không đổi, dòng lưu bởi bản trước cũng đọc được.
     fn stored(stored: &StoredResponse) -> Option<Refusal> {
         let is_problem = stored.headers.iter().any(|(name, value)| {
             name == header::CONTENT_TYPE.as_str() && value == crate::response::PROBLEM_CONTENT_TYPE
         });
-        if stored.status != StatusCode::CONFLICT.as_u16() || !is_problem {
+        let from_handler =
+            stored.headers.iter().any(|(name, _)| name == header::CONTENT_LANGUAGE.as_str());
+        if stored.status != StatusCode::CONFLICT.as_u16() || !is_problem || from_handler {
             return None;
         }
         let body: serde_json::Value = serde_json::from_slice(&stored.body).ok()?;

@@ -150,6 +150,15 @@ impl CallerSlot {
         }
     }
 
+    /// This caller, or `outer` when nobody authenticated here.
+    pub(crate) fn or(&self, outer: Option<OuterCaller>) -> CallerSlot {
+        let known = self.0.lock().is_ok_and(|caller| caller.user_id.is_some());
+        match outer {
+            Some(OuterCaller(outer)) if !known => outer,
+            _ => self.clone(),
+        }
+    }
+
     /// The "view as" session of the authenticated caller, for the `Autoxide-View-As` response header.
     pub(crate) fn view_session(&self) -> Option<Uuid> {
         self.0.lock().ok().and_then(|caller| caller.view_session)
@@ -162,6 +171,11 @@ impl CallerSlot {
         }
     }
 }
+
+/// The caller of the request this one runs inside (a write of a sync batch): its row is logged under them when a layer
+/// refused it before finding out who calls.
+#[derive(Clone)]
+pub(crate) struct OuterCaller(pub(crate) CallerSlot);
 
 /// A finished request waiting to be written.
 pub(crate) struct Entry {
