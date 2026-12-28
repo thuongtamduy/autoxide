@@ -732,14 +732,6 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
   the command planned and nobody resumed.
 - Right before it freezes the tenants, the run checks again what the plan checked. When something it needs is gone meanwhile (the branch,
   the receiving unit, the slug, a tenant that was erased or moved to the target database) it becomes `failed` and the tenants keep serving.
-- Two merges under way that would together put a tenant below itself do not run at the same time: the second waits in `planned`.
-- When a step keeps failing after the tenants froze (the target database does not answer, for example), the run goes on by itself within
-  minutes once the step succeeds. After an hour of failures in one step it becomes `failed` and the tenants serve again as they were. Two
-  exceptions, where the data is already at the other tenant: a merge whose rows were copied, and any run past the switch. Those go on
-  until they succeed: repair what `error` names.
-- A split that fails deletes the tenant it was creating. When its placement does not answer then, that tenant stays `abandoned`; leave it: the
-  next split of the same branch deletes it.
-- A run holds one of the places for jobs of the module `kernel` while it copies (`AUTOXIDE_JOBS_CONCURRENCY`).
 - A run that is still `planned` does not keep a suspended tenant from being erased; the run then becomes `failed`.
 - Tenants answer `503 tenant_maintenance`; queued events and due jobs drain first, on a merge those of both tenants
   (`AUTOXIDE_RELOCATION_DRAIN_SECONDS`, 300, then the run fails and they serve again; those of turned-off modules are marked failed at the source tenant, and wait at

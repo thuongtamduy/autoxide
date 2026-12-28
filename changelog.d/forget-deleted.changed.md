@@ -11,14 +11,6 @@
 - A split or merge whose tenant is suspended before the run froze it waits until the tenant is active again. Its job no longer gives up.
   Whatever a run waits for, it becomes `failed` a day after it was planned (`tenancy.relocation_expired` when nothing carried it on), also one
   the command planned and nobody resumed.
-- A split or merge whose step keeps failing after the tenants froze goes on by itself once the step succeeds, without `--resume`. After an
-  hour of failures it becomes `failed` and the tenants serve again, unless the merged rows are already at the receiving tenant.
-- A split that fails deletes the tenant it was creating, so the branch can be split again. The next split of a branch also deletes what a
-  failed split of an earlier release left (a tenant `provisioning` with the id of the branch).
-- Two merges that would together put a tenant below itself no longer run at the same time. A child tenant created below the merged tenant
-  during the merge no longer keeps the merge from ending.
-- While a split or merge waits for the queued work of its tenants, its job leaves its place to that work
-  (`AUTOXIDE_JOBS_CONCURRENCY=1` no longer makes every run time out).
 - A split or merge checks again, right before it freezes the tenants, what was checked when it was planned: the branch, the receiving unit,
   the slug, the databases. When one of them is gone it becomes `failed` and the tenants keep serving. A run that is only planned no longer
   keeps a suspended tenant from being erased.

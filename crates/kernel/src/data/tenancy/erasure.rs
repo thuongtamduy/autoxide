@@ -51,16 +51,6 @@ use crate::storage::Storage;
 
 pub use copies::TenantErasedCopy;
 
-/// What the control database keeps of a tenant beside its row: gone with the tenant.
-pub(super) const CONTROL_TABLES: [&str; 6] = [
-    "kernel_tenant_domains",
-    "kernel_tenant_exports",
-    "kernel_tenant_plans",
-    "kernel_usage",
-    "kernel_usage_holds",
-    "kernel_usage_records",
-];
-
 /// Permanently erases a tenant: separate from `kernel.tenants.manage` because it cannot be undone.
 pub const TENANTS_DELETE: Permission = Permission::new(
     "kernel.tenants.delete",
@@ -403,7 +393,14 @@ impl TenantAdmin {
             return Err(tenant_not_suspended());
         }
         // Cùng các dòng gói và sổ lượng dùng của khách (gói đã gán không còn bị coi là "còn khách dùng").
-        for table in CONTROL_TABLES {
+        for table in [
+            "kernel_tenant_domains",
+            "kernel_tenant_exports",
+            "kernel_tenant_plans",
+            "kernel_usage",
+            "kernel_usage_holds",
+            "kernel_usage_records",
+        ] {
             let delete = Query::delete()
                 .from_table(Alias::new(table))
                 .and_where(Expr::col(Alias::new("tenant_id")).eq(row.id))

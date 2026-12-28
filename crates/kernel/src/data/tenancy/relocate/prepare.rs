@@ -264,11 +264,8 @@ impl TenantRelocations {
                     (None, None) => return Err(tenancy::tenant_placement_not_found(&name)),
                 };
                 let tenants = plane.read_latest();
-                // Khách dở dang của một lượt tách trước đã hỏng thì lượt này dọn nó trước khi đóng băng (`steps/unborn.rs`).
                 if !stage.frozen()
-                    && let Some(found) =
-                        tenants.find::<TenantRow>().filter(TenantRow::ID.eq(org)).one().await?
-                    && !super::steps::is_left_over(self.control().write(), &found).await?
+                    && tenants.find::<TenantRow>().filter(TenantRow::ID.eq(org)).exists().await?
                 {
                     blockers.push(errors::tenant_exists(&org.to_string()));
                 }

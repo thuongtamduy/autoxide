@@ -1,10 +1,8 @@
-//! Lượt tách / gộp bị thứ khác vượt qua: khách đổi đúng lúc đóng băng, cây khách đổi khi dữ liệu đang sang, database đích hỏng sau khi đóng băng, lượt bị
-//! bỏ quên. Lượt nào cũng phải tới một kết cục, và không khách nào nằm lại ở trạng thái không phục vụ.
+//! Lượt tách / gộp bị thứ khác vượt qua khi chưa đóng băng khách nào, hay đúng lúc đóng băng: khách dời, bị ngưng, lượt khác lập cùng lúc, lượt bị bỏ quên.
 
 use super::planned::{set, settle, split, status};
 use super::*;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::job::{EnqueueOptions, Job, JobQueue};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::unstable::tenancy::{
@@ -101,29 +99,6 @@ async fn create(app: &TestApp, new: NewTenant) -> Uuid {
     id
 }
 
-/// Đặt khách `id` vào đường dẫn `above` + chính nó.
-async fn put_below(app: &TestApp, id: Uuid, parent: Option<Uuid>, above: &str) {
-    let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
-    write
-        .sql("UPDATE kernel_tenants SET parent_id = :parent, path = :path WHERE id = :id")
-        .bind("parent", parent)
-        .bind("path", format!("{above}{}", id.simple()))
-        .bind("id", id)
-        .execute()
-        .await
-        .unwrap();
-    write.commit().await.unwrap();
-}
-
-async fn placement_is(app: &TestApp, state: &str) {
-    let update = Query::update()
-        .table(Alias::new("kernel_placements"))
-        .value(Alias::new("schema_state"), state)
-        .and_where(Expr::col(Alias::new("name")).eq("spare"))
-        .to_owned();
-    app.database().write().execute(&update).await.unwrap();
-}
-
 /// Khách dời tới đúng database đích sau lần kiểm cuối, trước lúc đóng băng: lượt dừng, khách phục vụ lại.
 async fn moved_in_the_gap(merging: bool) {
     TestDatabase::run(async |test| {
@@ -166,157 +141,6 @@ async fn a_split_whose_tenant_moved_as_it_froze_stops() {
 #[tokio::test]
 async fn a_merge_whose_tenant_moved_as_it_froze_stops() {
     moved_in_the_gap(true).await;
-}
-
-/// Khách con tạo dưới khách bị gộp khi hai khách đã đóng băng làm nhánh sâu quá trần: dữ liệu đã sang, nên lượt vẫn xong.
-#[tokio::test]
-async fn a_merge_ends_though_the_branch_grew_too_deep() {
-    TestDatabase::run(async |test| {
-        let (app, _, seeded) = gated(test).await;
-        let apart = split(seeded.north, "a-north").keep_parent(false);
-        let run = service(&app).start(Actor::system(), &apart, None, false).await.unwrap().id;
-        assert_eq!(service(&app).run(run, "test").await.unwrap().state, "done");
-        let north = id_of(&app, "a-north").await;
-        let child = create(&app, NewTenant::new("child", "C").parent_id(Some(north))).await;
-        let a = id_of(&app, "a").await;
-        let above: String = (0..30).map(|_| Uuid::now_v7().simple().to_string()).collect();
-        put_below(&app, a, None, &above).await;
-        settle(&app).await;
-        let input = merge(OrgId::from_uuid(a));
-        let run = service(&app).start(Actor::system(), &input, None, false).await.unwrap().id;
-        assert_eq!(service(&app).step(run, "test").await.unwrap().state, "frozen");
-        let deeper = create(&app, NewTenant::new("deeper", "D").parent_id(Some(child))).await;
-        let done = service(&app).run(run, "test").await.unwrap();
-        assert_eq!(done.state, "done", "{:?}", done.error);
-        let above = app.registry().tenant_ancestors(TenantId::from_uuid(deeper)).await.unwrap();
-        assert_eq!(above.len(), 32, "one more than a tenant may have");
-        assert_eq!((above[0].as_uuid(), above[1].as_uuid()), (child, a));
-    })
-    .await
-    .unwrap();
-}
-
-/// Hai lượt gộp mà cùng xong thì một khách nằm dưới chính nó: lượt sau chờ trước khi đóng băng, và thấy vòng khi lượt đầu xong.
-#[tokio::test]
-async fn two_merges_do_not_close_a_circle() {
-    TestDatabase::run(async |test| {
-        let (app, _, seeded) = gated(test).await;
-        let apart = split(seeded.north, "a-north").keep_parent(false);
-        let run = service(&app).start(Actor::system(), &apart, None, false).await.unwrap().id;
-        assert_eq!(service(&app).run(run, "test").await.unwrap().state, "done");
-        // `below` nằm dưới `a-north`; `a` nằm dưới `above`. Gộp `a-north` vào `a`, và `above` vào `below`.
-        let (north, a) = (id_of(&app, "a-north").await, id_of(&app, "a").await);
-        let below = create(&app, NewTenant::new("below", "B").parent_id(Some(north))).await;
-        let new = NewTenant::new("above", "A").placement(Some("spare".to_owned()));
-        let above = create(&app, new).await;
-        put_below(&app, a, Some(above), &above.simple().to_string()).await;
-        settle(&app).await;
-        let one = merge(OrgId::from_uuid(a));
-        let one = service(&app).start(Actor::system(), &one, None, false).await.unwrap().id;
-        assert_eq!(service(&app).step(one, "test").await.unwrap().state, "frozen");
-        let two = RelocationInput::new(RelocationKind::Merge, "above", "A test.")
-            .into(Some("below".to_owned()))
-            .under_org(Some(below));
-        let two = service(&app).start(Actor::system(), &two, None, false).await.unwrap().id;
-        let waits = service(&app).run(two, "other").await.unwrap_err();
-        assert_eq!(waits.code(), "tenancy.relocation_in_progress");
-        assert!(waits.message().contains(&one.to_string()), "{waits}");
-        assert_eq!(status(&app, "above").await, "active");
-        let done = service(&app).run(one, "test").await.unwrap();
-        assert_eq!(done.state, "done", "{:?}", done.error);
-        let stopped = service(&app).run(two, "other").await.unwrap();
-        assert_eq!(stopped.state, "failed");
-        assert!(stopped.error.unwrap().starts_with("tenancy.relocation_cycle"));
-        for slug in ["a", "above", "below"] {
-            assert_eq!(status(&app, slug).await, "active", "{slug}");
-        }
-    })
-    .await
-    .unwrap();
-}
-
-/// Lượt tách hỏng sau khi đã tạo khách mới và chép một phần: khách mới bị dọn (nơi lưu của đích không mở được lúc đó thì lượt tách sau dọn), và nhánh
-/// tách lại được.
-#[tokio::test]
-async fn a_failed_split_leaves_nothing_in_the_way_of_the_next() {
-    for down in [false, true] {
-        TestDatabase::run(async |test| {
-            let (app, _, seeded) = gated(test).await;
-            let input = split(seeded.north, "a-north");
-            let run = service(&app).start(Actor::system(), &input, None, false).await.unwrap().id;
-            assert_eq!(service(&app).step(run, "test").await.unwrap().state, "frozen");
-            // Chữ trơn ở cột niêm phong: bước chép lỗi sau khi đã tạo khách mới.
-            sql(&app, "UPDATE shop_items SET secret = 'plain' WHERE name = 'teapot'").await;
-            service(&app).step(run, "test").await.unwrap_err();
-            assert_eq!(status(&app, "a-north").await, "provisioning");
-            // Vẫn lỗi sau một giờ thì lượt lùi lại.
-            test.clock().advance(Duration::from_mins(59));
-            service(&app).step(run, "test").await.unwrap_err();
-            assert_eq!(status(&app, "a").await, "moving");
-            if down {
-                sql(&app, "UPDATE kernel_placements SET storage_sealed = 'x' WHERE name = 'spare'")
-                    .await;
-            }
-            test.clock().advance(Duration::from_mins(2));
-            let stopped = service(&app).run(run, "test").await.unwrap();
-            assert_eq!(stopped.state, "failed");
-            assert_eq!(status(&app, "a").await, "active");
-            let left = down.then_some("abandoned");
-            assert_eq!(status_of(&app, "a-north").await.as_deref(), left);
-            sql(&app, "UPDATE kernel_placements SET storage_sealed = NULL").await;
-            sql(&app, "UPDATE shop_items SET secret = NULL WHERE name = 'teapot'").await;
-            settle(&app).await;
-            let run = service(&app).start(Actor::system(), &input, None, false).await.unwrap().id;
-            let done = service(&app).run(run, "test").await.unwrap();
-            assert_eq!(done.state, "done", "{:?}", done.error);
-            assert_eq!(status(&app, "a-north").await, "active");
-        })
-        .await
-        .unwrap();
-    }
-}
-
-async fn status_of(app: &TestApp, slug: &str) -> Option<String> {
-    let select = Query::select()
-        .column(Alias::new("status"))
-        .from(Alias::new("kernel_tenants"))
-        .and_where(Expr::col(Alias::new("slug")).eq(slug))
-        .to_owned();
-    let row = app.database().write().query_one(&select).await.unwrap();
-    row.map(|row| row.try_get("", "status").unwrap())
-}
-
-/// Database đích thôi nhận ngay sau lúc đóng băng. Sửa trong một giờ thì job của lượt tự làm tiếp; không thì lượt lùi lại, khách phục vụ lại.
-#[tokio::test]
-async fn a_target_that_breaks_after_the_freeze_does_not_hold_the_tenant() {
-    for repaired in [true, false] {
-        TestDatabase::run(async |test| {
-            let (app, door, seeded) = gated(test).await;
-            settle(&app).await;
-            let input = split(seeded.north, "a-north");
-            let run = service(&app).start(Actor::system(), &input, None, true).await.unwrap().id;
-            door.freeze.store(true, Ordering::SeqCst);
-            tokio::join!(settle(&app), door.meanwhile(placement_is(&app, "behind")));
-            assert_ne!(status(&app, "a").await, "active");
-            for minute in 0..80 {
-                if repaired && minute == 40 {
-                    placement_is(&app, "ready").await;
-                }
-                test.clock().advance(Duration::from_mins(1));
-                settle(&app).await;
-            }
-            let ended = service(&app).get(run).await.unwrap();
-            assert_eq!(status(&app, "a").await, "active", "{} {:?}", ended.state, ended.error);
-            if repaired {
-                assert_eq!(ended.state, "done", "{:?}", ended.error);
-            } else {
-                assert_eq!(ended.state, "failed");
-                assert!(ended.error.unwrap().starts_with("tenant_placement_behind"));
-            }
-        })
-        .await
-        .unwrap();
-    }
 }
 
 /// Lượt lập bằng lệnh (không job) rồi bị bỏ đó: sau một ngày nó tự hết, và chạy tiếp nó lúc ấy cũng không làm gì.
@@ -510,49 +334,6 @@ async fn a_start_does_not_deadlock_with_a_merge_taking_the_children() {
         let (switched, started) = tokio::join!(relocations.step(run, "test"), start);
         assert_eq!(switched.unwrap().state, "switched");
         assert_eq!(started.unwrap().state, "planned");
-    })
-    .await
-    .unwrap();
-}
-
-#[derive(serde::Serialize)]
-struct Due;
-
-impl Job for Due {
-    const KIND: &'static str = "kernel.due_in_a_test";
-}
-
-/// Máy chỉ chạy một job mỗi module một lúc: job của lượt nhường chỗ cho việc tới hạn của chính khách mà nó chờ.
-#[tokio::test]
-async fn a_run_leaves_its_place_to_the_work_it_waits_for() {
-    TestDatabase::run(async |test| {
-        let (app, door, seeded) = gated(test).await;
-        settle(&app).await;
-        door.freeze.store(true, Ordering::SeqCst);
-        let input = split(seeded.north, "a-north");
-        let run = service(&app).start(Actor::system(), &input, None, true).await.unwrap().id;
-        let a = tenant(&app, "a").await;
-        let worker = app.modules().worker(1).unwrap();
-        let ended = Notify::new();
-        let falls_due = async {
-            let write = autoxide_testkit::all_tenants(a.database()).begin_write().await.unwrap();
-            let queue = JobQueue::new("kernel");
-            queue.enqueue(&write, &a, &Due, EnqueueOptions::default()).await.unwrap();
-            write.commit().await.unwrap();
-        };
-        let watch = async {
-            door.meanwhile(falls_due).await;
-            loop {
-                let state = service(&app).get(run).await.unwrap().state;
-                if ["done", "failed"].contains(&state.as_str()) {
-                    break ended.notify_one();
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-            }
-        };
-        tokio::join!(worker.run(ended.notified(), std::future::ready(())), watch);
-        let row = service(&app).get(run).await.unwrap();
-        assert_eq!(row.state, "done", "{:?}", row.error);
     })
     .await
     .unwrap();

@@ -2499,14 +2499,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   lẫn cột (chỉ cột thì nhật ký giao hàng của module bị coi là việc phải rút). Khai cột không có thật cũng chặn
   (`tenancy.relocation_columns_invalid`): SQLite đọc tên lạ trong `"…"` thành chuỗi nên điều kiện khớp 0 dòng, không lỗi.
   Giới hạn: bảng control-plane có `tenant_id` không đi theo, không cảnh báo.
-- **Lượt tách / gộp nào cũng tới một kết cục, không khách nào nằm lại ngoài phục vụ** (do AI chọn, 28/12/2026; `relocate/runner.rs`, `steps/freeze.rs`,
-  `steps/unborn.rs`). Đã đóng băng mà một bước cứ lỗi quá một giờ thì lượt lùi (`failed`, khách phục vụ lại), trừ khi dữ liệu của lượt gộp đã sang khách nhận hay
-  lượt đã chuyển: khi đó chỉ còn đường đi tiếp. Job hết lượt thử thì xếp job kế; mỗi lượt có thêm một job xem lại sau một ngày, cho lượt lập bằng lệnh rồi bị bỏ.
-  Một giờ: đủ để sửa một database, ngắn hơn hẳn một ngày khách không dùng được.
-  Lượt tách hỏng thì xoá khách mới dở dang (ID của nó là ID nhánh: còn dòng đó thì nhánh không bao giờ tách lại được); đích không mở được thì lượt tách sau xoá.
-  Hai lượt gộp ghép lại thành vòng thì lượt sau chờ trước khi đóng băng (kiểm dưới khoá cây); trần độ sâu chỉ kiểm trước khi đóng băng: vượt vài tầng
-  không hỏng gì, còn từ chối khi dữ liệu đã sang thì khách kẹt mãi. Mọi chỗ khoá nhiều dòng khách: khoá cây trước, rồi theo ID.
-  Lượt chờ hàng đợi cạn thì job của nó hoãn 2 giây một lần chứ không giữ chỗ: việc nó chờ có thể cần đúng chỗ đó.
+- **Lượt tách / gộp chưa đóng băng khách nào không chờ quá một ngày** (do AI chọn, 28/12/2026; `relocate/steps/freeze.rs`, `relocate/run.rs`). Lượt chờ dọn dữ liệu của người đã
+  xoá tài khoản, hay chờ khách tạm ngưng, giữ chỗ của khách: chờ mãi thì khách không lập được lượt khác, và lượt tự chạy vào lúc không ai còn nhớ tới nó. Quá một ngày thì
+  `failed`, chưa đổi gì; một job xem lại sau một ngày, cho cả lượt lập bằng lệnh rồi bị bỏ. Lập lượt khoá cây khách trước, rồi khoá dòng khách theo ID, như
+  bước chuyển của lượt gộp.
 - **Hợp đồng khai bảng khi tách / gộp là ổn định** (22/12/2026, do AI chọn, theo yêu cầu của module ở repo riêng):
   `autoxide_kernel::tenancy::{Relocation, OnSplit, CombineRow}` với `by_org`, `follow` (mọi tầng, cả bảng nối),
   `referenced`, `shared_from_above`, `shared_tree_from_above`, `binding_below`, `by_record`, `held_by`, `copy_on_split`,

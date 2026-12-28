@@ -7,13 +7,12 @@ impl TenantRelocations {
     /// is a refusal: everything is rolled back, and the caller ends the run so that the tenants serve again.
     pub(super) async fn copy_rows(
         &self,
-        (row, runner): (&Model, &str),
+        run: Uuid,
         tables: &TenantTables,
         resolved: &[Resolved],
         context: &RelocationContext,
         sealer: &Sealer,
     ) -> Result<Result<Vec<CopiedTable>, Error>, Error> {
-        let run = row.id;
         let policies = self.setup.policies()?;
         let merge = context.kind() == RelocationKind::Merge;
         let target_tenant = context.target_tenant();
@@ -113,8 +112,6 @@ impl TenantRelocations {
         for table in resolved.iter().filter(|table| policies.is_sync_table(&table.table)) {
             sync::mark_reset(transaction, &table.table, target_tenant, run).await?;
         }
-        // Bên đã mất lượt (treo quá hạn lease) không ghi gì nữa: bên giữ lượt có thể vừa dừng nó và trả các khách lại.
-        self.check_lease(row, runner).await?;
         target.commit().await?;
         Ok(Ok(copied))
     }

@@ -122,22 +122,13 @@ pub(super) async fn committed(
     if context.kind() != super::RelocationKind::Merge {
         return Ok(None);
     }
-    committed_at(context.target(), context.target_tenant(), run).await
-}
-
-/// [`committed`] for merge `run` into `receiving`, whose database is `target`.
-pub(super) async fn committed_at(
-    target: &crate::database::Database,
-    receiving: TenantId,
-    run: Uuid,
-) -> Result<Option<Vec<CopiedTable>>, Error> {
     let found = Query::select()
         .column(Alias::new("tables"))
         .from(Alias::new(MERGES))
-        .and_where(Expr::col(Alias::new("tenant_id")).eq(receiving.as_uuid()))
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(context.target_tenant().as_uuid()))
         .and_where(Expr::col(Alias::new("relocation_id")).eq(run))
         .to_owned();
-    let Some(row) = target.fresh_connection().query_one(&found).await? else {
+    let Some(row) = context.target().fresh_connection().query_one(&found).await? else {
         return Ok(None);
     };
     let tables: String = row.try_get("", "tables")?;
