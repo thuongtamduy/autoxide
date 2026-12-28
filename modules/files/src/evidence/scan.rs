@@ -119,7 +119,8 @@ impl FileService {
         let read = sweep.read_latest();
         let mut after = Uuid::nil();
         loop {
-            // tenant-scope: job dọn tìm file chờ quét chưa có job của mọi khách trên database này.
+            // tenant-scope: job dọn tìm file chờ quét chưa có job của mọi khách trên database này. Đi theo mỗi ID là đủ: khoá chính của bảng
+            // file là `id` nên hai khách trên một database không cùng giữ một ID (khác bảng chứng cứ bên dưới, khoá có `tenant_id`).
             let waiting: Vec<(TenantKey, Uuid)> = read
                 .find::<FileRow>()
                 .with_deleted()

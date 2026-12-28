@@ -54,14 +54,15 @@ impl PrivacyService {
         Err(subject_not_found(subject_id))
     }
 
-    /// Khách này, ở bất kỳ module nào, đang giữ gì đó về người dùng `user_id`. Module không trả lời được coi như không giữ.
+    /// Khách này, ở bất kỳ module nào, đang giữ gì đó về người dùng `user_id`. Module không trả lời được mà không ai khác
+    /// giữ gì thì là lỗi tạm (503), không phải "không giữ": 404 sẽ chặn một người có quyền yêu cầu về dữ liệu của mình.
     async fn holds_data(&self, tenant: &TenantContext, user_id: Uuid) -> Result<bool, Error> {
         if holds_records(tenant, user_id).await? {
             return Ok(true);
         }
         // Trang một ID, ngay từ ID này: hỏi đúng một người mà không thêm hàm nào vào hợp đồng của module.
         let page = PeoplePage::new(Uuid::from_u128(user_id.as_u128().saturating_sub(1)), 1);
-        Ok(self.export.people(tenant, &page).await?.ids.contains(&user_id))
+        self.export.people(tenant, &page).await?.holds(user_id)
     }
 
     /// Module tài khoản báo cho mọi module của khách này, cả module này, xoá dữ liệu của những ai trong `ids` đã xoá tài khoản

@@ -9,8 +9,10 @@
 //! - **chính khách đó**, tới khi nó nhận dữ liệu của khách khác trong một lượt gộp ([`after_merge`]): dữ liệu vừa sang không phải thứ người đó
 //!   đã xin xoá. Tách thì dấu có từ trước được chép cho khách mới: nó nói về đúng phần dữ liệu đi theo;
 //! - **khách mà nhân sự của nó vào làm** ([`Realm::Staff`](autoxide_kernel::access::Realm)): khách con, sandbox, mọi khách với nhân sự nền
-//!   tảng. Ở đó họ chỉ là người của khách nhà. Trừ khách nhận dữ liệu của khách nhà qua tách / gộp: từ lúc tách, hai bên là hai bên kiểm
-//!   soát, dữ liệu về người đó có thể sang bằng lượt tách chứ không do họ vào làm. Tài khoản tạo sau lượt đó thì chắc chắn do vào làm.
+//!   tảng. Ở đó họ chỉ là người của khách nhà. Trừ khi dữ liệu hai khách từng ở chung một chỗ (khách này tách từ khách kia, hay cả hai có
+//!   phần của một khách thứ ba, vd. khách cũ đã gộp vào khách nhà bây giờ): từ lúc tách, hai bên là hai bên kiểm soát, dữ liệu về người đó
+//!   có thể sang bằng lượt tách chứ không do họ vào làm. Tài khoản tạo sau lượt cuối đưa dữ liệu tới đây (và sau lượt đưa tài khoản từ
+//!   đây sang khách nhà, nếu có) thì chắc chắn do vào làm.
 
 use std::collections::BTreeSet;
 
@@ -18,7 +20,6 @@ use autoxide_kernel::db::{Queries as _, Record, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{TenantContext, TenantDirectory};
 use autoxide_kernel::time::{Duration, Timestamp};
-use autoxide_kernel::unstable::tenancy::TenantSources;
 use uuid::Uuid;
 
 use crate::cross_tenant::{HOME_TENANT, PLATFORM};
@@ -29,8 +30,6 @@ use crate::cross_tenant::{HOME_TENANT, PLATFORM};
 pub(crate) struct DeletedAccountRow {
     pub tenant_id: TenantKey,
     pub user_id: Uuid,
-    /// Khách nhận lệnh xoá; khác `tenant_id` khi dòng đi theo một lượt tách / gộp.
-    pub deleted_in: Uuid,
     /// Tài khoản nhân sự: người vào được khách khác bằng nó.
     pub staff: bool,
     /// Tính cho dữ liệu của chính khách này.
@@ -42,38 +41,36 @@ pub(crate) struct DeletedAccountRow {
 const CLOCK_MARGIN: Duration = Duration::from_hours(24);
 
 /// Ghi trong `transaction` xoá tài khoản `user_id` của `tenant`. Dấu cũ (tài khoản trở lại qua một lượt gộp rồi bị xoá lần nữa) thành dấu mới.
+/// `staff` là `None`: người xin xoá ở khách không giữ tài khoản của họ; dấu có sẵn thì giữ nguyên nó là tài khoản gì.
 pub(crate) async fn record(
     transaction: &TenantTx,
     tenant: &TenantContext,
     user_id: Uuid,
-    staff: bool,
+    staff: Option<bool>,
 ) -> Result<(), Error> {
     let row = DeletedAccountRow {
         tenant_id: TenantKey::new(tenant.id()),
         user_id,
-        deleted_in: tenant.id().as_uuid(),
-        staff,
+        staff: staff.unwrap_or(false),
         applies_here: true,
         recorded_at: Timestamp::now(),
     };
-    transaction
-        .insert(row)
-        .on_conflict_update(
-            [DeletedAccountRow::TENANT_ID.key(), DeletedAccountRow::USER_ID.key()],
-            [
-                DeletedAccountRow::DELETED_IN.updated(),
-                DeletedAccountRow::STAFF.updated(),
-                DeletedAccountRow::APPLIES_HERE.updated(),
-                DeletedAccountRow::RECORDED_AT.updated(),
-            ],
-        )
-        .exec()
-        .await?;
+    let key = [DeletedAccountRow::TENANT_ID.key(), DeletedAccountRow::USER_ID.key()];
+    let (applies, at) =
+        (DeletedAccountRow::APPLIES_HERE.updated(), DeletedAccountRow::RECORDED_AT.updated());
+    let insert = transaction.insert(row);
+    if staff.is_some() {
+        let staff = DeletedAccountRow::STAFF.updated();
+        insert.on_conflict_update(key, [staff, applies, at]).exec().await?;
+    } else {
+        insert.on_conflict_update(key, [applies, at]).exec().await?;
+    }
     Ok(())
 }
 
 /// Khách `receiving` vừa nhận dữ liệu của khách bị gộp, trong transaction chép: mọi lần xoá có tới lúc này, của cả hai bên, không nói gì về
-/// dữ liệu bên kia. Event xoá của cả hai đã giao xong trước lượt gộp, nên không bỏ sót phần dữ liệu nào phải dọn.
+/// dữ liệu bên kia. Event xoá của cả hai đã giao xong trước lượt gộp, nên không bỏ sót phần dữ liệu nào phải dọn. Module này tắt lúc gộp thì
+/// không ai gọi hàm này: [`counting_for`] tự bỏ dấu có từ trước lượt gộp, theo sổ của kernel. Vẫn cần cả hai: sổ ghi giờ của máy khác.
 pub(crate) async fn after_merge(receiving: &TenantTx) -> Result<(), Error> {
     receiving
         .update::<DeletedAccountRow>()
@@ -97,10 +94,17 @@ pub(crate) async fn counting_for(
         .find::<DeletedAccountRow>()
         .filter(DeletedAccountRow::USER_ID.is_in(user_ids.iter().copied()))
         .filter(DeletedAccountRow::APPLIES_HERE.eq(true))
-        .select((DeletedAccountRow::USER_ID,))
+        .select((DeletedAccountRow::USER_ID, DeletedAccountRow::RECORDED_AT))
         .all()
         .await?;
-    let mut deleted: BTreeSet<Uuid> = here.into_iter().map(|(id,)| id).collect();
+    // Hỏi khi đã có dấu: hầu hết lần gọi không có dấu nào.
+    let mut sources = None;
+    let mut deleted = BTreeSet::new();
+    if !here.is_empty() {
+        let sources = sources.insert(tenants.tenant_sources(tenant.id()).await?);
+        let counts = |at: Timestamp| sources.last_merge.is_none_or(|merged| at > merged);
+        deleted.extend(here.into_iter().filter(|(_, at)| counts(*at)).map(|(id, _)| id));
+    }
     let mut homes = tenants.tenant_ancestors(tenant.id()).await?;
     homes.extend(tenant.sandbox_of());
     let mut opened = Vec::new();
@@ -113,7 +117,6 @@ pub(crate) async fn counting_for(
         }
     }
     opened.push(tenants.platform_tenant(&PLATFORM)?);
-    let mut sources = None;
     for home in opened.iter().filter(|home| home.id() != tenant.id()) {
         let left: Vec<Uuid> =
             user_ids.iter().copied().filter(|user_id| !deleted.contains(user_id)).collect();
@@ -135,20 +138,20 @@ pub(crate) async fn counting_for(
             Some(sources) => sources,
             None => sources.insert(tenants.tenant_sources(tenant.id()).await?),
         };
-        deleted.extend(found.iter().filter(|row| visited(row, sources)).map(|row| row.user_id));
+        let theirs = tenants.tenant_sources(home.id()).await?;
+        let shared = sources.shared_with(tenant.id(), &theirs, home.id());
+        // Dữ liệu tới đây lần cuối; tài khoản rời đây sang khách nhà (lúc còn ở đây, dữ liệu của họ là của người trong nhà).
+        let left = theirs.tenants.contains(&tenant.id()).then_some(theirs.last_arrival).flatten();
+        let since = sources.last_arrival.max(left);
+        let visited = found.iter().filter(|row| !shared || created_after(row.user_id, since));
+        deleted.extend(visited.map(|row| row.user_id));
     }
     Ok(user_ids.iter().copied().filter(|user_id| deleted.contains(user_id)).collect())
 }
 
-/// Dữ liệu về người của dòng `row` chỉ có thể do họ vào làm mà có, không phải sang cùng một lượt tách / gộp từ khách `sources`.
-fn visited(row: &DeletedAccountRow, sources: &TenantSources) -> bool {
-    let came_from = |tenant: Uuid| sources.tenants.iter().any(|source| source.as_uuid() == tenant);
-    if !came_from(row.deleted_in) && !came_from(row.tenant_id.as_uuid()) {
-        return true;
-    }
-    created_at(row.user_id)
-        .zip(sources.last_arrival)
-        .is_some_and(|(created, arrived)| created > arrived + CLOCK_MARGIN)
+/// Tài khoản tạo sau `since`, giờ đọc từ ID của nó. Không biết một trong hai thì coi như không.
+fn created_after(user_id: Uuid, since: Option<Timestamp>) -> bool {
+    created_at(user_id).zip(since).is_some_and(|(created, since)| created > since + CLOCK_MARGIN)
 }
 
 /// Lúc tạo tài khoản, đọc từ ID của nó; `None`: ID không phải UUIDv7.

@@ -1137,7 +1137,6 @@
 + table auth_deleted_account
     column tenant_id uuid_text NOT NULL
     column user_id uuid_text NOT NULL
-    column deleted_in uuid_text NOT NULL
     column staff boolean NOT NULL
     column applies_here boolean NOT NULL
     column recorded_at timestamp_with_timezone_text NOT NULL

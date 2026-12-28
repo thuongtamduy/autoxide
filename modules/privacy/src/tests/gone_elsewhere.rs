@@ -131,6 +131,33 @@ async fn module_ket_thi_khong_them_event_moi_dem() {
     .unwrap();
 }
 
+/// Module giữ dữ liệu của người đó tạm thời không nêu được danh sách: chưa biết có giữ hay không, nên mời gọi lại (503), không nói "không có
+/// ai" (404) với người có quyền yêu cầu. Module khác nêu ra họ thì đủ rồi.
+#[tokio::test]
+async fn module_khong_tra_loi_thi_moi_goi_lai() {
+    TestDatabase::run(async |test| {
+        let (app, shelf, gate) = app_with(test).await;
+        let absent = Uuid::from_u128(BOB);
+        shelf.items.lock().unwrap().insert(absent, 1);
+        gate.elsewhere.lock().unwrap().insert(absent);
+        shelf.unlisted.store(true, Ordering::SeqCst);
+        let ask = async |id: Uuid| {
+            let body = json!({"user_id": id, "kind": "delete", "channel": "paper", "details": "By letter."});
+            let (status, body) = rest(&app, "POST", "/requests", "dpo", Some(body)).await;
+            (status, body["code"].as_str().unwrap_or_default().to_owned())
+        };
+        let later = (StatusCode::SERVICE_UNAVAILABLE, "kernel.subject_data_failed".to_owned());
+        assert_eq!(ask(absent).await, later);
+        shelf.unlisted.store(false, Ordering::SeqCst);
+        assert_eq!(ask(absent).await.0, StatusCode::CREATED);
+        // Nay chính module này có dòng về họ.
+        shelf.unlisted.store(true, Ordering::SeqCst);
+        assert_eq!(ask(absent).await.0, StatusCode::CREATED);
+    })
+    .await
+    .unwrap();
+}
+
 /// Khách tách ra từ khách khác giữ dữ liệu của người không có tài khoản ở đây, chỉ ở một module khác. Lượt quét không đụng tới họ; họ xin
 /// chính khách này xoá thì nhân sự ghi được yêu cầu, xoá được mọi module, và yêu cầu tự đóng kèm bằng chứng. Người có tài khoản ở đây vẫn đi
 /// đường xoá tài khoản; ID không ai giữ dữ liệu là 404.

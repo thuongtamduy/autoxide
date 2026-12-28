@@ -83,12 +83,24 @@ pub struct TenantSources {
     pub tenants: HashSet<TenantId>,
     /// When rows last arrived: nothing recorded elsewhere after it can have come along. `None` when `tenants` is empty.
     pub last_arrival: Option<Timestamp>,
+    /// When a merge last brought rows to this tenant, or to one of `tenants`: what was recorded before it was said without
+    /// those rows. `None` when there was no merge.
+    pub last_merge: Option<Timestamp>,
+}
+
+impl TenantSources {
+    /// Whether rows of tenant `here` (these are its sources) and rows of `other` may have been together once: one came
+    /// from the other, or both from a third tenant.
+    pub fn shared_with(&self, here: TenantId, others: &TenantSources, other: TenantId) -> bool {
+        let known = |id: &TenantId| *id == here || self.tenants.contains(id);
+        known(&other) || others.tenants.iter().any(known)
+    }
 }
 
 /// Reads [`TenantSources`] of `tenant` on the control database.
 //
 // Không xét thứ tự các lượt (nguồn nhận dữ liệu SAU khi đã tách khách này đi cũng tính): bên hỏi dùng câu trả lời để KHÔNG xoá, thừa một
-// nguồn thì an toàn, thiếu thì mất dữ liệu.
+// nguồn thì an toàn, thiếu thì mất dữ liệu. `last_merge` cũng vậy: muộn hơn thực tế thì an toàn.
 pub(crate) async fn sources_of(
     control: &Database,
     tenant: TenantId,
@@ -104,8 +116,12 @@ pub(crate) async fn sources_of(
             .await?;
         to.clear();
         for run in runs {
+            let moved_at = Some(run.moved_at().0);
             if run.target_tenant_id == Some(tenant.as_uuid()) {
-                sources.last_arrival = sources.last_arrival.max(Some(run.moved_at().0));
+                sources.last_arrival = sources.last_arrival.max(moved_at);
+            }
+            if run.kind == RelocationKind::Merge.as_str() {
+                sources.last_merge = sources.last_merge.max(moved_at);
             }
             sources.tenants.insert(TenantId::from_uuid(run.source_tenant_id));
             if asked.insert(run.source_tenant_id) {

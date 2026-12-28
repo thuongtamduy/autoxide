@@ -11,6 +11,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::tenancy::{TenantContext, TenantDirectory};
 use autoxide_kernel::unstable::accounts::AccountPresence;
+use autoxide_kernel::unstable::tenancy::TenantHomes;
 use uuid::Uuid;
 
 use crate::api_key::entity::KeyRow;
@@ -37,29 +38,13 @@ impl AccountPresence for Presence {
             return Ok(Vec::new());
         }
         // Không đoán khách nhà theo cây khách: khách có thể đã gộp hay tách từ lúc dữ liệu được ghi. Mỗi database một lần tra theo khoá
-        // chính (`auth_user.id`). Trả lời sai ở đây là xoá dữ liệu của người còn sống: chỉ kết luận khi `finish` nói đã hỏi hết và không
-        // khách nào dời giữa chừng. Bằng chứng đọc lại sau khi mở: một lượt gộp vừa xong trước đó có thể đã làm nó hết tính.
-        let mut homes = self.tenants.tenant_homes(&HOME_TENANT).await?;
-        let mut missing = counting_for(&self.tenants, tenant, user_ids).await?;
+        // chính (`auth_user.id`). Bằng chứng đọc lại sau khi mở: một lượt gộp vừa xong trước đó có thể đã làm nó hết tính.
+        let homes = self.tenants.tenant_homes(&HOME_TENANT).await?;
+        let missing = counting_for(&self.tenants, tenant, user_ids).await?;
         if missing.is_empty() {
             return Ok(missing);
         }
-        while let Some(place) = homes.next().await? {
-            let read = place.all_tenants().read_latest();
-            // tenant-scope: tài khoản của người này có thể ở bất kỳ khách nào; chỉ lấy ID.
-            let found = read.find::<UserRow>().filter(UserRow::ID.is_in(missing.clone()));
-            let found = found.select((UserRow::ID, UserRow::TENANT_ID)).all().await?;
-            let tenants = found.iter().map(|(_, tenant)| tenant.as_uuid());
-            // Bản sao ở nơi khách đã rời đi không phải tài khoản còn dùng.
-            let living = homes.living(&place, tenants).await?;
-            let found = found.into_iter().filter(|(_, tenant)| living.contains(&tenant.as_uuid()));
-            drop_found(&mut missing, found.map(|(id, _)| (id,)).collect());
-            if missing.is_empty() {
-                return Ok(missing);
-            }
-        }
-        homes.finish().await?;
-        Ok(missing)
+        without_account(homes, missing).await
     }
 
     async fn forget_gone(
@@ -94,9 +79,20 @@ impl AccountPresence for Presence {
         if self.belongs(tenant, user_id).await? {
             return Ok(false);
         }
+        // Dấu để lại thì lượt quét dọn cả thứ ghi muộn. Còn tài khoản ở đâu đó thì không để: mai kia họ trở lại đây làm việc hay mua hàng, rồi
+        // xoá tài khoản ở khách kia, dấu cũ sẽ xoá luôn dữ liệu mới. Chưa biết (khách đang dời, một database lỗi) thì coi như còn tài khoản,
+        // không bắt người xin xoá phải chờ.
+        let nowhere = match self.nowhere(user_id).await {
+            Ok(nowhere) => nowhere,
+            Err(error) => {
+                tracing::warn!(%user_id, code = error.code(), "erasing on request before every tenant could be asked for an account");
+                false
+            }
+        };
         let transaction = tenant.db().begin_write().await?;
-        // Không phải nhân sự của khách này: lần xoá chỉ tính cho dữ liệu ở đây.
-        crate::deleted_accounts::record(&transaction, tenant, user_id, false).await?;
+        if nowhere {
+            crate::deleted_accounts::record(&transaction, tenant, user_id, None).await?;
+        }
         let event = events::UserDeleted { before: events::DeletedUser { id: user_id } };
         let subject = events::user_subject(user_id);
         self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
@@ -167,6 +163,38 @@ impl AccountPresence for Presence {
         let policy = self.support.policy(tenant).await?;
         Ok(grants.iter().any(|grant| policy.admits(grant)))
     }
+}
+
+impl Presence {
+    /// Không khách nào có tài khoản `user_id`.
+    async fn nowhere(&self, user_id: Uuid) -> Result<bool, Error> {
+        let homes = self.tenants.tenant_homes(&HOME_TENANT).await?;
+        Ok(!without_account(homes, vec![user_id]).await?.is_empty())
+    }
+}
+
+/// Những ai trong `missing` không có tài khoản ở `homes`, mọi nơi có khách. Trả lời sai ở đây là xoá dữ liệu của người còn sống: chỉ kết luận
+/// khi `finish` nói đã hỏi hết và không khách nào dời giữa chừng.
+async fn without_account(
+    mut homes: TenantHomes,
+    mut missing: Vec<Uuid>,
+) -> Result<Vec<Uuid>, Error> {
+    while let Some(place) = homes.next().await? {
+        let read = place.all_tenants().read_latest();
+        // tenant-scope: tài khoản của người này có thể ở bất kỳ khách nào; chỉ lấy ID.
+        let found = read.find::<UserRow>().filter(UserRow::ID.is_in(missing.clone()));
+        let found = found.select((UserRow::ID, UserRow::TENANT_ID)).all().await?;
+        let tenants = found.iter().map(|(_, tenant)| tenant.as_uuid());
+        // Bản sao ở nơi khách đã rời đi không phải tài khoản còn dùng.
+        let living = homes.living(&place, tenants).await?;
+        let found = found.into_iter().filter(|(_, tenant)| living.contains(&tenant.as_uuid()));
+        drop_found(&mut missing, found.map(|(id, _)| (id,)).collect());
+        if missing.is_empty() {
+            return Ok(missing);
+        }
+    }
+    homes.finish().await?;
+    Ok(missing)
 }
 
 fn drop_found(missing: &mut Vec<Uuid>, found: Vec<(Uuid,)>) {

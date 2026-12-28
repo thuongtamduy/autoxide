@@ -49,7 +49,8 @@ async fn write(app: &TestApp, slug: &str, name: &str, org: Uuid) {
 
 /// Nhân sự của `slug` xoá tài khoản `id`.
 async fn delete_account(app: &TestApp, slug: &str, id: Uuid) {
-    let request = app.delete(&format!("/api/v1/auth/users/{id}")).token("owner");
+    let token = if slug == "b" { "owner-b" } else { "owner" };
+    let request = app.delete(&format!("/api/v1/auth/users/{id}")).token(token);
     let answer = request.header("autoxide-tenant", slug).send().await.unwrap();
     assert_eq!(answer.status_code(), 204, "{}", answer.text());
 }
@@ -216,6 +217,69 @@ async fn a_merge_does_not_apply_an_old_deletion_to_what_arrives() {
         .await
         .unwrap();
     }
+}
+
+/// Xoá tài khoản, tách, rồi gộp lại: hai bên cùng có dấu của một người, và lượt gộp không vướng vì thế. Dữ liệu bên kia ghi về người đó lúc
+/// đứng riêng thì không ai xin xoá.
+#[tokio::test]
+async fn both_sides_with_the_same_proof_merge() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let (north, people) = people_with_notes(&app, &["left", "staying"]).await;
+        delete_account(&app, "a", people[0]).await;
+        settle(&app).await;
+        let moved = quiet_split(&app, "a", north, "a-north", "spare").await;
+        let a = tenant(&app, "a").await;
+        for side in [&a, &moved] {
+            assert_eq!(proofs(side).await, [(people[0], true)]);
+        }
+        written_late(&moved, people[0]).await;
+        let under = OrgId::from_uuid(a.id().as_uuid());
+        let merged = quiet_merge(&app, "a-north", "a", under).await;
+        assert_eq!(proofs(&merged).await, [(people[0], false)]);
+        nights(&app, 2).await;
+        assert_eq!(notes_of(&merged, people[0]).await, 1);
+        assert_eq!(notes_of(&merged, people[1]).await, 2);
+    })
+    .await
+    .unwrap();
+}
+
+/// Khách cũ tách ra khách mới, rồi gộp vào khách thứ ba, nơi tài khoản sang theo. Người đó xoá tài khoản ở khách thứ ba: khách mới, nay là
+/// khách con của khách thứ ba, không được hỏi nên giữ phần của mình.
+#[tokio::test]
+async fn a_deletion_at_the_tenant_that_took_the_old_one_in_stays_there() {
+    TestDatabase::run(async |test| {
+        let dir = std::env::temp_dir().join(format!("autoxide-relocate-{}", Uuid::now_v7()));
+        let owner = Principal::with_all_permissions(Uuid::from_u128(3));
+        let builder = builder_at(test, &dir, &["spare", "west"]).tenant("b");
+        let builder = builder.principal_in("b", "owner-b", owner);
+        let app = with_modules(builder).build().await.unwrap();
+        app.skip_relocation_wait().unwrap();
+        app.skip_move_wait().await.unwrap();
+        // Gộp chỉ chạy giữa hai database, và database đích không được có bản sao role mà lượt tách để lại.
+        let moves = app.api::<autoxide_kernel::unstable::tenancy::TenantMoves>().unwrap();
+        quiet(&app, &["b"]).await;
+        let started = moves.start(Actor::system(), "b", "west", false, false).await.unwrap();
+        assert_eq!(moves.run(started.id, "test").await.unwrap().state, "done");
+        let (north, people) = people_with_notes(&app, &["buyer"]).await;
+        let moved = quiet_split(&app, "a", north, "a-north", "spare").await;
+        let b = tenant(&app, "b").await;
+        let rename = Query::update()
+            .table(Alias::new("auth_role"))
+            .value(Alias::new("name"), Expr::cust("name || ' of b'"))
+            .and_where(Expr::col(Alias::new("tenant_id")).eq(b.id().as_uuid()))
+            .to_owned();
+        b.database().write().execute(&rename).await.unwrap();
+        let under = OrgId::from_uuid(b.id().as_uuid());
+        let b = quiet_merge(&app, "a", "b", under).await;
+        assert_eq!((notes_of(&b, people[0]).await, notes_of(&moved, people[0]).await), (1, 1));
+        delete_account(&app, "b", people[0]).await;
+        nights(&app, 2).await;
+        assert_eq!((notes_of(&b, people[0]).await, notes_of(&moved, people[0]).await), (0, 1));
+    })
+    .await
+    .unwrap();
 }
 
 /// Khách cũ và khách mới dời sang database khác sau khi tách: dấu đi theo khách, và vẫn chỉ tính cho khách đó.

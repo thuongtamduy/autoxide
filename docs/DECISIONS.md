@@ -4039,8 +4039,12 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   biết", không phải "đã xoá": khách của nó bị xoá hẳn, nó ở lại phía bên kia một lượt tách, database khôi phục từ bản cũ, ID do nhân viên gõ.
   Lần xoá là yêu cầu gửi tới MỘT khách nên chỉ tính (`modules/auth/src/deleted_accounts.rs`): ở khách đó, cho dữ liệu nó giữ lúc ấy (một lượt gộp vào
   sau thì hết tính); ở khách tách ra SAU lần xoá (dấu được chép); và với tài khoản nhân sự, ở khách họ vào làm được (khách con, sandbox, mọi
-  khách với nhân sự nền tảng), trừ khách nhận dữ liệu của khách nhà qua tách / gộp, hỏi sổ `kernel_relocations`
-  (`TenantDirectory::tenant_sources`), khi tài khoản có từ trước lượt đó.
+  khách với nhân sự nền tảng), trừ khi dữ liệu hai khách từng ở chung một chỗ (khách này tách từ khách kia, hay cả hai có phần của một khách thứ
+  ba, vd. khách cũ tách ra khách này rồi gộp vào khách nhà bây giờ) và tài khoản có từ trước lượt đó: hỏi sổ `kernel_relocations`
+  (`TenantDirectory::tenant_sources`, `TenantSources::shared_with`). Lượt gộp làm lần xoá cũ hết tính ở hai chỗ: sửa dấu trong transaction chép
+  (`after_merge`), và so giờ với sổ (`last_merge`) cho lúc `auth` tắt khi gộp.
+  Xin xoá ở khách không giữ tài khoản (`forget_on_request`) chỉ để lại dấu khi người đó không còn tài khoản ở đâu: còn thì mai kia họ trở lại, và
+  dấu cũ sẽ xoá dữ liệu mới. Module không nêu được danh sách lúc nhân sự ghi yêu cầu thì trả 503, không trả 404.
   Vì: xoá nhầm không gỡ được, sót thì còn đường xoá theo yêu cầu. Không suy từ `auth_events`: event bị dọn sau 7 ngày, không nói tài khoản là nhân sự
   hay người dùng cuối. Không ghi sổ "ai từng vào khách nào": thêm một lần ghi ở đường nóng.
   Có bằng chứng rồi mới tìm tài khoản ở MỌI database có khách đang sống (`TenantDirectory::tenant_homes`): còn ở đâu là còn. Database không mở được là
@@ -4049,8 +4053,8 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   đang đặt ở đúng database đó mới tính (bản sao `keep_source` thì không), và placement không có khách nào không bị hỏi. `belongs`: có tài khoản ở khách, hay đang có quyền vào.
   Lượt dời đã bỏ cuộc (`gave_up`) không chặn: không ai chạy nó nên không dòng nào đang di chuyển, và sổ khách nói nơi nào giữ bản đủ; tách /
   gộp dở dang thì vẫn chặn. Việc xoá khoá gốc (`secret/retire.rs`) thì vẫn tính lượt bỏ cuộc: bản dở còn giá trị niêm phong bằng khoá cũ.
-  Giới hạn: tài khoản xoá trước khi có bảng này là "không biết"; nhân sự khách cha làm ở khách tách ra từ chính nó thì không tự dọn (trừ tài khoản tạo
-  sau lượt tách hơn 24 giờ); `auth` tắt lúc gộp thì dấu cũ không được giới hạn lại.
+  Giới hạn: tài khoản xoá trước khi có bảng này là "không biết"; nhân sự khách cha làm ở khách từng chung dữ liệu với nó thì không tự dọn (trừ tài khoản tạo
+  sau lượt tách hơn 24 giờ).
 - **Khách mới tách là bên kiểm soát riêng; yêu cầu xoá ở khách cũ không lan sang** (do AI chọn, 28/12/2026). Không xoá ngầm, cũng không báo khách mới
   biết ai đã xoá tài khoản ở khách cũ. Người đó xin khách mới, hay khách cũ chuyển yêu cầu theo thoả thuận, thì nhân sự khách mới xoá: `POST
   /privacy/subjects/{id}/erase` nhận cả người dùng không có tài khoản lẫn đường vào ở khách này (`AccountPresence::forget_on_request`), và ghi thay được cho

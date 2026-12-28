@@ -225,7 +225,7 @@ async fn long_chains_follow_the_order_of_the_runs() {
 }
 
 /// Dữ liệu của một khách có thể từ đâu tới: mọi khách phía trên trong chuỗi tách / gộp, kể cả lượt chạy sai thứ tự (thừa thì an toàn), và lúc
-/// dữ liệu tới lần cuối. Lượt chưa chuyển, lượt hỏng thì không tính.
+/// dữ liệu tới lần cuối, lần cuối bằng lượt gộp (kể cả gộp vào một khách phía trên). Lượt chưa chuyển, lượt hỏng thì không tính.
 #[tokio::test]
 async fn the_sources_of_a_tenant_are_every_tenant_above_it() {
     TestDatabase::run(async |test| {
@@ -240,18 +240,27 @@ async fn the_sources_of_a_tenant_are_every_tenant_above_it() {
             let found = directory(&app).tenant_sources(TenantId::from_uuid(of)).await.unwrap();
             let mut tenants: Vec<Uuid> = found.tenants.iter().map(|id| id.as_uuid()).collect();
             tenants.sort();
-            (tenants, found.last_arrival)
+            (tenants, found.last_arrival, found.last_merge)
         };
         let at = |hour: i64| Some(start + Duration::from_hours(hour));
         let sorted = |mut ids: Vec<Uuid>| {
             ids.sort();
             ids
         };
-        assert_eq!(sources(c).await, (sorted(vec![a, b, d]), at(2)));
-        assert_eq!(sources(b).await, (sorted(vec![a, b, d]), at(3)));
-        assert_eq!(sources(a).await, (sorted(vec![a, b, d]), at(4)));
+        assert_eq!(sources(c).await, (sorted(vec![a, b, d]), at(2), at(4)));
+        assert_eq!(sources(b).await, (sorted(vec![a, b, d]), at(3), at(4)));
+        assert_eq!(sources(a).await, (sorted(vec![a, b, d]), at(4), at(4)));
+        // Dữ liệu của hai khách từng ở chung một chỗ: cùng một nguồn là đủ, không cần khách này tách từ khách kia.
+        let e = Uuid::now_v7();
+        ran(&app, "split", d, e, 0, true).await;
+        for (one, other, shared) in [(c, a, true), (c, e, true), (d, e, true), (lone, c, false)] {
+            let [one, other] = [one, other].map(TenantId::from_uuid);
+            let of = async |id| directory(&app).tenant_sources(id).await.unwrap();
+            assert_eq!(of(one).await.shared_with(one, &of(other).await, other), shared);
+            assert_eq!(of(other).await.shared_with(other, &of(one).await, one), shared);
+        }
         for none in [d, lone] {
-            assert_eq!(sources(none).await, (vec![], None));
+            assert_eq!(sources(none).await, (vec![], None, None));
         }
         let failed = Query::update()
             .table(Alias::new("kernel_relocations"))
@@ -259,7 +268,7 @@ async fn the_sources_of_a_tenant_are_every_tenant_above_it() {
             .and_where(Expr::col(Alias::new("target_tenant_id")).eq(c))
             .to_owned();
         app.database().write().execute(&failed).await.unwrap();
-        assert_eq!(sources(c).await, (vec![], None));
+        assert_eq!(sources(c).await, (vec![], None, None));
     })
     .await
     .unwrap();

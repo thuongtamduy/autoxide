@@ -60,9 +60,9 @@ pub trait AccountPresence: Send + Sync {
     /// - for the tenant that carried it out, over what it held then: not over what a merge brought it later;
     /// - for a tenant split off after the deletion, which holds a part of that data;
     /// - when the account was one of staff, for the tenants its people may work in: those below its own, its sandboxes, and
-    ///   every tenant for platform staff. Not for a tenant that received data of the account's tenant in a split or a merge:
-    ///   the two are separate controllers since then, and nothing tells what came along from what the person did there
-    ///   (unless the account is newer than that).
+    ///   every tenant for platform staff. Not for a tenant whose data was once together with that of the account's tenant (one
+    ///   was split off from the other, or both hold a part of a third tenant): the two are separate controllers since then,
+    ///   and nothing tells what came along from what the person did there (unless the account is newer than that).
     ///
     /// Reads the last commit of every database a tenant lives on: one that does not answer is an error, and so is a tenant
     /// being moved, split or merged meanwhile (`503 kernel.tenants_moving`: ask again later). Ask in batches (up to about a
@@ -84,7 +84,8 @@ pub trait AccountPresence: Send + Sync {
     /// Has every module of `tenant` delete what it keeps about `user_id`, who asked **this** tenant to and has no account
     /// to delete here: the account stayed in the tenant this one was split off from, or is no more. Records
     /// [`USER_DELETED`](crate::privacy::USER_DELETED) in `tenant` with `actor`, whatever is known about the id, and touches
-    /// no other tenant. `false`, with nothing recorded: the person [`belongs`](Self::belongs) here, so their account is
+    /// no other tenant. It covers what the tenant holds now: only when the person has no account left in any tenant does it
+    /// count for [`gone`](Self::gone) later, so that someone who comes back is not erased again. `false`, with nothing recorded: the person [`belongs`](Self::belongs) here, so their account is
     /// deleted, or their access ended, instead. The default refuses.
     async fn forget_on_request(
         &self,

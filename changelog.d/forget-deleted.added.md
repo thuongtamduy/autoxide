@@ -2,3 +2,4 @@
   a customer who came with a split: every module of that tenant erases its part, and no other tenant is touched.
 - `autoxide_kernel::unstable::accounts::AccountPresence::forget_on_request` (has a default) and
   `autoxide_kernel::unstable::tenancy::TenantDirectory::tenant_sources`: the tenants whose rows a tenant received in splits and merges.
+- `autoxide_kernel::unstable::privacy::PeopleFound::holds`: whether any module holds data about a person, an error when one could not answer.

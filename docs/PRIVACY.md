@@ -326,7 +326,8 @@ A deletion is a request to **one** tenant, the controller that received it. It c
 - in a tenant split off **after** the deletion, which holds a part of that data;
 - for staff, in the tenants they may work in with that account: child tenants, sandboxes, and every tenant for platform staff.
 
-It does not count in a tenant split off **before** it, even one that is a child of the tenant it left. Since the split the two are
+It does not count in a tenant split off **before** it, even one that is a child of the tenant it left, nor when the tenant it left has
+since been merged into another and the account is deleted there. Since the split the two are
 separate controllers of what each holds: the split transfers data for the new tenant to go on processing it (Law 91/2025,
 Article 17, clause 1, point c), and each carries out the requests it receives (Article 4, clause 5; Article 14). The law does not
 make the first tenant pass a later request on: who answers data subjects is settled in the transfer agreement (Decree 356/2025,
@@ -338,7 +339,9 @@ and carry it out: `POST /subjects/resolve` `{"kind": "user", "value": "<user id>
 `POST /subjects/{id}/erase`. Every module here erases its part as after an account deletion, within moments, and the request
 closes by itself with its evidence. No other tenant is touched. Find the id in the module that shows the person. This works for
 someone this tenant holds data about, in any module, who has no account and no access here (`409 privacy.subject_is_user`
-otherwise: delete the account).
+otherwise: delete the account). It covers what this tenant holds now. While the person still has an account in another tenant,
+the request is not kept as the proof of a deletion: if they come back and later delete that account, what is recorded
+here in between stays until they ask here again.
 
 The job:
 

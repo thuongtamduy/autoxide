@@ -17,7 +17,6 @@ impl autoxide_kernel::migration::Migration for Migration {
             Table::new("auth_deleted_account")
                 .column(schema::uuid("tenant_id"))
                 .column(schema::uuid("user_id"))
-                .column(schema::uuid("deleted_in"))
                 .column(schema::boolean("staff"))
                 .column(schema::boolean("applies_here"))
                 .column(schema::timestamp_with_time_zone("recorded_at"))

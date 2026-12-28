@@ -118,7 +118,7 @@ impl UserService {
             &transaction,
             tenant,
             id,
-            realm_of(&row.realm) == Realm::Staff,
+            Some(realm_of(&row.realm) == Realm::Staff),
         )
         .await?;
         if admins_before > 0 && crate::role::count_active_admins(&transaction).await? == 0 {
