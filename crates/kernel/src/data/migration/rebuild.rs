@@ -13,7 +13,8 @@
 //   mọi `REFERENCES` của bảng con sang tên tạm.
 // - Postgres: gỡ foreign key của bảng con → đổi tên bảng cũ → tạo bảng mới ĐÚNG tên (khoá chính, ràng buộc nhận tên như
 //   bản cài mới; foreign key tự trỏ vào chính nó đúng bảng) → chép → bỏ bảng cũ → gắn lại foreign key của bảng con,
-//   Postgres kiểm từng dòng lúc gắn.
+//   Postgres kiểm từng dòng lúc gắn. Transaction phải là READ COMMITTED (migrator đặt): ở mức cao hơn, câu chép đọc ảnh
+//   dữ liệu chụp TRƯỚC lúc chờ khoá, bỏ sót dòng vừa được commit trong lúc chờ.
 
 use sea_orm::sea_query::Alias;
 use sea_orm::{ConnectionTrait, DbErr, QueryResult, TryGetableMany};
@@ -78,8 +79,8 @@ impl Rebuild {
         // `sql` NULL: index SQLite tự tạo cho khoá chính / UNIQUE, bảng mới tự có.
         let attached = |kind: &str| {
             format!(
-                "SELECT sql FROM sqlite_schema WHERE tbl_name = ? AND type = '{kind}' AND sql IS NOT NULL \
-                 ORDER BY rowid"
+                "SELECT sql FROM sqlite_schema WHERE tbl_name = ? COLLATE NOCASE AND type = '{kind}' \
+                 AND sql IS NOT NULL ORDER BY rowid"
             )
         };
         let indexes = texts(connection, &attached("index"), name).await?;
@@ -88,16 +89,26 @@ impl Rebuild {
         // không có nó.
         let without_rowid = !texts(
             connection,
-            "SELECT name FROM pragma_table_list WHERE schema = 'main' AND name = ? AND wr = 1",
+            "SELECT name FROM pragma_table_list WHERE schema = 'main' AND name = ? COLLATE NOCASE AND wr = 1",
             name,
         )
         .await?
         .is_empty();
-        let copied = if without_rowid { columns } else { format!("rowid, {columns}") };
+        self.refuse_used_on_sqlite(connection, &old).await?;
+        let sequence = sqlite_sequence(connection, name).await?;
 
         let mut create = self.table.statement().clone();
         create.table(Alias::new(ASIDE));
         connection.execute(&create).await?;
+        // Cột tính (`GENERATED`) ở dạng mới: database tự tính, không chép vào được.
+        let generated = texts(
+            connection,
+            "SELECT name FROM pragma_table_xinfo(?) WHERE hidden IN (2, 3)",
+            ASIDE,
+        )
+        .await?;
+        let columns = joined(&columns, &generated);
+        let copied = if without_rowid { columns } else { format!("rowid, {columns}") };
         run(connection, format!("INSERT INTO {aside} ({copied}) SELECT {copied} FROM {table}"))
             .await?;
         run(connection, format!("DROP TABLE {table}")).await?;
@@ -106,17 +117,61 @@ impl Rebuild {
         run(connection, "PRAGMA legacy_alter_table = ON".to_owned()).await?;
         run(connection, format!("ALTER TABLE {aside} RENAME TO {table}")).await?;
         run(connection, "PRAGMA legacy_alter_table = OFF".to_owned()).await?;
-        let watched = !triggers.is_empty();
         for sql in indexes.into_iter().chain(triggers) {
             run(connection, sql).await?;
         }
-        if watched {
-            // SQLite không kiểm thân trigger lúc tạo: trigger nhắc cột đã bỏ sẽ làm mọi câu ghi sau này hỏng.
-            // `EXPLAIN` biên dịch câu ghi cùng trigger mà không chạy, nên lỗi lộ ra ngay ở đây.
-            run(connection, format!("EXPLAIN INSERT INTO {table} DEFAULT VALUES")).await?;
-            run(connection, format!("EXPLAIN DELETE FROM {table}")).await?;
+        if let Some(last) = sequence {
+            restore_sqlite_sequence(connection, name, last).await?;
         }
         Ok(())
+    }
+
+    /// Fails when an index, trigger, view or foreign key still uses a column the rebuild drops (`old`: the columns the
+    /// table has now).
+    // Tự SQLite chỉ ra chỗ dùng: đổi tên cột thì nó sửa tên trong MỌI câu của schema nhắc cột đó; câu nào mang tên tạm là
+    // câu còn dùng cột. Không tạo lại rồi chờ lỗi: SQLite coi `"deleted_at"` không còn tồn tại là một chuỗi hằng, nên
+    // index `WHERE "deleted_at" IS NULL` tạo lại được mà rỗng (mất ràng buộc unique), và không kiểm thân trigger.
+    // Tên tạm không sót lại: có chỗ dùng thì cả transaction bị huỷ, không thì bảng cũ sắp bị bỏ.
+    async fn refuse_used_on_sqlite<C: ConnectionTrait>(
+        &self,
+        connection: &C,
+        old: &[String],
+    ) -> Result<(), Error> {
+        let name = self.table.name();
+        let lost = self.lost(old);
+        if lost.is_empty() {
+            return Ok(());
+        }
+        for (number, column) in lost.iter().enumerate() {
+            let (table, column) = (quoted(name), quoted(column));
+            let marked = format!("ALTER TABLE {table} RENAME COLUMN {column} TO {ASIDE}_{number}");
+            run(connection, marked).await?;
+        }
+        let users = texts(
+            connection,
+            &format!(
+                "SELECT type || ' ' || name FROM sqlite_schema WHERE sql LIKE '%{ASIDE}\\__%' ESCAPE '\\' \
+                 AND NOT (type = 'table' AND name = ? COLLATE NOCASE) ORDER BY rowid"
+            ),
+            name,
+        )
+        .await?;
+        self.refuse_used(&lost, &users)
+    }
+
+    /// Fails when `users` (indexes, triggers…) still use the columns `lost`.
+    fn refuse_used(&self, lost: &[&str], users: &[String]) -> Result<(), Error> {
+        if users.is_empty() {
+            return Ok(());
+        }
+        Err(Error::bad_request(
+            "kernel.migration_rebuild_used",
+            "rebuilding table `{table}` drops column(s) {columns}, but these still use them: {users}; drop them \
+             in an earlier step (`Plan::drop_index` for an index)",
+        )
+        .with_param("table", self.table.name())
+        .with_param("columns", lost.join(", "))
+        .with_param("users", users.join(", ")))
     }
 
     async fn on_postgres<C: ConnectionTrait>(&self, connection: &C) -> Result<(), Error> {
@@ -132,6 +187,8 @@ impl Rebuild {
         let columns = self.copied(&old)?;
         // Khoá mạnh nhất ngay từ đầu: nâng khoá giữa chừng thì dễ deadlock với transaction đang ghi bảng.
         run(connection, format!("LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE")).await?;
+        self.refuse_lossy_on_postgres(connection, &table).await?;
+        self.refuse_used_on_postgres(connection, &table, &old).await?;
         // Đọc định nghĩa TRƯỚC khi đổi tên: chúng nhắc tên bảng.
         let incoming = rows::<(String, String, String), C>(
             connection,
@@ -158,13 +215,14 @@ impl Rebuild {
             &table,
         )
         .await?;
-        let triggers = texts(
+        let triggers = rows::<(String, String, String), C>(
             connection,
-            "SELECT pg_get_triggerdef(oid) FROM pg_trigger \
+            "SELECT quote_ident(tgname), pg_get_triggerdef(oid), tgenabled::text FROM pg_trigger \
              WHERE tgrelid = to_regclass($1) AND NOT tgisinternal ORDER BY oid",
             &table,
         )
         .await?;
+        let sequences = sequences(connection, &table).await?;
 
         for (child, constraint, _) in &incoming {
             run(connection, format!("ALTER TABLE {child} DROP CONSTRAINT {constraint}")).await?;
@@ -178,13 +236,44 @@ impl Rebuild {
         for (number, rename) in renames.enumerate() {
             run(connection, format!("{rename} \"{ASIDE}_{number}\"")).await?;
         }
+        for (number, (_, sequence)) in sequences.iter().enumerate() {
+            let aside = sequence_aside(number);
+            run(connection, format!("ALTER SEQUENCE {sequence} RENAME TO {aside}")).await?;
+        }
         run(connection, format!("ALTER TABLE {table} RENAME TO {aside}")).await?;
         connection.execute(self.table.statement()).await?;
-        run(connection, format!("INSERT INTO {table} ({columns}) SELECT {columns} FROM {aside}"))
-            .await?;
+        // Cột tính (`GENERATED … STORED`) ở dạng mới: database tự tính. `OVERRIDING SYSTEM VALUE`: cột `GENERATED ALWAYS
+        // AS IDENTITY` nhận giá trị cũ thay vì đánh số lại.
+        let generated = texts(
+            connection,
+            "SELECT attname::text FROM pg_attribute \
+             WHERE attrelid = to_regclass($1) AND attnum > 0 AND attgenerated <> ''",
+            &table,
+        )
+        .await?;
+        let columns = joined(&columns, &generated);
+        run(
+            connection,
+            format!(
+                "INSERT INTO {table} ({columns}) OVERRIDING SYSTEM VALUE SELECT {columns} FROM {aside}"
+            ),
+        )
+        .await?;
+        restore_sequences(connection, &table, &sequences).await?;
         run(connection, format!("DROP TABLE {aside}")).await?;
-        for sql in indexes.into_iter().map(|(_, definition)| definition).chain(triggers) {
-            run(connection, sql).await?;
+        for (_, definition) in indexes {
+            run(connection, definition).await?;
+        }
+        for (trigger, definition, enabled) in triggers {
+            run(connection, definition).await?;
+            // Trigger tạo mới luôn bật (`O`): trả lại trạng thái cũ.
+            let state = match enabled.as_str() {
+                "D" => "DISABLE",
+                "R" => "ENABLE REPLICA",
+                "A" => "ENABLE ALWAYS",
+                _ => continue,
+            };
+            run(connection, format!("ALTER TABLE {table} {state} TRIGGER {trigger}")).await?;
         }
         for (child, constraint, definition) in incoming {
             run(
@@ -196,9 +285,81 @@ impl Rebuild {
         Ok(())
     }
 
-    /// The columns to copy (those of `old` the new shape keeps), quoted and separated by commas; an error when the
-    /// table does not exist or a column would be lost without being listed.
-    fn copied(&self, old: &[String]) -> Result<String, Error> {
+    /// Fails when the table carries what a new table silently would not: row level security (the rows it hides would
+    /// become visible) or a place in a partition or inheritance tree.
+    async fn refuse_lossy_on_postgres<C: ConnectionTrait>(
+        &self,
+        connection: &C,
+        table: &str,
+    ) -> Result<(), Error> {
+        let lossy = texts(
+            connection,
+            "SELECT 'row level security' FROM pg_class c WHERE c.oid = to_regclass($1) AND (c.relrowsecurity \
+             OR EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid)) \
+             UNION ALL SELECT 'partitioning or inheritance' FROM pg_class c WHERE c.oid = to_regclass($1) \
+             AND (c.relkind <> 'r' OR EXISTS (SELECT 1 FROM pg_inherits i WHERE c.oid IN (i.inhrelid, i.inhparent)))",
+            table,
+        )
+        .await?;
+        if lossy.is_empty() {
+            return Ok(());
+        }
+        Err(Error::bad_request(
+            "kernel.migration_rebuild_lossy",
+            "rebuilding table `{table}` would lose its {features}: use `Plan::alter_table` for it on Postgres, or \
+             remove them in an earlier step and add them back after the rebuild",
+        )
+        .with_param("table", self.table.name())
+        .with_param("features", lossy.join(", ")))
+    }
+
+    /// Fails when an index or trigger still uses a column the rebuild drops (`old`: the columns the table has now).
+    async fn refuse_used_on_postgres<C: ConnectionTrait>(
+        &self,
+        connection: &C,
+        table: &str,
+        old: &[String],
+    ) -> Result<(), Error> {
+        let lost = self.lost(old);
+        if lost.is_empty() {
+            return Ok(());
+        }
+        let uses = rows::<(String, String), C>(
+            connection,
+            "SELECT DISTINCT a.attname::text, \
+             COALESCE('index ' || i.relname, 'trigger ' || t.tgname) \
+             FROM pg_depend d \
+             JOIN pg_attribute a ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid \
+             LEFT JOIN pg_class i ON d.classid = 'pg_class'::regclass AND i.oid = d.objid AND i.relkind = 'i' \
+             LEFT JOIN pg_trigger t ON d.classid = 'pg_trigger'::regclass AND t.oid = d.objid \
+             AND NOT t.tgisinternal \
+             WHERE d.refclassid = 'pg_class'::regclass AND d.refobjid = to_regclass($1) \
+             AND COALESCE(i.oid, t.oid) IS NOT NULL ORDER BY 2, 1",
+            table,
+        )
+        .await?;
+        let mut users: Vec<String> = uses
+            .into_iter()
+            .filter(|(column, _)| lost.contains(&column.as_str()))
+            .map(|(_, user)| user)
+            .collect();
+        users.dedup();
+        self.refuse_used(&lost, &users)
+    }
+
+    /// The columns of `old` the new shape leaves out.
+    fn lost<'a>(&self, old: &'a [String]) -> Vec<&'a str> {
+        let new = self.new_columns();
+        old.iter().filter(|column| !new.contains(column)).map(String::as_str).collect()
+    }
+
+    fn new_columns(&self) -> Vec<String> {
+        self.table.statement().get_columns().iter().map(|column| column.get_column_name()).collect()
+    }
+
+    /// The columns of `old` the new shape keeps; an error when the table does not exist or a column would be lost
+    /// without being listed.
+    fn copied(&self, old: &[String]) -> Result<Vec<String>, Error> {
         let table = self.table.name();
         if old.is_empty() {
             return Err(Error::bad_request(
@@ -208,26 +369,107 @@ impl Rebuild {
             )
             .with_param("table", table));
         }
-        let new: Vec<String> =
-            self.table.statement().get_columns().iter().map(|c| c.get_column_name()).collect();
-        let lost: Vec<&str> = old
-            .iter()
-            .filter(|column| !new.contains(column) && !self.dropped.contains(column))
-            .map(String::as_str)
-            .collect();
-        if !lost.is_empty() {
+        let mut unlisted = self.lost(old);
+        unlisted.retain(|column| !self.dropped.iter().any(|dropped| dropped == column));
+        if !unlisted.is_empty() {
             return Err(Error::bad_request(
                 "kernel.migration_rebuild_columns",
                 "rebuilding table `{table}` would lose column(s) {columns}: declare them in the new shape, or \
                  list each with `Rebuild::drop_column` to delete its values",
             )
             .with_param("table", table)
-            .with_param("columns", lost.join(", ")));
+            .with_param("columns", unlisted.join(", ")));
         }
-        let kept: Vec<String> =
-            old.iter().filter(|column| new.contains(column)).map(|column| quoted(column)).collect();
-        Ok(kept.join(", "))
+        let new = self.new_columns();
+        Ok(old.iter().filter(|column| new.contains(column)).cloned().collect())
     }
+}
+
+/// `columns` without those in `except`, quoted and separated by commas.
+fn joined(columns: &[String], except: &[String]) -> String {
+    let kept: Vec<String> = columns
+        .iter()
+        .filter(|column| !except.contains(column))
+        .map(|column| quoted(column))
+        .collect();
+    kept.join(", ")
+}
+
+/// The last number SQLite gave out for `table` (`AUTOINCREMENT`), `None` when it does not number its rows.
+async fn sqlite_sequence<C: ConnectionTrait>(
+    connection: &C,
+    table: &str,
+) -> Result<Option<i64>, Error> {
+    // Bảng `sqlite_sequence` chỉ có khi database đã có một bảng `AUTOINCREMENT`.
+    let sequences =
+        texts(connection, "SELECT name FROM sqlite_schema WHERE name = ?", "sqlite_sequence")
+            .await?;
+    if sequences.is_empty() {
+        return Ok(None);
+    }
+    let sql = "SELECT seq FROM sqlite_sequence WHERE name = ? COLLATE NOCASE";
+    let last = rows::<(i64,), C>(connection, sql, table).await?;
+    Ok(last.first().map(|(last,)| *last))
+}
+
+/// Continues from `last`: a number given to a row deleted since is not given out again.
+async fn restore_sqlite_sequence<C: ConnectionTrait>(
+    connection: &C,
+    table: &str,
+    last: i64,
+) -> Result<(), Error> {
+    let numbered = texts(
+        connection,
+        "SELECT name FROM sqlite_schema WHERE type = 'table' AND name = ? COLLATE NOCASE \
+         AND sql LIKE '%AUTOINCREMENT%'",
+        table,
+    )
+    .await?;
+    // Tên như SQLite ghi: `sqlite_sequence` so tên phân biệt hoa thường.
+    let Some(name) = numbered.first() else { return Ok(()) };
+    let backend = connection.get_database_backend();
+    let forget = "DELETE FROM sqlite_sequence WHERE name = ?";
+    connection.execute_raw(statement(backend, forget, [name.as_str().into()])).await?;
+    let restore = "INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)";
+    let values = [name.as_str().into(), last.into()];
+    connection.execute_raw(statement(backend, restore, values)).await?;
+    Ok(())
+}
+
+/// Postgres: (column, its sequence) for each identity or serial column of `table`.
+async fn sequences<C: ConnectionTrait>(
+    connection: &C,
+    table: &str,
+) -> Result<Vec<(String, String)>, DbErr> {
+    let sql = "SELECT attname::text, pg_get_serial_sequence($1, attname::text) FROM pg_attribute \
+               WHERE attrelid = to_regclass($1) AND attnum > 0 AND NOT attisdropped \
+               AND pg_get_serial_sequence($1, attname::text) IS NOT NULL ORDER BY attnum";
+    rows(connection, sql, table).await
+}
+
+fn sequence_aside(number: usize) -> String {
+    format!("\"{ASIDE}_sequence_{number}\"")
+}
+
+/// Postgres: each sequence of the new table continues where the old one of the same column stopped (`old`, renamed to
+/// [`sequence_aside`]); a column numbered for the first time continues after its largest value.
+async fn restore_sequences<C: ConnectionTrait>(
+    connection: &C,
+    table: &str,
+    old: &[(String, String)],
+) -> Result<(), Error> {
+    for (column, sequence) in sequences(connection, table).await? {
+        let from = match old.iter().position(|(name, _)| *name == column) {
+            Some(number) => format!("last_value, is_called) FROM {}", sequence_aside(number)),
+            None => {
+                let column = quoted(&column);
+                format!("MAX({column}), true) FROM {table} HAVING MAX({column}) >= 1")
+            }
+        };
+        let sql = format!("SELECT setval($1::text::regclass, {from}");
+        rows::<(i64,), C>(connection, &sql, &sequence).await?;
+    }
+    Ok(())
 }
 
 /// SQLite, before a rebuild: fails when foreign keys are on, where dropping the old table would delete the rows that
@@ -256,9 +498,9 @@ pub(super) async fn check_foreign_keys<C: ConnectionTrait>(connection: &C) -> Re
     let Some((table, parent, count)) = broken.into_iter().next() else { return Ok(()) };
     Err(Error::conflict(
         "kernel.migration_foreign_keys",
-        "the migration rebuilds a table, so SQLite foreign keys are off while it runs, and it leaves {count} \
-         row(s) of `{table}` referencing rows of `{parent}` that do not exist; nothing was changed: delete or \
-         update those rows in an earlier migration",
+        "after this migration {count} row(s) of `{table}` reference rows of `{parent}` that do not exist, so nothing \
+         was changed. Either the rows were like that before (fix them in the database, then run it again), or the \
+         migration deletes rows: it rebuilds a table, so SQLite foreign keys are off and a delete does not cascade",
     )
     .with_param("table", table)
     .with_param("parent", parent)

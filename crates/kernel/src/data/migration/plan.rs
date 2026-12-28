@@ -159,12 +159,17 @@ impl Plan {
     /// ```
     ///
     /// - Kept: the rows, every row of other tables that references them (whatever its `ON DELETE`), the foreign keys of
-    ///   those tables, and the indexes and triggers of the table. To lose an index, or before dropping a column an index
-    ///   uses, call [`drop_index`](Self::drop_index) first.
-    /// - Not kept: constraints the new shape does not declare (primary key, `UNIQUE`, foreign keys of the table itself)
-    ///   and, on Postgres, grants and comments of the table. A table under a Postgres view cannot be rebuilt.
-    /// - Values are copied unchanged: to change them (fill nulls before a column becomes `NOT NULL`), add a
-    ///   [`data`](Self::data) step before it.
+    ///   those tables, the indexes and triggers of the table, and the next number of an identity column. A dropped column
+    ///   that an index or trigger still uses fails the migration with `kernel.migration_rebuild_used`: call
+    ///   [`drop_index`](Self::drop_index) first.
+    /// - Not kept: whatever the new shape does not declare (primary key, `UNIQUE`, `CHECK`, defaults, foreign keys of the
+    ///   table itself), `WITHOUT ROWID` on SQLite, and on Postgres grants, comments, storage parameters, extended
+    ///   statistics and publications of the table.
+    /// - Not possible on Postgres: a table with row level security, or in a partition or inheritance tree
+    ///   (`kernel.migration_rebuild_lossy`), and a table under a view.
+    /// - Values are copied as they are. A column with a new type converts them by the rules of each database, which differ
+    ///   (SQLite keeps what it cannot convert, Postgres fails): convert them, or fill nulls before a column becomes
+    ///   `NOT NULL`, in a [`data`](Self::data) step before it.
     /// - On SQLite the whole migration runs with foreign keys off: a `DELETE` in it does not cascade. Keep other deletes
     ///   in a migration of their own; a row left without the row it references fails the migration with
     ///   `kernel.migration_foreign_keys`, and nothing is changed.
@@ -226,10 +231,14 @@ impl Plan {
         &self.helpers
     }
 
+    /// Whether a step rebuilds a table.
+    pub(super) fn rebuilds_a_table(&self) -> bool {
+        self.steps.iter().any(|step| matches!(step, Step::RebuildTable(_)))
+    }
+
     /// Whether the steps must run with foreign keys off: they rebuild a table on SQLite.
     pub(super) fn needs_foreign_keys_off(&self) -> bool {
-        self.backend == DatabaseBackend::Sqlite
-            && self.steps.iter().any(|step| matches!(step, Step::RebuildTable(_)))
+        self.backend == DatabaseBackend::Sqlite && self.rebuilds_a_table()
     }
 
     fn push(&mut self, step: Step) -> &mut Self {

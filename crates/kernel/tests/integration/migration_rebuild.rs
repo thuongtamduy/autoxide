@@ -17,10 +17,10 @@ use autoxide_kernel::unstable::migration::Migrator;
 use autoxide_testkit::{TestDatabase, all_tenants};
 use sea_orm::ConnectionTrait as _;
 
-type Steps = fn(&mut Plan);
+pub(crate) type Steps = fn(&mut Plan);
 
 /// Migration dựng từ hai hàm.
-struct Step(&'static str, Steps, Steps);
+pub(crate) struct Step(pub(crate) &'static str, pub(crate) Steps, pub(crate) Steps);
 
 impl Migration for Step {
     fn name(&self) -> &'static str {
@@ -36,7 +36,7 @@ impl Migration for Step {
     }
 }
 
-fn nothing(_plan: &mut Plan) {}
+pub(crate) fn nothing(_plan: &mut Plan) {}
 
 /// Bảng cha; `title` nhận NULL hay không, `code` có hay không tuỳ bản.
 fn parent(title: schema::Column, code: bool) -> Table {
@@ -92,12 +92,12 @@ fn tighten(plan: &mut Plan) {
 const CREATE: Step = Step("m0001_create", create, drop_all);
 const LOOSEN: Step = Step("m0002_loosen_title", loosen, tighten);
 
-fn migrator(steps: Vec<Step>) -> Migrator {
+pub(crate) fn migrator(steps: Vec<Step>) -> Migrator {
     let steps = steps.into_iter().map(|step| Box::new(step) as Box<dyn Migration>).collect();
     Migrator::new(vec![ModuleMigrations::new("reb", steps)]).unwrap()
 }
 
-async fn connect(database: &TestDatabase) -> Database {
+pub(crate) async fn connect(database: &TestDatabase) -> Database {
     let source = ConfigSource::from_pairs([("DATABASE_URL", database.url())]);
     let mut reader = ConfigReader::new(&source);
     let config = DatabaseConfig::read(&mut reader);
@@ -270,7 +270,7 @@ async fn de_lai_dong_tro_vao_cho_trong_thi_migration_bi_huy() {
         let migrator = migrator(vec![CREATE, Step("m0002_deletes", deletes, nothing)]);
         let error = migrator.up(&database).await.unwrap_err().to_string();
         if database.backend() == DatabaseBackend::Sqlite {
-            assert!(error.contains("`reb_cascade` referencing rows of `reb_parent`"), "{error}");
+            assert!(error.contains("`reb_cascade` reference rows of `reb_parent`"), "{error}");
         }
         assert_rows_intact(&database).await;
         assert_foreign_keys_enforced(&database).await;

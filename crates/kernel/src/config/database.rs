@@ -114,7 +114,8 @@ impl DatabaseUrl {
         let (path, query) = sqlite_location(&self.url);
         self.backend == DatabaseBackend::Sqlite
             && (path.is_empty()
-                || path == ":memory:"
+                // So sau khi giải mã: driver so chữ thô, nhưng SQLite vẫn mở tên file `:memory:` trong bộ nhớ.
+                || percent_decoded(path) == ":memory:"
                 || query.split('&').any(|p| p == "mode=memory"))
     }
 }
@@ -341,7 +342,13 @@ mod tests {
 
     #[test]
     fn sqlite_trong_bo_nho_bi_tu_choi() {
-        for url in ["sqlite::memory:", "sqlite://:memory:", "sqlite:", "sqlite://x?mode=memory"] {
+        for url in [
+            "sqlite::memory:",
+            "sqlite://:memory:",
+            "sqlite:",
+            "sqlite://x?mode=memory",
+            "sqlite://%3Amemory%3A",
+        ] {
             let message = read(&[("DATABASE_URL", url)]).unwrap_err();
             assert!(
                 message.contains("DATABASE_URL: in-memory SQLite is not supported"),

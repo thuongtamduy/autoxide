@@ -443,13 +443,17 @@ it runs on both databases and keeps the rows, the rows of other tables that refe
 
 - Do not put it together from `create_table`, `drop_table` and `rename_table`: on SQLite `drop_table` applies the
   `ON DELETE` of the foreign keys that reference the table, as deleting its rows would.
+- Declare everything the table keeps: a `CHECK`, `UNIQUE`, default or foreign key of its own that is left out is gone.
 - A column left out must be named: `Rebuild::to(…).drop_column("legacy_code")`. Drop an index that uses it first
-  (`plan.drop_index`).
-- Values are copied unchanged. Before a column becomes `NOT NULL`, fill it with a [data step](#data-steps).
+  (`plan.drop_index`), else the migration fails with `kernel.migration_rebuild_used`.
+- Values are copied as they are; a new column type converts them by the rules of each database, which differ. Convert
+  them, or fill a column that becomes `NOT NULL`, with a [data step](#data-steps) before the rebuild.
 - Give the rebuild a migration of its own: on SQLite foreign keys are off while that migration runs, so a `DELETE` in it
   does not cascade. Rows left referencing nothing fail it with `kernel.migration_foreign_keys`, and nothing changes.
-- On Postgres it copies every row under an exclusive lock and does not keep grants on the table. For a large table use
-  `alter_table` there and rebuild on SQLite only (`match plan.backend()`).
+- On Postgres it copies every row under an exclusive lock and does not keep grants, comments, storage parameters,
+  extended statistics or publications of the table; it refuses a table with row level security or partitions
+  (`kernel.migration_rebuild_lossy`). For such a table, or a large one, use `alter_table` there and rebuild on SQLite only
+  (`match plan.backend()`).
 
 ### Data steps
 

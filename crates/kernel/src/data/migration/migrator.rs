@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use super::helpers::HelperUpgrade;
 use super::{DataUpgrade, Migration, ModuleMigrations, Plan, UpgradeContext, history};
+use crate::config::DatabaseBackend;
 use crate::database::Database;
 use crate::error::Error;
 use crate::module::{is_identifier, module_name_problems};
@@ -474,6 +475,12 @@ impl Entry {
     ) -> Result<(), Error> {
         let transaction = crate::database::begin_immediate(connection).await?;
         let steps = async {
+            if plan.rebuilds_a_table() && plan.backend() == DatabaseBackend::Postgres {
+                // Câu chép dòng chạy sau khi chờ khoá bảng: phải thấy dòng vừa commit trong lúc chờ, dù máy chủ đặt mức
+                // cô lập mặc định cao hơn. Đặt trước câu đọc đầu tiên thì mới có tác dụng.
+                let isolation = "SET TRANSACTION ISOLATION LEVEL READ COMMITTED";
+                sea_orm::ConnectionTrait::execute_unprepared(&transaction, isolation).await?;
+            }
             // Migration schema (thêm index trên bảng lớn…) không theo trần thời gian câu của Postgres.
             crate::database::unbounded(&transaction).await?;
             plan.run(&transaction).await?;
