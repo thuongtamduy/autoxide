@@ -4228,7 +4228,7 @@ export type Data_TenantDomain = {
     id: string;
     /**
      * Last time the DNS record was looked up; for a `verified` domain, the last daily check or the last lookup
-     * that found the record.
+     * that found the record. Kept when a removed or failed domain is added again.
      */
     last_checked_at?: string | null;
     /**
@@ -10005,7 +10005,7 @@ export type Page_TenantDomain = {
     id: string;
     /**
      * Last time the DNS record was looked up; for a `verified` domain, the last daily check or the last lookup
-     * that found the record.
+     * that found the record. Kept when a removed or failed domain is added again.
      */
     last_checked_at?: string | null;
     /**
@@ -12375,7 +12375,7 @@ export type TenantDomain = {
   id: string;
   /**
    * Last time the DNS record was looked up; for a `verified` domain, the last daily check or the last lookup
-   * that found the record.
+   * that found the record. Kept when a removed or failed domain is added again.
    */
   last_checked_at?: string | null;
   /**

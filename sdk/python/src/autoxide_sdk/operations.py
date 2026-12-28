@@ -4031,7 +4031,8 @@ class Operations:
         Point the domain itself (A/AAAA or CNAME) at the platform's server. Adding a domain the tenant
         already has returns it unchanged; retry safely with an `Idempotency-Key` header. Other tenants
         waiting on the same domain do not block it: the first tenant to verify gets the domain, and the
-        others' claims turn `failed` when they verify.
+        others' claims turn `failed` when they verify. A tenant has at most 50 domains `pending` at once: verify or remove
+        one to add another.
         """
         return cast(
             'TenantDomain',
@@ -5881,7 +5882,9 @@ class Operations:
 
         Requires `kernel.domains.manage`. Looks up the domain's TXT record right away and returns the
         new status: `verified` when the record holds the expected value, otherwise still `pending`
-        with the reason in `check_error`. A `failed` domain can be verified again this way. When another
+        with the reason in `check_error`. A `failed` domain can be verified again this way: it goes back to `pending`, or
+        stays `failed` when 50 domains of the tenant are pending already. A `verified` domain stays so whatever the lookup
+        finds: only the daily checks can turn it `failed`. When another
         tenant has verified the same domain, the answer is `failed` with that reason in `check_error` at
         once, whether or not your record is set.
         """

@@ -2695,8 +2695,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   ở `main` thì vào thẳng `kernel_events`; khách ở placement khác thì transaction đó xếp job
   `kernel.record_tenant_event` mang event đã dựng sẵn, job ghi vào database của khách (đúng một lần, chờ khi khách đang
   dời). Vì: tạm khoá khách phải được dù placement của nó hỏng, mà nhật ký không được thiếu ai khoá và lý do.
-  Giới hạn: event tới nhật ký của khách trễ tới khi placement sống lại (thử 200 lần rồi vào danh sách job hỏng); khách đã
-  xoá, đã gộp hay bỏ dở thì bỏ event.
+  Khách đã gộp thì event vào khách nhận, nơi nhật ký của nó đã sang; khách đã xoá hay bỏ dở thì bỏ event.
+  Giới hạn: event tới nhật ký trễ tới khi placement sống lại (thử 200 lần, vài ngày, rồi vào danh sách job hỏng); payload
+  (lý do, IP) nằm ở hàng đợi database điều khiển tới khi job xong; job hỏng hẳn thì tới 90 ngày, kể cả khi khách đã xoá.
 - **Đổi nơi lưu file của placement và đưa khách vào placement xếp hàng trên dòng placement** (28/12/2026, do AI chọn):
   `set_storage` khoá dòng rồi mới đếm khách, tạo khách giữ khoá chia sẻ tới khi commit. Vì: đếm ngoài transaction thì
   khách vào đúng lúc đó có file ở nơi lưu cũ.
@@ -2711,8 +2712,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   tảng. Nhiều khách được cùng chờ một tên miền, khách xác minh trước thắng; `verified` kiểm lại định kỳ.
 - **Hàng chờ xác minh công bằng** (28/12/2026, do AI chọn): tên chưa tra lần nào tra trước, rồi tới tên tra lâu nhất;
   mỗi khách chờ tối đa 50 tên (409 `tenant_domain_pending_limit`); 16 lần tra DNS cùng lúc; kiểm lại tên đang dùng là
-  job riêng (`kernel.recheck_domains`); một tên lỗi không dừng lô. Vì: một khách thêm hàng loạt tên không có bản ghi thì
-  khách khác không bao giờ được xét.
+  job riêng (`kernel.recheck_domains`); một tên lỗi không dừng lô; gỡ rồi thêm lại giữ chỗ cũ trong hàng. Vì: một khách
+  thêm hàng loạt tên không có bản ghi thì khách khác không bao giờ được xét.
+  Giới hạn: gộp khách có thể đưa khách nhận qua 50 tên chờ; tên đã có vẫn được xét, chỉ không thêm được nữa.
 - **Chỉ lượt kiểm hằng ngày đếm số lần trượt** (28/12/2026, do AI chọn): xác minh tay chỉ đưa số đếm về 0 khi thấy bản
   ghi, không thấy thì chỉ ghi lý do. Vì: bấm vài lần lúc DNS chưa lan không được làm mất website đang chạy.
 - **Module biết website của chi nhánh nào qua extractor `tenancy::RequestDomain`, hạng ổn định** (22/12/2026, do AI

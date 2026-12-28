@@ -248,13 +248,19 @@ impl TenantDomains {
                 Ok(after)
             }
             Probe::Missing(reason) | Probe::Unreachable(reason) => {
-                let reason: String = reason.chars().take(CHECK_ERROR_MAX).collect();
                 let plane = plane(database);
                 let tx = owner(&plane, &row).begin_write().await?;
                 // Tên miền hỏng chỉ chờ lại được khi khách còn chỗ chờ; hết chỗ thì vẫn `failed`, kèm lý do vừa tra
                 // được — có bản ghi rồi thì xác minh thẳng, không cần chỗ chờ.
                 let waits_again = row.status == FAILED
                     && has_room(&tx, TenantId::from_uuid(row.tenant_id.as_uuid())).await?;
+                // Nói vì sao còn `failed` trước lý do DNS: câu bị cắt ở cuối khi quá dài.
+                let reason = if row.status == FAILED && !waits_again {
+                    format!("Not waiting again: {MAX_PENDING} other domains already are. {reason}")
+                } else {
+                    reason
+                };
+                let reason: String = reason.chars().take(CHECK_ERROR_MAX).collect();
                 let mut update = tx
                     .update::<DomainRow>()
                     .set(DomainRow::LAST_CHECKED_AT, Some(now))

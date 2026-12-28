@@ -281,7 +281,7 @@ pub struct TenantDomain {
     pub org_id: Option<Uuid>,
     pub verified_at: Option<Timestamp>,
     /// Last time the DNS record was looked up; for a `verified` domain, the last daily check or the last lookup
-    /// that found the record.
+    /// that found the record. Kept when a removed or failed domain is added again.
     pub last_checked_at: Option<Timestamp>,
     /// Why the last lookup did not verify the domain.
     pub check_error: Option<String>,

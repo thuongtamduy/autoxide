@@ -134,7 +134,8 @@ impl TenantDomains {
                     .set(DomainRow::STATUS, PENDING.to_owned())
                     .set(DomainRow::VERIFICATION_TOKEN, token)
                     .set(DomainRow::VERIFIED_AT, None)
-                    .set(DomainRow::LAST_CHECKED_AT, None)
+                    // Giữ `last_checked_at`: đặt về NULL thì gỡ rồi thêm lại là chen lên đầu hàng chờ, và vài khách làm
+                    // vậy đều đặn thì tên miền của khách khác không bao giờ tới lượt.
                     .set(DomainRow::CHECK_ERROR, None)
                     .set(DomainRow::CHECK_FAILURES, 0)
                     .set(DomainRow::CREATED_AT, now)

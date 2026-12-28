@@ -8,7 +8,8 @@
 //!   event as it happened (id, actor, time, request). The job `kernel.record_tenant_event` writes it to the
 //!   tenant's database, wherever the tenant lives by then. The id is fixed, so running it twice records it once; a
 //!   placement that does not answer is tried again for days, a tenant being moved is waited for.
-//! - An event for a tenant that no longer keeps data (deleted, merged, abandoned) is dropped.
+//! - A tenant merged into another one by then: its data, audit log included, went there, and so does the event. An
+//!   event for a tenant whose data is gone (deleted, abandoned) is dropped.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,6 +17,7 @@ use std::time::Duration;
 use serde::Serialize;
 
 use super::admin::{TenantRow, plane};
+use super::relocate::received_from;
 use super::{DatabaseRegistry, MAIN_PLACEMENT, PlacementId, TenantId, TenantStatus};
 use crate::db::{Access, Queries, Raw, Tx};
 use crate::error::Error;
@@ -26,10 +28,12 @@ use crate::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegis
 /// Job kind that writes an owed event to the tenant's database.
 pub(crate) const RECORD_TENANT_EVENT: &str = "kernel.record_tenant_event";
 
-/// Runs before the job goes to the dead-letter queue: the wait between runs grows to an hour, so more than a week.
+/// Runs before the job goes to the dead-letter queue: the wait between runs grows to an hour, so several days.
 const MAX_ATTEMPTS: i32 = 200;
 /// A tenant being moved is looked at again after this long (does not count as a run).
 const MOVING_WAIT: Duration = Duration::from_secs(30);
+/// At most this many merges are followed from one event.
+const MAX_MERGES: usize = 32;
 
 /// Records events of tenants from transactions of the control database. Cheap to clone.
 #[derive(Clone)]
@@ -53,6 +57,8 @@ impl Job for RecordTenantEvent {
 enum Home {
     At(PlacementId),
     Moving,
+    /// Its data is with the tenant it was merged into.
+    Merged,
     /// The tenant keeps no data any more.
     Gone,
 }
@@ -87,7 +93,8 @@ impl ControlEvents {
                     .await?;
                 Ok(())
             }
-            Home::Gone => Ok(()),
+            // Dòng của khách đã mất hay đã gộp không đổi được nữa (API từ chối), nên không có gì để ghi.
+            Home::Merged | Home::Gone => Ok(()),
         }
     }
 
@@ -100,6 +107,24 @@ impl ControlEvents {
     async fn home_now(&self, tenant: TenantId) -> Result<Home, Error> {
         home(&plane(self.registry.control()).read_latest(), tenant).await
     }
+
+    /// The tenant that keeps the data of `tenant` now: itself, or the one it was merged into, however many merges on.
+    async fn heir(&self, tenant: TenantId) -> Result<(TenantId, Home), Error> {
+        let mut current = tenant;
+        for _ in 0..MAX_MERGES {
+            let home = self.home_now(current).await?;
+            if !matches!(home, Home::Merged) {
+                return Ok((current, home));
+            }
+            // Gộp là lượt cuối của một khách và sổ trả lượt mới nhất trước, nên dòng đầu là khách nhận.
+            let moved = received_from(self.registry.control(), current, None, MAX_MERGES).await?;
+            let Some(next) = moved.first() else {
+                return Err(Error::internal(format!("tenant {current} was merged, into no one")));
+            };
+            current = *next;
+        }
+        Err(Error::internal(format!("tenant {tenant} was merged more than {MAX_MERGES} times")))
+    }
 }
 
 async fn home(handle: &impl Queries, tenant: TenantId) -> Result<Home, Error> {
@@ -107,6 +132,7 @@ async fn home(handle: &impl Queries, tenant: TenantId) -> Result<Home, Error> {
     let Some(row) = row else { return Ok(Home::Gone) };
     Ok(match TenantStatus::parse(&row.status) {
         Some(TenantStatus::Moving) => Home::Moving,
+        Some(TenantStatus::Merged) => Home::Merged,
         Some(status) if status.is_final() => Home::Gone,
         _ => Home::At(PlacementId::from_uuid(row.placement_id)),
     })
@@ -116,11 +142,12 @@ async fn home(handle: &impl Queries, tenant: TenantId) -> Result<Home, Error> {
 impl JobHandler for ControlEvents {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let event = job.payload.get("event").cloned().unwrap_or_default();
-        let event: PreparedEvent = serde_json::from_value(event).map_err(Error::internal)?;
-        let tenant = TenantId::from_uuid(event.tenant_id);
-        let placement = match self.home_now(tenant).await? {
+        let mut event: PreparedEvent = serde_json::from_value(event).map_err(Error::internal)?;
+        let (tenant, home) = self.heir(TenantId::from_uuid(event.tenant_id)).await?;
+        event.tenant_id = tenant.as_uuid();
+        let placement = match home {
             Home::At(placement) => placement,
-            Home::Moving => return Err(Deferred::by(MOVING_WAIT).into()),
+            Home::Moving | Home::Merged => return Err(Deferred::by(MOVING_WAIT).into()),
             Home::Gone => {
                 tracing::info!(tenant_id = %tenant, "event dropped: its tenant no longer keeps data");
                 return Ok(());

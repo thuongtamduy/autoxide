@@ -90,6 +90,32 @@ async fn owed(app: &TestApp) -> Vec<(Option<Timestamp>, i32)> {
         .unwrap()
 }
 
+/// Payload của job ghi nợ duy nhất, lúc nó chưa xong (xong thì kernel xoá payload).
+pub(super) async fn payload_owed(control: &Database) -> String {
+    let rows = all_tenants(control)
+        .read_latest()
+        .sql("SELECT payload FROM kernel_jobs WHERE kind = 'kernel.record_tenant_event'")
+        .all::<(String,)>()
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 1);
+    rows[0].0.clone()
+}
+
+/// Đưa job ghi nợ về như lúc chưa đánh dấu xong, tới hạn ngay.
+pub(super) async fn run_again(control: &Database, payload: &str) {
+    let tx = all_tenants(control).begin_write().await.unwrap();
+    tx.sql(
+        "UPDATE kernel_jobs SET completed_at = NULL, payload = :payload, run_at = created_at \
+         WHERE kind = 'kernel.record_tenant_event'",
+    )
+    .bind("payload", payload.to_owned())
+    .execute()
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
 /// Chạy mọi job tới hạn, kể cả job đang chờ thử lại.
 async fn run_jobs(app: &TestApp) {
     execute(
@@ -140,6 +166,7 @@ async fn khoa_khach_khi_placement_hong_van_ghi_ai_khoa_va_ly_do() {
         assert_eq!(waiting.len(), 1);
         assert!(waiting[0].0.is_none() && waiting[0].1 >= 1, "{waiting:?}");
 
+        let owed_payload = payload_owed(app.database()).await;
         mend_events(&home).await;
         run_jobs(&app).await;
         let recorded = events(&home, id).await;
@@ -157,13 +184,13 @@ async fn khoa_khach_khi_placement_hong_van_ghi_ai_khoa_va_ly_do() {
         );
 
         // Job chạy lại (tiến trình chết trước khi đánh dấu xong): không ghi hai lần.
-        execute(
-            app.database(),
-            "UPDATE kernel_jobs SET completed_at = NULL WHERE kind = 'kernel.record_tenant_event'",
-        )
-        .await;
+        run_again(app.database(), &owed_payload).await;
         run_jobs(&app).await;
         assert_eq!(events(&home, id).await.len(), 1);
+        assert!(
+            owed(&app).await[0].0.is_some(),
+            "lần chạy lại xong, không trượt mãi vì trùng khoá"
+        );
     })
     .await
     .unwrap();

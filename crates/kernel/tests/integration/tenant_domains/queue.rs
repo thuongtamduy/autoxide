@@ -101,7 +101,8 @@ async fn moi_khach_cho_toi_da_50_ten_mien() {
         assert_eq!(add(&app, "admin-a", "over.test").await.0, StatusCode::CREATED);
         let (_, body) = verify(&app, "admin-a", &id).await;
         assert_eq!(body["data"]["status"], "failed", "{body}");
-        assert!(body["data"]["check_error"].as_str().unwrap().contains("No TXT"), "{body}");
+        let error = body["data"]["check_error"].as_str().unwrap();
+        assert!(error.contains("50 other domains") && error.contains("No TXT"), "{body}");
         // Nhận lại tên đã hỏng cũng là chờ thêm một tên.
         let (status, body) = add(&app, "admin-a", "last.test").await;
         assert_eq!(
@@ -149,6 +150,89 @@ async fn them_cung_luc_khong_vuot_tran() {
     .unwrap();
 }
 
+/// Lệnh khác vừa lấy chỗ cuối mà chưa commit (nó giữ dòng khách): lệnh thêm phải chờ rồi mới đếm, không đếm thiếu.
+#[tokio::test]
+async fn cho_lenh_dang_lay_cho_cuoi() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        pending(&app, "a", "wait", 49, None).await;
+        let owner = app.tenant("a").await.unwrap().id().as_uuid();
+        let tx = all_tenants(app.database()).begin_write().await.unwrap();
+        if test.backend() == DatabaseBackend::Postgres {
+            let lock = tx.sql("SELECT slug FROM kernel_tenants WHERE id = :id FOR UPDATE");
+            lock.bind("id", owner).all::<(String,)>().await.unwrap();
+        }
+        tx.sql(
+            "INSERT INTO kernel_tenant_domains (id, tenant_id, domain, status, verification_token, \
+             check_failures, created_at, updated_at) \
+             VALUES (:id, :owner, 'last.test', 'pending', 'token', 0, :now, :now)",
+        )
+        .bind("id", Uuid::now_v7())
+        .bind("owner", owner)
+        .bind("now", Timestamp::now())
+        .execute()
+        .await
+        .unwrap();
+        let adding = add(&app, "admin-a", "over.test");
+        tokio::pin!(adding);
+        let short = std::time::Duration::from_millis(500);
+        let early = tokio::time::timeout(short, &mut adding).await;
+        assert!(early.is_err(), "must wait for the one taking the last place: {early:?}");
+        tx.commit().await.unwrap();
+        let (status, body) = adding.await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(statuses(&app, "pending").await, 50);
+    })
+    .await
+    .unwrap();
+}
+
+/// Bốn khách (đủ một lô) cứ trước mỗi lượt lại gỡ rồi thêm lại mọi tên của mình: tên của khách khác vẫn tới lượt.
+#[tokio::test]
+async fn go_roi_them_lai_khong_chen_len_dau_hang() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let earlier = Timestamp::now() - SignedDuration::from_hours(1);
+        pending(&app, "b", "churn", 200, None).await;
+        let service = app.api::<TenantDomains>().unwrap();
+        service.check_pending(app.database()).await.unwrap();
+        let (_, waiting) = add(&app, "admin-a", "patient.test").await;
+        challenge(&app, &waiting);
+        let tx = all_tenants(app.database()).begin_write().await.unwrap();
+        tx.sql("UPDATE kernel_tenant_domains SET last_checked_at = :at WHERE domain = :domain")
+            .bind("at", earlier)
+            .bind("domain", "patient.test".to_owned())
+            .execute()
+            .await
+            .unwrap();
+        // Gỡ hết, rồi thêm lại vừa đủ trần qua API; phần còn lại vẫn đang chờ.
+        tx.sql("UPDATE kernel_tenant_domains SET status = 'revoked' WHERE domain LIKE 'churn-1%'")
+            .execute()
+            .await
+            .unwrap();
+        tx.sql("UPDATE kernel_tenant_domains SET status = 'failed' WHERE domain LIKE 'churn-%' AND status = 'pending'")
+            .execute()
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        for n in 0..50 {
+            let (status, body) = add(&app, "admin-b", &format!("churn-{n}.test")).await;
+            assert_eq!(status, StatusCode::CREATED, "{body}");
+            assert!(body["data"]["last_checked_at"].is_string(), "giữ chỗ cũ trong hàng: {body}");
+        }
+        let tx = all_tenants(app.database()).begin_write().await.unwrap();
+        tx.sql("UPDATE kernel_tenant_domains SET status = 'pending' WHERE domain LIKE 'churn-%'")
+            .execute()
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        service.check_pending(app.database()).await.unwrap();
+        assert_eq!(domain_of(&app, "patient.test").await["status"], "verified");
+    })
+    .await
+    .unwrap();
+}
+
 /// Database từ chối ghi dòng `bad` (trigger): các tên miền khác trong lô vẫn được xét.
 #[tokio::test]
 async fn mot_dong_hong_khong_dung_ca_lo() {
@@ -184,29 +268,33 @@ async fn mot_dong_hong_khong_dung_ca_lo() {
     .unwrap();
 }
 
-/// Tra song song: bốn lần tra cùng đang chờ DNS trả lời. Tra tuần tự thì lần thứ hai chỉ bắt đầu khi lần đầu hết giờ.
+/// Tra song song, nhiều nhất 16 lần cùng lúc: 16 lần tra cùng đang chờ DNS, lần thứ 17 chưa bắt đầu.
 #[tokio::test]
 async fn tra_nhieu_ten_mien_cung_luc() {
     TestDatabase::run(async |test| {
         let app = app(test).await;
-        pending(&app, "a", "slow", 4, None).await;
+        pending(&app, "a", "slow", 20, None).await;
         let service = app.api::<TenantDomains>().unwrap();
         let hold = app.dns().hold();
         let side_by_side = async {
             let guard = std::time::Duration::from_secs(8);
-            let started = tokio::time::timeout(guard, hold.started_count(4)).await;
+            let started = tokio::time::timeout(guard, hold.started_count(16)).await;
+            let short = std::time::Duration::from_millis(300);
+            let beyond = tokio::time::timeout(short, hold.started_count(17)).await;
             hold.release();
-            started
+            (started, beyond)
         };
-        let (checked, started) = tokio::join!(service.check_pending(app.database()), side_by_side);
-        assert!(started.is_ok(), "four lookups must be under way at once");
-        assert_eq!(checked.unwrap(), 4);
+        let (checked, (started, beyond)) =
+            tokio::join!(service.check_pending(app.database()), side_by_side);
+        assert!(started.is_ok(), "16 lookups must be under way at once");
+        assert!(beyond.is_err(), "no more than 16 lookups at once");
+        assert_eq!(checked.unwrap(), 20);
     })
     .await
     .unwrap();
 }
 
-/// Hai job riêng: tên miền đang chờ tra chậm (DNS bị giữ) thì lần kiểm hằng ngày của tên miền đang dùng vẫn xong.
+/// Kiểm lại hằng ngày là job có lịch riêng, không nằm sau lượt tra các tên đang chờ.
 #[tokio::test]
 async fn kiem_hang_ngay_la_job_rieng() {
     TestDatabase::run(async |test| {
