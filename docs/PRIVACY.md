@@ -320,14 +320,18 @@ A user id is in one of three states, and the job acts only on the second:
 *Unknown* is an id that never was an account (typed by staff, imported), the account of a tenant that was erased, and an account
 lost when a database was restored from an older backup. An account that is merely not found is never taken for a deletion. Nor is
 one of two deletions: since a split a person may have an account in both tenants, and deleting one is not leaving. When the other goes
-with its tenant, nobody asked for that. If the server cannot ask every tenant while the first is deleted (one is being moved, a
-database does not answer), or both are deleted at the same moment, it keeps the data and logs a warning; staff erase on request.
+with its tenant, nobody asked for that. Whether the deleted account was the last one is asked of every tenant right after the deletion,
+and again each night when that was not possible (a tenant is being moved, a database does not answer). If by then a tenant that was once
+split from or merged with theirs was erased, nobody can tell any more: the data stays, and staff erase on request.
 
 A deletion is a request to **one** tenant, the controller that received it. It counts:
 
 - in the tenant that carried it out, for what it held then; not for what a merge brings it later;
 - in a tenant split off **after** the deletion, which holds a part of that data;
 - for staff, in the tenants they may work in with that account: child tenants, sandboxes, and every tenant for platform staff.
+
+The latest deletion decides, among the accounts that let the person into the tenant. Someone who dropped a spare account here and went on
+working here with the one of the parent tenant did not ask to have that later work erased: when they leave the parent, it stays.
 
 It does not count in a tenant split off **before** it, even one that is a child of the tenant it left, nor when the tenant it left has
 since been merged into another and the account is deleted there. Since the split the two are
@@ -340,7 +344,7 @@ is a member of staff whose account is newer than the split by more than a day: t
 **When such a person asks this tenant** (or the other tenant passes their request on, as agreed), staff record it with their user id
 and carry it out: `POST /subjects/resolve` `{"kind": "user", "value": "<user id>"}`, `POST /requests` (`kind: delete`), then
 `POST /subjects/{id}/erase`. Every module here erases its part as after an account deletion, within moments, and the request
-closes by itself with its evidence. No other tenant is touched. Find the id in the module that shows the person. This works for
+closes by itself with its evidence. No other tenant is touched, then or later. Find the id in the module that shows the person. This works for
 someone this tenant holds data about, in any module, who has no account and no access here (`409 privacy.subject_is_user`
 otherwise: delete the account). It covers what this tenant holds now. While the person still has an account in another tenant,
 the request is not kept as the proof of a deletion: if they come back and later delete that account, what is recorded
@@ -348,7 +352,7 @@ here in between stays until they ask here again.
 
 **Before a split or a merge** the same sweep runs for the tenants involved, while they are still served, and the run waits until every
 module erased its part: afterwards the deletion no longer counts for the rows that left or arrived. If the sweep cannot be sure (as
-below), the run stops before anything changed; run it again.
+below), nothing changes: the run waits and tries again every few minutes. While the module `privacy` is turned off there is no such sweep.
 
 The job:
 
@@ -359,7 +363,7 @@ The job:
 - changes nothing while it cannot be sure: the database of a tenant does not answer, or a tenant is being moved, split or
   merged (a move whose job gave up holds nothing back).
 
-The proof of a deletion is a row with the user id alone (`auth_deleted_account`): no name, no address. It is kept as long as the
+The proof of a deletion or of such a request is a row with the user id alone (`auth_deleted_account`): no name, no address. It is kept as long as the
 tenant. Deletions carried out before release 0.9.2 have no such row, so what is left about those people counts as unknown.
 
 | Module | Lists a user who |

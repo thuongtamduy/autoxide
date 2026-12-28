@@ -26,7 +26,7 @@ impl UserService {
         self
     }
 
-    /// Nơi hỏi người bị xoá tài khoản còn tài khoản ở khách khác không (`deleted_accounts.rs`). Không có thì coi như chưa biết.
+    /// Nơi hỏi người vừa bị xoá tài khoản còn tài khoản ở khách khác không (`deleted_accounts.rs`). Không có thì để lượt quét đêm hỏi.
     pub(crate) fn with_tenants(mut self, tenants: TenantDirectory) -> Self {
         self.tenants = Some(tenants);
         self
@@ -82,9 +82,14 @@ impl UserService {
         expected: Option<Timestamp>,
         abandoned_only: bool,
     ) -> Result<bool, Error> {
-        // Trước transaction: có thể phải hỏi database của khách khác.
+        // Trước transaction: sổ tách / gộp ở database điều khiển. Không đọc được thì hỏi lại sau khi xoá, như người có thể còn tài khoản khác.
         let last_account = match &self.tenants {
-            Some(tenants) => crate::deleted_accounts::is_last(tenants, tenant, id).await,
+            Some(tenants) => crate::deleted_accounts::is_only_account(tenants, tenant, id)
+                .await
+                .unwrap_or_else(|error| {
+                    tracing::warn!(user_id = %id, code = error.code(), "the splits and merges of a tenant cannot be read while an account is deleted");
+                    false
+                }),
             None => false,
         };
         let transaction = tenant.db().begin_write().await?;
@@ -126,7 +131,7 @@ impl UserService {
             self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
         }
         transaction.delete::<UserRow>().filter(UserRow::ID.eq(id)).exec().await?;
-        let deletion = Deletion { staff: Some(realm_of(&row.realm) == Realm::Staff), last_account };
+        let deletion = Deletion { staff: realm_of(&row.realm) == Realm::Staff, last_account };
         crate::deleted_accounts::record(&transaction, tenant, id, deletion).await?;
         if admins_before > 0 && crate::role::count_active_admins(&transaction).await? == 0 {
             transaction.rollback().await?;
@@ -159,6 +164,12 @@ impl UserService {
         self.outbox.record(&transaction, tenant, actor, events::user_subject(id), &event).await?;
         transaction.commit().await?;
         tracing::info!(user_id = %id, "user deleted");
+        // Tài khoản đã xoá xong: không hỏi được các khách khác thì người xoá không phải chờ, lượt quét đêm hỏi lại.
+        if let Some(tenants) = self.tenants.as_ref().filter(|_| !last_account)
+            && let Err(error) = crate::deleted_accounts::confirm_last(tenants, tenant, id).await
+        {
+            tracing::info!(user_id = %id, code = error.code(), "not every tenant could be asked for another account of a deleted user; the nightly sweep asks again");
+        }
         Ok(true)
     }
 }

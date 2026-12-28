@@ -21,11 +21,13 @@ impl autoxide_kernel::migration::Migration for Migration {
                 .column(schema::boolean("staff"))
                 .column(schema::boolean("applies_here"))
                 .column(schema::boolean("last_account"))
-                .column(schema::timestamp_with_time_zone("recorded_at"))
+                .column(schema::timestamp_with_time_zone_null("account_deleted_at"))
+                .column(schema::timestamp_with_time_zone_null("erasure_requested_at"))
                 .primary_key(["tenant_id", "user_id"]),
         );
         plan.create_index(
-            Index::new("idx_auth_deleted_account_user_id").on("auth_deleted_account", ["user_id"]),
+            Index::new("auth_deleted_account_user_sweep_idx")
+                .on("auth_deleted_account", ["user_id"]),
         );
     }
 

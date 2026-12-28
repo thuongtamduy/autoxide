@@ -72,8 +72,8 @@ pub use narrow::Narrowed;
 #[cfg(feature = "unstable")]
 pub use narrow::NarrowedValue;
 pub(crate) use policy::Policies;
-pub use received::TenantSources;
-pub(crate) use received::{received_from, sources_of};
+pub use received::{TenantRelatives, TenantSources};
+pub(crate) use received::{received_from, relatives_of, sources_of};
 #[cfg(feature = "unstable")]
 pub use remap::MergeRemap;
 pub(crate) use run::Wiring;

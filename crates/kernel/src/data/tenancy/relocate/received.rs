@@ -4,14 +4,17 @@
 use std::collections::hash_map::Entry as Known;
 use std::collections::{HashMap, HashSet, VecDeque};
 
+use sea_orm::sea_query::Condition;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use uuid::Uuid;
 
 use super::RelocationKind;
 use super::store::{self, Column, Entity, Model};
 use crate::database::Database;
+use crate::db::Queries as _;
 use crate::error::Error;
-use crate::tenancy::TenantId;
+use crate::tenancy::admin::{TenantRow, plane};
+use crate::tenancy::{TenantId, TenantStatus};
 use crate::time::Timestamp;
 
 /// The tenants that received rows of `tenant` in a split or merge, those they went on to included, nearest first and
@@ -139,6 +142,73 @@ pub(crate) async fn sources_of(
     sources.last_relocation =
         left.iter().map(|run| run.moved_at().0).max().max(sources.last_arrival);
     Ok(sources)
+}
+
+/// The tenants whose rows were once together with those of a tenant, by splits and merges in either direction and any number of steps,
+/// that no longer answer for their rows. From
+/// [`TenantDirectory::tenant_relatives`](crate::tenancy::TenantDirectory::tenant_relatives).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct TenantRelatives {
+    /// When the last of them was erased for good, with whatever only it held. `None`: none was. A tenant that was merged into another
+    /// does not count: its rows went on.
+    pub last_erased: Option<Timestamp>,
+    /// Those suspended now. An erasure starts there: its rows are gone some time before it counts as erased.
+    pub suspended: Vec<TenantId>,
+}
+
+/// Reads [`TenantRelatives`] of `tenant` on the control database.
+pub(crate) async fn relatives_of(
+    control: &Database,
+    tenant: TenantId,
+) -> Result<TenantRelatives, Error> {
+    let mut known = HashSet::from([tenant.as_uuid()]);
+    let mut merged_away = HashSet::new();
+    let mut from = vec![tenant.as_uuid()];
+    while !from.is_empty() {
+        let either = Condition::any()
+            .add(Column::SourceTenantId.is_in(from.iter().copied()))
+            .add(Column::TargetTenantId.is_in(from.iter().copied()));
+        let runs = Entity::find()
+            .filter(either)
+            .filter(Column::State.is_in(ARRIVED))
+            .all(control.fresh_connection())
+            .await?;
+        from.clear();
+        for run in runs {
+            if run.kind == RelocationKind::Merge.as_str() {
+                merged_away.insert(run.source_tenant_id);
+            }
+            for id in [Some(run.source_tenant_id), run.target_tenant_id].into_iter().flatten() {
+                if known.insert(id) {
+                    from.push(id);
+                }
+            }
+        }
+    }
+    let mut relatives = TenantRelatives::default();
+    known.remove(&tenant.as_uuid());
+    if known.is_empty() {
+        return Ok(relatives);
+    }
+    let gone = [TenantStatus::Deleted, TenantStatus::Suspended].map(|status| status.as_str());
+    let rows = plane(control)
+        .read_latest()
+        .find::<TenantRow>()
+        .filter(TenantRow::ID.is_in(known.difference(&merged_away).copied()))
+        .filter(TenantRow::STATUS.is_in(gone.map(str::to_owned)))
+        .select((TenantRow::ID, TenantRow::STATUS, TenantRow::UPDATED_AT))
+        .all()
+        .await?;
+    for (id, status, at) in rows {
+        if status == TenantStatus::Deleted.as_str() {
+            // `updated_at` của bia mộ là lúc xoá hẳn, hay muộn hơn (khách cha của nó gộp đi): muộn hơn thì bên hỏi chỉ giữ thừa.
+            relatives.last_erased = relatives.last_erased.max(Some(at));
+        } else {
+            relatives.suspended.push(TenantId::from_uuid(id));
+        }
+    }
+    Ok(relatives)
 }
 
 /// States of a run whose rows are at the target.

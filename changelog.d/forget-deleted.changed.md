@@ -2,10 +2,10 @@
   `auth_deleted_account`, the user id alone), and no longer on accounts it cannot find. A deletion counts for the tenant that
   carried it out, for a tenant split off after it and, for staff, for the tenants they may work in with that account; not for a
   tenant split off before it, which is a separate controller, also once the first one was merged into another. Someone who had an account
-  in two tenants since a split is erased only once the last one was deleted. Restoring an older backup of the main database no longer
+  in two tenants since a split is erased only once the last one was deleted, and only where the latest deletion counts. Restoring an older backup of the main database no longer
   needs the module `privacy` left out.
 - `privacy`: a split and a merge first erase what the tenants involved still hold of people who deleted their account, as the nightly
-  job does, and wait for it. If that cannot be done, the run stays `planned` with nothing changed: resume it.
+  job does, and wait for it. While that cannot be done, the run stays `planned` with nothing changed and tries again every 5 minutes.
 - `autoxide_kernel::unstable::accounts::AccountPresence::gone` and `forget_gone` name people whose account was deleted, not every id
   without an account.
 - `privacy`: staff can record a request, a consent or a birth date for a person without an account in the tenant as soon as any module of

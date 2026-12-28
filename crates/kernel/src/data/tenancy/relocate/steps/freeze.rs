@@ -1,7 +1,41 @@
 //! The freeze step of a split / merge: the tenants stop serving, their queues drain, every server sees the freeze.
 
 use super::*;
+use crate::job::defer::Deferred;
 use crate::time::Timestamp;
+
+/// How long an answer of the modules ([`super::super::RelocationCheck::before_freeze`]) holds for a run that has not frozen its tenants.
+const SETTLED_FOR: jiff::SignedDuration = jiff::SignedDuration::from_mins(5);
+/// How long the job of a run waits when a module cannot do its part yet.
+const HELD_FOR: std::time::Duration = std::time::Duration::from_secs(300);
+
+/// A module cannot do yet what has to come before the freeze (another tenant is being moved, a database does not answer). Nothing was
+/// frozen, so the job of the run is put off instead of failing: it goes on by itself once the module can.
+#[derive(Debug)]
+struct Held {
+    why: String,
+    until: Deferred,
+}
+
+impl std::fmt::Display for Held {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.why)
+    }
+}
+
+impl std::error::Error for Held {
+    // Worker tìm `Deferred` trong chuỗi nguyên nhân (`Deferred::of`); mã và câu lỗi vẫn là của module, cho người chạy tay.
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.until)
+    }
+}
+
+fn held(row: &Model, error: Error) -> Error {
+    tracing::warn!(relocation_id = %row.id, code = error.code(), %error, "a tenant split or merge waits for what a module does first");
+    let why =
+        std::error::Error::source(&error).map_or_else(|| error.to_string(), ToString::to_string);
+    error.with_source(Held { why, until: Deferred::by(HELD_FOR) })
+}
 
 impl TenantRelocations {
     /// `planned` → `frozen`: the tenant becomes `maintenance` (requests get 503, workers keep running), waits
@@ -18,18 +52,20 @@ impl TenantRelocations {
         let actor = row.created_by.map_or_else(Actor::system, Actor::user);
         if options.frozen_at.is_none() {
             // Khi các khách còn phục vụ: quét có thể lâu. Có việc thì dừng bước ở đây (lượt vẫn `planned`), để bên chạy từng bước trong một tiến trình
-            // (test) giao nó trước khi vòng rút hàng đợi bên dưới chờ.
-            if !options.settled {
+            // (test) giao nó trước khi vòng rút hàng đợi bên dưới chờ. Lần hỏi đã cũ (tiến trình chết, lượt nằm lại vài giờ) thì hỏi lại.
+            let now = Timestamp::now();
+            if options.settled_at.is_none_or(|at| at + SETTLED_FOR < now) {
                 let policies = self.setup.policies()?;
                 let mut found = false;
                 for id in &ids {
                     let tenant = self.registry.tenant(TenantId::from_uuid(*id)).await?;
-                    found |= policies.before_freeze(&tenant).await?;
+                    found |=
+                        policies.before_freeze(&tenant).await.map_err(|error| held(row, error))?;
                 }
                 if found {
-                    options.settled = true;
+                    options.settled_at = Some(Timestamp::now());
                     let control = self.begin_control().await?;
-                    Entity::update_options(&control.transaction, row.id, &options).await?;
+                    Entity::update_options(&control.transaction, row, runner, &options).await?;
                     return control.commit().await;
                 }
             }
@@ -41,7 +77,7 @@ impl TenantRelocations {
                 return Err(errors::not_active(&row.source_tenant_id.to_string(), "not active"));
             }
             options.frozen_at = Some(Timestamp::now());
-            Entity::update_options(&control.transaction, row.id, &options).await?;
+            Entity::update_options(&control.transaction, row, runner, &options).await?;
             control.commit().await?;
         }
         let prepared = self.prepare(&spec, Some(row)).await?;

@@ -25,6 +25,15 @@ async fn has_account(tenant: &TenantContext, id: Uuid) -> bool {
     tenant.database().write().query_one(&select).await.unwrap().is_some()
 }
 
+/// Người có email `name@example.com` tự xoá tài khoản của họ ở `slug`.
+async fn delete_own(app: &TestApp, slug: &str, name: &str) {
+    let email = format!("{name}@example.com");
+    let token = crate::e2e::usable::kit::login_in(app, slug, &email, PASSWORD).await;
+    let own = app.delete("/api/v1/auth/me").token(&token);
+    let answer = own.json(json!({"current_password": PASSWORD})).send().await.unwrap();
+    assert_eq!(answer.status_code(), 204, "{}", answer.text());
+}
+
 /// `a` tách nhánh thành `a-north`; `mover` có role ở cả hai phía nên có tài khoản ở cả hai, rồi `a` gỡ tài khoản cũ của họ. Họ vào làm ở `shop`,
 /// khách con của `a-north`, bằng uỷ quyền. `a-north` bị xoá hẳn: họ chưa từng xin `a-north` hay `shop` xoá gì. Chính họ xoá tài khoản ở đó thì mới dọn.
 #[tokio::test]
@@ -78,10 +87,7 @@ async fn two_accounts(test: &TestDatabase, erased: bool) {
         erase_tenant(&app, "a-north").await;
     } else {
         // Chính họ, ở nơi còn lại.
-        let token = crate::e2e::usable::kit::login_in(&app, "a-north", email, PASSWORD).await;
-        let own = app.delete("/api/v1/auth/me").token(&token);
-        let answer = own.json(json!({"current_password": PASSWORD})).send().await.unwrap();
-        assert_eq!(answer.status_code(), 204, "{}", answer.text());
+        delete_own(&app, "a-north", "mover").await;
     }
     nights(&app, 2).await;
     assert_eq!(notes_of(&shop, mover).await, i64::from(erased), "erased: {erased}");
@@ -188,6 +194,98 @@ async fn a_failed_merge_leaves_the_proofs_alone() {
         assert!(seen.iter().all(|(state, applies)| (state == "frozen") == *applies), "{seen:?}");
         nights(&app, 2).await;
         assert_eq!(notes_of(&a, people[0]).await, 1, "the branch's own note");
+    })
+    .await
+    .unwrap();
+}
+
+/// Người có tài khoản ở `a` và `a-north` sau lượt tách bỏ cái ở `a-north`, rồi vẫn vào đó làm bằng uỷ quyền của `a`. Một tháng sau họ nghỉ việc ở `a`: thứ
+/// họ làm ở `a-north` trong tháng đó ở lại, như của người chưa từng có tài khoản ở đấy.
+#[tokio::test]
+async fn work_done_after_the_spare_account_went_stays() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let (north, people) = people_with_notes(&app, &["mover", "buyer"]).await;
+        let a = tenant(&app, "a").await;
+        let (main, root) = (a.database().clone(), a.id().as_uuid());
+        let desk = [("notes.read", "subtree"), ("notes.write", "subtree")];
+        let desk = role(&main, root, "desk", &desk).await;
+        member(&main, root, people[0], desk, north.as_uuid()).await;
+        let moved = quiet_split(&app, "a", north, "a-north", "spare").await;
+        delete_own(&app, "a-north", "mover").await;
+        nights(&app, 2).await;
+        assert_eq!(notes_of(&moved, people[0]).await, 0);
+        // Role họ giữ ở nút gốc của `a` (`people_with_notes`).
+        let select = Query::select()
+            .column(Alias::new("id"))
+            .from(Alias::new("auth_role"))
+            .and_where(Expr::col(Alias::new("tenant_id")).eq(root))
+            .and_where(Expr::col(Alias::new("name")).eq("writer"))
+            .to_owned();
+        let writer = main.write().query_one(&select).await.unwrap().unwrap();
+        let writer: Uuid = writer.try_get("", "id").unwrap();
+        let row = vec![
+            ("tenant_id", root.into()),
+            ("id", Uuid::now_v7().into()),
+            ("child_tenant_id", moved.id().as_uuid().into()),
+            ("role_id", writer.into()),
+            ("org_id", moved.id().as_uuid().into()),
+            ("reason", "Runs the branch".into()),
+            ("created_at", Timestamp::now().into()),
+        ];
+        super::super::one_row::insert(&main, "auth_delegation", row).await;
+        app.clock().advance(Duration::from_hours(24 * 30));
+        let token =
+            crate::e2e::usable::kit::login_in(&app, "a", "mover@example.com", PASSWORD).await;
+        let org = moved.id().as_uuid();
+        let note = app.post("/api/v1/notes").token(&token).header("autoxide-tenant", "a-north");
+        let note = note.json(json!({"title": "New", "body": "text", "org_id": org}));
+        let answer = note.send().await.unwrap();
+        assert_eq!(answer.status_code(), 201, "{}", answer.text());
+        for id in &people {
+            delete_account(&app, "a", *id).await;
+        }
+        nights(&app, 2).await;
+        assert_eq!((notes_of(&moved, people[0]).await, notes_of(&moved, people[1]).await), (1, 1));
+        assert_eq!(notes_of(&a, people[0]).await, 0);
+    })
+    .await
+    .unwrap();
+}
+
+/// Hai tài khoản của một người bị xoá cùng lúc ở hai khách, và một tài khoản bị xoá khi lượt gộp còn đang dọn: dòng ghi muộn vẫn được dọn.
+#[tokio::test]
+async fn deleted_at_an_awkward_moment() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let (north, people) = people_with_notes(&app, &["both", "during"]).await;
+        let a = tenant(&app, "a").await;
+        let (main, root) = (a.database().clone(), a.id().as_uuid());
+        let desk = role(&main, root, "desk", &[("notes.read", "subtree")]).await;
+        member(&main, root, people[0], desk, north.as_uuid()).await;
+        let moved = quiet_split(&app, "a", north, "a-north", "spare").await;
+        assert!(has_account(&a, people[0]).await && has_account(&moved, people[0]).await);
+        tokio::join!(delete_account(&app, "a", people[0]), delete_own(&app, "a-north", "both"));
+        settle(&app).await;
+        written_late(&a, people[0]).await;
+        written_late(&moved, people[0]).await;
+        nights(&app, 2).await;
+        assert_eq!((notes_of(&a, people[0]).await, notes_of(&moved, people[0]).await), (0, 0));
+
+        quiet(&app, &["a-north", "a"]).await;
+        let input = RelocationInput::new(RelocationKind::Merge, "a-north", "Back.")
+            .into(Some("a".to_owned()))
+            .under_org(Some(root));
+        let service = app.api::<TenantRelocations>().unwrap();
+        let run = service.start(Actor::system(), &input, None, false).await.unwrap().id;
+        while service.step(run, "test").await.unwrap().state != "switched" {}
+        delete_account(&app, "a", people[1]).await;
+        assert_eq!(service.run(run, "test").await.unwrap().state, "done");
+        settle(&app).await;
+        let a = tenant(&app, "a").await;
+        written_late(&a, people[1]).await;
+        nights(&app, 3).await;
+        assert_eq!(notes_of(&a, people[1]).await, 0);
     })
     .await
     .unwrap();

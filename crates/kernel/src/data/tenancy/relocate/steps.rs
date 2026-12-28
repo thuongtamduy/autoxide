@@ -557,17 +557,26 @@ struct Entity;
 
 impl Entity {
     /// Writes `options` of run `id`.
+    // Chỉ khi `row` còn ở trạng thái đó và do `runner` giữ: bên chạy cũ, treo quá hạn lease rồi mới xong việc, không được ghi đè điều bên đang chạy đã
+    // lưu.
     async fn update_options<C: sea_orm::ConnectionTrait>(
         connection: &C,
-        id: Uuid,
+        row: &store::Model,
+        runner: &str,
         options: &Options,
     ) -> Result<(), Error> {
-        store::Entity::update_many()
+        let updated = store::Entity::update_many()
             .col_expr(Column::Options, Expr::value(options.json()?))
-            .filter(Column::Id.eq(id))
+            .filter(Column::Id.eq(row.id))
+            .filter(Column::State.eq(row.state.as_str()))
+            .filter(Column::Runner.eq(runner))
             .exec(connection)
             .await?;
-        Ok(())
+        if updated.rows_affected == 1 {
+            Ok(())
+        } else {
+            Err(errors::in_progress(&row.id.to_string()))
+        }
     }
 }
 

@@ -64,6 +64,9 @@ pub trait AccountPresence: Send + Sync {
     ///   was split off from the other, or both hold a part of a third tenant): the two are separate controllers since then,
     ///   and nothing tells what came along from what the person did there (unless the account is newer than that).
     ///
+    /// Of several deletions, the latest among the accounts that let the person into `tenant` decides: whoever dropped one of two accounts
+    /// and went on working here with the other did not ask to have that work erased.
+    ///
     /// Reads the last commit of every database a tenant lives on: one that does not answer is an error, and so is a tenant
     /// being moved, split or merged meanwhile (`503 kernel.tenants_moving`: ask again later). Ask in batches (up to about a
     /// thousand), outside a transaction.
@@ -84,9 +87,10 @@ pub trait AccountPresence: Send + Sync {
     /// Has every module of `tenant` delete what it keeps about `user_id`, who asked **this** tenant to and has no account
     /// to delete here: the account stayed in the tenant this one was split off from, or is no more. Records
     /// [`USER_DELETED`](crate::privacy::USER_DELETED) in `tenant` with `actor`, whatever is known about the id, and touches
-    /// no other tenant. It covers what the tenant holds now: only when the person has no account left in any tenant does it
-    /// count for [`gone`](Self::gone) later, so that someone who comes back is not erased again. `false`, with nothing recorded: the person [`belongs`](Self::belongs) here, so their account is
-    /// deleted, or their access ended, instead. The default refuses.
+    /// no other tenant, then or later. It covers what the tenant holds now: only when the person has no account left in any
+    /// tenant does it count for [`gone`](Self::gone) in `tenant` later, so that someone who comes back is not erased again.
+    /// `false`, with nothing recorded: the person [`belongs`](Self::belongs) here, so their account is deleted, or their
+    /// access ended, instead. The default refuses.
     async fn forget_on_request(
         &self,
         _tenant: &TenantContext,

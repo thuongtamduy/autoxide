@@ -3310,7 +3310,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   không đặt hạn thay. Hạn lưu khai ở `files.evidence` (`Manifest::retention`).
   Giới hạn: xoá hẳn khách xoá cả file phải giữ và chứng cứ. File gốc mất rồi thì job quét virus quét
   chính bản giữ, kết quả nhiễm áp cho mọi bản của file đó, và `POST /files/scan` quét lại được chúng. Bản giữ nhớ mã lần quét nó đang chờ (`files_evidence.scan_id`,
-  mỗi lần yêu cầu quét một mã và một job mới): kết quả nhiễm của lần nào cũng tính, kết quả sạch chỉ mở bản đang chờ đúng lần đó. Tách / gộp
+  mỗi lần yêu cầu quét một mã và một job mới): file gốc đã mất thì kết quả nhiễm của lần nào cũng tính, kết quả sạch chỉ mở bản đang chờ đúng lần đó; file gốc còn thì chỉ lần quét mới nhất của nó tính. Tách / gộp
   khách chép job theo dòng file, nên bản đang chờ quét bỏ mã cũ và lượt dọn mỗi giờ xếp lần quét mới khi file gốc không ở cùng; trong lúc đó
   không mở được (đóng khi nghi ngờ). Gộp khách
   (`scan/merge.rs`): mọi điều hai bên biết về một nội dung, ở dòng file hay bản giữ, được gom lại. Có bên báo nhiễm thì cách ly mọi bản, kể cả
@@ -4045,15 +4045,21 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   ba, vd. khách cũ tách ra khách này rồi gộp vào khách nhà bây giờ) và tài khoản có từ trước lượt đó: hỏi sổ `kernel_relocations`
   (`TenantDirectory::tenant_sources`, `TenantSources::shared_with`). Lượt gộp làm lần xoá cũ hết tính ở hai chỗ: sửa dấu trong transaction chép
   (`after_merge`), và so giờ với sổ (`last_merge`) cho lúc `auth` tắt khi gộp.
-  Ngoài lần xoá tính cho khách, phải có dấu nói người đó đã xoá tài khoản CUỐI CÙNG (`last_account`), ở bất kỳ khách nào còn sống. Sau lượt tách một người
-  có thể có tài khoản ở hai khách; xoá một cái rồi cái kia mất vì khách của nó bị xoá hẳn thì không phải là rời đi. Lúc xoá chỉ hỏi các khách khác khi
-  khách này từng tách / gộp và tài khoản có từ trước lượt đó; không hỏi được hết thì ghi là chưa phải cuối cùng (giữ thừa, log cảnh báo).
+  Chỉ lần xoá MUỘN NHẤT, trong các nơi mà một tài khoản vào được khách này (chính nó, khách cha, khách gốc của sandbox, nền tảng), quyết: người có tài
+  khoản ở đây và ở khách cha, bỏ cái ở đây rồi vẫn vào làm bằng cái kia, thì lần bỏ đầu không nói gì về thứ họ làm sau đó.
+  Ngoài ra họ phải mất tài khoản cuối cùng vì chính họ bỏ nó. Sau lượt tách một người có thể có tài khoản ở hai khách; xoá một cái rồi cái kia mất vì khách
+  của nó bị xoá hẳn thì không phải là rời đi. Khách chưa từng tách / gộp (hay tài khoản tạo sau lượt đó) thì ghi `last_account` ngay; còn lại hỏi mọi
+  khách ngay SAU khi xoá (hỏi sau thì hai khách cùng xoá một lúc vẫn ra đúng). Không hỏi được hết thì để "chưa xác nhận", lượt quét đêm hỏi lại: không còn
+  tài khoản ở đâu, và từ lần xoá muộn nhất của họ tới nay không khách họ hàng nào (từng tách / gộp với khách đó, bất kể mấy bước) bị xoá hẳn hay đang bị xoá
+  dở (`TenantDirectory::tenant_relatives`). Có thì giữ.
   Không sửa dấu ở khách khác lúc xoá hẳn một khách: phải ghi vào mọi database đúng lúc đó, sót một cái là xoá nhầm.
   **Quét trước khi tách / gộp** (`RelocationCheck::before_freeze`, `privacy` cài): sau lượt đó dấu không còn tính cho dữ liệu đã đi hay vừa tới, nên thứ đang
-  chờ lượt đêm phải dọn trước, khi khách còn phục vụ; không quét được thì lượt ở lại `planned`. Vì vậy lượt mới ở `planned` không tính là đang dời dữ liệu.
-  Còn hở: người xoá tài khoản ở khách cha trong lúc giữa lần quét đó và lúc đóng băng (thường vài giây).
+  chờ lượt đêm phải dọn trước, khi khách còn phục vụ; không quét được thì lượt ở lại `planned`, job của nó hoãn 5 phút một lần tới khi được (không tính là
+  hỏng). Vì vậy lượt mới ở `planned` không tính là đang dời dữ liệu. Lần quét quá 5 phút mà khách chưa đóng băng thì quét lại.
+  Còn hở: người xoá tài khoản ở khách cha trong lúc giữa lần quét đó và lúc đóng băng (nhiều nhất 5 phút). `privacy` tắt lúc đó thì không có bước này.
   Xin xoá ở khách không giữ tài khoản (`forget_on_request`) chỉ để lại dấu khi người đó không còn tài khoản ở đâu: còn thì mai kia họ trở lại, và
-  dấu cũ sẽ xoá dữ liệu mới. Module không nêu được danh sách lúc nhân sự ghi yêu cầu thì trả 503, không trả 404.
+  dấu cũ sẽ xoá dữ liệu mới. Dấu đó ở cột riêng (`erasure_requested_at`) và chỉ nói về khách được xin, không thành bằng chứng cho khách khác. Module không
+  nêu được danh sách lúc nhân sự ghi yêu cầu thì trả 503, không trả 404.
   Vì: xoá nhầm không gỡ được, sót thì còn đường xoá theo yêu cầu. Không suy từ `auth_events`: event bị dọn sau 7 ngày, không nói tài khoản là nhân sự
   hay người dùng cuối. Không ghi sổ "ai từng vào khách nào": thêm một lần ghi ở đường nóng.
   Có bằng chứng rồi mới tìm tài khoản ở MỌI database có khách đang sống (`TenantDirectory::tenant_homes`): còn ở đâu là còn. Database không mở được là
@@ -4063,7 +4069,7 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   Lượt dời đã bỏ cuộc (`gave_up`) không chặn: không ai chạy nó nên không dòng nào đang di chuyển, và sổ khách nói nơi nào giữ bản đủ; tách /
   gộp dở dang thì vẫn chặn. Việc xoá khoá gốc (`secret/retire.rs`) thì vẫn tính lượt bỏ cuộc: bản dở còn giá trị niêm phong bằng khoá cũ.
   Giới hạn: tài khoản xoá trước khi có bảng này là "không biết"; nhân sự khách cha làm ở khách từng chung dữ liệu với nó thì không tự dọn (trừ tài khoản tạo
-  sau lượt tách hơn 24 giờ).
+  sau lượt tách hơn 24 giờ); người bỏ một trong hai tài khoản rồi mới bỏ cái ở khách cha thì dòng ghi muộn của họ ở khách kia ở lại tới khi xin xoá.
 - **Khách mới tách là bên kiểm soát riêng; yêu cầu xoá ở khách cũ không lan sang** (do AI chọn, 28/12/2026). Không xoá ngầm, cũng không báo khách mới
   biết ai đã xoá tài khoản ở khách cũ. Người đó xin khách mới, hay khách cũ chuyển yêu cầu theo thoả thuận, thì nhân sự khách mới xoá: `POST
   /privacy/subjects/{id}/erase` nhận cả người dùng không có tài khoản lẫn đường vào ở khách này (`AccountPresence::forget_on_request`), và ghi thay được cho

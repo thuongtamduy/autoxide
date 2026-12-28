@@ -16,7 +16,7 @@ use uuid::Uuid;
 use crate::api_key::entity::KeyRow;
 use crate::cross_tenant::HOME_TENANT;
 use crate::delegation::DelegationService;
-use crate::deleted_accounts::{Deletion, Found, counting_for};
+use crate::deleted_accounts::{Found, counting_for};
 use crate::events;
 use crate::oauth::entity::GrantRow;
 use crate::support::SupportService;
@@ -39,11 +39,11 @@ impl AccountPresence for Presence {
         // Không đoán khách nhà theo cây khách: khách có thể đã gộp hay tách từ lúc dữ liệu được ghi. Mỗi database một lần tra theo khoá
         // chính (`auth_user.id`). Bằng chứng đọc lại sau khi mở: một lượt gộp vừa xong trước đó có thể đã làm nó hết tính.
         let homes = self.tenants.tenant_homes(&HOME_TENANT).await?;
-        let missing = counting_for(&self.tenants, tenant, user_ids).await?;
-        if missing.is_empty() {
-            return Ok(missing);
+        let counting = counting_for(&self.tenants, tenant, user_ids).await?;
+        if counting.is_empty() {
+            return Ok(Vec::new());
         }
-        Ok(Found::among(homes, missing, None).await?.departed())
+        counting.gone(&self.tenants, homes, user_ids).await
     }
 
     async fn forget_gone(
@@ -90,8 +90,7 @@ impl AccountPresence for Presence {
         };
         let transaction = tenant.db().begin_write().await?;
         if nowhere {
-            let asked = Deletion { staff: None, last_account: true };
-            crate::deleted_accounts::record(&transaction, tenant, user_id, asked).await?;
+            crate::deleted_accounts::record_request(&transaction, tenant, user_id).await?;
         }
         let event = events::UserDeleted { before: events::DeletedUser { id: user_id } };
         let subject = events::user_subject(user_id);
@@ -169,7 +168,7 @@ impl Presence {
     /// Không khách nào có tài khoản `user_id`.
     async fn nowhere(&self, user_id: Uuid) -> Result<bool, Error> {
         let homes = self.tenants.tenant_homes(&HOME_TENANT).await?;
-        Ok(!Found::among(homes, vec![user_id], None).await?.without_account.is_empty())
+        Ok(!Found::among(homes, vec![user_id]).await?.without_account.is_empty())
     }
 }
 
