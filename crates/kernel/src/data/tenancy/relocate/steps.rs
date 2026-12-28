@@ -47,7 +47,7 @@ pub(crate) struct RelocationEvent {
 }
 
 impl RelocationEvent {
-    fn of(row: &Model, kind: RelocationKind, options: &Options) -> Self {
+    pub(super) fn of(row: &Model, kind: RelocationKind, options: &Options) -> Self {
         RelocationEvent {
             relocation_id: row.id,
             kind,
@@ -83,6 +83,12 @@ impl Event for Finished {
 #[serde(transparent)]
 pub(in crate::tenancy) struct Failed(RelocationEvent);
 
+impl Failed {
+    pub(super) fn of(event: RelocationEvent) -> Self {
+        Failed(event)
+    }
+}
+
 impl Event for Failed {
     const NAME: &'static str = "kernel.relocation_failed";
 }
@@ -90,12 +96,12 @@ impl Event for Failed {
 impl TenantRelocations {
     // Transaction ghi của database điều khiển bọc bằng handle control-plane của lớp `db`: sổ khách qua record, bảng
     // riêng của lượt tách / gộp vẫn qua `transaction` bên trong.
-    async fn begin_control(&self) -> Result<crate::db::GlobalTx, Error> {
+    pub(super) async fn begin_control(&self) -> Result<crate::db::GlobalTx, Error> {
         plane(self.control()).begin_write().await
     }
 
     /// Sets `status` for tenants `ids` when the tenant is in one of `from`, in the control transaction `control`.
-    async fn set_status<A: crate::db::Access>(
+    pub(super) async fn set_status<A: crate::db::Access>(
         &self,
         control: &crate::db::Tx<A>,
         ids: &[Uuid],
@@ -117,7 +123,7 @@ impl TenantRelocations {
     }
 
     /// Tenants locked during the run: the source tenant, and the receiving tenant on a merge.
-    fn frozen_tenants(row: &Model, kind: RelocationKind) -> Vec<Uuid> {
+    pub(super) fn frozen_tenants(row: &Model, kind: RelocationKind) -> Vec<Uuid> {
         let mut ids = vec![row.source_tenant_id];
         if kind == RelocationKind::Merge {
             ids.extend(row.target_tenant_id);
@@ -126,7 +132,7 @@ impl TenantRelocations {
     }
 
     /// Records the event `event` for tenant `tenant` in its own database (outside other transactions).
-    async fn record<E: Event>(
+    pub(super) async fn record<E: Event>(
         &self,
         tenant: Uuid,
         actor: Actor,
@@ -152,8 +158,8 @@ impl TenantRelocations {
         row: &Model,
     ) -> Result<(Prepared, TenantTables, Vec<Resolved>, RelocationContext), Error> {
         let spec = Self::spec_of(row)?;
-        let prepared = self.prepare(&spec, Some(row)).await?;
-        let (source, target) = databases(&prepared)?;
+        let mut prepared = self.prepare(&spec, Some(row)).await?;
+        let (source, target) = databases(&mut prepared)?;
         // Bảng một dòng mỗi khách: khách nhận đã có dòng chưa thì theo điều ghi ở cuối bước đóng băng, không nhìn lại —
         // chính bước chép ghi dòng vào đó. Lượt đóng băng bởi bản cũ chưa ghi: như mọi bảng khác.
         let occupied = Options::parse(&row.options)?.occupied.unwrap_or_default();
@@ -174,9 +180,8 @@ impl TenantRelocations {
         Ok((prepared, tables, resolved, context))
     }
 
-    /// `frozen` → `copied`: (split) creates the new tenant as `provisioning`; copies in ONE transaction at
-    /// the target every table according to policy, keeping primary keys and changing `tenant_id`; then the
-    /// `Custom` tables, each in batches of its own transactions (re-runnable).
+    /// `frozen` → `copied`: copies in ONE transaction at the target every table according to policy, keeping primary keys
+    /// and changing `tenant_id`; then the `Custom` tables, each in batches of its own transactions (re-runnable).
     pub(super) async fn copy(&self, row: &Model, runner: &str) -> Result<(), Error> {
         let (mut prepared, tables, mut resolved, mut context) = self.reopen(row).await?;
         if !prepared.blockers.is_empty() {
@@ -201,9 +206,7 @@ impl TenantRelocations {
                 if super::combine::committed(&context, row.id).await?.is_some() {
                     return Err(error);
                 }
-                return self
-                    .fail(row, runner, &prepared.kind, (&tables, context.source()), error)
-                    .await;
+                return self.fail(row, runner, &error).await;
             }
         }
         for table in resolved.iter().filter(|_| committed.is_none()) {
@@ -211,9 +214,7 @@ impl TenantRelocations {
             let refused = super::plan::refused_rows(&tables, table, condition, &context).await?;
             if refused > 0 {
                 let error = errors::rows_refused(&table.table, refused);
-                return self
-                    .fail(row, runner, &prepared.kind, (&tables, context.source()), error)
-                    .await;
+                return self.fail(row, runner, &error).await;
             }
         }
         if prepared.kind == RelocationKind::Split {
@@ -232,21 +233,27 @@ impl TenantRelocations {
         // Bảng `Custom` kiểm trước (chỉ đọc): lỗi chắc chắn của bước chép (dữ liệu bị sửa…) dừng lượt khi đích chưa có gì
         // đổi — sau khi phần của kernel commit, khách nhận của lượt gộp đã mang dữ liệu nửa chừng.
         for table in &resolved {
-            if let Treatment::Custom(handler) = &table.treatment {
-                handler.check(&context).await?;
+            if let Treatment::Custom(handler) = &table.treatment
+                && let Err(error) = handler.check(&context).await
+            {
+                // Chưa chép gì: dừng lượt, không giữ khách đóng băng chờ sửa dữ liệu. Đã chép (lượt gộp chạy lại): báo lỗi.
+                return match committed {
+                    None => self.fail(row, runner, &error).await,
+                    Some(_) => Err(error),
+                };
             }
         }
         let mut copied = match committed {
             // Phần của kernel đã commit (`combine.rs`): không chép lại.
             Some(copied) => copied,
-            None => match self.copy_rows(row.id, &tables, &resolved, &context, &sealer).await? {
-                Ok(copied) => copied,
-                Err(refusal) => {
-                    return self
-                        .fail(row, runner, &prepared.kind, (&tables, context.source()), refusal)
-                        .await;
+            None => {
+                match self.copy_rows((row, runner), &tables, &resolved, &context, &sealer).await? {
+                    Ok(copied) => copied,
+                    Err(refusal) => {
+                        return self.fail(row, runner, &refusal).await;
+                    }
                 }
-            },
+            }
         };
         // Bảng `Custom`: sau khi phần của kernel đã commit, mỗi bảng tự chép theo lô, mỗi lô một transaction ngắn (bảng
         // của một khách có thể tới hàng triệu dòng: một transaction cho cả bảng giữ khoá và bộ nhớ quá lâu). Lỗi giữa
@@ -281,57 +288,6 @@ impl TenantRelocations {
             Ok(query.col_expr(Column::Tables, Expr::value(json)))
         })
         .await
-    }
-
-    /// The new tenant on a split (`provisioning`), if not yet present.
-    async fn create_target(&self, prepared: &Prepared, options: &Options) -> Result<(), Error> {
-        let plane = plane(self.control());
-        let exists = plane
-            .read_latest()
-            .find::<TenantRow>()
-            .filter(TenantRow::ID.eq(prepared.target_id))
-            .exists()
-            .await?;
-        if exists {
-            return Ok(());
-        }
-        let at = Timestamp::now();
-        let tx = plane.begin_write().await?;
-        let parent_path = match options.keep_parent {
-            false => None,
-            true => {
-                crate::tenancy::admin::lock_tree(&tx).await?;
-                let path = crate::tenancy::admin::path_of(&tx, prepared.source.id).await?;
-                // Khách mới giữ cha là khách nguồn: không có đường dẫn của nguồn thì dừng, không ghi dòng lệch cây.
-                let path = path.ok_or_else(|| {
-                    Error::internal(format!(
-                        "relocation: tenant {} has no path",
-                        prepared.source.id
-                    ))
-                })?;
-                // Bước chuẩn bị đã kiểm, nhưng trước khoá: kiểm lại trần độ sâu dưới khoá cây.
-                if crate::tenancy::admin::path_depth(&path) >= MAX_TENANT_DEPTH {
-                    return Err(crate::tenancy::errors::tenant_too_deep(MAX_TENANT_DEPTH));
-                }
-                Some(path)
-            }
-        };
-        tx.insert(TenantRow {
-            path: crate::tenancy::admin::tenant_path(parent_path.as_deref(), prepared.target_id),
-            id: prepared.target_id,
-            slug: options.slug.clone().unwrap_or_default(),
-            name: options.name.clone().unwrap_or_default(),
-            status: TenantStatus::Provisioning.as_str().to_owned(),
-            parent_id: options.keep_parent.then_some(prepared.source.id),
-            placement_id: prepared.placement.id,
-            created_at: at,
-            updated_at: at,
-            read_only: false,
-        })
-        .exec()
-        .await?;
-        tx.commit().await?;
-        Ok(())
     }
 
     /// `copied` → `verified`: every row that goes / is copied (by primary key) already exists at the target.
@@ -469,21 +425,19 @@ fn prepared_target_placement(prepared: &Prepared) -> Uuid {
 }
 
 /// Source and target databases of the run (checked: openable, fully migrated, different).
+//
+// Lý do thật (không tới được, thiếu migration…), không gói vào lỗi nội bộ: bên gọi biết chạy lại có qua được không.
 fn databases(
-    prepared: &Prepared,
+    prepared: &mut Prepared,
 ) -> Result<(crate::database::Database, crate::database::Database), Error> {
     if let Some(databases) = &prepared.databases {
         return Ok(databases.clone());
     }
-    let reasons: Vec<String> = prepared
+    // Lý do về database luôn thêm sau cùng (`prepare`).
+    Err(prepared
         .blockers
-        .iter()
-        .map(|error| format!("{}: {}", error.code(), error.message()))
-        .collect();
-    Err(Error::internal(format!(
-        "the databases of the relocation cannot be used: {}",
-        reasons.join("; ")
-    )))
+        .pop()
+        .unwrap_or_else(|| Error::internal("the databases of the relocation cannot be used")))
 }
 
 /// Overrides a row before writing it to the target: the new tenant, the parent node of the root (tables that

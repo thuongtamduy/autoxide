@@ -1,6 +1,7 @@
 //! Starting, running step by step, leasing, and recording the state of one move.
 
 use super::*;
+use crate::tenancy::erasure::unfinished_run;
 use crate::time::Timestamp;
 use jiff::SignedDuration;
 
@@ -78,6 +79,10 @@ impl TenantMoves {
             .await?;
         if updated != 1 {
             return Err(errors::tenant_move_not_active(TenantStatus::Moving.as_str()));
+        }
+        // Câu ghi trên giữ dòng của khách: lượt tách / gộp vừa được lập (nó khoá cùng dòng) đã thấy được ở đây.
+        if let Some(run) = unfinished_run(transaction, row.id).await? {
+            return Err(crate::tenancy::relocate::errors::in_progress(&run.id().to_string()));
         }
         let moving = model.insert(transaction).await?;
         if enqueue {
@@ -221,41 +226,57 @@ impl TenantMoves {
         Ok(())
     }
 
-    /// Runs `work`, renewing the lease of move `id` every third of its duration until it finishes.
-    /// A failed renewal (e.g. the SQLite control database is busy because of the copy step itself) is only
-    /// logged: the other party also needs that write connection to take the lease, so it cannot interleave.
+    /// Last thing in a long transaction before its commit: this party is still the last that took the move, and its lease
+    /// (with `at_control`, a transaction on the control database, also its hold on the job) starts a new term.
+    pub(super) async fn hold_lease<C: ConnectionTrait>(
+        &self,
+        transaction: &C,
+        at_control: bool,
+        moving: &Model,
+        runner: &str,
+        to: &str,
+    ) -> Result<(), Error> {
+        let until = Timestamp::now() + SignedDuration::try_from(LEASE).map_err(Error::internal)?;
+        let held = Entity::update_many()
+            .col_expr(Column::RunnerUntil, Expr::value(until))
+            .filter(Column::Id.eq(moving.id))
+            .filter(Column::State.eq(moving.state.as_str()))
+            .filter(Column::Runner.eq(runner));
+        let held = if at_control {
+            extend_claim(transaction, runner).await?;
+            held.exec(transaction).await?
+        } else {
+            held.exec(self.control().write()).await?
+        };
+        if held.rows_affected == 1 { Ok(()) } else { Err(errors::tenant_move_running(to)) }
+    }
+
+    /// Runs `work`, renewing the lease of move `id` every third of its duration until it finishes (or is dropped).
     pub(super) async fn holding<T>(
         &self,
         id: Uuid,
         runner: &str,
         work: impl Future<Output = Result<T, Error>>,
     ) -> Result<T, Error> {
-        let control = self.control().clone();
-        let runner = runner.to_owned();
-        // `carry`: gia hạn theo cùng đồng hồ với lượt chạy (đồng hồ của test, `Timestamp::now`).
-        let renew = tokio::spawn(crate::time::carry(async move {
-            let mut ticker = tokio::time::interval(LEASE / 3);
-            ticker.tick().await;
-            loop {
-                ticker.tick().await;
-                let until = Timestamp::now()
-                    + SignedDuration::from_secs(
-                        <i64 as TryFrom<u64>>::try_from(LEASE.as_secs()).unwrap_or(120),
-                    );
-                let renewed = Entity::update_many()
-                    .col_expr(Column::RunnerUntil, Expr::value(until))
-                    .filter(Column::Id.eq(id))
-                    .filter(Column::Runner.eq(runner.as_str()))
-                    .exec(control.write())
-                    .await;
-                if let Err(error) = renewed {
-                    tracing::warn!(move_id = %id, error = %error, "cannot extend the tenant move lease");
-                }
-            }
-        }));
-        let outcome = work.await;
-        renew.abort();
-        outcome
+        renewing(LEASE / 3, || self.renew(id, runner), work).await
+    }
+
+    /// Extends the lease `runner` has on move `id`. A failure (e.g. the SQLite control database is busy because of the
+    /// copy step itself) is only logged: the other party also needs that write connection to take the lease, so it
+    /// cannot interleave.
+    async fn renew(&self, id: Uuid, runner: &str) {
+        let Ok(term) = SignedDuration::try_from(LEASE) else { return };
+        let renewed = Entity::update_many()
+            .col_expr(Column::RunnerUntil, Expr::value(Timestamp::now() + term))
+            .filter(Column::Id.eq(id))
+            .filter(Column::Runner.eq(runner))
+            // Lease đã trả thì không gia hạn lại: câu này có thể tới database sau lần trả.
+            .filter(Column::RunnerUntil.is_not_null())
+            .exec(self.control().write())
+            .await;
+        if let Err(error) = renewed {
+            tracing::warn!(move_id = %id, error = %error, "cannot extend the tenant move lease");
+        }
     }
 
     pub(super) async fn advance(&self, moving: &Model, runner: &str) -> Result<Model, Error> {

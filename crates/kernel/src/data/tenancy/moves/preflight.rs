@@ -2,6 +2,7 @@
 
 use super::files::tenant_prefix;
 use super::*;
+use crate::tenancy::erasure::unfinished_run;
 
 impl TenantMoves {
     /// Checks moving tenant `tenant` to placement `to`: every blocking reason (it does not stop at the first)
@@ -41,6 +42,12 @@ impl TenantMoves {
             None => {
                 if target.id == row.placement_id {
                     blockers.push(errors::tenant_move_same_placement(to));
+                }
+                // Lượt tách / gộp chưa xong nói rõ hơn trạng thái nó đặt cho khách: nêu trước.
+                let control = self.control().fresh_connection();
+                if let Some(run) = unfinished_run(control, row.id).await? {
+                    blockers
+                        .push(crate::tenancy::relocate::errors::in_progress(&run.id().to_string()));
                 }
                 if row.status != TenantStatus::Active.as_str() {
                     blockers.push(errors::tenant_move_not_active(&row.status));
@@ -83,6 +90,8 @@ impl TenantMoves {
                         .into_iter()
                         .map(TenantTableRows::from)
                         .collect();
+                    let databases = (&source_db, &target_db);
+                    blockers.extend(self.refused_rows(&found, databases, tenant, &target).await?);
                     if !source_only.is_empty() {
                         let only = TenantTables::read(
                             &source_db,
@@ -117,6 +126,22 @@ impl TenantMoves {
             Err(error) => blockers.push(error),
         }
         Ok(Checked { tenant: row, from: source, to: target, blockers, resume, tables, files })
+    }
+
+    /// Why the rows of `tenant` cannot be written at `to`: another tenant there holds a key of theirs (the first table
+    /// where that happens; the others are logged).
+    pub(super) async fn refused_rows(
+        &self,
+        tables: &TenantTables,
+        (source, target): (&Database, &Database),
+        tenant: TenantId,
+        to: &PlacementRow,
+    ) -> Result<Option<Error>, Error> {
+        let taken = tables.taken(source, target, tenant).await.map_err(transfer)?;
+        let Some(first) = taken.first() else { return Ok(None) };
+        let names: Vec<&str> = taken.iter().map(|table| table.table.as_str()).collect();
+        tracing::warn!(tenant_id = %tenant, placement = %to.name, tables = ?names, "another tenant of the target placement holds keys of the tenant's rows");
+        Ok(Some(errors::tenant_move_rows_refused(&to.name, &first.table, first.rows)))
     }
 
     /// The file store of placement `placement`: its own store, or the shared store. Comes with the

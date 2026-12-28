@@ -19115,6 +19115,391 @@
     },
     {
       "annotations": {
+        "destructive": true,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Cancel a split or merge of tenants that has not switched the tenants yet (platform staff only): what was already copied is deleted, the tenants work again as before, and the run is `failed`. Refused for a merge whose rows are already in the receiving tenant.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which split / merge, or which request of your tenant.",
+        "maxProperties": 1000,
+        "properties": {
+          "id": {
+            "description": "Id of the split / merge (or of the request).",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.cancel_relocation",
+      "output_schema": {
+        "$defs": {
+          "RelocationBlocker": {
+            "description": "Something that blocks a split or merge.",
+            "properties": {
+              "code": {
+                "description": "Stable code, the same as the error a real run would answer.",
+                "example": "tenancy.relocation_same_database",
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "RelocationConflict": {
+            "description": "Rows that cannot move as they are: a reference across the boundary or a unique value taken in\nthe target.",
+            "properties": {
+              "code": {
+                "description": "`reference` (a row that stays points to a row that goes, or the other way), `unique` (the\ntarget tenant, or for a value unique across tenants any row of the target database, already has the value),\n`one_per_tenant` (both tenants have their row of a table with one row per tenant, not declared as such),\n`taken` (another tenant of the target database holds the primary key) or a code of the module.",
+                "example": "unique",
+                "type": "string"
+              },
+              "count": {
+                "description": "Rows in conflict.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "message": {
+                "type": "string"
+              },
+              "rows": {
+                "description": "Keys of the first rows in conflict (at most 20).",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "table": {
+                "example": "content_entries",
+                "type": "string"
+              }
+            },
+            "required": [
+              "table",
+              "code",
+              "message",
+              "count",
+              "rows"
+            ],
+            "type": "object"
+          },
+          "RelocationKind": {
+            "description": "Split or merge.",
+            "enum": [
+              "split",
+              "merge"
+            ],
+            "type": "string"
+          },
+          "RelocationPlan": {
+            "description": "What a split or merge would do (dry run). Nothing is changed.",
+            "properties": {
+              "blocking": {
+                "items": {
+                  "$ref": "#/$defs/RelocationBlocker"
+                },
+                "type": "array"
+              },
+              "conflicts": {
+                "items": {
+                  "$ref": "#/$defs/RelocationConflict"
+                },
+                "type": "array"
+              },
+              "kind": {
+                "$ref": "#/$defs/RelocationKind"
+              },
+              "org_id": {
+                "description": "Split: the root unit of the branch. Merge: the unit of the receiving tenant the merged\ntenant goes under.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "placement": {
+                "description": "Placement (database) of the target.",
+                "example": "acme-north-db",
+                "type": "string"
+              },
+              "ready": {
+                "description": "`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and\nblocking reasons about tables its data export leaves out are replaced by one blocker\n`tenancy.relocation_withheld` (no count; `ready` stays as it was).",
+                "type": "boolean"
+              },
+              "rows": {
+                "description": "Rows that move or are copied.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "source": {
+                "example": "acme",
+                "type": "string"
+              },
+              "source_tenant_id": {
+                "description": "Tenant whose rows go.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "tables": {
+                "description": "Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves\nout, and `rows` then counts without them).",
+                "items": {
+                  "$ref": "#/$defs/RelocationTable"
+                },
+                "type": "array"
+              },
+              "target": {
+                "example": "acme-north",
+                "type": "string"
+              },
+              "target_tenant_id": {
+                "description": "Tenant that receives them (split: the new tenant, its id is the id of the branch unit).",
+                "format": "uuid",
+                "type": "string"
+              },
+              "warnings": {
+                "items": {
+                  "$ref": "#/$defs/RelocationWarning"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "kind",
+              "source_tenant_id",
+              "source",
+              "target_tenant_id",
+              "target",
+              "org_id",
+              "placement",
+              "ready",
+              "blocking",
+              "conflicts",
+              "warnings",
+              "tables",
+              "rows"
+            ],
+            "type": "object"
+          },
+          "RelocationTable": {
+            "description": "What happens to one table.",
+            "properties": {
+              "action": {
+                "description": "`move` (copied to the target, then deleted from the source), `copy` (the source keeps\nthem too), `stay`, `drain` (due queue rows that must run first), `drop` (merge: the receiving tenant has its\nown row of a table with one row per tenant, which stays; the merged tenant's rows are dropped), `combine` (merge:\nthe module folds the merged tenant's row into the receiving tenant's) or `custom`.",
+                "example": "move",
+                "type": "string"
+              },
+              "existing": {
+                "description": "Merge: rows whose key the target already has, such as the copy made when the tenant was split. They are not\ncopied: the target's rows stay as they are. For a table with one row per tenant: 1 when the target has its own.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kept": {
+                "description": "Split, action `move`: of `rows`, those the source keeps as well because something that stays uses them (a file two\nrecords share, a category of a unit above the branch): copied, not moved.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "policy": {
+                "description": "The policy of the table: `by_org`, `org_tree`, `follow_parent`, `referenced`,\n`follow_leaving`, `shared_from_above`, `by_record`, `held_by`, `tenant_wide`, `one_per_tenant`, `must_be_empty`,\n`handled_by` or `custom`.",
+                "example": "follow_parent",
+                "type": "string"
+              },
+              "rows": {
+                "description": "Rows concerned.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "scheduled": {
+                "description": "Action `drain`: jobs waiting for a later time that go with their record and run at the target.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "table": {
+                "example": "ledger_entries",
+                "type": "string"
+              }
+            },
+            "required": [
+              "table",
+              "policy",
+              "action",
+              "rows",
+              "existing",
+              "kept",
+              "scheduled"
+            ],
+            "type": "object"
+          },
+          "RelocationWarning": {
+            "description": "Something the operator should know; it does not block.",
+            "properties": {
+              "code": {
+                "example": "relocation_policy_inferred",
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "table": {
+                "example": "shop_notes",
+                "type": "string"
+              }
+            },
+            "required": [
+              "table",
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "TenantTableRows": {
+            "description": "Rows of the tenant in one table.",
+            "properties": {
+              "rows": {
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "table": {
+                "example": "notes_note",
+                "type": "string"
+              }
+            },
+            "required": [
+              "table",
+              "rows"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "A split or merge of tenants.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "error": {
+                "description": "Why the last run stopped; running it again resumes it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "finished_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "$ref": "#/$defs/RelocationKind"
+              },
+              "org_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "placement": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "plan": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/RelocationPlan",
+                    "description": "The plan made when it started (or when it was requested)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "reason": {
+                "type": "string"
+              },
+              "source_tenant_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "state": {
+                "description": "`requested` (asked by the tenant, waiting for the platform staff), `planned`, `frozen`\n(the tenants answer 503), `copied`, `verified`, `switched`, `cleaned`, `done` or `failed`.",
+                "example": "done",
+                "type": "string"
+              },
+              "tables": {
+                "description": "Rows of each table's part at the target (after `copied`): the same numbers whether the copy ran once or was\nresumed after a stop.",
+                "items": {
+                  "$ref": "#/$defs/TenantTableRows"
+                },
+                "type": "array"
+              },
+              "target_tenant_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "state",
+              "source_tenant_id",
+              "reason",
+              "tables",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "kernel.tenants.relocate"
+      ],
+      "stability": "official",
+      "title": "Cancel relocation"
+    },
+    {
+      "annotations": {
         "destructive": false,
         "idempotent": true,
         "open_world": false,

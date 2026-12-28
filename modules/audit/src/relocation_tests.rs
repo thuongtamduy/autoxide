@@ -430,8 +430,13 @@ async fn gop_khi_chuoi_nguon_bi_sua_dung_truoc_khi_ghi() {
         .into(Some("a".to_owned()))
         .under_org(Some(root.as_uuid()));
         let started = service.start(Actor::system(), &merge, None, false).await.unwrap();
-        let failed = service.run(started.id, "test").await.unwrap_err();
-        assert!(failed.to_string().contains("tampered"), "{failed}");
+        // Chạy lại không bao giờ qua: lượt kết thúc với lý do, hai khách phục vụ lại.
+        let failed = service.run(started.id, "test").await.unwrap();
+        assert_eq!(failed.state, "failed", "{failed:?}");
+        assert!(failed.error.clone().unwrap_or_default().contains("tampered"), "{failed:?}");
+        for slug in ["a", "a-north"] {
+            assert_eq!(tenant(&app, slug).await.status().as_str(), "active", "{slug}");
+        }
         assert_eq!(rows(&main, a.id().as_uuid()).await.len(), before);
         // tenant-scope: test đếm nút của khách nhận nêu rõ ở câu.
         let units: Vec<(i64,)> = all_tenants(&main)

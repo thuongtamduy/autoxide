@@ -273,18 +273,24 @@ impl KernelModule {
             ));
         }
         if let Some(moves) = &self.moves {
-            jobs.push(crate::job::JobRegistration::new(
-                crate::tenancy::moves::MOVE_TENANT,
-                Arc::new(crate::tenancy::moves::MoveTenantRunner(moves.clone())),
-            ));
+            jobs.push(
+                crate::job::JobRegistration::new(
+                    crate::tenancy::moves::MOVE_TENANT,
+                    Arc::new(crate::tenancy::moves::MoveTenantRunner(moves.clone())),
+                )
+                .timeout(crate::tenancy::moves::JOB_LIMIT),
+            );
         }
         // Job xuất dữ liệu của khách chen vào đúng chỗ này khi đã biết kho file (`register`).
         let exports_at = jobs.len();
         if let Some(runs) = &self.migration_runs {
-            jobs.push(crate::job::JobRegistration::new(
-                crate::tenancy::migration_runs::MIGRATE_PLACEMENTS,
-                Arc::new(crate::tenancy::migration_runs::MigrateRunner(runs.clone())),
-            ));
+            jobs.push(
+                crate::job::JobRegistration::new(
+                    crate::tenancy::migration_runs::MIGRATE_PLACEMENTS,
+                    Arc::new(crate::tenancy::migration_runs::MigrateRunner(runs.clone())),
+                )
+                .timeout(crate::tenancy::moves::JOB_LIMIT),
+            );
         }
         jobs.extend(self.relocations.jobs());
         if let Some(backups) = &self.backups {

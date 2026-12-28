@@ -142,3 +142,33 @@ async fn gia_han_duoc_thi_giu_qua_han_ban_dau() {
     .await
     .unwrap();
 }
+
+// Một transaction ghi dài trên cùng database, lâu hơn hạn giữ (bước chép của chính job đó): trên SQLite nó giữ khoá ghi duy
+// nhất nên không gia hạn được, nhưng cũng không worker nào nhận được job. Job chạy tiếp, và transaction gia hạn phần giữ
+// trước khi commit nên không ai chen vào lúc khoá ghi được nhả.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn transaction_ghi_dai_hon_han_giu_khong_lam_mat_job() {
+    TestDatabase::run(async |test| {
+        let (database, id) = database_with_job(test).await;
+        let lease = Duration::from_millis(1500);
+        let (claimed_at, taken) = claim(&database, "worker-a", lease).await;
+        assert_eq!(taken, 1);
+        let work = async {
+            let transaction = database.begin_write().await.unwrap();
+            // Giữ khoá ghi thật (SQLite chỉ khoá từ lần ghi đầu).
+            crate::job::extend_claim(&transaction, Uuid::nil()).await.unwrap();
+            tokio::time::sleep(lease * 2).await;
+            crate::job::extend_claim(&transaction, id).await.unwrap();
+            transaction.commit().await.unwrap();
+            claim(&database, "worker-b", Duration::from_secs(300)).await.1
+        };
+        tokio::select! {
+            taken = work => assert_eq!(taken, 0, "worker B took the job of a running copy"),
+            lost = keep_claim(&database, TABLE, "worker-a", id, lease, claimed_at) => {
+                panic!("the job was stopped: {lost}")
+            }
+        }
+    })
+    .await
+    .unwrap();
+}

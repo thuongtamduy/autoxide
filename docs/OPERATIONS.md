@@ -647,8 +647,11 @@ autoxide tenant move acme --to acme-db               # in a maintenance window
 - `--keep-source` keeps the old copy (jobs and events removed); delete it later with `autoxide tenant purge-copy acme
   --placement main`.
 - API: `POST /api/v1/kernel/tenants/{id}/move` `{"to": "acme-db"}` is a dry run; `"dry_run": false` starts a job
-  (`kernel.tenants.move`; follow the `Location`; MCP `kernel.move_tenant`). Jobs run about four minutes at most: move
-  large tenants with the command.
+  (`kernel.tenants.move`; follow the `Location`; MCP `kernel.move_tenant`). One try of the job runs 24 hours at most.
+- Ids are unique in a database: a placement where another tenant holds the id of a row of this one (a copy left by a
+  split) is refused (`tenant_move_rows_refused`, names the table; the dry run lists it). Such a row written after the
+  start ends the move as `aborted` and the tenant works again: use another placement.
+- A tenant whose split or merge is not finished cannot be moved (`tenancy.relocation_in_progress`), nor the reverse.
 - **Stopped half-way**: nothing is lost. Rerun the same command (resumes), or before the switch `autoxide tenant move
   acme --abort`. `GET /api/v1/kernel/tenants/{id}/moves/{move_id}` shows `state` and `error`.
 
@@ -730,7 +733,21 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
 - On a merge the rows of a table with action `stay` are deleted with the merged tenant. Among them are the addresses its
   mail is not sent to (`mail_bounces`: complaints, blocks set by hand): list them with `GET /api/v1/mail/bounces` before,
   and block again at the receiving tenant those that must get no mail.
+- A tenant takes part in one run at a time: of two starts, one gets `tenancy.relocation_in_progress`. The id and slug of
+  a split's new tenant are taken at the start (a `provisioning` tenant); a run that ends as `failed` gives them back.
 - Resume: `autoxide tenant split --resume <id>` (or `merge`); `autoxide tenant relocation-status <id>`.
+- **Cancel** before the switch: `autoxide tenant relocation-cancel <id>`, `POST /api/v1/kernel/relocations/{id}/cancel`
+  (`kernel.tenants.relocate`) or MCP `kernel.cancel_relocation`. Copied rows and files are deleted at the target, the
+  tenants serve again, the run is `failed` with `tenancy.relocation_cancelled`. Refused
+  (`tenancy.relocation_not_cancellable`) once the tenants switched, and for a merge once its rows are in the receiving
+  tenant (state `frozen` with rows copied, or `copied`): resume it. `tenancy.relocation_in_progress`: a step is running, or
+  the process that ran it died less than two minutes ago.
+- **When a run stops**: a refusal that trying again cannot clear ends the run as `failed` and the tenants serve again;
+  another error (a database out of reach) leaves it to be resumed, and the job of the API tries again. A job out of tries
+  writes the reason to `error` and ends the run too, unless it switched, or a merge copied its rows: resume that one.
+- **Limits**: one try of the job runs 24 hours plus the drain time at most. Rows copy in one transaction, so a try cut off
+  starts the copy again from nothing. On SQLite a split or merge into the main database holds its only write connection
+  while the rows copy: other writes wait, then fail as busy. Use a maintenance window.
 - API: `POST /api/v1/kernel/relocations` (`kernel.tenants.relocate`; dry run unless `"dry_run": false`; follow
   `GET …/relocations/{id}`). A tenant's administrators ask with `POST /api/v1/kernel/tenant/relocation-requests`
   (`kernel.relocations.request`); staff run it with `"request_id"`.

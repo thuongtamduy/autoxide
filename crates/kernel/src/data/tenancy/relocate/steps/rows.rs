@@ -1,19 +1,24 @@
 //! The part of the copy step the kernel does itself: every table it copies, in ONE transaction at the target.
 
 use super::*;
+use crate::tenancy::moves::extend_claim;
+use crate::transfer::same_database;
 
 impl TenantRelocations {
     /// Copies the rows of `resolved` that go, and asks the modules to fold the rows both tenants have. The inner error
     /// is a refusal: everything is rolled back, and the caller ends the run so that the tenants serve again.
     pub(super) async fn copy_rows(
         &self,
-        run: Uuid,
+        (row, runner): (&Model, &str),
         tables: &TenantTables,
         resolved: &[Resolved],
         context: &RelocationContext,
         sealer: &Sealer,
     ) -> Result<Result<Vec<CopiedTable>, Error>, Error> {
+        let run = row.id;
         let policies = self.setup.policies()?;
+        // Hỏi trước khi mở transaction: câu hỏi đi qua kết nối ghi, SQLite chỉ có một.
+        let at_control = same_database(self.control(), context.target()).await.map_err(transfer)?;
         let merge = context.kind() == RelocationKind::Merge;
         let target_tenant = context.target_tenant();
         // Một transaction ở đích cho mọi bảng kernel tự chép (chạy lại thì: tách — xoá rồi chép lại; gộp — đã commit thì
@@ -102,8 +107,8 @@ impl TenantRelocations {
             super::super::shares::end_unit_shares(&target, context).await?;
             super::super::combine::mark(&target, context, run, &copied).await?;
         }
-        // Tách: module ghi thêm thứ dòng của nhánh không mang theo (lệnh cấm giữ ở nút trên), cùng transaction. Lỗi thì lượt
-        // dừng ở `frozen` và chạy lại được, như lỗi khác của bước chép khi tách.
+        // Tách: module ghi thêm thứ dòng của nhánh không mang theo (lệnh cấm giữ ở nút trên), cùng transaction. Module từ chối
+        // thì lượt kết thúc (`or_end`); lỗi khác thì dừng ở `frozen`, chạy lại được.
         let target = if merge { target } else { policies.complete_split(context, target).await? };
         let transaction = &target.transaction;
         // Dòng thay đổi chép sang giữ ID cũ hơn con trỏ của thiết bị (và bản ghi lâu không sửa không còn dòng nào): mốc
@@ -111,6 +116,15 @@ impl TenantRelocations {
         // cùng transaction với dòng chép, khi khách nhận còn đứng yên.
         for table in resolved.iter().filter(|table| policies.is_sync_table(&table.table)) {
             sync::mark_reset(transaction, &table.table, target_tenant, run).await?;
+        }
+        // Chép lâu hơn hạn lease mà bên khác đã nhận hay huỷ lượt: không commit dòng nào nữa.
+        if at_control {
+            // Đích là chính database điều khiển: ghi trong transaction này (SQLite chỉ có một kết nối ghi, transaction đang
+            // giữ nó). Gia hạn luôn phần giữ job của lượt, để không worker nào nhận nó ngay khi khoá ghi được nhả.
+            self.hold_lease_in(transaction, row, runner).await?;
+            extend_claim(transaction, runner).await?;
+        } else {
+            self.hold_lease(row, runner).await?;
         }
         target.commit().await?;
         Ok(Ok(copied))

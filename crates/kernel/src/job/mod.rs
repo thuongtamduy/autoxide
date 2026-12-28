@@ -51,7 +51,7 @@ use crate::tenancy::TenantContext;
 use crate::tenancy::directory::DeclaredReasons;
 
 pub(crate) use claim::ClaimedJob;
-pub(crate) use claim::{ClaimRequest, claim_for};
+pub(crate) use claim::{ClaimRequest, claim_for, extend_claim};
 pub(crate) use execute::MERGED;
 pub(crate) use queue::JobRecord;
 pub use queue::{EnqueueOptions, JobQueue, JobStatus};

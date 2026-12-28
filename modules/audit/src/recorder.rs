@@ -8,7 +8,7 @@ use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::privacy::deleted_user;
-use autoxide_kernel::time::{TimeUnit, Timestamp};
+use autoxide_kernel::time::{Duration, TimeUnit, Timestamp};
 
 use autoxide_kernel::unstable::security::DataKeys;
 
@@ -174,6 +174,9 @@ impl Recorder {
             // `(tenant_id, subject, action)` và dừng ở dòng đầu (`exists`): không phụ thuộc số dòng của tài khoản.
             // Dòng xoá đã bị dọn theo thời hạn lưu thì bằng chứng của nó ở `audit_forgotten` (bước dọn ghi trước khi xoá
             // dòng; tra theo khoá chính) vẫn còn.
+            // Chỉ lần xoá xảy ra SAU event mới xoá dữ liệu của nó: gộp khách đưa tài khoản đã bị xoá ở đây trở lại (người đó
+            // còn tài khoản ở khách kia), và dòng xoá của khách kia sang đây dù tài khoản ở đây còn sống — event về sau của
+            // tài khoản đang sống giữ đủ dữ liệu. Bằng chứng không nêu giờ xoá, chỉ giờ nó được ghi (không sớm hơn lần xoá).
             let user_subject = deleted_user(event).is_none()
                 && row.subject.as_deref().is_some_and(|subject| subject.starts_with(USER_SUBJECT));
             let erased = user_subject
@@ -183,6 +186,7 @@ impl Recorder {
                     .filter(
                         AuditEntry::ACTION.eq(autoxide_kernel::privacy::USER_DELETED.to_owned()),
                     )
+                    .filter(AuditEntry::OCCURRED_AT.gte(row.occurred_at - DELETION_SKEW))
                     .exists()
                     .await?
                     || transaction
@@ -190,6 +194,7 @@ impl Recorder {
                         .filter(
                             ForgottenSubject::SUBJECT.eq(row.subject.clone().unwrap_or_default()),
                         )
+                        .filter(ForgottenSubject::CREATED_AT.gte(row.occurred_at))
                         .exists()
                         .await?);
             let row = &if erased {
@@ -281,6 +286,10 @@ pub(crate) fn occurred_at(event: &Delivered) -> Timestamp {
 
 /// Tiền tố `subject` của event về một tài khoản (`auth.user:<id>`), cũng là subject của event xoá tài khoản.
 const USER_SUBJECT: &str = "auth.user:";
+
+/// Event về tài khoản đã xoá còn được coi là "trước lúc xoá" khi giờ của nó muộn hơn lần xoá từng này: đồng hồ các máy
+/// chủ lệch nhau. Tài khoản có lại ở khách này chỉ qua một lượt gộp, thường lâu hơn thế.
+const DELETION_SKEW: Duration = Duration::from_mins(5);
 
 #[cfg(test)]
 mod database_tests {

@@ -2485,9 +2485,24 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ### Placement, dời, xoá, xuất khách
 - **URL placement lưu mã hoá**, chỉ tạo bằng CLI `autoxide placement add`; API không bao giờ trả URL. Upgrade trên
   placement dùng khoá của database điều khiển.
-- **Dời, tách, gộp, xoá hẳn chỉ nhân sự nền tảng**, không có tool MCP cho tách / gộp / xoá; khách chỉ gửi yêu cầu tách /
-  gộp. Không dời / xoá khách nền tảng.
-- **Dời**: chép trong một transaction ở đích, đổi placement trước rồi mới xoá nguồn.
+- **Dời, tách, gộp, xoá hẳn chỉ nhân sự nền tảng**; khách chỉ gửi yêu cầu tách / gộp. Không dời / xoá khách nền tảng.
+- **Tách / gộp có tool MCP** (chủ dự án, 28/12/2026): `kernel.relocate_tenant` (và `kernel.cancel_relocation` để huỷ) gọi
+  cùng service, cùng permission `kernel.tenants.relocate` như REST; agent AI gọi thì chờ người duyệt.
+- **Dời**: chép trong một transaction ở đích, đổi placement trước rồi mới xoá nguồn. Đích có khách khác giữ khoá không gồm
+  `tenant_id` của dòng sắp sang (bản chép khi tách giữ nguyên ID) thì chặn ở dry run (`tenant_move_rows_refused`); dòng đó
+  xuất hiện sau kế hoạch thì lượt dời tự `aborted`.
+- **Một khách chỉ ở một lượt dời / tách / gộp chưa xong**: transaction lập lượt khoá dòng của mọi khách liên quan (theo thứ
+  tự ID) rồi mới kiểm. Không dùng unique index: khách nằm ở cột nguồn của lượt này và cột đích của lượt kia, và ở cả sổ
+  dời. Lượt tách giữ chỗ ID và slug của khách mới ngay lúc lập (dòng `provisioning`), lượt `failed` thì trả lại.
+- **Lượt tách / gộp dừng trước bước chuyển thì khách phải phục vụ lại được**: lời từ chối chạy lại cũng không qua, job hết
+  lượt thử, và lệnh huỷ đều kết thúc lượt bằng cùng một đường (xoá dòng đã chép, mở lại khách, `failed` kèm lý do). Lỗi
+  tạm (database không với tới) thì giữ lượt để chạy tiếp. Lượt gộp đã commit phần chép thì chỉ chạy tiếp: dòng đã lẫn vào
+  dòng của khách nhận. Trước khi kết thúc, lượt gộp ghi dấu "đã đóng" cùng khoá chính với dấu của bước chép, nên một bên
+  chạy cũ không commit được phần chép sau đó.
+- **Lease gia hạn trong chính future của bước**, không bằng task riêng: job hết giờ (future bị bỏ) thì lease tự hết hạn.
+  Không nhả lease ngay lúc đó, vì transaction của bước có thể chưa rollback xong. Job dời / tách / gộp / migrate placement
+  được chạy tới 24 giờ một lượt. SQLite: chép vào database chính giữ kết nối ghi duy nhất nên không gia hạn được giữa
+  chừng; worker đợi thay vì dừng job (không worker nào khác nhận được lúc đó), và transaction chép tự gia hạn trước commit.
 - **Tách / gộp**: chính sách theo bảng do module khai (`Manifest::relocation`, hạng ổn định); bảng không khai mà kernel
   không chắc thì **chặn lượt** (`tenancy.relocation_table_undeclared`: kế hoạch, lúc bắt đầu, bước đóng băng), dù khách
   có dòng ở đó hay không; test của binary còn đòi khai mọi bảng của repo. Nguồn, đích là hai database khác nhau

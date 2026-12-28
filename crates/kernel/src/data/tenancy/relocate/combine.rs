@@ -7,11 +7,14 @@
 //! and a module that folds rows changes what was copied. So the transaction also writes a mark
 //! (`kernel_relocation_merges`) with the rows per table, and once the mark is there ([`committed`]) neither the kernel's
 //! copy nor the comparison by key runs again; the copy compared every table inside that transaction.
+//!
+//! The mark also works the other way: a merge that ends before its copy committed is closed ([`close`]) with a mark that
+//! has no tables, so a copy still under way cannot commit after the tenants serve again.
 
 use std::collections::BTreeSet;
 
 use sea_orm::ConnectionTrait as _;
-use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
+use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, OnConflict, Query};
 use uuid::Uuid;
 
 use super::RelocationContext;
@@ -114,7 +117,8 @@ async fn combined_rows(
     Ok(combined)
 }
 
-/// The rows per table merge `run` copied, once its copy is committed; `None` before that, and on a split.
+/// The rows per table merge `run` copied, once its copy is committed; `None` before that, and on a split. A run that was
+/// being ended ([`close`]) must not copy: `tenancy.relocation_cancelled`.
 pub(super) async fn committed(
     context: &RelocationContext,
     run: Uuid,
@@ -122,18 +126,51 @@ pub(super) async fn committed(
     if context.kind() != super::RelocationKind::Merge {
         return Ok(None);
     }
+    let Some(mark) = marked(context.target(), context.target_tenant().as_uuid(), run).await? else {
+        return Ok(None);
+    };
+    let tables = mark.ok_or_else(super::errors::cancelled)?;
+    Ok(Some(tables.into_iter().map(|table| CopiedTable::new(table.table, table.rows)).collect()))
+}
+
+/// The mark of merge `run` at `target`: the rows it copied, or the inner `None` of a run closed before its copy.
+async fn marked(
+    target: &Database,
+    receiving: Uuid,
+    run: Uuid,
+) -> Result<Option<Option<Vec<TenantTableRows>>>, Error> {
     let found = Query::select()
         .column(Alias::new("tables"))
         .from(Alias::new(MERGES))
-        .and_where(Expr::col(Alias::new("tenant_id")).eq(context.target_tenant().as_uuid()))
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(receiving))
         .and_where(Expr::col(Alias::new("relocation_id")).eq(run))
         .to_owned();
-    let Some(row) = context.target().fresh_connection().query_one(&found).await? else {
-        return Ok(None);
-    };
+    let Some(row) = target.fresh_connection().query_one(&found).await? else { return Ok(None) };
     let tables: String = row.try_get("", "tables")?;
-    let tables: Vec<TenantTableRows> = serde_json::from_str(&tables).map_err(Error::internal)?;
-    Ok(Some(tables.into_iter().map(|table| CopiedTable::new(table.table, table.rows)).collect()))
+    Ok(Some(serde_json::from_str(&tables).map_err(Error::internal)?))
+}
+
+/// Closes merge `run` before it ends: its copy can never commit again (it writes the mark with the same key, last).
+/// `false`: the copy is already committed, so the run can only go on. Safe to repeat.
+//
+// Khoá chính của dấu làm trọng tài, không phải lần đọc trước đó: một bên chạy cũ còn giữ transaction chép (mất lease mà
+// chưa biết) và lần đóng này không bao giờ cùng thành công, ở cả hai database.
+pub(super) async fn close(target: &Database, receiving: Uuid, run: Uuid) -> Result<bool, Error> {
+    let mut insert = Query::insert();
+    insert
+        .into_table(Alias::new(MERGES))
+        .columns(["tenant_id", "relocation_id", "tables", "created_at"].map(Alias::new))
+        .values([receiving.into(), run.into(), "null".into(), Timestamp::now().into()])
+        .map_err(|error| Error::internal(format!("relocation merge mark: {error}")))?
+        .on_conflict(
+            OnConflict::columns(["tenant_id", "relocation_id"].map(Alias::new))
+                .do_nothing()
+                .to_owned(),
+        );
+    if target.write().execute(&insert).await?.rows_affected() == 1 {
+        return Ok(true);
+    }
+    Ok(matches!(marked(target, receiving, run).await?, Some(None)))
 }
 
 /// Writes the mark of merge `run`, with the rows it copied. A second one of the same run (two parties at once)
@@ -164,16 +201,17 @@ pub(super) async fn mark(
     Ok(())
 }
 
-/// Deletes the mark of the run at the end of a merge: the copy step cannot run again.
-pub(super) async fn forget(context: &RelocationContext) -> Result<(), Error> {
-    if context.kind() != super::RelocationKind::Merge {
-        return Ok(());
-    }
+/// Deletes the mark of merge `run` once it is over (`done`, or ended by [`close`] and `failed`): the copy step cannot
+/// commit any more.
+//
+// An toàn cả với bên chạy cũ còn dở bước chép: nó ghi dấu TRƯỚC rồi mới hỏi lease (`copy_rows`), nên bên ghi dấu được sau
+// lần xoá này sẽ thấy lượt đã kết thúc và không commit.
+pub(super) async fn forget(target: &Database, receiving: Uuid, run: Uuid) -> Result<(), Error> {
     let delete = Query::delete()
         .from_table(Alias::new(MERGES))
-        .and_where(Expr::col(Alias::new("tenant_id")).eq(context.target_tenant().as_uuid()))
-        .and_where(Expr::col(Alias::new("relocation_id")).eq(context.id()))
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(receiving))
+        .and_where(Expr::col(Alias::new("relocation_id")).eq(run))
         .to_owned();
-    context.target().write().execute(&delete).await?;
+    target.write().execute(&delete).await?;
     Ok(())
 }

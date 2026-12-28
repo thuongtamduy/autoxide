@@ -282,6 +282,17 @@ pub(crate) fn tenant_move_same_database(placement: &str) -> Error {
     .with_param("placement", placement)
 }
 
+pub(crate) fn tenant_move_rows_refused(placement: &str, table: &str, rows: u64) -> Error {
+    Error::conflict(
+        "tenant_move_rows_refused",
+        "Another tenant of the placement `{placement}` holds the key of {rows} row(s) of `{table}` (ids stay the same when \
+         a tenant is split), so the tenant cannot be stored there. Move it to another placement.",
+    )
+    .with_param("placement", placement)
+    .with_param("table", table)
+    .with_param("rows", rows)
+}
+
 pub(crate) fn tenant_move_unreachable(placement: &str, error: &str) -> Error {
     Error::unavailable(
         "tenant_move_unreachable",

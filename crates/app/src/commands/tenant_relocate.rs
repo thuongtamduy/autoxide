@@ -1,5 +1,5 @@
-//! `autoxide tenant split|merge|relocation-status`: tách một nhánh tổ chức thành khách
-//! riêng, gộp khách vào khách khác, xem một lượt — chạy ngay trong lệnh (không qua job nền), gọi
+//! `autoxide tenant split|merge|relocation-status|relocation-cancel`: tách một nhánh tổ chức thành khách
+//! riêng, gộp khách vào khách khác, xem hay huỷ một lượt — chạy ngay trong lệnh (không qua job nền), gọi
 //! cùng service với REST (`TenantRelocations`). `--dry-run` chỉ in kế hoạch; `--resume <id>` chạy
 //! tiếp một lượt đã dừng giữa chừng.
 
@@ -55,6 +55,11 @@ pub(super) async fn relocate(
 /// Lượt `id`, cho người đọc.
 pub(super) async fn status(service: &TenantRelocations, id: Uuid) -> Result<String, Error> {
     Ok(describe(&service.get(id).await?))
+}
+
+/// Huỷ lượt `id` khi nó chưa chuyển khách.
+pub(super) async fn cancel(service: &TenantRelocations, id: Uuid) -> Result<String, Error> {
+    Ok(describe(&service.cancel(Actor::system(), id).await?))
 }
 
 /// Đầu vào của `tenant split`.
@@ -149,12 +154,13 @@ fn describe(relocation: &TenantRelocation) -> String {
     );
     match (&relocation.error, relocation.state.as_str()) {
         (Some(error), "failed") => report.push_str(&format!(
-            "\nStopped before changing anything: {error}\nFix it and start again."
+            "\nEnded before the switch, the tenants work as before: {error}\nFix it and start again."
         )),
         (Some(error), _) => report.push_str(&format!(
-            "\nStopped: {error}\nRun `{program} tenant {} --resume {}` to continue.",
+            "\nStopped: {error}\nRun `{program} tenant {} --resume {id}` to continue, or `{program} tenant \
+             relocation-cancel {id}` to cancel it (before the switch only).",
             relocation.kind.as_str(),
-            relocation.id,
+            id = relocation.id,
             program = autoxide_kernel::program::name()
         )),
         _ => {}
@@ -174,8 +180,8 @@ mod tests {
     use super::*;
     use crate::runtime::{self, Migrations};
 
-    /// `tenant split` / `merge` / `relocation-status`: dry-run in kế hoạch không đổi gì; tách thật
-    /// chạy ngay tới xong; xem lượt; gộp lại.
+    /// `tenant split` / `merge` / `relocation-status` / `relocation-cancel`: dry-run in kế hoạch không đổi gì; huỷ lượt
+    /// chưa chuyển; tách thật chạy ngay tới xong; xem lượt; gộp lại.
     #[tokio::test]
     async fn tach_va_gop_khach_bang_lenh() {
         TestDatabase::run(async |test| {
@@ -244,6 +250,13 @@ mod tests {
             let plan = relocate(&service, split(), true, None).await.unwrap();
             assert!(plan.contains("Split unit"), "{plan}");
             assert!(plan.contains("Nothing blocks"), "{plan}");
+            let input = split().unwrap();
+            let started = service.start(Actor::system(), &input, None, false).await.unwrap();
+            let cancelled = cancel(&service, started.id).await.unwrap();
+            assert!(cancelled.contains(": failed;"), "{cancelled}");
+            assert!(cancelled.contains("tenancy.relocation_cancelled"), "{cancelled}");
+            // Event báo lượt đã huỷ: giao hết trước khi tách lại.
+            while dispatcher.run_once().await.unwrap() > 0 {}
             let done = relocate(&service, split(), false, None).await.unwrap();
             assert!(done.contains("split") && done.contains(": done;"), "{done}");
             let id: Uuid = done.split_whitespace().nth(1).unwrap().parse().unwrap();

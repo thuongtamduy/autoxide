@@ -67,11 +67,13 @@ use crate::transfer::{CopiedTable, TableKind, TenantTables, TransferError, same_
 pub(super) use claims::{CLAIM_WAIT, wait_claims};
 pub(crate) use finish::copy_gone;
 pub(crate) use http::{routes, tools};
+pub(super) use renewal::{extend_claim, job_runner, renewing};
 
 mod files;
 mod finish;
 mod phases;
 mod preflight;
+mod renewal;
 mod steps;
 
 /// Moves a tenant's data to another placement.
@@ -98,6 +100,10 @@ pub(crate) const UNFINISHED: [&str; 3] = [COPYING, COPIED, SWITCHED];
 
 /// A party holds a move for at most this long without extending; while running it extends every third of that.
 const LEASE: Duration = Duration::from_secs(120);
+
+/// How long one try of the job `kernel.move_tenant` may run: copying is one transaction, and one cut off starts again
+/// from nothing.
+pub(crate) const JOB_LIMIT: Duration = Duration::from_hours(24);
 /// The `kernel` outbox table: gets the extra event `kernel.tenant_moved` at the target.
 const KERNEL_EVENTS: &str = "kernel_events";
 
@@ -538,7 +544,7 @@ impl JobHandler for MoveTenantRunner {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let payload: MoveTenant =
             serde_json::from_value(job.payload.clone()).map_err(Error::internal)?;
-        let moved = self.0.run(payload.move_id, &runner(job)).await?;
+        let moved = self.0.run(payload.move_id, &job_runner(job)).await?;
         tracing::info!(move_id = %moved.id, state = %moved.state, "tenant move job finished");
         Ok(())
     }
@@ -549,12 +555,7 @@ impl JobHandler for MoveTenantRunner {
     /// still running: not given up.
     async fn gave_up(&self, job: &JobContext, _error: &str) {
         if let Ok(payload) = serde_json::from_value::<MoveTenant>(job.payload.clone()) {
-            self.0.give_up(payload.move_id, &runner(job)).await;
+            self.0.give_up(payload.move_id, &job_runner(job)).await;
         }
     }
-}
-
-/// Who runs the move for job `job` (the move's lease holder).
-fn runner(job: &JobContext) -> String {
-    format!("job-{}", job.id)
 }

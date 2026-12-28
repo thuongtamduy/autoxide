@@ -4072,6 +4072,24 @@ class Operations:
             self._call('post', '/api/v1/kernel/imports/{id}/cancel', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
+    def kernel_cancel_relocation(
+        self,
+        id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> TenantRelocation | dict[str, Any]:
+        """`POST /api/v1/kernel/relocations/{id}/cancel`: Cancel a split or merge of tenants.
+
+        Requires `kernel.tenants.relocate` and an account of the platform tenant. Possible until the run switches the tenants (a merge: until
+        its rows are in the receiving tenant): what was already copied is deleted, the tenants work again as before, and the
+        run is `failed` with `tenancy.relocation_cancelled` in `error`. Cancelling a run that already failed changes nothing.
+        An AI agent's call waits for a person's approval (202, see `x-approval`).
+        """
+        return cast(
+            'TenantRelocation | dict[str, Any]',
+            self._call('post', '/api/v1/kernel/relocations/{id}/cancel', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
     def kernel_cancel_tenant_export(
         self,
         id: str,
@@ -4721,7 +4739,8 @@ class Operations:
 
         Requires `kernel.tenants.read` and an account of the platform tenant. `state` goes `planned` →
         `frozen` → `copied` → `verified` → `switched` → `cleaned` → `done` (or `failed`); `error` tells
-        why a run stopped (the job runs it again).
+        why a run stopped (the job runs it again; once it is out of tries, a run that has not switched the tenants ends as
+        `failed` and they work again).
         """
         return cast(
             'TenantRelocation',

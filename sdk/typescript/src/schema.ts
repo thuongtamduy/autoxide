@@ -17630,6 +17630,24 @@ export interface paths {
       };
     };
   };
+  "/api/v1/kernel/relocations/{id}/cancel": {
+    /** Cancel a split or merge of tenants. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      responses: {
+        200: Data_TenantRelocation;
+        202: Record<string, unknown>;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        503: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/kernel/sandbox/messages": {
     /** List what this sandbox kept instead of sending out. */
     get: {

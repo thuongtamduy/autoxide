@@ -6,8 +6,8 @@
 use crate::time::Timestamp;
 use futures_util::FutureExt as _;
 use jiff::SignedDuration;
-use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, Query};
+use sea_orm::{ConnectionTrait, DbErr};
 use std::collections::HashMap;
 use std::panic::AssertUnwindSafe;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -17,7 +17,8 @@ use uuid::Uuid;
 use super::each_tenant::{is_over, runner_key};
 use super::worker::Gate;
 use super::{ClaimedJob, JobContext, JobHandler, Schedule, Sweeps, table_name};
-use crate::database::Database;
+use crate::config::DatabaseBackend;
+use crate::database::{Database, is_transient};
 use crate::error::Error;
 use crate::tenancy::{DatabaseRegistry, NO_TENANT, PlacementId, TenantStatus};
 
@@ -480,8 +481,9 @@ pub(super) async fn run_job(
 /// The hold is lost when no row has `claimed_by` as this worker any more (a command or another worker took the job),
 /// or when renewals keep failing (the database cannot be reached): the job is stopped shortly before the last
 /// successful renewal - or the claim, `claimed_at` - is a full `lease` old. Past that point another worker may claim
-/// the job and run it too. A failed renewal is tried again sooner than the usual third of the lease, and each one is
-/// cut off where the hold ends.
+/// the job and run it too. Except on SQLite while a long write transaction (often the job's own copy) holds the only
+/// write connection: no worker can claim anything then, so the renewal keeps waiting for its turn. A failed renewal is
+/// tried again sooner than the usual third of the lease, and each one is cut off where the hold ends.
 async fn keep_claim(
     database: &Database,
     table: &str,
@@ -502,11 +504,15 @@ async fn keep_claim(
     // tính `claimed_until` của lần nhận, mỗi lần gia hạn lấy trước lúc tính hạn mới: hạn thật không sớm hơn ước tính.
     let mut held_until = claimed_at + lease;
     let mut next = claimed_at + every;
+    // SQLite: lần gia hạn gần nhất hỏng chỉ vì một transaction ghi khác đang giữ khoá ghi duy nhất.
+    let mut queued = false;
+    let sqlite = database.backend() == DatabaseBackend::Sqlite;
     loop {
         let stop_at = held_until.checked_sub(margin).unwrap_or(held_until);
-        tokio::time::sleep_until(std::cmp::min(next, stop_at).into()).await;
+        let wake = if queued { next } else { std::cmp::min(next, stop_at) };
+        tokio::time::sleep_until(wake.into()).await;
         let sent = Instant::now();
-        if sent >= stop_at {
+        if sent >= stop_at && !queued {
             return format!(
                 "the lease could not be renewed for {} ms; another worker may take the job",
                 sent.saturating_duration_since(held_until.checked_sub(lease).unwrap_or(claimed_at))
@@ -524,7 +530,7 @@ async fn keep_claim(
         // Lần gia hạn treo (database không trả lời) không được kéo quá lúc phải dừng, cũng không quá một nhịp: bỏ nó
         // để thử lần mới (có thể trên kết nối khác). Lần bị bỏ vẫn có thể commit sau phía server: job chỉ bị giữ lâu
         // hơn (tới hạn mới đó), không chạy chồng.
-        let wait = std::cmp::min(stop_at - sent, every);
+        let wait = if queued { every } else { std::cmp::min(stop_at - sent, every) };
         let renewed = tokio::time::timeout(wait, database.write().execute(&update)).await;
         match renewed {
             Ok(Ok(result)) if result.rows_affected() == 0 => {
@@ -533,16 +539,24 @@ async fn keep_claim(
             Ok(Ok(_)) => {
                 held_until = sent + lease;
                 next = sent + every;
+                queued = false;
             }
             // Lỗi: thử lại sớm hơn nhịp thường, tới khi gia hạn được hay tới lúc phải dừng.
             Ok(Err(error)) => {
                 tracing::warn!(job_id = %id, error = %error, "cannot extend a job's lease");
+                queued = sqlite
+                    && (matches!(error, DbErr::ConnectionAcquire(_)) || is_transient(&error));
                 next = sent + retry_after_failure(every);
             }
             Err(_) => {
                 tracing::warn!(job_id = %id, "extending a job's lease timed out");
+                queued = sqlite;
                 next = sent + retry_after_failure(every);
             }
+        }
+        if queued {
+            // Xếp hàng lại ngay: khoá ghi vừa nhả là gia hạn, hay biết ngay job đã sang worker khác.
+            next = Instant::now() + Duration::from_millis(50);
         }
     }
 }

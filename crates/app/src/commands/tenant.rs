@@ -134,6 +134,9 @@ enum Action {
     },
     /// Show a split or merge of tenants.
     RelocationStatus { id: uuid::Uuid },
+    /// Cancel a split or merge that has not switched the tenants yet: what was copied is deleted and the
+    /// tenants work again.
+    RelocationCancel { id: uuid::Uuid },
     /// List the rows of a tenant attached to an organization unit that is not in its tree (written
     /// before units had to exist): people with a tenant-wide grant see them in lists but cannot
     /// open them. With `--attach-to`, attach them to that unit.
@@ -241,6 +244,7 @@ async fn execute(
             super::tenant_relocate::relocate(relocations()?, input, dry_run, resume).await
         }
         Action::RelocationStatus { id } => super::tenant_relocate::status(relocations()?, id).await,
+        Action::RelocationCancel { id } => super::tenant_relocate::cancel(relocations()?, id).await,
         Action::StrayUnits { tenant, attach_to, table } => {
             let id = autoxide_kernel::tenancy::TenantId::from_uuid(admin.get(&tenant).await?.id);
             match attach_to {

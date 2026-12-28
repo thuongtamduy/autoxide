@@ -1,5 +1,6 @@
 //! The freeze step of a split / merge: the tenants stop serving, their queues drain, every server sees the freeze.
 
+use super::super::start::lock_tenants;
 use super::*;
 use crate::time::Timestamp;
 
@@ -18,6 +19,7 @@ impl TenantRelocations {
         let actor = row.created_by.map_or_else(Actor::system, Actor::user);
         if options.frozen_at.is_none() {
             let control = self.begin_control().await?;
+            lock_tenants(&control, &ids).await?;
             let changed = self
                 .set_status(&control, &ids, &[TenantStatus::Active], TenantStatus::Maintenance)
                 .await?;
@@ -28,15 +30,15 @@ impl TenantRelocations {
             Entity::update_options(&control.transaction, row.id, &options).await?;
             control.commit().await?;
         }
-        let prepared = self.prepare(&spec, Some(row)).await?;
-        let (source, _) = databases(&prepared)?;
+        let mut prepared = self.prepare(&spec, Some(row)).await?;
+        let (source, _) = databases(&mut prepared)?;
         let tables = self.tables(&source, &source, true).await?;
         let started = options.frozen_at.unwrap_or_else(Timestamp::now);
         let policies = self.setup.policies()?;
         // Module vừa đổi (bản mới triển khai giữa kế hoạch và bước này) thêm bảng mà không khai: dừng trước khi chép gì.
         let refusals = self.declaration_refusals(&policies, &tables, &source).await?;
         if let Some(refusal) = refusals.into_iter().next() {
-            return self.fail(row, runner, &spec.kind, (&tables, &source), refusal).await;
+            return self.fail(row, runner, &refusal).await;
         }
         let source_tenant = TenantId::from_uuid(row.source_tenant_id);
         // Các khách phải hết việc trước khi chép. Lượt gộp: cả khách nhận. Event chờ giao ở đó nói về dữ liệu của riêng nó lúc event
@@ -44,7 +46,7 @@ impl TenantRelocations {
         // ở khách bị gộp: file riêng của họ bị xoá theo).
         let mut queues = vec![(tables.clone(), source.clone(), source_tenant)];
         if spec.kind == RelocationKind::Merge {
-            let (_, target) = databases(&prepared)?;
+            let (_, target) = databases(&mut prepared)?;
             // Chỉ đọc: bước này chưa đưa bảng của module tắt ở đích về cùng migration.
             let at_target = self.tables(&target, &target, false).await?;
             queues.push((at_target, target, TenantId::from_uuid(prepared.target_id)));
@@ -65,7 +67,7 @@ impl TenantRelocations {
                 }
                 if waited() > self.drain {
                     let error = errors::drain_timeout(waiting);
-                    return self.fail(row, runner, &spec.kind, (&tables, &source), error).await;
+                    return self.fail(row, runner, &error).await;
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(500)).await;
             }
@@ -95,7 +97,7 @@ impl TenantRelocations {
             tracing::warn!(relocation_id = %row.id, late, "work for the tenant arrived after its queues drained; draining again");
             if waited() > self.drain {
                 let error = errors::drain_timeout(late);
-                return self.fail(row, runner, &spec.kind, (&tables, &source), error).await;
+                return self.fail(row, runner, &error).await;
             }
         }
         // Kiểm của module (trần của khách nhận…) lần cuối, khi các khách đã thôi nhận ghi: từ chối thì dừng lượt trước khi
@@ -107,7 +109,7 @@ impl TenantRelocations {
         // chép sẽ bỏ dòng đó và bước kiểm không bao giờ qua.
         let merge = spec.kind == RelocationKind::Merge;
         if policies.has_checks(spec.kind) || merge {
-            let (from, target) = databases(&prepared)?;
+            let (from, target) = databases(&mut prepared)?;
             // Chỉ đọc (như kế hoạch): bước này chưa đưa bảng của module tắt ở đích về cùng migration.
             let (both, resolution, mut context) =
                 self.resolve(row.id, &prepared, (&from, &target), false, None).await?;
@@ -116,14 +118,14 @@ impl TenantRelocations {
             let retained = self.setup.retained()?;
             match policies.apply_remaps(&both, &mut resolved, &mut context, None, &retained).await {
                 Err(refusal) if super::super::remap::is_refusal(&refusal) => {
-                    return self.fail(row, runner, &spec.kind, (&tables, &source), refusal).await;
+                    return self.fail(row, runner, &refusal).await;
                 }
                 other => other?,
             }
             if let Err(error) =
                 policies.apply_narrowing(&both, &mut resolved, &mut context, &retained).await
             {
-                return self.fail(row, runner, &spec.kind, (&tables, &source), error).await;
+                return self.fail(row, runner, &error).await;
             }
             // Lỗi của chính check cũng dừng lượt, như `narrow`: không giữ các khách đóng băng chờ sửa module.
             let refusal = match policies.refusals(&context).await {
@@ -131,7 +133,7 @@ impl TenantRelocations {
                 Err(error) => Some(error),
             };
             if let Some(refusal) = refusal {
-                return self.fail(row, runner, &spec.kind, (&tables, &source), refusal).await;
+                return self.fail(row, runner, &refusal).await;
             }
             if merge {
                 let conflicts =
@@ -141,7 +143,7 @@ impl TenantRelocations {
                         conflicts.iter().map(|conflict| conflict.table.as_str()).collect();
                     tracing::warn!(relocation_id = %row.id, tables = ?at, "conflicts appeared after the plan; the merge stops");
                     let error = errors::conflict_after_plan(conflicts.len());
-                    return self.fail(row, runner, &spec.kind, (&tables, &source), error).await;
+                    return self.fail(row, runner, &error).await;
                 }
                 options.occupied = Some(super::super::combine::occupied_in(&resolved));
             }
@@ -175,59 +177,6 @@ impl TenantRelocations {
             Ok(query.col_expr(Column::Options, Expr::value(json)))
         })
         .await
-    }
-
-    /// Stops the run before anything changes: the tenant is served again, the run is `failed`. Work of turned-off
-    /// modules this run marked failed at `queues` (tables, source database) — an earlier attempt that died after
-    /// marking — waits again for its module.
-    pub(super) async fn fail(
-        &self,
-        row: &Model,
-        runner: &str,
-        kind: &RelocationKind,
-        queues: (&TenantTables, &crate::database::Database),
-        error: Error,
-    ) -> Result<(), Error> {
-        let ids = Self::frozen_tenants(row, *kind);
-        let message = crate::tenancy::moves::describe(&error);
-        // Gỡ dấu TRƯỚC khi lượt thành `failed`: chết giữa chừng thì lần chạy lại vẫn ở bước đóng băng và gỡ lại.
-        // Chỉ gỡ khi bên này còn giữ lease: bên chạy cũ đã mất lease mà gỡ thì bên đang chạy tiếp (đã giữ các dấu
-        // đó) sẽ chép dữ liệu đi trong khi việc của module tắt lại chờ ở khách nguồn.
-        self.hold_lease(row, runner).await?;
-        let (tables, source) = queues;
-        let note = super::super::policy::left_behind_note(row.id);
-        let source_tenant = TenantId::from_uuid(row.source_tenant_id);
-        for (table, _) in tables.queues() {
-            let update = sea_orm::sea_query::Query::update()
-                .table(sea_orm::sea_query::Alias::new(table))
-                .value(
-                    sea_orm::sea_query::Alias::new("failed_at"),
-                    Option::<crate::time::Timestamp>::None,
-                )
-                .value(sea_orm::sea_query::Alias::new("last_error"), Option::<String>::None)
-                .cond_where(crate::tenancy::relocate::Policies::marked_by(source_tenant, &note))
-                .to_owned();
-            sea_orm::ConnectionTrait::execute(source.write(), &update).await?;
-        }
-        let control = self.begin_control().await?;
-        self.set_status(
-            &control,
-            &ids,
-            &[TenantStatus::Maintenance, TenantStatus::Moving],
-            TenantStatus::Active,
-        )
-        .await?;
-        self.set_state(&control.transaction, row, runner, store::FAILED, |query| {
-            Ok(query.col_expr(Column::Error, Expr::value(message.clone())))
-        })
-        .await?;
-        control.commit().await?;
-        let options = Options::parse(&row.options)?;
-        let actor = row.created_by.map_or_else(Actor::system, Actor::user);
-        let event = Failed(RelocationEvent::of(row, *kind, &options));
-        self.record(row.source_tenant_id, actor, row.id, &event).await?;
-        tracing::warn!(relocation_id = %row.id, error = %message, "tenant relocation failed; the tenants work again");
-        Ok(())
     }
 }
 

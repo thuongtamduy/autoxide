@@ -31,6 +31,7 @@ use crate::tenancy::TenantId;
 mod filtered;
 mod kind;
 mod pace;
+mod taken;
 mod unowned;
 
 pub(crate) use filtered::{Row, canonical, foreign_keys, primary_key, tenant_is, unique_indexes};

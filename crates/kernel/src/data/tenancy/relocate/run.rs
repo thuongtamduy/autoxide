@@ -18,15 +18,20 @@ use crate::database::Database;
 use crate::error::Error;
 use crate::event::{Actor, Outbox};
 use crate::i18n::{Language, Translations};
-use crate::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration};
+use crate::job::{Job, JobContext, JobHandler, JobQueue, JobRegistration};
 use crate::module::StartContext;
 use crate::secret::SecretKey;
 use crate::tenancy::admin::Seeds;
-use crate::tenancy::moves::MoveSetup;
+use crate::tenancy::moves::{MoveSetup, job_runner, renewing};
 use crate::tenancy::{DatabaseRegistry, TenantContext};
 
 /// A party holds a run for at most this long without extending; while running it extends every third of that.
-pub(super) const LEASE: Duration = Duration::from_secs(120);
+const LEASE: Duration = Duration::from_secs(120);
+const LEASE_TERM: SignedDuration = SignedDuration::from_secs(120);
+
+/// How long one try of the job `kernel.relocate` may run, besides the wait for the queues to drain: copying is one
+/// transaction, and one cut off starts again from nothing.
+const JOB_LIMIT: Duration = Duration::from_hours(24);
 
 /// What to split or merge (CLI, REST).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -190,7 +195,7 @@ impl TenantRelocations {
 
     /// The plan from the check result, and the modules' refusals ([`super::RelocationCheck`]; blocking reasons of
     /// the plan too).
-    async fn plan_of(
+    pub(super) async fn plan_of(
         &self,
         prepared: &Prepared,
         language: Language,
@@ -242,84 +247,6 @@ impl TenantRelocations {
         spec.check(true)?;
         let prepared = self.prepare(&spec, None).await?;
         Ok(self.plan_of(&prepared, language).await?.0)
-    }
-
-    /// Starts run `input` (or carries out the tenant's request `request` with the values of `input`):
-    /// checks, plans; the first blocking reason becomes an error; if there are conflicts, saves the run as
-    /// `failed` with a report and returns `tenancy.relocation_conflict`. Nothing is copied yet: call
-    /// [`run`](Self::run) (CLI); with `enqueue`, the job `kernel.relocate` runs it (REST).
-    pub async fn start(
-        &self,
-        actor: Actor,
-        input: &RelocationInput,
-        request: Option<Uuid>,
-        enqueue: bool,
-    ) -> Result<TenantRelocation, Error> {
-        let spec = input.spec();
-        spec.check(true)?;
-        let mut prepared = self.prepare(&spec, None).await?;
-        if !prepared.blockers.is_empty() {
-            return Err(prepared.blockers.swap_remove(0));
-        }
-        let (plan, mut refusals) = self.plan_of(&prepared, Language::En).await?;
-        if !refusals.is_empty() {
-            return Err(refusals.swap_remove(0));
-        }
-        let at = Timestamp::now();
-        let id = match request {
-            Some(id) => {
-                let row = self.find(id).await?;
-                if row.state != store::REQUESTED {
-                    return Err(errors::in_progress(&id.to_string()));
-                }
-                id
-            }
-            None => store::new_id(),
-        };
-        let state = if plan.conflicts.is_empty() { store::PLANNED } else { store::FAILED };
-        let model = store::entity::ActiveModel {
-            id: Set(id),
-            kind: Set(spec.kind.as_str().to_owned()),
-            state: Set(state.to_owned()),
-            source_tenant_id: Set(prepared.source.id),
-            target_tenant_id: Set(Some(prepared.target_id)),
-            org_id: Set(Some(prepared.org.as_uuid())),
-            placement_id: Set(Some(prepared.placement.id)),
-            options: Set(spec.options.json()?),
-            plan: Set(Some(serde_json::to_string(&plan).map_err(Error::internal)?)),
-            tables: Set("[]".to_owned()),
-            error: Set(None),
-            runner: Set(None),
-            runner_until: Set(None),
-            requested_by: sea_orm::ActiveValue::NotSet,
-            created_by: Set(actor.user_id),
-            created_at: Set(at),
-            updated_at: Set(at),
-            finished_at: Set((state == store::FAILED).then_some(at)),
-        };
-        let transaction = self.control().begin_write().await?;
-        if request.is_some() {
-            model.update(&transaction).await?;
-        } else {
-            let mut model = model;
-            model.requested_by = Set(None);
-            model.insert(&transaction).await?;
-        }
-        if state == store::PLANNED && enqueue {
-            self.jobs
-                .enqueue_database(
-                    &crate::db::Raw::of(&transaction),
-                    &Relocate { relocation_id: id },
-                    EnqueueOptions::default(),
-                )
-                .await?;
-        }
-        transaction.commit().await?;
-        if state == store::FAILED {
-            return Err(errors::conflict(plan.conflicts.len(), &id.to_string()));
-        }
-        tracing::info!(relocation_id = %id, kind = spec.kind.as_str(), source = %prepared.source.slug, "tenant relocation planned");
-        self.get(id).await
     }
 
     /// Runs run `id` to completion (`done` / `failed`). `runner` tells apart the running party (CLI, job).
@@ -481,19 +408,29 @@ impl TenantRelocations {
         Ok(())
     }
 
-    /// Renews the lease of `row` while this party still holds it (same state, same runner, term not over); an
-    /// error `in_progress` when another party took it over. Asked before work outside the control database that a
+    /// Renews the lease of `row` while this party is the last that took it (same state, same runner); an error
+    /// `in_progress` when another party took it over. Asked before work outside the control database that a
     /// stale party must not do.
     pub(super) async fn hold_lease(&self, row: &Model, runner: &str) -> Result<(), Error> {
-        let at = Timestamp::now();
-        let until = at + SignedDuration::try_from(LEASE).map_err(Error::internal)?;
+        self.hold_lease_in(self.control().write(), row, runner).await
+    }
+
+    /// [`hold_lease`](Self::hold_lease) through `connection`, the control database or a transaction on it.
+    //
+    // Hạn đã qua mà chưa ai giành thì vẫn là của bên này: câu ghi và lần giành đều đổi cùng một dòng, không cùng qua được.
+    // Trên SQLite bước chép vào database chính giữ kết nối ghi duy nhất lâu hơn hạn, không gia hạn được giữa chừng.
+    pub(super) async fn hold_lease_in<C: ConnectionTrait>(
+        &self,
+        connection: &C,
+        row: &Model,
+        runner: &str,
+    ) -> Result<(), Error> {
         let held = Entity::update_many()
-            .col_expr(Column::RunnerUntil, Expr::value(until))
+            .col_expr(Column::RunnerUntil, Expr::value(Timestamp::now() + LEASE_TERM))
             .filter(Column::Id.eq(row.id))
             .filter(Column::State.eq(row.state.as_str()))
             .filter(Column::Runner.eq(runner))
-            .filter(Column::RunnerUntil.gte(at))
-            .exec(self.control().write())
+            .exec(connection)
             .await?;
         if held.rows_affected != 1 {
             return Err(errors::in_progress(&row.id.to_string()));
@@ -502,9 +439,9 @@ impl TenantRelocations {
     }
 
     /// Takes the lease of run `id`. `None`: the run has ended. Another party holds it: `in_progress`.
-    async fn acquire(&self, id: Uuid, runner: &str) -> Result<Option<Model>, Error> {
+    pub(super) async fn acquire(&self, id: Uuid, runner: &str) -> Result<Option<Model>, Error> {
         let at = Timestamp::now();
-        let until = at + SignedDuration::try_from(LEASE).map_err(Error::internal)?;
+        let until = at + LEASE_TERM;
         let taken = Entity::update_many()
             .col_expr(Column::Runner, Expr::value(runner))
             .col_expr(Column::RunnerUntil, Expr::value(until))
@@ -528,7 +465,7 @@ impl TenantRelocations {
         Ok(None)
     }
 
-    async fn release(&self, id: Uuid, runner: &str) -> Result<(), Error> {
+    pub(super) async fn release(&self, id: Uuid, runner: &str) -> Result<(), Error> {
         Entity::update_many()
             .col_expr(Column::RunnerUntil, Expr::value(Option::<Timestamp>::None))
             .filter(Column::Id.eq(id))
@@ -553,54 +490,48 @@ impl TenantRelocations {
             Err(error) => {
                 let message = crate::tenancy::moves::describe(&error);
                 tracing::warn!(relocation_id = %id, error = %message, "tenant relocation stopped");
-                let _ = Entity::update_many()
-                    .col_expr(Column::Error, Expr::value(message))
-                    .col_expr(Column::UpdatedAt, Expr::value(Timestamp::now()))
-                    .filter(Column::Id.eq(id))
-                    .exec(self.control().write())
-                    .await;
+                self.note(id, runner, &error).await;
                 Err(error)
             }
         }
     }
 
-    /// Runs `work`, extending the lease of run `id` every third of the term until it finishes.
-    async fn holding<T>(
+    /// Runs `work`, extending the lease of run `id` every third of the term until it finishes (or is dropped).
+    pub(super) async fn holding<T>(
         &self,
         id: Uuid,
         runner: &str,
         work: impl Future<Output = Result<T, Error>>,
     ) -> Result<T, Error> {
-        let control = self.control().clone();
-        let runner = runner.to_owned();
-        // `carry`: gia hạn theo cùng đồng hồ với lượt chạy (đồng hồ của test, `Timestamp::now`).
-        let renew = tokio::spawn(crate::time::carry(async move {
-            let mut ticker = tokio::time::interval(LEASE / 3);
-            ticker.tick().await;
-            loop {
-                ticker.tick().await;
-                let until = Timestamp::now() + SignedDuration::from_secs(120);
-                let renewed = Entity::update_many()
-                    .col_expr(Column::RunnerUntil, Expr::value(until))
-                    .filter(Column::Id.eq(id))
-                    .filter(Column::Runner.eq(runner.as_str()))
-                    .exec(control.write())
-                    .await;
-                if let Err(error) = renewed {
-                    tracing::warn!(relocation_id = %id, error = %error, "cannot extend the relocation lease");
-                }
-            }
-        }));
-        let outcome = work.await;
-        renew.abort();
-        outcome
+        renewing(LEASE / 3, || self.renew(id, runner), work).await
+    }
+
+    /// Extends the lease `runner` has on run `id`. A failure is only logged: the next one tries again.
+    async fn renew(&self, id: Uuid, runner: &str) {
+        let renewed = Entity::update_many()
+            .col_expr(Column::RunnerUntil, Expr::value(Timestamp::now() + LEASE_TERM))
+            .filter(Column::Id.eq(id))
+            .filter(Column::Runner.eq(runner))
+            // Lease đã trả thì không gia hạn lại: câu này có thể tới database sau lần trả.
+            .filter(Column::RunnerUntil.is_not_null())
+            .exec(self.control().write())
+            .await;
+        if let Err(error) = renewed {
+            tracing::warn!(relocation_id = %id, error = %error, "cannot extend the relocation lease");
+        }
     }
 
     async fn advance(&self, row: &Model, runner: &str) -> Result<(), Error> {
         // `Box::pin`: mỗi bước là một future lớn; cấp phát trên heap giữ kiểu của `step` nhỏ.
         match row.state.as_str() {
-            store::PLANNED => Box::pin(self.freeze(row, runner)).await,
-            store::FROZEN => Box::pin(self.copy(row, runner)).await,
+            store::PLANNED => {
+                let frozen = Box::pin(self.freeze(row, runner)).await;
+                Box::pin(self.or_end(row, runner, frozen)).await
+            }
+            store::FROZEN => {
+                let copied = Box::pin(self.copy(row, runner)).await;
+                Box::pin(self.or_end(row, runner, copied)).await
+            }
             store::COPIED => Box::pin(self.verify(row, runner)).await,
             store::VERIFIED => {
                 Box::pin(self.switch(row, runner)).await?;
@@ -652,9 +583,17 @@ impl JobHandler for RelocateRunner {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let payload: Relocate =
             serde_json::from_value(job.payload.clone()).map_err(Error::internal)?;
-        let done = self.0.run(payload.relocation_id, &format!("job-{}", job.id)).await?;
+        let done = self.0.run(payload.relocation_id, &job_runner(job)).await?;
         tracing::info!(relocation_id = %done.id, state = %done.state, "tenant relocation job finished");
         Ok(())
+    }
+
+    /// The job ran out of retries (its last attempt failed or ran out of time, or the worker stopped during it): a run
+    /// that has not switched ends, so its tenants do not stay out of service; the error is on the run either way.
+    async fn gave_up(&self, job: &JobContext, error: &str) {
+        if let Ok(payload) = serde_json::from_value::<Relocate>(job.payload.clone()) {
+            self.0.give_up(payload.relocation_id, &job_runner(job), error).await;
+        }
     }
 }
 
@@ -729,6 +668,7 @@ impl Wiring {
             .iter()
             .map(|service| {
                 JobRegistration::new(super::RELOCATE, Arc::new(RelocateRunner(service.clone())))
+                    .timeout(JOB_LIMIT + service.drain)
             })
             .collect()
     }

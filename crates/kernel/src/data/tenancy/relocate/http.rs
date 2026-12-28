@@ -135,7 +135,8 @@ async fn relocate_tenant(
 ///
 /// Requires `kernel.tenants.read` and an account of the platform tenant. `state` goes `planned` →
 /// `frozen` → `copied` → `verified` → `switched` → `cleaned` → `done` (or `failed`); `error` tells
-/// why a run stopped (the job runs it again).
+/// why a run stopped (the job runs it again; once it is out of tries, a run that has not switched the tenants ends as
+/// `failed` and they work again).
 #[utoipa::path(
     get,
     path = "/relocations/{id}",
@@ -186,6 +187,41 @@ pub(crate) struct RelocationAsk {
     /// Why (contract, consent of the people whose data moves).
     #[validate(length(min = 1, max = 500))]
     reason: String,
+}
+
+/// Cancel a split or merge of tenants.
+///
+/// Requires `kernel.tenants.relocate` and an account of the platform tenant. Possible until the run switches the tenants (a merge: until
+/// its rows are in the receiving tenant): what was already copied is deleted, the tenants work again as before, and the
+/// run is `failed` with `tenancy.relocation_cancelled` in `error`. Cancelling a run that already failed changes nothing.
+/// An AI agent's call waits for a person's approval (202, see `x-approval`).
+#[utoipa::path(
+    post,
+    path = "/relocations/{id}/cancel",
+    extensions(
+        ("x-approval" = json!("agent")),
+        ("x-permissions" = json!(["kernel.tenants.relocate"]))
+    ),
+    operation_id = "cancel_relocation",
+    security(("bearer" = [])),
+    params(("id" = Uuid, Path, description = "Id of the split / merge.")),
+    responses(
+        (status = 200, description = "The run, now `failed`.", body = Data<TenantRelocation>),
+        (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
+        (status = 403, description = "Missing permission `kernel.tenants.relocate` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`).", body = Problem),
+        (status = 404, description = "No such run; code `tenancy.relocation_not_found`.", body = Problem),
+        (status = 409, description = "The run did not start yet, has switched the tenants or has merged its rows (`tenancy.relocation_not_cancellable`), or a step of it is running (`tenancy.relocation_in_progress`): try again in a few minutes.", body = Problem),
+        (status = 503, description = "The target database of a merge cannot be reached, so it is not known whether its rows are there; code `tenant_move_unreachable`.", body = Problem),
+    )
+)]
+async fn cancel_relocation(
+    State(service): State<Arc<TenantRelocations>>,
+    principal: Principal,
+    Path(id): Path<Uuid>,
+) -> Result<Data<TenantRelocation>, Error> {
+    principal.require(&TENANTS_RELOCATE)?;
+    require_platform(&principal)?;
+    Ok(Data { data: service.cancel(Actor::from(&principal), id).await? })
 }
 
 /// Ask for a split or merge of your tenant.
@@ -264,6 +300,7 @@ pub(crate) fn routes(service: Arc<TenantRelocations>) -> OpenApiRouter {
     OpenApiRouter::new()
         .routes(routes!(relocate_tenant))
         .routes(routes!(get_relocation))
+        .routes(routes!(cancel_relocation))
         .routes(routes!(request_relocation))
         .routes(routes!(get_relocation_request))
         .with_state(service)
@@ -371,7 +408,9 @@ pub(crate) enum RelocationStarted {
 /// MCP tools: the same checks and functions as the REST routes above.
 pub(crate) fn tools(service: Arc<TenantRelocations>) -> Vec<crate::mcp::Tool> {
     use crate::mcp::Tool;
-    let (relocate, get, ask, own) = (service.clone(), service.clone(), service.clone(), service);
+    let (relocate, get, ask, own) =
+        (service.clone(), service.clone(), service.clone(), service.clone());
+    let cancel = service;
     vec![
         Tool::new(
             "relocate_tenant",
@@ -424,6 +463,22 @@ pub(crate) fn tools(service: Arc<TenantRelocations>) -> Vec<crate::mcp::Tool> {
         )
         .requires(TENANTS_READ)
         .read_only(),
+        Tool::new(
+            "cancel_relocation",
+            "Cancel a split or merge of tenants that has not switched the tenants yet (platform staff only): what was \
+             already copied is deleted, the tenants work again as before, and the run is `failed`. Refused for a merge \
+             whose rows are already in the receiving tenant.",
+            move |_tenant: TenantContext, principal: Principal, input: RelocationRef| {
+                let service = cancel.clone();
+                async move {
+                    require_platform(&principal)?;
+                    service.cancel(Actor::from(&principal), input.id).await
+                }
+            },
+        )
+        .destructive()
+        .requires_approval_for_agent()
+        .requires(TENANTS_RELOCATE),
         Tool::new(
             "request_relocation",
             "Ask the platform staff to split a branch of your tenant into a tenant of its own, or to merge your \

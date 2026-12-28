@@ -43,6 +43,8 @@ mod relocation;
 #[cfg(test)]
 mod relocation_tests;
 mod retention;
+#[cfg(test)]
+mod revived_tests;
 mod rotation;
 mod scheduled_check;
 #[cfg(test)]

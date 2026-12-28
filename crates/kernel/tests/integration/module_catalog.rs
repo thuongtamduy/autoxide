@@ -259,6 +259,7 @@ async fn liet_ke_moi_module_theo_thu_tu_dang_ky_kem_khai_bao() {
                 "kernel.request_log",
                 "kernel.relocate_tenant",
                 "kernel.get_relocation",
+                "kernel.cancel_relocation",
                 "kernel.request_relocation",
                 "kernel.get_relocation_request",
                 "kernel.list_sandboxes",

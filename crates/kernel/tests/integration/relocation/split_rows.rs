@@ -106,12 +106,19 @@ async fn a_module_completes_the_rows_of_a_split_exactly_once() {
         let run = service.start(Actor::system(), &input, None, false).await.unwrap().id;
         while service.step(run, "test").await.unwrap().state != "frozen" {}
         carry.fail.store(true, Ordering::SeqCst);
-        assert_eq!(service.step(run, "test").await.unwrap_err().code(), "docs.closed");
-        assert_eq!(service.get(run).await.unwrap().state, "frozen");
         let north = tenant(&app, "a-north").await;
         let (spare, new) = (north.database().clone(), north.id());
+        // Module từ chối: lượt kết thúc, không dòng nào sang, khách nguồn phục vụ lại. Làm lại từ đầu.
+        let refused = service.step(run, "test").await.unwrap();
+        assert_eq!(refused.state, "failed", "{refused:?}");
+        assert!(refused.error.clone().unwrap_or_default().contains("docs.closed"), "{refused:?}");
+        assert_eq!(tenant(&app, "a").await.status().as_str(), "active");
         assert_eq!(names(&spare, "docs_page", new).await, Vec::<String>::new());
         carry.fail.store(false, Ordering::SeqCst);
+        let dispatcher = app.modules().dispatcher().unwrap();
+        while dispatcher.run_once().await.unwrap() > 0 {}
+        let run = service.start(Actor::system(), &input, None, false).await.unwrap().id;
+        while service.step(run, "test").await.unwrap().state != "frozen" {}
 
         // Tiến trình chết sau khi chép commit: chép lại từ đầu, dòng của module vẫn đúng một bản.
         for _ in 0..2 {

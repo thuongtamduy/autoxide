@@ -20,6 +20,17 @@ impl TenantMoves {
         let Some(moving) = self.acquire(moving.id, &runner).await? else {
             return self.describe(self.find(moving.id).await?).await;
         };
+        let aborted = self.holding(moving.id, &runner, self.abort_as(&moving, &runner, None)).await;
+        self.describe(aborted?).await
+    }
+
+    /// Aborts move `moving`, whose lease `runner` holds; `reason`: why the move ended itself (kept as its `error`).
+    pub(super) async fn abort_as(
+        &self,
+        moving: &Model,
+        runner: &str,
+        reason: Option<&Error>,
+    ) -> Result<Model, Error> {
         let tenant_id = TenantId::from_uuid(moving.tenant_id);
         let (from, to) = (
             self.placement(moving.from_placement_id).await?,
@@ -65,10 +76,12 @@ impl TenantMoves {
             .filter(TenantRow::STATUS.eq(TenantStatus::Moving.as_str().to_owned()))
             .exec()
             .await?;
-        self.set_state(transaction, &moving, &runner, &to.name, ABORTED, None).await?;
-        if let Err(error) = cleaned {
+        self.set_state(transaction, moving, runner, &to.name, ABORTED, None).await?;
+        let problems: Vec<String> =
+            reason.into_iter().chain(cleaned.as_ref().err()).map(describe).collect();
+        if !problems.is_empty() {
             Entity::update_many()
-                .col_expr(Column::Error, Expr::value(describe(&error)))
+                .col_expr(Column::Error, Expr::value(problems.join("; ")))
                 .filter(Column::Id.eq(moving.id))
                 .exec(transaction)
                 .await?;
@@ -76,7 +89,7 @@ impl TenantMoves {
         control.commit().await?;
         self.registry.invalidate(tenant_id);
         tracing::info!(move_id = %moving.id, tenant_id = %tenant_id, "tenant move aborted");
-        self.describe(self.find(moving.id).await?).await
+        self.find(moving.id).await
     }
 
     /// Deletes the data copy of tenant `tenant` still at placement `placement` (left by `keep_source` or by

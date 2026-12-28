@@ -116,8 +116,9 @@ pub trait RelocationCheck: Send + Sync {
     /// Split only: writes the rows the new tenant needs beyond those its tables' policies bring. `created` is the new
     /// tenant in the transaction of the copy step (never commit it), once every row the kernel copies is there; read the
     /// source with [`source_latest`](RelocationContext::source_latest), which takes no writes by then. A copy that runs
-    /// again starts from an empty new tenant, so write as if it were the first time. An error stops the run at the copy
-    /// step with nothing written, to be run again. Asked whatever [`applies`](Self::applies) answers. Default: nothing.
+    /// again starts from an empty new tenant, so write as if it were the first time. Nothing is
+    /// written on an error: a refusal (`Conflict`, `Validation`, `NotFound`, `Forbidden`) ends the run as `failed`, any
+    /// other one leaves it at the copy step, to be run again. Asked whatever [`applies`](Self::applies) answers. Default: nothing.
     async fn complete_split(
         &self,
         _context: &RelocationContext,

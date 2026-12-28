@@ -688,6 +688,18 @@
           "takes_value": true
         }
       ],
+      "path": "tenant relocation-cancel"
+    },
+    {
+      "arguments": [
+        {
+          "index": 1,
+          "multiple": false,
+          "name": "<id>",
+          "required": true,
+          "takes_value": true
+        }
+      ],
       "path": "tenant relocation-status"
     },
     {

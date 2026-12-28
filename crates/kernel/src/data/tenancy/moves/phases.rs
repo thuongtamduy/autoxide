@@ -30,6 +30,11 @@ impl TenantMoves {
         }
         let tables = self.tables(&source, &target).await?;
         wait_claims(&source, &tables, tenant, super::CLAIM_WAIT).await?;
+        // Dòng của khách khác giữ khoá của dòng sắp sang (ghi sau kế hoạch): chép không bao giờ qua. Huỷ lượt dời, khách
+        // phục vụ lại, không để khách `moving` chờ người.
+        if let Some(refusal) = self.refused_rows(&tables, (&source, &target), tenant, &to).await? {
+            return self.abort_as(moving, runner, Some(&refusal)).await;
+        }
         // File trước dòng: chép file hỏng thì đích chưa có gì đổi; chạy lại chép lại từ đầu.
         let files = match self.file_stores(&from, &to).await? {
             Some((from_store, to_store)) => {
@@ -50,8 +55,21 @@ impl TenantMoves {
             target.clone(),
         );
         let actor = moving.requested_by.map_or_else(Actor::system, Actor::user);
+        // Hỏi trước khi mở transaction: câu hỏi đi qua kết nối ghi, SQLite chỉ có một.
+        let at_control = same_database(self.control(), &target).await.map_err(transfer)?;
         let transaction = target.begin_write().await?;
-        let copied = tables.copy(&source, &transaction, tenant).await.map_err(transfer)?;
+        let copied = match tables.copy(&source, &transaction, tenant).await {
+            Ok(copied) => copied,
+            Err(error) => {
+                transaction.rollback().await?;
+                // Dòng đó vừa được ghi, sau lần dò ở trên.
+                let taken = self.refused_rows(&tables, (&source, &target), tenant, &to).await?;
+                return match taken {
+                    Some(refusal) => self.abort_as(moving, runner, Some(&refusal)).await,
+                    None => Err(transfer(error)),
+                };
+            }
+        };
         let event = TenantMoved {
             tenant_id: moving.tenant_id,
             from: from.name.clone(),
@@ -62,6 +80,8 @@ impl TenantMoves {
         self.outbox
             .record(&crate::db::Raw::of(&transaction), &context, actor, Some(subject), &event)
             .await?;
+        // Chép lâu hơn hạn lease mà bên khác đã nhận hay huỷ lượt dời: không commit dòng nào.
+        self.hold_lease(&transaction, at_control, moving, runner, &to.name).await?;
         transaction.commit().await?;
         verify(&tables, &source, &target, tenant).await?;
         self.set_state(self.control().write(), moving, runner, &to.name, COPIED, Some(&copied))

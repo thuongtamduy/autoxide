@@ -29,6 +29,7 @@ mod custom;
 mod declaration;
 mod declared;
 mod domains;
+mod ending;
 mod http;
 mod jobs;
 mod kernel_tables;
@@ -42,6 +43,7 @@ mod records;
 mod remap;
 mod resolver;
 mod run;
+mod start;
 mod steps;
 mod store;
 
@@ -427,10 +429,30 @@ pub(crate) mod errors {
     pub fn in_progress(id: &str) -> Error {
         Error::conflict(
             "tenancy.relocation_in_progress",
-            "This tenant has a split or merge that is not finished (`{id}`). Resume it with \
-             `--resume` or wait until it is done.",
+            "This tenant has a split or merge that is not finished (`{id}`). Wait until it is done, resume it with \
+             `--resume`, or cancel it before it switches the tenants (`tenant relocation-cancel`).",
         )
         .with_param("id", id)
+    }
+
+    /// Why a run cancelled by an operator is `failed`.
+    pub fn cancelled() -> Error {
+        Error::conflict(
+            "tenancy.relocation_cancelled",
+            "The split or merge was cancelled before it switched the tenants; nothing moved.",
+        )
+    }
+
+    /// The run did not start yet, has switched, or (a merge) has written its rows into the receiving tenant.
+    pub fn not_cancellable(id: &str, state: &str) -> Error {
+        Error::conflict(
+            "tenancy.relocation_not_cancellable",
+            "The split or merge `{id}` (`{state}`) cannot be cancelled: only a started run can, until it switches the \
+             tenants, and a merge only until its rows are in the receiving tenant. Resume it with `--resume` to finish \
+             it.",
+        )
+        .with_param("id", id)
+        .with_param("state", state)
     }
 
     pub fn not_found(id: &str) -> Error {

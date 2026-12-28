@@ -36,7 +36,7 @@ use crate::tenancy::{DatabaseRegistry, PlacementId, TenantId};
 /// Default maximum number of runs of a job.
 pub const DEFAULT_MAX_ATTEMPTS: i32 = 10;
 /// A worker holds a job for at most this long; a job running longer is considered hung.
-const LEASE: Duration = Duration::from_secs(300);
+pub(super) const LEASE: Duration = Duration::from_secs(300);
 /// With no jobs, poll again after this long.
 const IDLE_POLL: Duration = Duration::from_secs(1);
 /// Clean up finished jobs this often.

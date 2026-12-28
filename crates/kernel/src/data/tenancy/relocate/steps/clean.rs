@@ -162,7 +162,10 @@ impl TenantRelocations {
             )
             .await?;
         }
-        super::super::combine::forget(&context).await?;
+        if merge {
+            let receiving = context.target_tenant().as_uuid();
+            super::super::combine::forget(context.target(), receiving, row.id).await?;
+        }
         let options = Options::parse(&row.options)?;
         let actor = row.created_by.map_or_else(Actor::system, Actor::user);
         let event = Finished(RelocationEvent::of(row, prepared.kind, &options));
