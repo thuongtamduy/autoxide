@@ -1,7 +1,7 @@
 //! Một database được khôi phục từ bản sao lưu cũ hơn các database còn lại.
 
 use super::*;
-use crate::deleted_accounts::{ReceivedRow, disprove, record};
+use crate::deleted_accounts::{ReceivedRow, disprove, is_only_account, record};
 use crate::user::entity::UserRow;
 
 /// Dữ liệu của khách `from` vừa sang `tenant`, ghi như lượt gộp thật: phần của module này, và sổ của kernel.
@@ -213,6 +213,91 @@ async fn bo_dau_chi_dung_dau_da_doc() {
         let read = child.db().read_latest().find::<DeletedAccountRow>().all().await.unwrap();
         disprove(&tenants, child, &read).await.unwrap();
         assert!(presence.gone(child, &ids).await.unwrap().is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+/// Khách con nhận `stranger`, khách từng tách từ khách cha: một người có thể có tài khoản ở cả hai, dù sổ còn nói về lượt gộp đó hay không.
+#[tokio::test]
+async fn tai_khoan_o_khach_nhan_co_the_khong_phai_duy_nhat() {
+    TestDatabase::run(async |test| {
+        let (chain, _) = chain(test).await;
+        let app = &chain.app;
+        let tenants = app.tenant_directory(&crate::testing::manifest());
+        let (parent, child) = (&chain.parent, &chain.child);
+        let stranger = app.tenant("stranger").await.unwrap();
+        let id = account_made_now();
+        assert!(is_only_account(&tenants, child, id).await.unwrap());
+        test.clock().advance(Duration::from_hours(48));
+        moved(app, "split", uuid(parent), uuid(&stranger)).await;
+        merged_into(app, uuid(&stranger), child).await;
+        assert!(!is_only_account(&tenants, child, id).await.unwrap());
+        forget_merges(app).await;
+        assert!(!is_only_account(&tenants, child, id).await.unwrap());
+    })
+    .await
+    .unwrap();
+}
+
+/// Sổ đủ thì khách đã nhận một khách khác vẫn dọn nhân sự cũ của khách cha.
+#[tokio::test]
+async fn so_du_thi_khach_nhan_van_don() {
+    TestDatabase::run(async |test| {
+        let (chain, _) = chain(test).await;
+        let presence = chain.app.api::<dyn AccountPresence>().unwrap();
+        let staff = account_made_now();
+        test.clock().advance(Duration::from_hours(48));
+        merged_into(&chain.app, Uuid::now_v7(), &chain.child).await;
+        test.clock().advance(Duration::from_hours(48));
+        deleted(&chain.parent, staff).await;
+        assert_eq!(presence.gone(&chain.child, &[staff]).await.unwrap(), [staff]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Sổ mất hai lượt gộp: lần nghỉ ở giữa hai lượt không nói gì về thứ lượt sau đưa tới.
+#[tokio::test]
+async fn so_mat_hai_luot_thi_luot_muon_nhat_quyet() {
+    TestDatabase::run(async |test| {
+        let (chain, _) = chain(test).await;
+        let presence = chain.app.api::<dyn AccountPresence>().unwrap();
+        let (parent, child) = (&chain.parent, &chain.child);
+        let days = || test.clock().advance(Duration::from_hours(48));
+        merged_into(&chain.app, Uuid::now_v7(), child).await;
+        days();
+        let between = account_made_now();
+        days();
+        deleted(parent, between).await;
+        days();
+        merged_into(&chain.app, Uuid::now_v7(), child).await;
+        days();
+        let after = account_made_now();
+        days();
+        deleted(parent, after).await;
+        forget_merges(&chain.app).await;
+        assert_eq!(presence.gone(child, &[between, after]).await.unwrap(), [after]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Dấu chỉ có ở khách cha: khách con hỏi thì chính dấu đó bị bỏ, không chỉ dấu ở khách con.
+#[tokio::test]
+async fn dau_chi_o_khach_cha_cung_bi_bo() {
+    TestDatabase::run(async |test| {
+        let (chain, services) = chain(test).await;
+        let presence = chain.app.api::<dyn AccountPresence>().unwrap();
+        let (parent, child) = (&chain.parent, &chain.child);
+        let back = person(&services, parent, "back@parent.example").await;
+        let row = account_row(parent, back).await;
+        services.users.delete(parent, Actor::system(), back).await.unwrap();
+        put_back(parent, row).await;
+        assert!(presence.gone(child, &[back]).await.unwrap().is_empty());
+        assert!(!last_confirmed(parent, back).await);
+        drop_account(parent, back).await;
+        assert!(presence.gone(child, &[back]).await.unwrap().is_empty());
     })
     .await
     .unwrap();

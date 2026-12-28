@@ -98,6 +98,10 @@ impl Site {
 
     /// Như [`new`](Self::new), thêm `modules`.
     async fn with(test: &TestDatabase, modules: Vec<Box<dyn Module>>) -> Self {
+        // Lịch hằng giờ chạy theo ô giờ: bài nào chạy vắt qua đầu giờ thì lượt dọn chen vào giữa các bước. Bắt đầu ngay sau đầu giờ, còn cả giờ để chạy;
+        // bài nào cần lượt dọn thì tự vặn đồng hồ.
+        let into = test.clock().now().as_unix_seconds().rem_euclid(3600);
+        test.clock().advance(autoxide_kernel::time::Duration::from_secs(3600 + 60 - into));
         let dir = std::env::temp_dir().join(format!("autoxide-relocate-{}", Uuid::now_v7()));
         let blog = Blog::default();
         let mut builder = with_modules(builder_at(test, &dir, &["spare", "third"]));

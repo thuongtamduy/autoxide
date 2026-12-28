@@ -125,15 +125,16 @@ pub(crate) async fn record_request(
     Ok(())
 }
 
-/// Tài khoản `id` của `tenant` chắc chắn là tài khoản duy nhất của người đó, chỉ theo sổ của kernel: chỉ lượt tách / gộp để một tài khoản ở hai khách,
+/// Tài khoản `id` của `tenant` chắc chắn là tài khoản duy nhất của người đó, theo sổ của kernel (không thiếu lượt gộp nào khách này nhớ): chỉ lượt tách / gộp để một tài khoản ở hai khách,
 /// nên hầu hết khách không phải hỏi database nào khác. `false`: phải hỏi ([`confirm_last`]).
 pub(crate) async fn is_only_account(
     tenants: &TenantDirectory,
     tenant: &TenantContext,
     id: Uuid,
 ) -> Result<bool, Error> {
-    let sources = tenants.tenant_sources(tenant.id()).await?;
-    Ok(sources.last_relocation.is_none() || created_after(id, sources.last_relocation))
+    let sources = Origins::of(tenants, tenant).await?;
+    let last = sources.known.last_relocation;
+    Ok(!sources.incomplete && (last.is_none() || created_after(id, last)))
 }
 
 /// Ngay SAU khi xoá tài khoản `id` ở `tenant`: không khách nào khác có tài khoản của họ thì ghi rằng đó là tài khoản cuối cùng. Hỏi sau chứ không trước, nên

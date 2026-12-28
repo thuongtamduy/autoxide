@@ -4059,7 +4059,7 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   Đổi lại, sau một lượt tách / gộp ở khách cha, thứ ghi muộn ở khách con của người đã nghỉ trước lượt đó ở lại tới khi có người xin.
   Khách nhà đã xoá hẳn thì hỏi sổ khách (`TenantDirectory::erased_tenants`), không mở: database của nó có thể không còn.
   **Chỉ lần bỏ tài khoản CUỐI CÙNG mới tính.** Sau lượt tách một người có thể có tài khoản ở hai khách; bỏ một cái rồi họ vẫn làm tiếp được (kể cả ở chính khách
-  ấy, bằng cái kia), và cái kia có thể mất vì khách của nó bị xoá hẳn. Khách chưa từng tách / gộp (hay tài khoản tạo sau lượt đó) thì ghi `last_account` ngay;
+  ấy, bằng cái kia), và cái kia có thể mất vì khách của nó bị xoá hẳn. Khách chưa từng tách / gộp (hay tài khoản tạo sau lượt đó), theo một sổ không thiếu lượt gộp nào khách đó nhớ, thì ghi `last_account` ngay;
   còn lại hỏi mọi khách ngay SAU khi xoá (hỏi sau thì hai khách cùng xoá một lúc vẫn ra đúng). Không hỏi được hết lúc đó (có khách đang dời, database không
   mở được) thì giữ, không hỏi lại: về sau không thấy tài khoản kia thì không biết họ đã bỏ nó hay nó mất cùng khách. Lần bỏ chưa phải cái cuối không bao giờ
   tính, dù về sau họ bỏ nốt cái kia: từng cho tính khi suy ra được họ không còn đường vào, và khách nhà đang xoá hẳn dở dang hay sổ khách đọc trễ là
