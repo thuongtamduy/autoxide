@@ -69,8 +69,18 @@ async fn xuat_du_lieu_doi_xac_nhan_lai_va_api_key_khong_lam_duoc() {
         ] {
             let (got, body) = call(&app, Method::POST, &base, who, None).await;
             assert_eq!((got, body["code"].as_str()), (status, code), "REST {who}: {body}");
-            let shown = tool(&app, who, "kernel.export_tenant", serde_json::json!({})).await;
-            assert!(shown.contains(code.unwrap()), "MCP {who}: {shown}");
+        }
+        let shown = tool(&app, "stale", "kernel.export_tenant", serde_json::json!({})).await;
+        assert!(shown.contains("step_up_required"), "MCP stale: {shown}");
+        // Tool xin xuất luôn từ chối API key nên không hiện với key; tool xem trạng thái thì hiện.
+        for who in ["key", "agent_key"] {
+            let mcp = app.mcp(who).await.unwrap();
+            let shown = mcp.list_all_tools().await.unwrap();
+            assert!(shown.iter().any(|tool| tool.name == "kernel.get_tenant_export"), "{who}");
+            assert!(shown.iter().all(|tool| tool.name != "kernel.export_tenant"), "{who}");
+            let input = autoxide_testkit::tool("kernel.export_tenant", serde_json::json!({}));
+            let refused = mcp.call_tool(input).await.unwrap_err();
+            assert!(refused.to_string().contains("Unknown tool"), "{who}: {refused}");
         }
         assert!(actors(&acme, "kernel.tenant_export_requested").await.is_empty());
         let (status, export) = call(&app, Method::POST, &base, "fresh", None).await;

@@ -6,7 +6,7 @@ use autoxide_kernel::access::{ActorKind, Grant, Permission, Principal, Scope, Sc
 use autoxide_kernel::http::{Routes, endpoint};
 use autoxide_kernel::module::{Manifest, Module};
 use autoxide_kernel::routes;
-use autoxide_kernel::tenancy::{OrgId, root_of};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, root_of};
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
@@ -114,6 +114,69 @@ async fn gui_lai_lenh_da_duyet_chay_trong_pham_vi_luc_xin() {
             format!("act=Subtree@{branch};other=Tenant@{root}"),
             "the command runs within the branch approved, other permissions as they are now"
         );
+    })
+    .await
+    .unwrap();
+}
+
+// Đơn vị vừa chuyển nhánh, quyền của agent cũng vừa đổi, bản sao đọc chưa thấy lần chuyển: phần chung giữa phạm vi lúc xin và
+// phạm vi bây giờ tính theo cây MỚI (ở cả hai ca là không còn gì), không phải theo cây cũ (còn cả đơn vị đó).
+#[tokio::test]
+async fn xin_ca_nhanh_nay_chi_con_don_vi_vua_chuyen_di() {
+    reach_after_move(BRANCH, UNIT).await;
+}
+
+#[tokio::test]
+async fn xin_mot_don_vi_nay_giu_nhanh_no_vua_roi() {
+    reach_after_move(UNIT, BRANCH).await;
+}
+
+/// `UNIT` starts inside `BRANCH`.
+const UNIT: u128 = 81;
+const BRANCH: u128 = 82;
+
+/// An agent asks holding `asked`; approved; then `UNIT` leaves `BRANCH`, the agent holds `now` instead, and the read
+/// replica has not seen the move: the command runs, reaching nothing.
+async fn reach_after_move(asked: u128, now: u128) {
+    let org = |id: u128| OrgId::from_uuid(Uuid::from_u128(id));
+    let (unit, from, to) = (org(UNIT), org(BRANCH), org(83));
+    let agent = |held: u128| {
+        let grant = Grant::new(org(held), Scope::Subtree);
+        Principal::with_grants(Uuid::from_u128(1), [("reach.act".to_owned(), grant)])
+            .via_api_key(Uuid::from_u128(9))
+            .with_actor_kind(ActorKind::Agent)
+    };
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .user("owner", 2, &["reach.act"])
+            .principal("robot", agent(asked))
+            .module(Reach)
+            .build()
+            .await
+            .unwrap();
+        let tenants = autoxide_testkit::all_tenants(app.database());
+        let write = tenants.begin_write().await.unwrap();
+        OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+        let root = root_of(DEFAULT_TENANT);
+        for (node, parent) in [(from, root), (to, root), (unit, from)] {
+            OrgTree::insert(&write, DEFAULT_TENANT, node, parent, 8).await.unwrap();
+        }
+        write.commit().await.unwrap();
+        let request = app.post("/api/v1/reach/act").token("robot").send().await.unwrap();
+        let id = request.json()["data"]["id"].as_str().unwrap().to_owned();
+        let path = format!("/api/v1/kernel/approvals/{id}/approve");
+        let approved = app.post(&path).token("owner").send().await.unwrap();
+        assert_eq!(approved.status_code(), StatusCode::OK, "{}", approved.text());
+
+        test.freeze_reads(app.database()).await.unwrap();
+        let write = tenants.begin_write().await.unwrap();
+        OrgTree::move_subtree(&write, DEFAULT_TENANT, unit, to, 8).await.unwrap();
+        write.commit().await.unwrap();
+        app.users().set("robot", agent(now));
+        let ran = app.post("/api/v1/reach/act").token("robot").header("Autoxide-Approval", &id);
+        let ran = ran.send().await.unwrap();
+        assert_eq!(ran.status_code(), StatusCode::OK, "{}", ran.text());
+        assert_eq!(ran.text(), "act=;other=");
     })
     .await
     .unwrap();

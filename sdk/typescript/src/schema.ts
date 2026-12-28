@@ -342,8 +342,9 @@ export type ApprovalRequest = {
   /** The user whose agent key asked. */
   requested_by: string;
   /**
-   * `pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when
-   * it did).
+   * `pending`, `approved`, `rejected`, `expired` (nobody decided in time, or an AI agent's command was approved but
+   * not sent again in time, or not before the person who approved it lost the right to) or `used` (approved, then sent
+   * again: it ran, or was refused when it did).
    */
   status: string;
   /**
@@ -1657,8 +1658,9 @@ export type Data_ApprovalRequest = {
     /** The user whose agent key asked. */
     requested_by: string;
     /**
-     * `pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when
-     * it did).
+     * `pending`, `approved`, `rejected`, `expired` (nobody decided in time, or an AI agent's command was approved but
+     * not sent again in time, or not before the person who approved it lost the right to) or `used` (approved, then sent
+     * again: it ran, or was refused when it did).
      */
     status: string;
     /**
@@ -7735,8 +7737,9 @@ export type Page_ApprovalRequest = {
     /** The user whose agent key asked. */
     requested_by: string;
     /**
-     * `pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when
-     * it did).
+     * `pending`, `approved`, `rejected`, `expired` (nobody decided in time, or an AI agent's command was approved but
+     * not sent again in time, or not before the person who approved it lost the right to) or `used` (approved, then sent
+     * again: it ran, or was refused when it did).
      */
     status: string;
     /**

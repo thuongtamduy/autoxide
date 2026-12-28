@@ -97,14 +97,23 @@ async fn yeu_cau_duyet_vao_hop_viec_va_tool_mcp() {
             .await
             .unwrap();
         assert_eq!(listed.structured_content.unwrap()["data"][0]["id"], id.to_string());
+        // Tool quyết chỉ cho phiên đăng nhập: agent không thấy, gọi thẳng là "không có tool"; REST nói rõ vì sao.
+        let shown = agent.list_all_tools().await.unwrap();
+        assert!(shown.iter().any(|tool| tool.name == "kernel.get_approval"));
+        assert!(shown.iter().all(|tool| tool.name != "kernel.decide_approval"));
         let refused = agent
             .call_tool(tool("kernel.decide_approval", json!({"id": id, "decision": "approve"})))
             .await
-            .unwrap();
-        assert_eq!(refused.structured_content.unwrap()["code"], "kernel.approval_session_required");
+            .unwrap_err();
+        assert!(refused.to_string().contains("Unknown tool"), "{refused}");
         agent.cancel().await.unwrap();
+        let path = format!("/api/v1/kernel/approvals/{id}/approve");
+        let refused = app.post(&path).token("robot").send().await.unwrap().json();
+        assert_eq!(refused["code"], "kernel.approval_session_required", "{refused}");
 
         let person = app.mcp("boss").await.unwrap();
+        let shown = person.list_all_tools().await.unwrap();
+        assert!(shown.iter().any(|tool| tool.name == "kernel.decide_approval"));
         let rejected = person
             .call_tool(tool(
                 "kernel.decide_approval",

@@ -48,8 +48,9 @@ pub(super) fn requester_snapshot(
 // Người duyệt "có permission ở một đơn vị nào đó" là chưa đủ: lệnh của agent chạy với phạm vi của agent. Mỗi grant của
 // agent phải được grant của người duyệt phủ — một grant phủ, hay nhiều grant hẹp cùng phủ cả nhánh (`covered`); `own`
 // là bản ghi của chính agent (chủ key), chỉ grant toàn khách / phủ cả cây phủ được nó khi người duyệt là người khác.
+// Cây tổ chức đọc qua `tenant`: câu trả lời dẫn tới một lần ghi (quyết, dùng lượt duyệt) thì đưa `tenant.reading_latest()`.
 pub(super) async fn covers_requester(
-    state: &ApprovalsState,
+    catalog: Option<&crate::access::PermissionCatalog>,
     tenant: &TenantContext,
     approver: &Principal,
     approval: &ApprovalView,
@@ -79,7 +80,7 @@ pub(super) async fn covers_requester(
     // Permission không theo nút (`scoped = false`) có hiệu lực cả khách dù grant ở đâu: có nó là đủ. Tên catalog không
     // biết coi là theo nút (phía chặt).
     let scoped = |permission: &str| {
-        state.permissions.as_ref().is_none_or(|catalog| {
+        catalog.is_none_or(|catalog| {
             catalog
                 .iter()
                 .find(|known| known.name() == permission)
@@ -141,6 +142,54 @@ pub(super) fn may_decide(principal: &Principal, approval: &ApprovalView) -> bool
     approval.permissions.iter().any(|permission| principal.allows(permission))
 }
 
+/// Whether the person who approved the agent's command `approval` could still approve it, asked when the agent sends the
+/// command: an active account, still holding what [`may_decide`] and [`covers_requester`] ask. `decider` is who they were
+/// when they decided (`None`: approved before that was kept). Someone who came in from another tenant (delegation, support,
+/// platform staff) is not asked again.
+//
+// Quyền THƯỜNG TRỰC (`principal_of`), không phải "lúc này": người duyệt ngoài giờ làm việc lúc agent gửi lại thì lần duyệt vẫn
+// đứng. Người vào từ khách khác chỉ có quyền qua lối vào của một request (`Authenticator::enter`, xét cả địa chỉ máy của họ);
+// không có request của họ thì kernel không có cách hỏi, nên giữ quyết định của họ — giới hạn ghi ở DECISIONS.
+pub(super) async fn approver_still_decides(
+    authenticator: Option<&dyn crate::access::Authenticator>,
+    catalog: Option<&crate::access::PermissionCatalog>,
+    tenant: &TenantContext,
+    approval: &ApprovalView,
+    requester: Option<&str>,
+    decider: Option<&str>,
+) -> Result<bool, Error> {
+    // Lệnh không đòi permission nào: người duyệt là chính chủ của agent (`may_decide`), và credential của họ vừa xác thực
+    // xong ở request này. Hỏi `principal_of` thì sai: người dùng cuối luôn là `None` ở đó.
+    if approval.permissions.is_empty() {
+        return Ok(true);
+    }
+    if let Some(decider) = decider {
+        let decider: crate::access::PrincipalSnapshot =
+            serde_json::from_str(decider).map_err(Error::internal)?;
+        if came_from_elsewhere(&decider.restore()) {
+            return Ok(true);
+        }
+    }
+    // Không có ai để hỏi thì không coi là còn quyền (phía chặt).
+    let (Some(authenticator), Some(approver)) = (authenticator, approval.decided_by) else {
+        return Ok(false);
+    };
+    let Some(approver) = authenticator.principal_of(tenant, approver).await? else {
+        return Ok(false);
+    };
+    // Cây tổ chức cũng đọc bản vừa commit: đơn vị vừa chuyển nhánh thì trưởng nhánh cũ không còn phủ nó.
+    let latest = tenant.reading_latest();
+    Ok(may_decide(&approver, approval)
+        && covers_requester(catalog, &latest, &approver, approval, requester).await?)
+}
+
+/// Whether `principal` came into this tenant from another one: platform staff, delegation or support.
+fn came_from_elsewhere(principal: &Principal) -> bool {
+    use crate::access::AccessPath;
+    principal.operator_from().is_some()
+        || matches!(principal.access(), AccessPath::Delegation(_) | AccessPath::Support(_))
+}
+
 /// Whether the way `principal` came into this tenant lets them decide `approval`: a request a module raised is decided
 /// by the tenant's own people, signed in to it directly (403 `kernel.approval_members_only` otherwise). Shared by
 /// `decide` and the inbox ([`decidable`]).
@@ -180,7 +229,8 @@ pub(super) async fn show_details(
         return Ok(());
     }
     if !(may_decide(principal, approval)
-        && covers_requester(state, tenant, principal, approval, requester).await?)
+        && covers_requester(state.permissions.as_ref(), tenant, principal, approval, requester)
+            .await?)
     {
         approval.details = None;
     }
@@ -219,8 +269,9 @@ pub(super) async fn decidable(
                 Some(covers) => *covers,
                 None => {
                     let requester = key.0.as_deref();
+                    let catalog = state.permissions.as_ref();
                     let covers =
-                        covers_requester(state, tenant, principal, &approval, requester).await?;
+                        covers_requester(catalog, tenant, principal, &approval, requester).await?;
                     judged.insert(key, covers);
                     covers
                 }
