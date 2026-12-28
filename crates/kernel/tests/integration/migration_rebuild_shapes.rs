@@ -140,7 +140,7 @@ async fn bo_cot_ma_trigger_con_dung_thi_tu_choi() {
             let error = outcome.unwrap_err();
             assert!(error.contains("still use them: trigger reb_far"), "{error}");
         } else {
-            // Postgres không cho trigger mang thân câu lệnh: không có gì để nhắc cột.
+            // Trigger này chỉ có trên SQLite.
             outcome.unwrap();
         }
         write(&database, "INSERT INTO reb_other VALUES (1)").await.unwrap();
@@ -333,6 +333,73 @@ async fn postgres_giu_trang_thai_trigger_va_tu_choi_row_level_security() {
         } else {
             outcome.unwrap();
         }
+    })
+    .await
+    .unwrap();
+}
+
+/// Postgres: bảng có phân mảnh hay view đọc nó, và cột mà foreign key của bảng con trỏ tới, đều bị từ chối bằng lỗi nêu
+/// tên thứ đó. SQLite giữ view, và cũng từ chối cột còn foreign key trỏ tới.
+#[tokio::test]
+async fn phan_manh_view_va_foreign_key_dung_cot_bi_bo() {
+    let partitioned: Steps = |plan| {
+        let columns = "(id integer PRIMARY KEY, name text NOT NULL, old_code integer)";
+        plan.sql_for(POSTGRES, format!("CREATE TABLE reb_t {columns} PARTITION BY RANGE (id)"))
+            .sql_for(SQLITE, format!("CREATE TABLE reb_t {columns}"));
+    };
+    let viewed: Steps = |plan| {
+        with_code(plan);
+        plan.sql("CREATE VIEW reb_view AS SELECT name FROM reb_t");
+    };
+    let referenced: Steps = |plan| {
+        with_code(plan);
+        plan.create_index(Index::unique("reb_t_code").on("reb_t", ["old_code"])).create_table(
+            Table::new("reb_kid").column(schema::integer_null("code")).foreign_key(
+                ForeignKey::new("reb_kid_fk")
+                    .from("reb_kid", ["code"])
+                    .to("reb_t", ["old_code"])
+                    .on_delete(ForeignKeyAction::Cascade),
+            ),
+        );
+    };
+    for (create, on_postgres, on_sqlite) in [
+        (partitioned, "lose its partitioning or inheritance", None),
+        (viewed, "lose its view reb_view", None),
+        (referenced, "foreign key reb_kid_fk of reb_kid", Some("table reb_kid")),
+    ] {
+        TestDatabase::run(async |test| {
+            let database = connect(test).await;
+            let outcome = apply(&database, create, without_code).await;
+            let expected =
+                if database.backend() == POSTGRES { Some(on_postgres) } else { on_sqlite };
+            match expected {
+                Some(expected) => {
+                    let error = outcome.unwrap_err();
+                    assert!(error.contains(expected), "{error}");
+                }
+                None => outcome.unwrap(),
+            }
+        })
+        .await
+        .unwrap();
+    }
+}
+
+/// Migration ngay sau một lần dựng lại thấy dạng mới của bảng, kể cả câu không nêu tên cột.
+#[tokio::test]
+async fn migration_ke_tiep_thay_dang_moi() {
+    let insert: Steps = |plan| {
+        plan.sql("INSERT INTO reb_t VALUES (2, 'b')");
+    };
+    TestDatabase::run(async |test| {
+        let database = connect(test).await;
+        let steps = vec![
+            Step("m0001_first", with_code, nothing),
+            Step("m0002_rebuild", without_code, nothing),
+            Step("m0003_insert", insert, nothing),
+        ];
+        migrator(steps).up(&database).await.unwrap();
+        assert_eq!(texts(&database, "SELECT name FROM reb_t ORDER BY id").await, ["a", "b"]);
     })
     .await
     .unwrap();

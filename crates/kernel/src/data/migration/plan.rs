@@ -160,13 +160,15 @@ impl Plan {
     ///
     /// - Kept: the rows, every row of other tables that references them (whatever its `ON DELETE`), the foreign keys of
     ///   those tables, the indexes and triggers of the table, and the next number of an identity column. A dropped column
-    ///   that an index or trigger still uses fails the migration with `kernel.migration_rebuild_used`: call
+    ///   that an index, trigger or foreign key still uses fails the migration with `kernel.migration_rebuild_used`: call
     ///   [`drop_index`](Self::drop_index) first.
+    /// - Not checked: the body of a Postgres trigger function that uses a dropped column, and a trigger that writes
+    ///   `INSERT INTO <table> VALUES (…)` or `SELECT *` without naming the columns. Change those in the same migration.
     /// - Not kept: whatever the new shape does not declare (primary key, `UNIQUE`, `CHECK`, defaults, foreign keys of the
     ///   table itself), `WITHOUT ROWID` on SQLite, and on Postgres grants, comments, storage parameters, extended
-    ///   statistics and publications of the table.
-    /// - Not possible on Postgres: a table with row level security, or in a partition or inheritance tree
-    ///   (`kernel.migration_rebuild_lossy`), and a table under a view.
+    ///   statistics, publications, rules, `REPLICA IDENTITY` and `UNLOGGED` of the table.
+    /// - Not possible on Postgres: a table with row level security, in a partition or inheritance tree, or under a view
+    ///   (`kernel.migration_rebuild_lossy`).
     /// - Values are copied as they are. A column with a new type converts them by the rules of each database, which differ
     ///   (SQLite keeps what it cannot convert, Postgres fails): convert them, or fill nulls before a column becomes
     ///   `NOT NULL`, in a [`data`](Self::data) step before it.

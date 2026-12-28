@@ -286,7 +286,8 @@ impl Rebuild {
     }
 
     /// Fails when the table carries what a new table silently would not: row level security (the rows it hides would
-    /// become visible) or a place in a partition or inheritance tree.
+    /// become visible) or a place in a partition or inheritance tree. Also when a view reads it: Postgres then refuses to
+    /// drop the old table, with an error that names only the temporary one.
     async fn refuse_lossy_on_postgres<C: ConnectionTrait>(
         &self,
         connection: &C,
@@ -297,7 +298,11 @@ impl Rebuild {
             "SELECT 'row level security' FROM pg_class c WHERE c.oid = to_regclass($1) AND (c.relrowsecurity \
              OR EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid)) \
              UNION ALL SELECT 'partitioning or inheritance' FROM pg_class c WHERE c.oid = to_regclass($1) \
-             AND (c.relkind <> 'r' OR EXISTS (SELECT 1 FROM pg_inherits i WHERE c.oid IN (i.inhrelid, i.inhparent)))",
+             AND (c.relkind <> 'r' OR EXISTS (SELECT 1 FROM pg_inherits i WHERE c.oid IN (i.inhrelid, i.inhparent))) \
+             UNION ALL SELECT DISTINCT 'view ' || v.relname FROM pg_depend d \
+             JOIN pg_rewrite r ON d.classid = 'pg_rewrite'::regclass AND r.oid = d.objid \
+             JOIN pg_class v ON v.oid = r.ev_class AND v.relkind IN ('v', 'm') \
+             WHERE d.refclassid = 'pg_class'::regclass AND d.refobjid = to_regclass($1)",
             table,
         )
         .await?;
@@ -313,7 +318,10 @@ impl Rebuild {
         .with_param("features", lossy.join(", ")))
     }
 
-    /// Fails when an index or trigger still uses a column the rebuild drops (`old`: the columns the table has now).
+    /// Fails when an index, trigger or foreign key of another table still uses a column the rebuild drops (`old`: the
+    /// columns the table has now).
+    // Thân hàm trigger là chuỗi, Postgres không ghi nó dùng cột nào: không dò được (nêu trong tài liệu của
+    // `Plan::rebuild_table`).
     async fn refuse_used_on_postgres<C: ConnectionTrait>(
         &self,
         connection: &C,
@@ -334,7 +342,10 @@ impl Rebuild {
              LEFT JOIN pg_trigger t ON d.classid = 'pg_trigger'::regclass AND t.oid = d.objid \
              AND NOT t.tgisinternal \
              WHERE d.refclassid = 'pg_class'::regclass AND d.refobjid = to_regclass($1) \
-             AND COALESCE(i.oid, t.oid) IS NOT NULL ORDER BY 2, 1",
+             AND COALESCE(i.oid, t.oid) IS NOT NULL \
+             UNION SELECT a.attname::text, 'foreign key ' || c.conname || ' of ' || c.conrelid::regclass::text \
+             FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.confrelid AND a.attnum = ANY (c.confkey) \
+             WHERE c.contype = 'f' AND c.conrelid <> c.confrelid AND c.confrelid = to_regclass($1) ORDER BY 2, 1",
             table,
         )
         .await?;

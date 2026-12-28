@@ -510,7 +510,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   bỏ → đổi tên. Trên SQLite, migration có bước này chạy trên một kết nối riêng mở với foreign key tắt, soát
   `PRAGMA foreign_key_check` toàn database trước khi commit; trên Postgres kernel gỡ rồi gắn lại foreign key của bảng con.
   Giữ index, trigger, bộ đếm của cột tự tăng và (SQLite) `rowid`, vì chỉ mục FTS5 trỏ theo `rowid`. Cột bị bỏ phải nêu
-  tên, và không còn index hay trigger nào dùng nó. Bảng Postgres có row level security hay phân mảnh thì từ chối.
+  tên, và không còn index, trigger hay foreign key nào dùng nó (thân hàm trigger của Postgres thì không dò được). Bảng
+  Postgres có row level security, phân mảnh hay view đọc nó thì từ chối.
   `drop_table` không bị chặn: `down` cần nó. Gate `migration-safety` đòi lý do cho mọi `rebuild_table` trong `up`.
   Vì: SQLite đang bật foreign key thì `DROP TABLE` xoá ngầm từng dòng, kéo theo `ON DELETE` của bảng con, và trong
   transaction không tắt được. Kết nối riêng thay vì tắt / bật kết nối ghi chung: không nhánh lỗi, panic hay huỷ nào để

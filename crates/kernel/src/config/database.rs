@@ -116,7 +116,10 @@ impl DatabaseUrl {
             && (path.is_empty()
                 // So sau khi giải mã: driver so chữ thô, nhưng SQLite vẫn mở tên file `:memory:` trong bộ nhớ.
                 || percent_decoded(path) == ":memory:"
-                || query.split('&').any(|p| p == "mode=memory"))
+                // Driver giải mã cả tên lẫn giá trị của tham số.
+                || query
+                    .split('&')
+                    .any(|pair| matches!(percent_decoded(pair).as_str(), "mode=memory" | "vfs=memdb")))
     }
 }
 
@@ -126,6 +129,13 @@ impl FromStr for DatabaseUrl {
 
     fn from_str(url: &str) -> Result<Self, Self::Err> {
         let backend = if url.starts_with("sqlite:") {
+            // SQLite tự hiểu tên file `file:…` là một URI thứ hai, có tham số riêng (kể cả chạy trong bộ nhớ): file thật mở
+            // ra không còn là `sqlite_path()`.
+            if percent_decoded(sqlite_location(url).0).starts_with("file:") {
+                return Err("must hold a file path after `sqlite:`, not a SQLite `file:` URI — for example \
+                            `sqlite://data/autoxide.sqlite`"
+                    .to_owned());
+            }
             DatabaseBackend::Sqlite
         } else if url.starts_with("postgres://") || url.starts_with("postgresql://") {
             DatabaseBackend::Postgres
@@ -341,6 +351,16 @@ mod tests {
     }
 
     #[test]
+    fn sqlite_viet_bang_uri_file_bi_tu_choi() {
+        for url in
+            ["sqlite:file::memory:?mode=rwc", "sqlite://file%3A%3Amemory%3A", "sqlite:file:a.db"]
+        {
+            let message = read(&[("DATABASE_URL", url)]).unwrap_err();
+            assert!(message.contains("not a SQLite `file:` URI"), "{url}: {message}");
+        }
+    }
+
+    #[test]
     fn sqlite_trong_bo_nho_bi_tu_choi() {
         for url in [
             "sqlite::memory:",
@@ -348,6 +368,9 @@ mod tests {
             "sqlite:",
             "sqlite://x?mode=memory",
             "sqlite://%3Amemory%3A",
+            "sqlite://x?mode=%6Demory",
+            "sqlite://x?mode=rwc&%6Dode=mem%6Fry",
+            "sqlite://x?vfs=memdb",
         ] {
             let message = read(&[("DATABASE_URL", url)]).unwrap_err();
             assert!(

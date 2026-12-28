@@ -438,7 +438,15 @@ impl Entry {
                 let outcome = self.run_steps(plan, table, &connection, direction).await;
                 let closed = connection.close().await;
                 outcome?;
-                Ok(closed?)
+                closed?;
+                // Kết nối ghi còn giữ schema đọc từ trước, mà SQLite chỉ đọc lại khi một câu thật sự chạm database: `INSERT
+                // INTO t VALUES (…)` ở migration sau sẽ bị đếm theo số cột cũ. Câu này buộc nó đọc lại.
+                sea_orm::ConnectionTrait::execute_unprepared(
+                    database.write(),
+                    "SELECT COUNT(*) FROM sqlite_schema",
+                )
+                .await?;
+                Ok(())
             }
             Entry::Upgrade(upgrade) => {
                 let module = set.module;
