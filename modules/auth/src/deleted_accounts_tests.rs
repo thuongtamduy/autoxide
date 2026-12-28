@@ -16,7 +16,7 @@ use crate::delegation_tests::{call, chain, person};
 use crate::deleted_accounts::{DeletedAccountRow, Deletion, after_merge};
 use crate::user::entity::{UserRow, realm_str};
 
-mod searching;
+mod searching_tests;
 
 async fn make_end_user(tenant: &TenantContext, id: Uuid) {
     let write = tenant.db().begin_write().await.unwrap();

@@ -347,7 +347,7 @@ where
 mod tests {
     use super::*;
 
-    /// Việc bị bỏ giữa chừng thì thôi gia hạn: đầu gửi mất cùng task, nên bên nhận thấy hết.
+    // Việc bị bỏ giữa chừng thì thôi gia hạn: đầu gửi mất cùng task, nên bên nhận thấy hết.
     #[tokio::test]
     async fn viec_bi_bo_thi_thoi_gia_han() {
         let (renewed, mut seen) = tokio::sync::mpsc::unbounded_channel();

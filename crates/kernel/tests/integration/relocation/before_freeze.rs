@@ -231,8 +231,11 @@ async fn a_run_waits_for_a_suspended_tenant() {
         assert_eq!(before.asked(), Vec::<String>::new(), "a suspended tenant is not swept");
         set("active").await;
         test.clock().advance(Duration::from_mins(6));
+        // Hai event đổi trạng thái của khách chờ giao: lượt chờ hàng đợi rỗng, mà bài này không có bộ phát chạy nền.
+        while app.deliver_events().await.unwrap() > 0 {}
         while app.run_jobs().await.unwrap() > 0 {}
-        assert_eq!(service.get(run).await.unwrap().state, "done");
+        let done = service.get(run).await.unwrap();
+        assert_eq!(done.state, "done", "{:?}", done.error);
     })
     .await
     .unwrap();
