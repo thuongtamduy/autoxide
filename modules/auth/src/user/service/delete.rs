@@ -6,12 +6,13 @@ use autoxide_kernel::access::Realm;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::tenancy::{TenantContext, TenantDirectory};
 use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
 use super::entity::{self, UserRow, realm_of};
 use super::{UserService, not_a_person, revoke_durable_grants_in, user_not_found};
+use crate::deleted_accounts::Deletion;
 use crate::events;
 
 impl UserService {
@@ -22,6 +23,12 @@ impl UserService {
         shares: Option<std::sync::Arc<autoxide_kernel::unstable::access::Shares>>,
     ) -> Self {
         self.shares = shares;
+        self
+    }
+
+    /// Nơi hỏi người bị xoá tài khoản còn tài khoản ở khách khác không (`deleted_accounts.rs`). Không có thì coi như chưa biết.
+    pub(crate) fn with_tenants(mut self, tenants: TenantDirectory) -> Self {
+        self.tenants = Some(tenants);
         self
     }
 
@@ -75,6 +82,11 @@ impl UserService {
         expected: Option<Timestamp>,
         abandoned_only: bool,
     ) -> Result<bool, Error> {
+        // Trước transaction: có thể phải hỏi database của khách khác.
+        let last_account = match &self.tenants {
+            Some(tenants) => crate::deleted_accounts::is_last(tenants, tenant, id).await,
+            None => false,
+        };
         let transaction = tenant.db().begin_write().await?;
         // Dòng người dùng trước (khoá tới hết transaction), role toàn quyền sau (xem `update`).
         let found =
@@ -114,13 +126,8 @@ impl UserService {
             self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
         }
         transaction.delete::<UserRow>().filter(UserRow::ID.eq(id)).exec().await?;
-        crate::deleted_accounts::record(
-            &transaction,
-            tenant,
-            id,
-            Some(realm_of(&row.realm) == Realm::Staff),
-        )
-        .await?;
+        let deletion = Deletion { staff: Some(realm_of(&row.realm) == Realm::Staff), last_account };
+        crate::deleted_accounts::record(&transaction, tenant, id, deletion).await?;
         if admins_before > 0 && crate::role::count_active_admins(&transaction).await? == 0 {
             transaction.rollback().await?;
             return Err(crate::role::last_admin());

@@ -49,9 +49,9 @@ pub trait AccountLockOut: Send + Sync {
 /// A user id is in one of three states, and only the second lets anything be deleted:
 ///
 /// 1. it has an account, in any tenant;
-/// 2. its account **was deleted**, which is on record, and it has none left;
+/// 2. its **last** account was deleted, which is on record, and it has none left;
 /// 3. unknown: nothing on record says so. The id never was an account (typed by staff, imported), the tenant that had the
-///    account was erased or stayed behind in a split, or a database was restored from an older backup.
+///    account, or one of the two it had since a split, was erased, or a database was restored from an older backup.
 #[async_trait::async_trait]
 pub trait AccountPresence: Send + Sync {
     /// Which of `user_ids` deleted their account, in a way that counts for the data of `tenant`, and have none left in any

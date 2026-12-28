@@ -90,8 +90,10 @@ pub async fn services(test: &TestDatabase) -> Services {
     // Một khách (khách mặc định) trên database của test: token mang khách tra qua sổ này.
     let tenants = autoxide_testkit::tenant_directory(&database, &manifest());
     let outbox = autoxide_kernel::event::Outbox::standalone("auth", crate::events::all());
-    let users =
-        Arc::new(crate::user::UserService::new(crate::password::Passwords::new(), outbox.clone()));
+    let users = Arc::new(
+        crate::user::UserService::new(crate::password::Passwords::new(), outbox.clone())
+            .with_tenants(tenants.clone()),
+    );
     let tokens = crate::token::AccessTokens::new(
         TOKEN_SECRET.as_bytes().to_vec(),
         std::time::Duration::from_secs(900),

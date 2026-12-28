@@ -2505,7 +2505,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `stay`, `ephemeral`, `one_per_tenant`, `one_per_tenant_combined`, `access_scoped`, `sealed`, `sealed_when`,
   `follow_jobs`, `copy_jobs`, `stay_jobs`, `ephemeral_jobs`; testkit `relocation_violations`, `TestApp::{split_tenant, merge_tenant}`. Còn thử nghiệm:
   `table` / `TablePolicy`, `custom`, `handled_by`, `merge_remap`, `RelocationCheck` (cả `narrow`, `complete_split`,
-  `keep_on_split`, `complete_merge`), `SwitchHook` (lộ database hay ngữ
+  `keep_on_split`, `complete_merge`, `before_freeze`), `SwitchHook` (lộ database hay ngữ
   cảnh của lượt, hình dạng còn đổi).
   Giới hạn: `follow` một cha và theo `id`; bảng `referenced` từ nhiều bảng thì khai `copy_on_split`.
 - **Dòng nhánh dùng mà không giữ thì chép đúng dòng đó** (23/12/2026, do AI chọn): danh mục, hồ sơ đặt ở nút trên khai
@@ -4043,6 +4043,13 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   ba, vd. khách cũ tách ra khách này rồi gộp vào khách nhà bây giờ) và tài khoản có từ trước lượt đó: hỏi sổ `kernel_relocations`
   (`TenantDirectory::tenant_sources`, `TenantSources::shared_with`). Lượt gộp làm lần xoá cũ hết tính ở hai chỗ: sửa dấu trong transaction chép
   (`after_merge`), và so giờ với sổ (`last_merge`) cho lúc `auth` tắt khi gộp.
+  Ngoài lần xoá tính cho khách, phải có dấu nói người đó đã xoá tài khoản CUỐI CÙNG (`last_account`), ở bất kỳ khách nào còn sống. Sau lượt tách một người
+  có thể có tài khoản ở hai khách; xoá một cái rồi cái kia mất vì khách của nó bị xoá hẳn thì không phải là rời đi. Lúc xoá chỉ hỏi các khách khác khi
+  khách này từng tách / gộp và tài khoản có từ trước lượt đó; không hỏi được hết thì ghi là chưa phải cuối cùng (giữ thừa, log cảnh báo).
+  Không sửa dấu ở khách khác lúc xoá hẳn một khách: phải ghi vào mọi database đúng lúc đó, sót một cái là xoá nhầm.
+  **Quét trước khi tách / gộp** (`RelocationCheck::before_freeze`, `privacy` cài): sau lượt đó dấu không còn tính cho dữ liệu đã đi hay vừa tới, nên thứ đang
+  chờ lượt đêm phải dọn trước, khi khách còn phục vụ; không quét được thì lượt ở lại `planned`. Vì vậy lượt mới ở `planned` không tính là đang dời dữ liệu.
+  Còn hở: người xoá tài khoản ở khách cha trong lúc giữa lần quét đó và lúc đóng băng (thường vài giây).
   Xin xoá ở khách không giữ tài khoản (`forget_on_request`) chỉ để lại dấu khi người đó không còn tài khoản ở đâu: còn thì mai kia họ trở lại, và
   dấu cũ sẽ xoá dữ liệu mới. Module không nêu được danh sách lúc nhân sự ghi yêu cầu thì trả 503, không trả 404.
   Vì: xoá nhầm không gỡ được, sót thì còn đường xoá theo yêu cầu. Không suy từ `auth_events`: event bị dọn sau 7 ngày, không nói tài khoản là nhân sự

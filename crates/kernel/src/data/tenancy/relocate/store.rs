@@ -103,6 +103,9 @@ pub(crate) struct Options {
     pub(crate) from_root: Option<Uuid>,
     #[serde(default)]
     pub(crate) to_root: Option<Uuid>,
+    /// The modules finished what had to come first ([`super::RelocationCheck::before_freeze`]).
+    #[serde(default)]
+    pub(crate) settled: bool,
     /// When the tenant began maintenance (waiting for empty queues counts from here).
     #[serde(default)]
     pub(crate) frozen_at: Option<Timestamp>,

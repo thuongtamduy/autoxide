@@ -20,6 +20,7 @@ use sea_orm::sea_query::{Alias, Expr, Query};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+mod before_freeze;
 mod depth;
 mod docs;
 mod late_work;

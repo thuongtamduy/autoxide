@@ -452,10 +452,10 @@ impl RelocationCheck for MergeAccess {
 
     async fn complete_merge(
         &self,
-        _context: &RelocationContext,
+        context: &RelocationContext,
         receiving: &TenantTx,
     ) -> Result<(), Error> {
-        crate::deleted_accounts::after_merge(receiving).await
+        crate::deleted_accounts::after_merge(&context.source_latest(), receiving).await
     }
 }
 

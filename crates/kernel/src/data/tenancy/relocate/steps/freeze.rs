@@ -17,6 +17,22 @@ impl TenantRelocations {
         let ids = Self::frozen_tenants(row, spec.kind);
         let actor = row.created_by.map_or_else(Actor::system, Actor::user);
         if options.frozen_at.is_none() {
+            // Khi các khách còn phục vụ: quét có thể lâu. Có việc thì dừng bước ở đây (lượt vẫn `planned`), để bên chạy từng bước trong một tiến trình
+            // (test) giao nó trước khi vòng rút hàng đợi bên dưới chờ.
+            if !options.settled {
+                let policies = self.setup.policies()?;
+                let mut found = false;
+                for id in &ids {
+                    let tenant = self.registry.tenant(TenantId::from_uuid(*id)).await?;
+                    found |= policies.before_freeze(&tenant).await?;
+                }
+                if found {
+                    options.settled = true;
+                    let control = self.begin_control().await?;
+                    Entity::update_options(&control.transaction, row.id, &options).await?;
+                    return control.commit().await;
+                }
+            }
             let control = self.begin_control().await?;
             let changed = self
                 .set_status(&control, &ids, &[TenantStatus::Active], TenantStatus::Maintenance)

@@ -8,6 +8,8 @@ use super::*;
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::unstable::tenancy::{TenantAdmin, TenantChanges};
 
+mod waiting;
+
 /// `count` đêm.
 async fn nights(app: &TestApp, count: i64) {
     for _ in 0..count * 4 {
@@ -219,8 +221,8 @@ async fn a_merge_does_not_apply_an_old_deletion_to_what_arrives() {
     }
 }
 
-/// Xoá tài khoản, tách, rồi gộp lại: hai bên cùng có dấu của một người, và lượt gộp không vướng vì thế. Dữ liệu bên kia ghi về người đó lúc
-/// đứng riêng thì không ai xin xoá.
+/// Xoá tài khoản, tách, rồi gộp lại: hai bên cùng có dấu của một người, và lượt gộp không vướng vì thế. Dấu tính ở cả hai bên tới lúc gộp, nên thứ
+/// ghi muộn ở nhánh được dọn trước khi sang.
 #[tokio::test]
 async fn both_sides_with_the_same_proof_merge() {
     TestDatabase::run(async |test| {
@@ -238,7 +240,7 @@ async fn both_sides_with_the_same_proof_merge() {
         let merged = quiet_merge(&app, "a-north", "a", under).await;
         assert_eq!(proofs(&merged).await, [(people[0], false)]);
         nights(&app, 2).await;
-        assert_eq!(notes_of(&merged, people[0]).await, 1);
+        assert_eq!(notes_of(&merged, people[0]).await, 0);
         assert_eq!(notes_of(&merged, people[1]).await, 2);
     })
     .await

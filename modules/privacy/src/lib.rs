@@ -266,6 +266,9 @@ impl Module for PrivacyModule {
         )
         .timeout(gone::TIME_LIMIT);
         context.job(forget_gone.allowed_outside_plan())?;
+        context.contribute::<dyn autoxide_kernel::unstable::tenancy::RelocationCheck>(Arc::new(
+            gone::BeforeRelocation(service.clone()),
+        ))?;
         context.contribute::<dyn PersonalData>(service.clone())?;
         context.contribute::<dyn autoxide_kernel::figures::FigureSource>(Arc::new(
             figures::OpenRequests,

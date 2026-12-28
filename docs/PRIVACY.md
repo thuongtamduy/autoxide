@@ -314,11 +314,14 @@ A user id is in one of three states, and the job acts only on the second:
 | State | What happens |
 | --- | --- |
 | Has an account, in any tenant | Nothing |
-| Its account **was deleted**, and that deletion counts here | Erased |
+| Its last account **was deleted**, and one of its deletions counts here | Erased |
 | Unknown: nobody deleted it as far as the server knows | Nothing |
 
 *Unknown* is an id that never was an account (typed by staff, imported), the account of a tenant that was erased, and an account
-lost when a database was restored from an older backup. An account that is merely not found is never taken for a deletion.
+lost when a database was restored from an older backup. An account that is merely not found is never taken for a deletion. Nor is
+one of two deletions: since a split a person may have an account in both tenants, and deleting one is not leaving. When the other goes
+with its tenant, nobody asked for that. If the server cannot ask every tenant while the first is deleted (one is being moved, a
+database does not answer), or both are deleted at the same moment, it keeps the data and logs a warning; staff erase on request.
 
 A deletion is a request to **one** tenant, the controller that received it. It counts:
 
@@ -342,6 +345,10 @@ someone this tenant holds data about, in any module, who has no account and no a
 otherwise: delete the account). It covers what this tenant holds now. While the person still has an account in another tenant,
 the request is not kept as the proof of a deletion: if they come back and later delete that account, what is recorded
 here in between stays until they ask here again.
+
+**Before a split or a merge** the same sweep runs for the tenants involved, while they are still served, and the run waits until every
+module erased its part: afterwards the deletion no longer counts for the rows that left or arrived. If the sweep cannot be sure (as
+below), the run stops before anything changed; run it again.
 
 The job:
 

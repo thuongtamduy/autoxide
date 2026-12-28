@@ -14,6 +14,9 @@
 //! Hỏi theo lô; chạy lại, hay hai máy cùng chạy, không đổi gì thêm. Module tài khoản không trả lời chắc chắn được (một
 //! database không mở được, một khách đang dời) thì không dọn ai; lượt sau quét lại.
 //!
+//! Trước khi một khách đóng băng để tách hay gộp ([`BeforeRelocation`]) cũng quét như vậy: sau đó dấu của lần xoá không còn tính cho dữ liệu đã đi
+//! hay vừa tới, nên thứ đang chờ đêm nay sẽ ở lại mãi.
+//!
 //! Đầu lượt, xếp lại job cho yêu cầu của người đã xoá tài khoản mà còn mở (`finishing.rs`: module tắt lúc event tới, job hỏng hẳn). Mỗi người
 //! một job riêng, nên một người lỗi hay chậm không chặn người sau.
 
@@ -25,6 +28,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, Schedule};
 use autoxide_kernel::privacy::PeoplePage;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::tenancy::{RelocationCheck, RelocationContext, RelocationKind};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -111,7 +115,7 @@ impl ForgetGone {
         if self.0.accounts()?.is_none() {
             return Ok(());
         }
-        let (mut forgotten, mut failed) = (0, BTreeSet::new());
+        let mut swept = Swept::default();
         let started = std::time::Instant::now();
         let mut page = PeoplePage::new(after, BATCH);
         for turn in 0.. {
@@ -120,27 +124,12 @@ impl ForgetGone {
                 self.go_on_later(tenant, page.after()).await?;
                 break;
             }
-            // Mọi module, kể cả module đang tắt và module này: mỗi người hỏi một lần dù bao nhiêu module giữ dữ liệu của họ.
-            let found = self.0.export.people(tenant, &page).await?;
-            failed.extend(found.failed);
-            let Some(last) = found.ids.last() else { break };
-            page = page.next(*last);
-            forgotten += self.0.forget_gone_once(tenant, &found.ids).await.map_err(put_off)?.len();
+            let Some(next) = swept.page(&self.0, tenant, &page).await.map_err(put_off)? else {
+                break;
+            };
+            page = next;
         }
-        if forgotten > 0 {
-            tracing::info!(
-                people = forgotten,
-                "data of people who deleted their account is being removed"
-            );
-        }
-        if failed.is_empty() {
-            return Ok(());
-        }
-        // Người của các module khác đã dọn xong; job hỏng để được chạy lại và để người vận hành thấy.
-        let modules = failed.into_iter().collect::<Vec<_>>().join(", ");
-        Err(Error::internal(format!(
-            "these modules could not list the people they hold data about: {modules}"
-        )))
+        swept.finish().map(|_| ())
     }
 
     /// Xếp job quét tiếp những người có ID sau `after`.
@@ -150,5 +139,74 @@ impl ForgetGone {
         let transaction = tenant.db().begin_write().await?;
         self.0.jobs.enqueue(&transaction, tenant, &Sweep { after: Some(after) }, options).await?;
         transaction.commit().await
+    }
+}
+
+/// Kết quả của một lần quét.
+#[derive(Default)]
+struct Swept {
+    forgotten: usize,
+    /// Module không liệt kê được.
+    failed: BTreeSet<&'static str>,
+}
+
+impl Swept {
+    /// Quét một trang; trả trang kế, `None` khi đã hết.
+    async fn page(
+        &mut self,
+        service: &PrivacyService,
+        tenant: &TenantContext,
+        page: &PeoplePage,
+    ) -> Result<Option<PeoplePage>, Error> {
+        // Mọi module, kể cả module đang tắt và module này: mỗi người hỏi một lần dù bao nhiêu module giữ dữ liệu của họ.
+        let found = service.export.people(tenant, page).await?;
+        self.failed.extend(found.failed);
+        let Some(last) = found.ids.last() else { return Ok(None) };
+        self.forgotten += service.forget_gone_once(tenant, &found.ids).await?.len();
+        Ok(Some(page.next(*last)))
+    }
+
+    /// Có ai được dọn không; lỗi khi có module không trả lời.
+    fn finish(self) -> Result<bool, Error> {
+        if self.forgotten > 0 {
+            tracing::info!(
+                people = self.forgotten,
+                "data of people who deleted their account is being removed"
+            );
+        }
+        if self.failed.is_empty() {
+            return Ok(self.forgotten > 0);
+        }
+        // Người của các module khác đã dọn xong; vẫn báo lỗi để được chạy lại và để người vận hành thấy.
+        let modules = self.failed.into_iter().collect::<Vec<_>>().join(", ");
+        Err(Error::internal(format!(
+            "these modules could not list the people they hold data about: {modules}"
+        )))
+    }
+}
+
+/// Quét khách sắp đóng băng để tách hay gộp. Không quét được thì lượt chưa bắt đầu: bỏ qua là dữ liệu người đã xin xoá ở lại mãi.
+pub(crate) struct BeforeRelocation(pub(crate) Arc<PrivacyService>);
+
+#[autoxide_kernel::async_trait]
+impl RelocationCheck for BeforeRelocation {
+    fn applies(&self, _kind: RelocationKind) -> bool {
+        false
+    }
+
+    async fn refusals(&self, _context: &RelocationContext) -> Result<Vec<Error>, Error> {
+        Ok(Vec::new())
+    }
+
+    async fn before_freeze(&self, tenant: &TenantContext) -> Result<bool, Error> {
+        if self.0.accounts()?.is_none() {
+            return Ok(false);
+        }
+        let mut swept = Swept::default();
+        let mut page = PeoplePage::new(Uuid::nil(), BATCH);
+        while let Some(next) = swept.page(&self.0, tenant, &page).await? {
+            page = next;
+        }
+        swept.finish()
     }
 }

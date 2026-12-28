@@ -1125,5 +1125,7 @@
     column user_id uuid NOT NULL
     column staff boolean NOT NULL
     column applies_here boolean NOT NULL
+    column last_account boolean NOT NULL
     column recorded_at timestamp with time zone NOT NULL
     UNIQUE index (auto) (tenant_id, user_id)
+    index idx_auth_deleted_account_user_id (user_id)

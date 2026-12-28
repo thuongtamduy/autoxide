@@ -11,7 +11,8 @@ impl autoxide_kernel::migration::Migration for Migration {
     }
 
     // Không khoá ngoại: tài khoản đã mất. Không điền từ `auth_events`: event cũ không cho biết tài khoản là nhân sự hay người dùng cuối, và
-    // không biết khách đã nhận dữ liệu của khách khác từ đó chưa. Mọi lần đọc theo khách và `user_id`, đúng đầu khoá chính.
+    // không biết khách đã nhận dữ liệu của khách khác từ đó chưa. Đọc theo khách và `user_id` thì đúng khoá chính; tìm dấu của một người ở mọi khách
+    // thì cần index theo `user_id`.
     fn up(&self, plan: &mut Plan) {
         plan.create_table(
             Table::new("auth_deleted_account")
@@ -19,8 +20,12 @@ impl autoxide_kernel::migration::Migration for Migration {
                 .column(schema::uuid("user_id"))
                 .column(schema::boolean("staff"))
                 .column(schema::boolean("applies_here"))
+                .column(schema::boolean("last_account"))
                 .column(schema::timestamp_with_time_zone("recorded_at"))
                 .primary_key(["tenant_id", "user_id"]),
+        );
+        plan.create_index(
+            Index::new("idx_auth_deleted_account_user_id").on("auth_deleted_account", ["user_id"]),
         );
     }
 

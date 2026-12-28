@@ -411,6 +411,10 @@ tells which units and rows go, `leaves` which of them the source keeps no row of
 keeps at the old tenant a restriction held in the branch, before the clean step deletes the branch's rows. `split_warnings` tells the operator in the
 plan. `auth` does all three.
 
+**Work that cannot wait until after the run** goes in `RelocationCheck::before_freeze`: what the module could no longer tell once rows
+of two tenants are together, or part of them left. It is asked for each tenant that will freeze, while it still serves; record events
+or queue due jobs and return `true`, and the freeze step waits until they ran. `privacy` does this.
+
 Two tenants that grew apart can hold the same built-in row under a unique name (an `admin` role): a merge would stop on a
 `unique` conflict. Declare `.merge_remap("x_roles", &[("x_members", "role_id")], hook)`: on a merge, the `MergeRemap`
 hook returns one-to-one `(merged tenant's id, receiving tenant's id)` pairs read from both tenants; the kernel does not
