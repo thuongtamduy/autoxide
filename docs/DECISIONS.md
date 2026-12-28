@@ -506,6 +506,16 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **`Migration` + `Plan` không lộ sea-query / SeaORM**, để chữ ký ổn định qua bản lớn của thư viện: `up` / `down` đồng
   bộ chỉ ghi bước, kernel dựng SQL. Kế hoạch là dữ liệu: `rollback` chạy thử `down`, gate `migration-safety` đọc thân
   `fn up`.
+- **Dựng lại bảng bằng `Plan::rebuild_table`** (hạng ổn định, cùng `migration::Rebuild`), không tự ghép tạo → chép →
+  bỏ → đổi tên. Trên SQLite, migration có bước này chạy trên một kết nối riêng mở với foreign key tắt, soát
+  `PRAGMA foreign_key_check` toàn database trước khi commit; trên Postgres kernel gỡ rồi gắn lại foreign key của bảng con.
+  Giữ index, trigger và (SQLite) `rowid`, vì chỉ mục FTS5 trỏ theo `rowid`. Cột bị bỏ phải nêu tên. `drop_table` không bị
+  chặn: `down` cần nó.
+  Vì: SQLite đang bật foreign key thì `DROP TABLE` xoá ngầm từng dòng, kéo theo `ON DELETE` của bảng con, và trong
+  transaction không tắt được. Kết nối riêng thay vì tắt / bật kết nối ghi chung: không nhánh lỗi, panic hay huỷ nào để
+  sót foreign key tắt, và không câu ghi nào khác lọt vào lúc tắt.
+  Giới hạn: foreign key tắt cho cả migration đó nên `DELETE` trong nó không kéo theo bảng con (soát cuối sẽ chặn); chạy
+  thử lùi bản qua bước này luôn đo trên bản sao SQLite, kể cả khi máy chủ đã dừng.
 - **Bước dữ liệu là `DataStep`** (`db::MigrationDb`, quét mọi khách, trong transaction của migration): đọc `find`, ghi
   theo lô `update_by_key` (record cấp khách khớp cả `tenant_id`), thêm bằng `insert_many`, qua record riêng tư khai **trong file migration**
   (chỉ cột cần, theo schema lúc đó, không khai `Manifest::records`, không dùng record của module); `sql(…)` chỉ cho việc

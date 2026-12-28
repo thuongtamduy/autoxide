@@ -104,6 +104,7 @@ mod migration;
 mod migration_lock;
 mod migration_plan;
 mod migration_primary;
+mod migration_rebuild;
 mod migration_rollback;
 mod migration_update;
 mod missed_events;

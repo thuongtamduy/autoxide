@@ -435,6 +435,22 @@ A sandbox is a test copy of a tenant: its configuration, none of its personal da
   secrets or partner accounts.
 
 
+### Rebuilding a table
+
+SQLite's `ALTER TABLE` cannot change the type or nullability of a column, the primary key or a constraint. Use
+`plan.rebuild_table(Rebuild::to(Table::new("shop_order")…))` with every column and constraint the table has afterwards;
+it runs on both databases and keeps the rows, the rows of other tables that reference them, and the indexes and triggers.
+
+- Do not put it together from `create_table`, `drop_table` and `rename_table`: on SQLite `drop_table` applies the
+  `ON DELETE` of the foreign keys that reference the table, as deleting its rows would.
+- A column left out must be named: `Rebuild::to(…).drop_column("legacy_code")`. Drop an index that uses it first
+  (`plan.drop_index`).
+- Values are copied unchanged. Before a column becomes `NOT NULL`, fill it with a [data step](#data-steps).
+- Give the rebuild a migration of its own: on SQLite foreign keys are off while that migration runs, so a `DELETE` in it
+  does not cascade. Rows left referencing nothing fail it with `kernel.migration_foreign_keys`, and nothing changes.
+- On Postgres it copies every row under an exclusive lock and does not keep grants on the table. For a large table use
+  `alter_table` there and rebuild on SQLite only (`match plan.backend()`).
+
 ### Data steps
 
 A column computed in Rust (a folded search column, a normalized code) added to a table that has rows needs a data step

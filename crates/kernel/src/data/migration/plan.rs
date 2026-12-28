@@ -35,6 +35,7 @@ use sea_orm::sea_query::{
     TableCreateStatement,
 };
 
+use super::rebuild::{self, Rebuild};
 use super::schema::Column;
 use crate::config::DatabaseBackend;
 use crate::db::MigrationDb;
@@ -97,6 +98,7 @@ pub struct Plan {
 enum Step {
     CreateTable(Box<TableCreateStatement>),
     AlterTable(Box<AlterStep>),
+    RebuildTable(Box<Rebuild>),
     DropTable(String),
     RenameTable(String, String),
     CreateIndex(Box<IndexCreateStatement>),
@@ -128,18 +130,55 @@ impl Plan {
 
     /// Creates a table.
     pub fn create_table(&mut self, table: Table) -> &mut Self {
-        self.push(Step::CreateTable(Box::new(table.0)))
+        self.push(Step::CreateTable(Box::new(table.statement)))
     }
 
     /// Changes a table. SQLite takes one operation per statement: one [`Alter`] per operation. Changing the type or
     /// nullability of a column ([`Alter::modify_column`]) is Postgres only. A migration that SQLite cannot run fails
-    /// with a `kernel.migration_alter_*` error before its first step runs; on SQLite rebuild the table instead
-    /// (create the new table, copy the rows with a [`DataStep`] or [`sql`](Self::sql), drop the old one, rename).
+    /// with a `kernel.migration_alter_*` error before its first step runs; use [`rebuild_table`](Self::rebuild_table)
+    /// instead, on both databases or, with [`backend`](Self::backend), on SQLite only.
     pub fn alter_table(&mut self, alter: Alter) -> &mut Self {
         self.push(Step::AlterTable(Box::new(alter.0)))
     }
 
-    /// Drops a table (with its indexes).
+    /// Rebuilds a table into a new shape under the same name, for a change [`alter_table`](Self::alter_table) cannot
+    /// make on SQLite: type or nullability of a column, primary key, constraints. Runs on both databases.
+    ///
+    /// ```
+    /// use autoxide_kernel::migration::{Plan, Rebuild, Table, schema};
+    ///
+    /// fn up(plan: &mut Plan) {
+    ///     // `title` becomes nullable.
+    ///     plan.rebuild_table(Rebuild::to(
+    ///         Table::new("notes_note")
+    ///             .column(schema::pk_uuid("id"))
+    ///             .column(schema::uuid("tenant_id"))
+    ///             .column(schema::string_len_null("title", 200)),
+    ///     ));
+    /// }
+    /// ```
+    ///
+    /// - Kept: the rows, every row of other tables that references them (whatever its `ON DELETE`), the foreign keys of
+    ///   those tables, and the indexes and triggers of the table. To lose an index, or before dropping a column an index
+    ///   uses, call [`drop_index`](Self::drop_index) first.
+    /// - Not kept: constraints the new shape does not declare (primary key, `UNIQUE`, foreign keys of the table itself)
+    ///   and, on Postgres, grants and comments of the table. A table under a Postgres view cannot be rebuilt.
+    /// - Values are copied unchanged: to change them (fill nulls before a column becomes `NOT NULL`), add a
+    ///   [`data`](Self::data) step before it.
+    /// - On SQLite the whole migration runs with foreign keys off: a `DELETE` in it does not cascade. Keep other deletes
+    ///   in a migration of their own; a row left without the row it references fails the migration with
+    ///   `kernel.migration_foreign_keys`, and nothing is changed.
+    ///
+    /// Do not put it together from [`create_table`](Self::create_table), [`drop_table`](Self::drop_table) and
+    /// [`rename_table`](Self::rename_table): on SQLite dropping a table applies the `ON DELETE` of the foreign keys that
+    /// reference it, as deleting its rows would.
+    pub fn rebuild_table(&mut self, rebuild: Rebuild) -> &mut Self {
+        self.push(Step::RebuildTable(Box::new(rebuild)))
+    }
+
+    /// Drops a table (with its indexes). Rows of other tables that reference it follow their `ON DELETE` on SQLite; on
+    /// Postgres the drop fails while a foreign key references the table. To replace a table by a new shape of it, use
+    /// [`rebuild_table`](Self::rebuild_table).
     pub fn drop_table(&mut self, table: impl AsRef<str>) -> &mut Self {
         self.push(Step::DropTable(table.as_ref().to_owned()))
     }
@@ -187,6 +226,12 @@ impl Plan {
         &self.helpers
     }
 
+    /// Whether the steps must run with foreign keys off: they rebuild a table on SQLite.
+    pub(super) fn needs_foreign_keys_off(&self) -> bool {
+        self.backend == DatabaseBackend::Sqlite
+            && self.steps.iter().any(|step| matches!(step, Step::RebuildTable(_)))
+    }
+
     fn push(&mut self, step: Step) -> &mut Self {
         self.steps.push(step);
         self
@@ -199,10 +244,15 @@ impl Plan {
         // Kiểm cả kế hoạch trước khi chạy bước đầu: sea-query `panic!` khi dựng câu `ALTER TABLE` mà SQLite không
         // hỗ trợ, nên phải trả lỗi từ đây, trước khi câu đó được dựng.
         self.check_alters()?;
+        let foreign_keys_off = self.needs_foreign_keys_off();
+        if foreign_keys_off {
+            rebuild::require_foreign_keys_off(connection).await?;
+        }
         for step in self.steps {
             match step {
                 Step::CreateTable(statement) => connection.execute(&*statement).await.map(drop)?,
                 Step::AlterTable(alter) => connection.execute(&alter.statement).await.map(drop)?,
+                Step::RebuildTable(rebuild) => rebuild.run(connection, self.backend).await?,
                 Step::DropTable(table) => {
                     let statement = sea_query::Table::drop().table(Alias::new(table)).take();
                     connection.execute(&statement).await.map(drop)?;
@@ -228,6 +278,9 @@ impl Plan {
                 }
                 Step::Data(step) => step.run(&MigrationDb::of(connection)).await?,
             }
+        }
+        if foreign_keys_off {
+            rebuild::check_foreign_keys(connection).await?;
         }
         Ok(())
     }
@@ -256,22 +309,36 @@ where
 /// A table to create: `Table::new("notes_note").column(schema::pk_uuid("id"))…`.
 #[derive(Debug, Clone)]
 #[must_use = "a table does nothing until it is passed to `Plan::create_table`"]
-pub struct Table(TableCreateStatement);
+pub struct Table {
+    name: String,
+    statement: TableCreateStatement,
+}
 
 impl Table {
     pub fn new(name: impl AsRef<str>) -> Self {
-        Table(sea_query::Table::create().table(Alias::new(name.as_ref())).take())
+        Table {
+            name: name.as_ref().to_owned(),
+            statement: sea_query::Table::create().table(Alias::new(name.as_ref())).take(),
+        }
+    }
+
+    pub(super) fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub(super) fn statement(&self) -> &TableCreateStatement {
+        &self.statement
     }
 
     /// Creates the table only when it does not exist yet.
     pub fn if_not_exists(mut self) -> Self {
-        self.0.if_not_exists();
+        self.statement.if_not_exists();
         self
     }
 
     /// Adds a column.
     pub fn column(mut self, column: Column) -> Self {
-        self.0.col(column);
+        self.statement.col(column);
         self
     }
 
@@ -293,14 +360,14 @@ impl Table {
         for column in names(columns) {
             key.col(column);
         }
-        self.0.primary_key(&mut key);
+        self.statement.primary_key(&mut key);
         self
     }
 
     /// A foreign key to a table of the same module (never across modules).
     pub fn foreign_key(mut self, key: ForeignKey) -> Self {
         let mut key = key.0;
-        self.0.foreign_key(&mut key);
+        self.statement.foreign_key(&mut key);
         self
     }
 }
@@ -340,8 +407,8 @@ impl AlterStep {
             return Err(Error::bad_request(
                 "kernel.migration_alter_unsupported",
                 "SQLite cannot change the type or nullability of column `{column}` of table `{table}` \
-                 (`Alter::modify_column`): on SQLite rebuild the table (create the new table, copy the rows, \
-                 drop the old table, rename the new one) and keep `modify_column` for Postgres with \
+                 (`Alter::modify_column`): use `Plan::rebuild_table` with the new shape of the table (it runs on \
+                 both databases), or keep `modify_column` for Postgres and rebuild on SQLite only with \
                  `Plan::backend()`",
             )
             .with_param("table", &self.table)
@@ -377,7 +444,7 @@ impl Alter {
     }
 
     /// Changes the type or nullability of a column. Postgres only: on SQLite the migration fails with
-    /// `kernel.migration_alter_unsupported` (rebuild the table there; see [`Plan::alter_table`]).
+    /// `kernel.migration_alter_unsupported` (use [`Plan::rebuild_table`]).
     pub fn modify_column(mut self, column: Column) -> Self {
         let column = sea_query::ColumnDef::from(column);
         self.0.modified.push(column.get_column_name());
@@ -541,7 +608,7 @@ mod tests {
         assert_eq!(error.code(), "kernel.migration_alter_unsupported");
         let message = error.message();
         assert!(message.contains("`name`") && message.contains("`t`"), "{message}");
-        assert!(message.contains("rebuild the table"), "{message}");
+        assert!(message.contains("`Plan::rebuild_table`"), "{message}");
 
         assert_eq!(code(&plan(DatabaseBackend::Postgres, vec![alter()])), None);
     }

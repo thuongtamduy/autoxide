@@ -3,10 +3,13 @@
 
 use std::time::Duration;
 
-use sea_orm::sqlx::sqlite::{SqliteJournalMode, SqliteSynchronous};
-use sea_orm::{ConnectOptions, DatabaseConnection};
+use sea_orm::sqlx::sqlite::{SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
+use sea_orm::{
+    ConnectOptions, DatabaseConnection, DatabaseConnectionType, DbErr, RuntimeErr,
+    SqlxSqliteConnector,
+};
 
-use super::DatabaseError;
+use super::{Database, DatabaseError, StatementObserver};
 use crate::config::{DatabaseBackend, DatabaseConfig, DatabaseUrl};
 
 pub(super) async fn open(
@@ -161,6 +164,34 @@ pub(crate) async fn dedicated_connection(
     open(options, &config.url).await
 }
 
+impl Database {
+    /// SQLite only: a separate connection to the same file with foreign keys off, for a migration that rebuilds a table.
+    /// The caller closes it. The write connection of this value keeps foreign keys on.
+    //
+    // `PRAGMA foreign_keys` không có tác dụng trong transaction, và bật / tắt trên kết nối ghi chung thì câu ghi khác
+    // xen vào giữa hai lần sẽ chạy không có foreign key.
+    pub(crate) async fn without_foreign_keys(&self) -> Result<DatabaseConnection, DbErr> {
+        let DatabaseConnectionType::SqlxSqlitePoolConnection(_) = &self.write.inner else {
+            return Err(DbErr::Custom("only SQLite can turn foreign keys off".to_owned()));
+        };
+        let pool = self.write.get_sqlite_connection_pool();
+        let options = pool.connect_options().as_ref().clone().foreign_keys(false);
+        // Thống kê do kết nối ghi lo (`write_options`); đóng kết nối này không phải chạy lại.
+        let options = options.optimize_on_close(false, None);
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .acquire_timeout(pool.options().get_acquire_timeout())
+            .connect_with(options)
+            .await
+            .map_err(|error| DbErr::Conn(RuntimeErr::SqlxError(error.into())))?;
+        let mut connection = SqlxSqliteConnector::from_sqlx_sqlite_pool(pool);
+        if let Some(StatementObserver(observer)) = self.observer.clone() {
+            connection.set_metric_callback(move |info| observer(&info.statement.sql));
+        }
+        Ok(connection)
+    }
+}
+
 /// A pooled connection idle at least this long is pinged before it is handed out; busier ones are not.
 const IDLE_BEFORE_PING: Duration = Duration::from_secs(30);
 
@@ -188,9 +219,7 @@ pub(super) fn write_options(config: &DatabaseConfig) -> ConnectOptions {
     let wait = config.wait;
     match config.url.backend() {
         DatabaseBackend::Sqlite => {
-            // sqlx giải mã `%xx` trong đường dẫn (để tên file chứa được `?`, `#`): giải mã y như vậy, không thì siết
-            // quyền nhầm file (hay tạo file thừa) ở đường dẫn chưa giải mã.
-            if let Some(path) = config.url.sqlite_path().and_then(|path| percent_decoded(&path)) {
+            if let Some(path) = config.url.sqlite_path() {
                 owner_only_sqlite_files(&path);
             }
             options
@@ -255,7 +284,7 @@ fn server_limits(config: &DatabaseConfig) -> Vec<(&'static str, u128)> {
 // `create_dir_all` (quyền theo ACL của thư mục cha). Gọi hệ thống file đồng bộ trong hàm async: chỉ chạy một lần lúc
 // khởi động, trước khi phục vụ request nào.
 pub(super) fn create_sqlite_directory(url: &DatabaseUrl) -> Result<(), DatabaseError> {
-    let Some(path) = url.sqlite_path().and_then(|path| percent_decoded(&path)) else {
+    let Some(path) = url.sqlite_path() else {
         return Ok(());
     };
     let Some(directory) = path.parent() else { return Ok(()) };
@@ -269,32 +298,6 @@ pub(super) fn create_sqlite_directory(url: &DatabaseUrl) -> Result<(), DatabaseE
             directory.display()
         ))
     })
-}
-
-// Giải mã `%xx` như `percent_decode_str(…).decode_utf8()` mà sqlx dùng: `%` không theo sau bởi hai chữ số hex giữ
-// nguyên. Kết quả không phải UTF-8 thì `None` (sqlx cũng từ chối URL đó). Tự viết vài dòng thay vì khai thư viện.
-fn percent_decoded(path: &std::path::Path) -> Option<std::path::PathBuf> {
-    let raw = path.to_str()?.as_bytes();
-    let hex = |byte: u8| char::from(byte).to_digit(16).and_then(|digit| u8::try_from(digit).ok());
-    let mut decoded = Vec::with_capacity(raw.len());
-    let mut at = 0;
-    while at < raw.len() {
-        let escaped = raw
-            .get(at + 1..at + 3)
-            .filter(|_| raw[at] == b'%')
-            .and_then(|pair| Some(hex(pair[0])? * 16 + hex(pair[1])?));
-        match escaped {
-            Some(byte) => {
-                decoded.push(byte);
-                at += 3;
-            }
-            None => {
-                decoded.push(raw[at]);
-                at += 1;
-            }
-        }
-    }
-    String::from_utf8(decoded).ok().map(std::path::PathBuf::from)
 }
 
 // File SQLite (cùng `-wal`, `-shm`) chứa mọi dữ liệu, cả mã băm mật khẩu và secret: chỉ người chạy tiến trình được
