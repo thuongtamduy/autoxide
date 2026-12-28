@@ -248,6 +248,7 @@ impl FileService {
         };
         let settled = match row.as_ref().map(|row| row.scan_status.as_str()) {
             None => {
+                lock_held(&transaction, file).await?;
                 let overdue = crate::scan::v7_bound(now - self.scan_deadline());
                 let lost = Cond::any()
                     .with(EvidenceRow::SCAN_ID.is_null())
@@ -285,6 +286,13 @@ impl FileService {
     }
 }
 
+/// Khoá mọi bản giữ của file `file` theo ID, trước một lệnh sửa nhiều bản: mọi lệnh sửa chứng cứ khoá theo cùng thứ tự nên không khoá chéo
+/// nhau trên Postgres (một `UPDATE` khoá theo thứ tự nó gặp dòng).
+async fn lock_held(transaction: &TenantTx, file: Uuid) -> Result<(), Error> {
+    let held = transaction.find::<EvidenceRow>().filter(EvidenceRow::FILE_ID.eq(file));
+    held.order_asc(EvidenceRow::ID).for_update().all().await.map(drop)
+}
+
 /// Trong `transaction` ghi kết quả quét `status` của file `file`: chứng cứ chép từ nó là cùng nội dung nên mang cùng kết quả,
 /// sạch hay nhiễm. Quét hỏng thì không nói gì về nội dung: chỉ bản còn chờ quét mới đổi.
 pub(crate) async fn record_scan(
@@ -292,6 +300,7 @@ pub(crate) async fn record_scan(
     file: Uuid,
     status: &str,
 ) -> Result<(), Error> {
+    lock_held(transaction, file).await?;
     let mut update = transaction
         .update::<EvidenceRow>()
         .set(EvidenceRow::SCAN_STATUS, status.to_owned())
@@ -318,6 +327,7 @@ pub(crate) async fn scanned_alone(
     if status == SCAN_INFECTED {
         return record_scan(transaction, file, status).await;
     }
+    lock_held(transaction, file).await?;
     let from = if status == SCAN_CLEAN { &UNRESOLVED[..] } else { &[SCAN_PENDING][..] };
     transaction
         .update::<EvidenceRow>()
@@ -336,6 +346,7 @@ pub(crate) async fn await_scan(
     file: Uuid,
     scan_id: Uuid,
 ) -> Result<(), Error> {
+    lock_held(transaction, file).await?;
     transaction
         .update::<EvidenceRow>()
         .set(EvidenceRow::SCAN_ID, Some(scan_id))

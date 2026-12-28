@@ -421,14 +421,15 @@ impl FileService {
             .for_update()
             .one()
             .await?;
-        let known = transaction
+        // Khoá mọi bản giữ của file, không chỉ của hồ sơ này: kết quả quét ghi bên dưới sửa cả các bản kia, và mọi lệnh khoá theo ID.
+        let mut known = transaction
             .find::<EvidenceRow>()
-            .filter(EvidenceRow::RECORD.eq(case.as_str().to_owned()))
             .filter(EvidenceRow::FILE_ID.eq(file))
             .order_asc(EvidenceRow::ID)
             .for_update()
             .all()
             .await?;
+        known.retain(|row| row.record == case.as_str());
         // File đã bị báo nhiễm thì bản đã giữ cũng vậy, nếu lần ghi kết quả ấy không tới được nó. Kết quả sạch thì không mở bản còn chờ
         // quét: xem `scan/merge.rs`.
         if current.as_ref().is_some_and(|current| current.scan_status == SCAN_INFECTED)
@@ -669,11 +670,11 @@ pub(crate) async fn erase_about(
         store.delete(&row.storage_key()).await?;
     }
     let transaction = tenant.db().begin_write().await?;
-    transaction
-        .delete::<EvidenceRow>()
-        .filter(EvidenceRow::ID.is_in(rows.iter().map(|row| row.id)))
-        .exec()
-        .await?;
+    let ids = || EvidenceRow::ID.is_in(rows.iter().map(|row| row.id));
+    // Khoá theo ID như mọi lệnh sửa chứng cứ (`end_evidence`).
+    let gone = transaction.find::<EvidenceRow>().filter(ids());
+    gone.order_asc(EvidenceRow::ID).for_update().all().await?;
+    transaction.delete::<EvidenceRow>().filter(ids()).exec().await?;
     transaction.commit().await?;
     if let Some(entitlements) = entitlements {
         for row in &rows {

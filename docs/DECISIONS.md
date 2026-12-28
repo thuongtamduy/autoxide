@@ -3316,7 +3316,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (`scan/merge.rs`): mọi điều hai bên biết về một nội dung, ở dòng file hay bản giữ, được gom lại. Có bên báo nhiễm thì cách ly mọi bản, kể cả
   file nhiễm vừa được yêu cầu quét lại mà còn bản giữ mang kết quả nhiễm. Không thì bên nào chưa rõ (chờ quét, quét hỏng) thắng kết quả
   sạch của bên kia, vì nó có thể đã báo nhiễm rồi được yêu cầu quét lại: mọi bản đóng ngay trong lượt gộp và chờ một lần quét mới, job cũ
-  hay lượt dọn mỗi giờ xếp. Đánh đổi: file sạch bị đóng tới khoảng một giờ; máy chủ đã gỡ máy quét thì lần quét đó bỏ cuộc và
+  hay lượt dọn mỗi giờ xếp; kết quả của một lần quét xin trước lượt gộp không mở gì. Ngoại lệ: mọi bản cùng chờ đúng một lần quét thì chờ tiếp,
+  mọi bản đều quét hỏng thì người quản lý quyết. Đánh đổi: file sạch bị đóng tới khoảng một giờ; máy chủ đã gỡ máy quét thì lần quét đó bỏ cuộc và
   file thành `scan_failed` như file thường, có lại máy quét thì người quản lý quét lại. Bản xuất dữ liệu của người tải lên không nêu chứng cứ (không lưu ai tải
   lên): module nêu ở phần của mình.
 - **Ảnh thu nhỏ**: crate `image` chỉ bật `gif`, `jpeg`, `png`, `webp` (không `rayon`); ảnh là dữ liệu không tin cậy
@@ -4390,7 +4391,7 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **Cảnh báo và dashboard** viết tay ở `deploy/`, mỗi cảnh báo có `action`; sổ tay sự cố ở `docs/RUNBOOK.md`.
 
 ### Chẩn đoán, tắt máy, nền tảng
-- **`autoxide doctor`** không đổi dữ liệu thật, không gọi dịch vụ tốn tiền; bản database ngoài danh sách, SQLite
+- **`autoxide doctor`** thấy mọi khách trên mọi placement, như lúc máy chủ chạy; không đổi dữ liệu thật, không gọi dịch vụ tốn tiền; bản database ngoài danh sách, SQLite
   thiếu QPSG, backup quá cũ chỉ cảnh báo.
 - **jemalloc ở binary `autoxide`** (`crates/app/src/main.rs`; Windows MSVC không có); kernel và module không chọn bộ cấp
   phát — binary của người viết module tự chọn.
