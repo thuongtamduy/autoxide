@@ -6,7 +6,8 @@
 //!   database. A tenant on `main` lives in the control database: the event is written there directly.
 //! - A tenant on another placement: the transaction puts a job of the control database on the queue, carrying the
 //!   event as it happened (id, actor, time, request). The job `kernel.record_tenant_event` writes it to the
-//!   tenant's database, wherever the tenant lives by then. The id is fixed, so running it twice records it once; a
+//!   tenant's database, wherever the tenant lives by then. The id is fixed, so running it twice on one database records it once (only a
+//!   crash right after the write, then a merge before the next run, delivers it twice: once from each tenant); a
 //!   placement that does not answer is tried again for days, a tenant being moved is waited for.
 //! - A tenant merged into another one by then: its data, audit log included, went there, and so does the event. An
 //!   event for a tenant whose data is gone (deleted, abandoned) is dropped.

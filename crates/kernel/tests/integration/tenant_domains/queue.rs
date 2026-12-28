@@ -233,6 +233,23 @@ async fn go_roi_them_lai_khong_chen_len_dau_hang() {
     .unwrap();
 }
 
+/// Trước mỗi lượt luôn có đủ một lô tên mới tinh (vài khách xoay vòng tên): tên đã tra một lần vẫn được tra lại.
+#[tokio::test]
+async fn ten_da_tra_mot_lan_van_toi_luot_giua_cac_ten_moi() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let service = app.api::<TenantDomains>().unwrap();
+        let (_, waiting) = add(&app, "admin-a", "patient.test").await;
+        assert_eq!(service.check_pending(app.database()).await.unwrap(), 1);
+        challenge(&app, &waiting);
+        pending(&app, "b", "brand-new", 210, None).await;
+        assert_eq!(service.check_pending(app.database()).await.unwrap(), 200);
+        assert_eq!(domain_of(&app, "patient.test").await["status"], "verified");
+    })
+    .await
+    .unwrap();
+}
+
 /// Database từ chối ghi dòng `bad` (trigger): các tên miền khác trong lô vẫn được xét.
 #[tokio::test]
 async fn mot_dong_hong_khong_dung_ca_lo() {

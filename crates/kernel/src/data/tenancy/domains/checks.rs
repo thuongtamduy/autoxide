@@ -15,21 +15,34 @@ const CHECK_DOMAINS: crate::tenancy::CrossTenant = crate::tenancy::CrossTenant::
 
 impl TenantDomains {
     /// Checks the `pending` domains on `database` (job `kernel.verify_domains`): the right record
-    /// → `verified`; waiting more than 7 days → `failed`. A domain never checked comes first, then the one checked
-    /// longest ago, so each gets its turn however many wait. An error on one domain is logged and leaves the others
+    /// → `verified`; waiting more than 7 days → `failed`. Domains never checked come first, but half of the
+    /// batch is kept for those checked longest ago, so each gets its turn however many wait and however many are new. An error on one domain is logged and leaves the others
     /// alone. Returns the number of domains examined.
     pub async fn check_pending(&self, database: &Database) -> Result<usize, Error> {
         // tenant-scope: job của cả database điều khiển xét tên miền của mọi khách.
-        let rows = plane(database)
-            .sweep_all_tenants(&CHECK_DOMAINS)?
-            .read()
-            .find::<DomainRow>()
-            .filter(DomainRow::STATUS.eq(PENDING.to_owned()))
-            .order_asc_nulls_first(DomainRow::LAST_CHECKED_AT)
+        let plane = plane(database);
+        let read = plane.sweep_all_tenants(&CHECK_DOMAINS)?.read();
+        let waiting = || {
+            let pending = DomainRow::STATUS.eq(PENDING.to_owned());
+            read.find::<DomainRow>().filter(pending).limit(SWEEP_BATCH)
+        };
+        let mut rows = waiting()
+            .filter(DomainRow::LAST_CHECKED_AT.is_null())
             .order_asc(DomainRow::ID)
-            .limit(SWEEP_BATCH)
             .all()
             .await?;
+        let mut checked = waiting()
+            .filter(DomainRow::LAST_CHECKED_AT.is_not_null())
+            .order_asc(DomainRow::LAST_CHECKED_AT)
+            .order_asc(DomainRow::ID)
+            .all()
+            .await?;
+        // Vài khách đổi sang tên mới tinh trước mỗi lượt thì tên chưa tra luôn đủ một lô: không để phần riêng thì tên đã
+        // tra một lần không bao giờ được tra lại. Bên nào thiếu thì bên kia lấy phần thừa.
+        let batch = usize::try_from(SWEEP_BATCH).unwrap_or(usize::MAX);
+        rows.truncate(batch - checked.len().min(batch / 2));
+        checked.truncate(batch - rows.len());
+        rows.append(&mut checked);
         let deadline = Timestamp::now() - SignedDuration::from_hours(24 * PENDING_DAYS);
         each(rows, |row| async move {
             if row.updated_at <= deadline {
