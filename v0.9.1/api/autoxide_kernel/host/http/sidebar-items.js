@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["Shutdown"],"fn":["health_routes","observe_replica","serve","serve_with_config","shutdown_signal","watch_read_replica"],"struct":["Draining"]};

@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Error codes - Autoxide documentation v0.9.0</title>
+        <title>Error codes - Autoxide documentation v0.9.1</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-df8f7f4f.js";
+            window.path_to_searchindex_js = "../searchindex-8f7a0475.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-9d883031.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.9.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.9.1</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -426,7 +426,7 @@
 <tr><td><a id="tenancy.relocation_conflict_after_plan"></a><code>tenancy.relocation_conflict_after_plan</code></td><td><a href="#status-409">409</a></td><td>The merge stopped before copying anything: {count} conflicts appeared after the plan (rows either tenant wrote since). Ask for a dry run to see them, resolve them, then start the merge again.</td></tr>
 <tr><td><a id="tenancy.relocation_count_mismatch"></a><code>tenancy.relocation_count_mismatch</code></td><td><a href="#status-409">409</a></td><td>Table <code>{table}</code>: {source} rows should be in the target, {target} are. Run the split or merge again to copy again.</td></tr>
 <tr><td><a id="tenancy.relocation_cycle"></a><code>tenancy.relocation_cycle</code></td><td><a href="#status-409">409</a></td><td>Tenant <code>{tenant}</code> is below the tenant being merged; merge in the other direction.</td></tr>
-<tr><td><a id="tenancy.relocation_drain_timeout"></a><code>tenancy.relocation_drain_timeout</code></td><td><a href="#status-409">409</a></td><td>{rows} queued events or due jobs of the tenant did not run in time; the tenant works again. Try later, or raise AUTOXIDE_RELOCATION_DRAIN_SECONDS.</td></tr>
+<tr><td><a id="tenancy.relocation_drain_timeout"></a><code>tenancy.relocation_drain_timeout</code></td><td><a href="#status-409">409</a></td><td>{rows} queued events or due jobs of the tenants of this run did not run in time; the tenants work again. Try later, or raise AUTOXIDE_RELOCATION_DRAIN_SECONDS.</td></tr>
 <tr><td><a id="tenancy.relocation_files_missing"></a><code>tenancy.relocation_files_missing</code></td><td><a href="#status-409">409</a></td><td>{files} file(s) that go are not in the target’s file storage. Run the split or merge again to copy again.</td></tr>
 <tr><td><a id="tenancy.relocation_in_progress"></a><code>tenancy.relocation_in_progress</code></td><td><a href="#status-409">409</a></td><td>This tenant has a split or merge that is not finished (<code>{id}</code>). Resume it with <code>--resume</code> or wait until it is done.</td></tr>
 <tr><td><a id="tenancy.relocation_not_active"></a><code>tenancy.relocation_not_active</code></td><td><a href="#status-409">409</a></td><td>Tenant <code>{tenant}</code> is <code>{status}</code>; only an active tenant can be split or merged.</td></tr>
@@ -682,7 +682,7 @@
 <tr><td><a id="auth.session_expired"></a><code>auth.session_expired</code></td><td><a href="#status-401">401</a></td><td>This session has reached its maximum lifetime. Sign in again to continue.</td></tr>
 <tr><td><a id="auth.session_not_found"></a><code>auth.session_not_found</code></td><td><a href="#status-404">404</a></td><td>You have no active session <code>{id}</code>.</td></tr>
 <tr><td><a id="auth.session_required"></a><code>auth.session_required</code></td><td><a href="#status-403">403</a></td><td>This action needs you to be signed in with your password; an API key cannot do it.</td></tr>
-<tr><td><a id="auth.sms_unavailable"></a><code>auth.sms_unavailable</code></td><td><a href="#status-503">503</a></td><td>This server cannot send SMS (no SMS provider module is installed), so a phone number cannot be verified. Ask the server operator to install one.</td></tr>
+<tr><td><a id="auth.sms_unavailable"></a><code>auth.sms_unavailable</code></td><td><a href="#status-503">503</a></td><td>SMS cannot be sent for this tenant (no SMS provider module is installed, or the plan does not include it), so a phone number cannot be verified. Ask the server operator.</td></tr>
 <tr><td><a id="auth.sso_required"></a><code>auth.sso_required</code></td><td><a href="#status-403">403</a></td><td>This organization signs its staff in only through its sign-in provider. Use the “sign in with” button of your organization (<code>GET /api/v1/auth/oidc/providers</code>).</td></tr>
 <tr><td><a id="auth.support_access_disabled"></a><code>auth.support_access_disabled</code></td><td><a href="#status-403">403</a></td><td>This tenant turned support access off; only a request of a competent authority can be granted.</td></tr>
 <tr><td><a id="auth.support_duration_exceeded"></a><code>auth.support_duration_exceeded</code></td><td><a href="#status-422">422</a></td><td>Support access lasts at most {max} hours.</td></tr>
@@ -751,6 +751,7 @@
 <tr><td><a id="files.upload_mismatch"></a><code>files.upload_mismatch</code></td><td><a href="#status-422">422</a></td><td>The uploaded content does not match what was declared: {detail}. The upload failed and its content was removed; start a new upload with the right file.</td></tr>
 <tr><td><a id="files.upload_not_found"></a><code>files.upload_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no upload <code>{id}</code> of yours.</td></tr>
 <tr><td><a id="files.upload_too_large_for_tool"></a><code>files.upload_too_large_for_tool</code></td><td><a href="#status-413">413</a></td><td>The content is larger than {max} bytes, the most a tool takes. Upload it with <code>files.start_upload</code>.</td></tr>
+<tr><td><a id="files.uploader_unknown"></a><code>files.uploader_unknown</code></td><td><a href="#status-422">422</a></td><td>User <code>{user}</code> has no account that belongs to this tenant, so the file cannot be stored as theirs. Store it without an uploader.</td></tr>
 <tr><td><a id="files.variant_not_found"></a><code>files.variant_not_found</code></td><td><a href="#status-404">404</a></td><td>File <code>{id}</code> has no thumbnail of size {size}. See <code>GET /api/v1/files/{id}/variants</code> for the sizes it has.</td></tr>
 </tbody>
 </table>

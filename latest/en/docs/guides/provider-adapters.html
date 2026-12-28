@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Writing a provider adapter - Autoxide documentation v0.9.0</title>
+        <title>Writing a provider adapter - Autoxide documentation v0.9.1</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-df8f7f4f.js";
+            window.path_to_searchindex_js = "../../searchindex-8f7a0475.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../../toc-9d883031.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.9.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.9.1</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -335,6 +335,19 @@ request is about a record you have, look for it and answer <code>Refused</code> 
 <li><strong>Settings do not travel</strong> in a split or a merge (the plan names the partner accounts). Until the receiving tenant sets the
 provider’s secret, the provider gets <code>503 inbound.not_accepted</code> and sends again. One tenant holds one account per connection:
 after merging two tenants with an account each, move the second one’s webhook to the first at the provider.</li>
+<li><strong>Which address was called</strong>: <code>request.issued_by()</code>, the tenant the address was made for. After a merge the addresses of both
+tenants lead to the receiving one.
+<ul>
+<li>One account per tenant, as above, and ids no other account of that provider uses: you do not need it. Keep the provider’s
+id unique on its own.</li>
+<li>Accounts that may number their records alike, or a module that keeps the secrets of several accounts itself: store it with
+each record, unique together with the provider’s id. On its own the id would refuse the merge of two tenants that hold the
+same one. Then do not move an account’s webhook to another address: its notifications would look like another account’s.</li>
+<li>For a record you make yourself before the provider answers, store the tenant of the address the provider has, which after a
+split may be the tenant the branch left.</li>
+<li><code>issued_by()</code> may be another tenant: never show it to people.</li>
+</ul>
+</li>
 <li><strong>Errors make the provider send again</strong>; a success is always <code>2xx</code>. <code>refusal()</code> replaces the <code>401</code> of a refused request for a
 provider that expects its own wording.</li>
 <li>A handshake or a test ping: <code>InboundCheck::Answer</code>. Notifications in the query string: <code>also_get()</code>.</li>

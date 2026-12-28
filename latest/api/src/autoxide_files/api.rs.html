@@ -359,406 +359,414 @@
 <a href=#359 id=359 data-nosnippet>359</a>/// - A file attached to a record is kept when its uploader's account is deleted: it belongs to the record's
 <a href=#360 id=360 data-nosnippet>360</a>///   owner. Its `owner_id` is cleared (the file no longer points to the deleted person). Links to any record whose
 <a href=#361 id=361 data-nosnippet>361</a>///   id is the deleted user's id (`auth.user:&lt;id&gt;`, `hr.employee:&lt;id&gt;`) are removed first: a file held only there is
-<a href=#362 id=362 data-nosnippet>362</a>///   personal data and is deleted. Keep an organization's documents about a person on a record with its own id.
-<a href=#363 id=363 data-nosnippet>363</a></span><span class="attr">#[autoxide_kernel::async_trait]
-<a href=#364 id=364 data-nosnippet>364</a></span><span class="kw">pub trait </span>Attachments: Send + Sync {
-<a href=#365 id=365 data-nosnippet>365</a>    <span class="doccomment">/// Attaches file `file_id` to `record`, if `principal` may view the file or the file is public now (see above).
-<a href=#366 id=366 data-nosnippet>366</a>    /// Attaching twice is not an error. Missing, or neither: `files.file_not_found`, or `permission_denied` for someone with
-<a href=#367 id=367 data-nosnippet>367</a>    /// no permission of `files`.
-<a href=#368 id=368 data-nosnippet>368</a>    </span><span class="kw">async fn </span>attach(
-<a href=#369 id=369 data-nosnippet>369</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#370 id=370 data-nosnippet>370</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#371 id=371 data-nosnippet>371</a>        principal: <span class="kw-2">&amp;</span>Principal,
-<a href=#372 id=372 data-nosnippet>372</a>        record: <span class="kw-2">&amp;</span>RecordKey,
-<a href=#373 id=373 data-nosnippet>373</a>        file_id: Uuid,
-<a href=#374 id=374 data-nosnippet>374</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;FileInfo, Error&gt;;
-<a href=#375 id=375 data-nosnippet>375</a>
-<a href=#376 id=376 data-nosnippet>376</a>    <span class="doccomment">/// Removes the link between `record` and file `file_id`, as an ordinary edit of the record; `principal` is recorded
-<a href=#377 id=377 data-nosnippet>377</a>    /// as who did it. Not linked: not an error. A public file stays public: to stop that too, use
-<a href=#378 id=378 data-nosnippet>378</a>    /// [`RecordFiles::withdraw`].
-<a href=#379 id=379 data-nosnippet>379</a>    </span><span class="kw">async fn </span>detach(
-<a href=#380 id=380 data-nosnippet>380</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#381 id=381 data-nosnippet>381</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#382 id=382 data-nosnippet>382</a>        principal: <span class="kw-2">&amp;</span>Principal,
-<a href=#383 id=383 data-nosnippet>383</a>        record: <span class="kw-2">&amp;</span>RecordKey,
-<a href=#384 id=384 data-nosnippet>384</a>        file_id: Uuid,
-<a href=#385 id=385 data-nosnippet>385</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt;;
-<a href=#386 id=386 data-nosnippet>386</a>
-<a href=#387 id=387 data-nosnippet>387</a>    <span class="doccomment">/// One page of the files attached to `record` (not in the trash), by file id (`desc`: newest first).
-<a href=#388 id=388 data-nosnippet>388</a>    </span><span class="kw">async fn </span>list(
-<a href=#389 id=389 data-nosnippet>389</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#390 id=390 data-nosnippet>390</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#391 id=391 data-nosnippet>391</a>        record: <span class="kw-2">&amp;</span>RecordKey,
-<a href=#392 id=392 data-nosnippet>392</a>        page: <span class="kw-2">&amp;</span>PageRequest,
-<a href=#393 id=393 data-nosnippet>393</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Page&lt;FileInfo&gt;, Error&gt;;
-<a href=#394 id=394 data-nosnippet>394</a>
-<a href=#395 id=395 data-nosnippet>395</a>    <span class="doccomment">/// File `file_id` with its content, if it is attached to `record`. Not attached, in the trash or missing:
-<a href=#396 id=396 data-nosnippet>396</a>    /// `files.file_not_found`. Not yet cleared by the virus scanner: `files.scan_pending`, `files.infected` or
-<a href=#397 id=397 data-nosnippet>397</a>    /// `files.scan_failed`.
-<a href=#398 id=398 data-nosnippet>398</a>    </span><span class="kw">async fn </span>open(
-<a href=#399 id=399 data-nosnippet>399</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#400 id=400 data-nosnippet>400</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#401 id=401 data-nosnippet>401</a>        record: <span class="kw-2">&amp;</span>RecordKey,
-<a href=#402 id=402 data-nosnippet>402</a>        file_id: Uuid,
-<a href=#403 id=403 data-nosnippet>403</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;OpenedFile, Error&gt;;
-<a href=#404 id=404 data-nosnippet>404</a>}
-<a href=#405 id=405 data-nosnippet>405</a>
-<a href=#406 id=406 data-nosnippet>406</a><span class="doccomment">/// Which files of a record a [`RecordFiles`] call is about.
-<a href=#407 id=407 data-nosnippet>407</a></span><span class="attr">#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-<a href=#408 id=408 data-nosnippet>408</a>#[non_exhaustive]
-<a href=#409 id=409 data-nosnippet>409</a></span><span class="kw">pub enum </span>Which&lt;<span class="lifetime">'a</span>&gt; {
-<a href=#410 id=410 data-nosnippet>410</a>    <span class="doccomment">/// Every file attached to the record.
-<a href=#411 id=411 data-nosnippet>411</a>    </span>All,
-<a href=#412 id=412 data-nosnippet>412</a>    <span class="doccomment">/// Only these, among the files attached to the record.
-<a href=#413 id=413 data-nosnippet>413</a>    </span>Only(<span class="kw-2">&amp;</span><span class="lifetime">'a </span>[Uuid]),
-<a href=#414 id=414 data-nosnippet>414</a>}
-<a href=#415 id=415 data-nosnippet>415</a>
-<a href=#416 id=416 data-nosnippet>416</a><span class="kw">impl </span>Which&lt;<span class="lifetime">'_</span>&gt; {
-<a href=#417 id=417 data-nosnippet>417</a>    <span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>includes(<span class="kw-2">&amp;</span><span class="self">self</span>, id: Uuid) -&gt; bool {
-<a href=#418 id=418 data-nosnippet>418</a>        <span class="kw">match </span><span class="self">self </span>{
-<a href=#419 id=419 data-nosnippet>419</a>            Which::All =&gt; <span class="bool-val">true</span>,
-<a href=#420 id=420 data-nosnippet>420</a>            Which::Only(ids) =&gt; ids.contains(<span class="kw-2">&amp;</span>id),
-<a href=#421 id=421 data-nosnippet>421</a>        }
-<a href=#422 id=422 data-nosnippet>422</a>    }
-<a href=#423 id=423 data-nosnippet>423</a>}
-<a href=#424 id=424 data-nosnippet>424</a>
-<a href=#425 id=425 data-nosnippet>425</a><span class="doccomment">/// What [`RecordFiles::withdraw`] or [`RecordFiles::hide`] did. "Public" is: anyone downloads the file without signing
-<a href=#426 id=426 data-nosnippet>426</a>/// in, at its public address or with a share link.
-<a href=#427 id=427 data-nosnippet>427</a></span><span class="attr">#[derive(Debug, Clone, Default, PartialEq, Eq)]
-<a href=#428 id=428 data-nosnippet>428</a>#[non_exhaustive]
-<a href=#429 id=429 data-nosnippet>429</a></span><span class="kw">pub struct </span>Stopped {
-<a href=#430 id=430 data-nosnippet>430</a>    <span class="doccomment">/// Files that were public until this call and no longer are. A repeated call finds nothing left to stop: empty.
-<a href=#431 id=431 data-nosnippet>431</a>    </span><span class="kw">pub </span>stopped: Vec&lt;Uuid&gt;,
-<a href=#432 id=432 data-nosnippet>432</a>    <span class="doccomment">/// Files of the record left public because another record holds them, or because the record only borrowed them from
-<a href=#433 id=433 data-nosnippet>433</a>    /// their uploader ([`Attachments`]). To take one down all the same, name it in
-<a href=#434 id=434 data-nosnippet>434</a>    /// [`RecordFiles::hide`] ([`Which::Only`]), before withdrawing it. It stays public until its last record withdraws it:
-<a href=#435 id=435 data-nosnippet>435</a>    /// [`Attachments::detach`] does not end it. And if that last record only borrowed it, it stays public after that too,
-<a href=#436 id=436 data-nosnippet>436</a>    /// until its uploader or `files.manage` ends it: for a person's request to erase, do not rely on the other record,
-<a href=#437 id=437 data-nosnippet>437</a>    /// name the file in `hide`.
-<a href=#438 id=438 data-nosnippet>438</a>    </span><span class="kw">pub </span>still_public: Vec&lt;Uuid&gt;,
-<a href=#439 id=439 data-nosnippet>439</a>    <span class="doccomment">/// Files named in [`Which::Only`] that are not attached to the record: nothing was done to them.
-<a href=#440 id=440 data-nosnippet>440</a>    </span><span class="kw">pub </span>not_attached: Vec&lt;Uuid&gt;,
-<a href=#441 id=441 data-nosnippet>441</a>}
-<a href=#442 id=442 data-nosnippet>442</a>
-<a href=#443 id=443 data-nosnippet>443</a><span class="doccomment">/// What [`RecordFiles::show`] did.
-<a href=#444 id=444 data-nosnippet>444</a></span><span class="attr">#[derive(Debug, Clone, Default, PartialEq, Eq)]
-<a href=#445 id=445 data-nosnippet>445</a>#[non_exhaustive]
-<a href=#446 id=446 data-nosnippet>446</a></span><span class="kw">pub struct </span>Shown {
-<a href=#447 id=447 data-nosnippet>447</a>    <span class="doccomment">/// Files that are public again.
-<a href=#448 id=448 data-nosnippet>448</a>    </span><span class="kw">pub </span>reopened: Vec&lt;Uuid&gt;,
-<a href=#449 id=449 data-nosnippet>449</a>    <span class="doccomment">/// Files still not public because another record keeps them hidden.
-<a href=#450 id=450 data-nosnippet>450</a>    </span><span class="kw">pub </span>still_hidden: Vec&lt;Uuid&gt;,
-<a href=#451 id=451 data-nosnippet>451</a>    <span class="doccomment">/// Files named in [`Which::Only`] that are not attached to the record: nothing was done to them.
-<a href=#452 id=452 data-nosnippet>452</a>    </span><span class="kw">pub </span>not_attached: Vec&lt;Uuid&gt;,
-<a href=#453 id=453 data-nosnippet>453</a>}
-<a href=#454 id=454 data-nosnippet>454</a>
-<a href=#455 id=455 data-nosnippet>455</a><span class="doccomment">/// What [`RecordFiles::keep`] did with each file.
-<a href=#456 id=456 data-nosnippet>456</a></span><span class="attr">#[derive(Debug, Clone, Default, PartialEq, Eq)]
-<a href=#457 id=457 data-nosnippet>457</a>#[non_exhaustive]
-<a href=#458 id=458 data-nosnippet>458</a></span><span class="kw">pub struct </span>Kept {
-<a href=#459 id=459 data-nosnippet>459</a>    <span class="doccomment">/// Files nobody can delete now, those kept before this call included.
-<a href=#460 id=460 data-nosnippet>460</a>    </span><span class="kw">pub </span>kept: Vec&lt;Uuid&gt;,
-<a href=#461 id=461 data-nosnippet>461</a>    <span class="doccomment">/// Files NOT kept: the record only borrows them while they are public ([`Attachments`]), and their uploader may still
-<a href=#462 id=462 data-nosnippet>462</a>    /// delete them. Have someone who may view the file attach it, or keep a file of the module's own.
-<a href=#463 id=463 data-nosnippet>463</a>    </span><span class="kw">pub </span>borrowed: Vec&lt;Uuid&gt;,
-<a href=#464 id=464 data-nosnippet>464</a>    <span class="doccomment">/// Files NOT kept: already in the trash. Restore them first.
-<a href=#465 id=465 data-nosnippet>465</a>    </span><span class="kw">pub </span>in_trash: Vec&lt;Uuid&gt;,
-<a href=#466 id=466 data-nosnippet>466</a>    <span class="doccomment">/// Files named in [`Which::Only`] that are not attached to the record: nothing was done to them.
-<a href=#467 id=467 data-nosnippet>467</a>    </span><span class="kw">pub </span>not_attached: Vec&lt;Uuid&gt;,
-<a href=#468 id=468 data-nosnippet>468</a>}
-<a href=#469 id=469 data-nosnippet>469</a>
-<a href=#470 id=470 data-nosnippet>470</a><span class="doccomment">/// What [`RecordFiles::hold_evidence`] did.
-<a href=#471 id=471 data-nosnippet>471</a></span><span class="attr">#[derive(Debug, Clone, Default, PartialEq, Eq)]
-<a href=#472 id=472 data-nosnippet>472</a>#[non_exhaustive]
-<a href=#473 id=473 data-nosnippet>473</a></span><span class="kw">pub struct </span>Held {
-<a href=#474 id=474 data-nosnippet>474</a>    <span class="doccomment">/// Files held as evidence now, until the date given.
-<a href=#475 id=475 data-nosnippet>475</a>    </span><span class="kw">pub </span>held: Vec&lt;Uuid&gt;,
-<a href=#476 id=476 data-nosnippet>476</a>    <span class="doccomment">/// Files NOT held, among those named in [`Which::Only`] or, for [`Which::All`], attached to the record: not attached,
-<a href=#477 id=477 data-nosnippet>477</a>    /// deleted for good, or borrowed ([`Attachments`]) and no longer published by their uploader.
-<a href=#478 id=478 data-nosnippet>478</a>    </span><span class="kw">pub </span>not_held: Vec&lt;Uuid&gt;,
-<a href=#479 id=479 data-nosnippet>479</a>}
-<a href=#480 id=480 data-nosnippet>480</a>
-<a href=#481 id=481 data-nosnippet>481</a><span class="doccomment">/// A copy of a file held as evidence, from [`RecordFiles::evidence`].
-<a href=#482 id=482 data-nosnippet>482</a></span><span class="attr">#[derive(Debug, Clone, PartialEq, Eq)]
-<a href=#483 id=483 data-nosnippet>483</a>#[non_exhaustive]
-<a href=#484 id=484 data-nosnippet>484</a></span><span class="kw">pub struct </span>Evidence {
-<a href=#485 id=485 data-nosnippet>485</a>    <span class="doccomment">/// The file as it was when it was held; its `id` is the id of the file, which may be deleted since.
-<a href=#486 id=486 data-nosnippet>486</a>    </span><span class="kw">pub </span>file: FileInfo,
-<a href=#487 id=487 data-nosnippet>487</a>    <span class="kw">pub </span>held_at: Timestamp,
-<a href=#488 id=488 data-nosnippet>488</a>    <span class="doccomment">/// When it is deleted; `None`: when the module releases it.
-<a href=#489 id=489 data-nosnippet>489</a>    </span><span class="kw">pub </span>until: <span class="prelude-ty">Option</span>&lt;Timestamp&gt;,
-<a href=#490 id=490 data-nosnippet>490</a>}
-<a href=#491 id=491 data-nosnippet>491</a>
-<a href=#492 id=492 data-nosnippet>492</a><span class="doccomment">/// A file a module stores itself, for [`RecordFiles::store`]. `Debug` does not show the content.
-<a href=#493 id=493 data-nosnippet>493</a></span><span class="attr">#[derive(Clone)]
-<a href=#494 id=494 data-nosnippet>494</a>#[must_use = <span class="string">"it is stored by `RecordFiles::store`"</span>]
-<a href=#495 id=495 data-nosnippet>495</a></span><span class="kw">pub struct </span>NewFile {
-<a href=#496 id=496 data-nosnippet>496</a>    <span class="kw">pub</span>(<span class="kw">super</span>) key: String,
-<a href=#497 id=497 data-nosnippet>497</a>    <span class="kw">pub</span>(<span class="kw">super</span>) name: String,
-<a href=#498 id=498 data-nosnippet>498</a>    <span class="kw">pub</span>(<span class="kw">super</span>) content_type: String,
-<a href=#499 id=499 data-nosnippet>499</a>    <span class="kw">pub</span>(<span class="kw">super</span>) content: bytes::Bytes,
-<a href=#500 id=500 data-nosnippet>500</a>    <span class="kw">pub</span>(<span class="kw">super</span>) uploaded_by: <span class="prelude-ty">Option</span>&lt;Uuid&gt;,
-<a href=#501 id=501 data-nosnippet>501</a>    <span class="kw">pub</span>(<span class="kw">super</span>) expires_at: <span class="prelude-ty">Option</span>&lt;Timestamp&gt;,
-<a href=#502 id=502 data-nosnippet>502</a>}
-<a href=#503 id=503 data-nosnippet>503</a>
-<a href=#504 id=504 data-nosnippet>504</a><span class="kw">impl </span>NewFile {
-<a href=#505 id=505 data-nosnippet>505</a>    <span class="doccomment">/// The file `name` of type `content_type` (a media type; the real one is read from the content and must agree) with
-<a href=#506 id=506 data-nosnippet>506</a>    /// `content`. `key` is the module's own name for it on the record, 1 to 100 visible ASCII characters: storing again with
-<a href=#507 id=507 data-nosnippet>507</a>    /// the same key gives the same file. Use what tells this file from others of the record: `pdf`, a version, the id of the
-<a href=#508 id=508 data-nosnippet>508</a>    /// job that makes it.
-<a href=#509 id=509 data-nosnippet>509</a>    </span><span class="kw">pub fn </span>new(
-<a href=#510 id=510 data-nosnippet>510</a>        key: <span class="kw">impl </span>Into&lt;String&gt;,
-<a href=#511 id=511 data-nosnippet>511</a>        name: <span class="kw">impl </span>Into&lt;String&gt;,
-<a href=#512 id=512 data-nosnippet>512</a>        content_type: <span class="kw">impl </span>Into&lt;String&gt;,
-<a href=#513 id=513 data-nosnippet>513</a>        content: <span class="kw">impl </span>Into&lt;bytes::Bytes&gt;,
-<a href=#514 id=514 data-nosnippet>514</a>    ) -&gt; <span class="self">Self </span>{
-<a href=#515 id=515 data-nosnippet>515</a>        NewFile {
-<a href=#516 id=516 data-nosnippet>516</a>            key: key.into(),
-<a href=#517 id=517 data-nosnippet>517</a>            name: name.into(),
-<a href=#518 id=518 data-nosnippet>518</a>            content_type: content_type.into(),
-<a href=#519 id=519 data-nosnippet>519</a>            content: content.into(),
-<a href=#520 id=520 data-nosnippet>520</a>            uploaded_by: <span class="prelude-val">None</span>,
-<a href=#521 id=521 data-nosnippet>521</a>            expires_at: <span class="prelude-val">None</span>,
-<a href=#522 id=522 data-nosnippet>522</a>        }
-<a href=#523 id=523 data-nosnippet>523</a>    }
-<a href=#524 id=524 data-nosnippet>524</a>
-<a href=#525 id=525 data-nosnippet>525</a>    <span class="doccomment">/// The file is user `user`'s as if they had uploaded it: it is in their files, they may rename and delete it, and it
-<a href=#526 id=526 data-nosnippet>526</a>    /// counts as their personal data. Once their account is deleted, the record keeps it. Without this it has no owner, and
-<a href=#527 id=527 data-nosnippet>527</a>    /// outside the module only `files.manage` sees it.
-<a href=#528 id=528 data-nosnippet>528</a>    </span><span class="kw">pub fn </span>uploaded_by(<span class="kw-2">mut </span><span class="self">self</span>, user: Uuid) -&gt; <span class="self">Self </span>{
-<a href=#529 id=529 data-nosnippet>529</a>        <span class="self">self</span>.uploaded_by = <span class="prelude-val">Some</span>(user);
-<a href=#530 id=530 data-nosnippet>530</a>        <span class="self">self
-<a href=#531 id=531 data-nosnippet>531</a>    </span>}
-<a href=#532 id=532 data-nosnippet>532</a>
-<a href=#533 id=533 data-nosnippet>533</a>    <span class="doccomment">/// Deletes the file for good, content included, once `at` has passed (an hourly job does it), whoever holds it, unless a
-<a href=#534 id=534 data-nosnippet>534</a>    /// record [keeps](RecordFiles::keep) it by then: it is deleted when it is no longer kept. From `at` on it is not public any
-<a href=#535 id=535 data-nosnippet>535</a>    /// more; those who may open it otherwise still can until the job has run.
-<a href=#536 id=536 data-nosnippet>536</a>    </span><span class="kw">pub fn </span>delete_after(<span class="kw-2">mut </span><span class="self">self</span>, at: Timestamp) -&gt; <span class="self">Self </span>{
-<a href=#537 id=537 data-nosnippet>537</a>        <span class="self">self</span>.expires_at = <span class="prelude-val">Some</span>(at);
+<a href=#362 id=362 data-nosnippet>362</a>///   personal data. It is deleted for good at once, content included and without waiting in the trash, whether the user
+<a href=#363 id=363 data-nosnippet>363</a>///   uploaded it or it has no owner (stored by a module with [`RecordFiles::store`], or its uploader's account is deleted
+<a href=#364 id=364 data-nosnippet>364</a>///   too). A file of another person stays that person's. Keep an organization's documents about a person on a record with its
+<a href=#365 id=365 data-nosnippet>365</a>///   own id. A record withdrawn before the account is deleted is no longer known to be about the user: its files follow the
+<a href=#366 id=366 data-nosnippet>366</a>///   rule for a withdrawn record.
+<a href=#367 id=367 data-nosnippet>367</a></span><span class="attr">#[autoxide_kernel::async_trait]
+<a href=#368 id=368 data-nosnippet>368</a></span><span class="kw">pub trait </span>Attachments: Send + Sync {
+<a href=#369 id=369 data-nosnippet>369</a>    <span class="doccomment">/// Attaches file `file_id` to `record`, if `principal` may view the file or the file is public now (see above).
+<a href=#370 id=370 data-nosnippet>370</a>    /// Attaching twice is not an error. Missing, or neither: `files.file_not_found`, or `permission_denied` for someone with
+<a href=#371 id=371 data-nosnippet>371</a>    /// no permission of `files`.
+<a href=#372 id=372 data-nosnippet>372</a>    </span><span class="kw">async fn </span>attach(
+<a href=#373 id=373 data-nosnippet>373</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#374 id=374 data-nosnippet>374</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#375 id=375 data-nosnippet>375</a>        principal: <span class="kw-2">&amp;</span>Principal,
+<a href=#376 id=376 data-nosnippet>376</a>        record: <span class="kw-2">&amp;</span>RecordKey,
+<a href=#377 id=377 data-nosnippet>377</a>        file_id: Uuid,
+<a href=#378 id=378 data-nosnippet>378</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;FileInfo, Error&gt;;
+<a href=#379 id=379 data-nosnippet>379</a>
+<a href=#380 id=380 data-nosnippet>380</a>    <span class="doccomment">/// Removes the link between `record` and file `file_id`, as an ordinary edit of the record; `principal` is recorded
+<a href=#381 id=381 data-nosnippet>381</a>    /// as who did it. Not linked: not an error. A public file stays public: to stop that too, use
+<a href=#382 id=382 data-nosnippet>382</a>    /// [`RecordFiles::withdraw`].
+<a href=#383 id=383 data-nosnippet>383</a>    </span><span class="kw">async fn </span>detach(
+<a href=#384 id=384 data-nosnippet>384</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#385 id=385 data-nosnippet>385</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#386 id=386 data-nosnippet>386</a>        principal: <span class="kw-2">&amp;</span>Principal,
+<a href=#387 id=387 data-nosnippet>387</a>        record: <span class="kw-2">&amp;</span>RecordKey,
+<a href=#388 id=388 data-nosnippet>388</a>        file_id: Uuid,
+<a href=#389 id=389 data-nosnippet>389</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt;;
+<a href=#390 id=390 data-nosnippet>390</a>
+<a href=#391 id=391 data-nosnippet>391</a>    <span class="doccomment">/// One page of the files attached to `record` (not in the trash), by file id (`desc`: newest first).
+<a href=#392 id=392 data-nosnippet>392</a>    </span><span class="kw">async fn </span>list(
+<a href=#393 id=393 data-nosnippet>393</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#394 id=394 data-nosnippet>394</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#395 id=395 data-nosnippet>395</a>        record: <span class="kw-2">&amp;</span>RecordKey,
+<a href=#396 id=396 data-nosnippet>396</a>        page: <span class="kw-2">&amp;</span>PageRequest,
+<a href=#397 id=397 data-nosnippet>397</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Page&lt;FileInfo&gt;, Error&gt;;
+<a href=#398 id=398 data-nosnippet>398</a>
+<a href=#399 id=399 data-nosnippet>399</a>    <span class="doccomment">/// File `file_id` with its content, if it is attached to `record`. Not attached, in the trash or missing:
+<a href=#400 id=400 data-nosnippet>400</a>    /// `files.file_not_found`. Not yet cleared by the virus scanner: `files.scan_pending`, `files.infected` or
+<a href=#401 id=401 data-nosnippet>401</a>    /// `files.scan_failed`.
+<a href=#402 id=402 data-nosnippet>402</a>    </span><span class="kw">async fn </span>open(
+<a href=#403 id=403 data-nosnippet>403</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#404 id=404 data-nosnippet>404</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#405 id=405 data-nosnippet>405</a>        record: <span class="kw-2">&amp;</span>RecordKey,
+<a href=#406 id=406 data-nosnippet>406</a>        file_id: Uuid,
+<a href=#407 id=407 data-nosnippet>407</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;OpenedFile, Error&gt;;
+<a href=#408 id=408 data-nosnippet>408</a>}
+<a href=#409 id=409 data-nosnippet>409</a>
+<a href=#410 id=410 data-nosnippet>410</a><span class="doccomment">/// Which files of a record a [`RecordFiles`] call is about.
+<a href=#411 id=411 data-nosnippet>411</a></span><span class="attr">#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+<a href=#412 id=412 data-nosnippet>412</a>#[non_exhaustive]
+<a href=#413 id=413 data-nosnippet>413</a></span><span class="kw">pub enum </span>Which&lt;<span class="lifetime">'a</span>&gt; {
+<a href=#414 id=414 data-nosnippet>414</a>    <span class="doccomment">/// Every file attached to the record.
+<a href=#415 id=415 data-nosnippet>415</a>    </span>All,
+<a href=#416 id=416 data-nosnippet>416</a>    <span class="doccomment">/// Only these, among the files attached to the record.
+<a href=#417 id=417 data-nosnippet>417</a>    </span>Only(<span class="kw-2">&amp;</span><span class="lifetime">'a </span>[Uuid]),
+<a href=#418 id=418 data-nosnippet>418</a>}
+<a href=#419 id=419 data-nosnippet>419</a>
+<a href=#420 id=420 data-nosnippet>420</a><span class="kw">impl </span>Which&lt;<span class="lifetime">'_</span>&gt; {
+<a href=#421 id=421 data-nosnippet>421</a>    <span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>includes(<span class="kw-2">&amp;</span><span class="self">self</span>, id: Uuid) -&gt; bool {
+<a href=#422 id=422 data-nosnippet>422</a>        <span class="kw">match </span><span class="self">self </span>{
+<a href=#423 id=423 data-nosnippet>423</a>            Which::All =&gt; <span class="bool-val">true</span>,
+<a href=#424 id=424 data-nosnippet>424</a>            Which::Only(ids) =&gt; ids.contains(<span class="kw-2">&amp;</span>id),
+<a href=#425 id=425 data-nosnippet>425</a>        }
+<a href=#426 id=426 data-nosnippet>426</a>    }
+<a href=#427 id=427 data-nosnippet>427</a>}
+<a href=#428 id=428 data-nosnippet>428</a>
+<a href=#429 id=429 data-nosnippet>429</a><span class="doccomment">/// What [`RecordFiles::withdraw`] or [`RecordFiles::hide`] did. "Public" is: anyone downloads the file without signing
+<a href=#430 id=430 data-nosnippet>430</a>/// in, at its public address or with a share link.
+<a href=#431 id=431 data-nosnippet>431</a></span><span class="attr">#[derive(Debug, Clone, Default, PartialEq, Eq)]
+<a href=#432 id=432 data-nosnippet>432</a>#[non_exhaustive]
+<a href=#433 id=433 data-nosnippet>433</a></span><span class="kw">pub struct </span>Stopped {
+<a href=#434 id=434 data-nosnippet>434</a>    <span class="doccomment">/// Files that were public until this call and no longer are. A repeated call finds nothing left to stop: empty.
+<a href=#435 id=435 data-nosnippet>435</a>    </span><span class="kw">pub </span>stopped: Vec&lt;Uuid&gt;,
+<a href=#436 id=436 data-nosnippet>436</a>    <span class="doccomment">/// Files of the record left public because another record holds them, or because the record only borrowed them from
+<a href=#437 id=437 data-nosnippet>437</a>    /// their uploader ([`Attachments`]). To take one down all the same, name it in
+<a href=#438 id=438 data-nosnippet>438</a>    /// [`RecordFiles::hide`] ([`Which::Only`]), before withdrawing it. It stays public until its last record withdraws it:
+<a href=#439 id=439 data-nosnippet>439</a>    /// [`Attachments::detach`] does not end it. And if that last record only borrowed it, it stays public after that too,
+<a href=#440 id=440 data-nosnippet>440</a>    /// until its uploader or `files.manage` ends it: for a person's request to erase, do not rely on the other record,
+<a href=#441 id=441 data-nosnippet>441</a>    /// name the file in `hide`.
+<a href=#442 id=442 data-nosnippet>442</a>    </span><span class="kw">pub </span>still_public: Vec&lt;Uuid&gt;,
+<a href=#443 id=443 data-nosnippet>443</a>    <span class="doccomment">/// Files named in [`Which::Only`] that are not attached to the record: nothing was done to them.
+<a href=#444 id=444 data-nosnippet>444</a>    </span><span class="kw">pub </span>not_attached: Vec&lt;Uuid&gt;,
+<a href=#445 id=445 data-nosnippet>445</a>}
+<a href=#446 id=446 data-nosnippet>446</a>
+<a href=#447 id=447 data-nosnippet>447</a><span class="doccomment">/// What [`RecordFiles::show`] did.
+<a href=#448 id=448 data-nosnippet>448</a></span><span class="attr">#[derive(Debug, Clone, Default, PartialEq, Eq)]
+<a href=#449 id=449 data-nosnippet>449</a>#[non_exhaustive]
+<a href=#450 id=450 data-nosnippet>450</a></span><span class="kw">pub struct </span>Shown {
+<a href=#451 id=451 data-nosnippet>451</a>    <span class="doccomment">/// Files that are public again.
+<a href=#452 id=452 data-nosnippet>452</a>    </span><span class="kw">pub </span>reopened: Vec&lt;Uuid&gt;,
+<a href=#453 id=453 data-nosnippet>453</a>    <span class="doccomment">/// Files still not public because another record keeps them hidden.
+<a href=#454 id=454 data-nosnippet>454</a>    </span><span class="kw">pub </span>still_hidden: Vec&lt;Uuid&gt;,
+<a href=#455 id=455 data-nosnippet>455</a>    <span class="doccomment">/// Files named in [`Which::Only`] that are not attached to the record: nothing was done to them.
+<a href=#456 id=456 data-nosnippet>456</a>    </span><span class="kw">pub </span>not_attached: Vec&lt;Uuid&gt;,
+<a href=#457 id=457 data-nosnippet>457</a>}
+<a href=#458 id=458 data-nosnippet>458</a>
+<a href=#459 id=459 data-nosnippet>459</a><span class="doccomment">/// What [`RecordFiles::keep`] did with each file.
+<a href=#460 id=460 data-nosnippet>460</a></span><span class="attr">#[derive(Debug, Clone, Default, PartialEq, Eq)]
+<a href=#461 id=461 data-nosnippet>461</a>#[non_exhaustive]
+<a href=#462 id=462 data-nosnippet>462</a></span><span class="kw">pub struct </span>Kept {
+<a href=#463 id=463 data-nosnippet>463</a>    <span class="doccomment">/// Files nobody can delete now, those kept before this call included.
+<a href=#464 id=464 data-nosnippet>464</a>    </span><span class="kw">pub </span>kept: Vec&lt;Uuid&gt;,
+<a href=#465 id=465 data-nosnippet>465</a>    <span class="doccomment">/// Files NOT kept: the record only borrows them while they are public ([`Attachments`]), and their uploader may still
+<a href=#466 id=466 data-nosnippet>466</a>    /// delete them. Have someone who may view the file attach it, or keep a file of the module's own.
+<a href=#467 id=467 data-nosnippet>467</a>    </span><span class="kw">pub </span>borrowed: Vec&lt;Uuid&gt;,
+<a href=#468 id=468 data-nosnippet>468</a>    <span class="doccomment">/// Files NOT kept: already in the trash. Restore them first.
+<a href=#469 id=469 data-nosnippet>469</a>    </span><span class="kw">pub </span>in_trash: Vec&lt;Uuid&gt;,
+<a href=#470 id=470 data-nosnippet>470</a>    <span class="doccomment">/// Files named in [`Which::Only`] that are not attached to the record: nothing was done to them.
+<a href=#471 id=471 data-nosnippet>471</a>    </span><span class="kw">pub </span>not_attached: Vec&lt;Uuid&gt;,
+<a href=#472 id=472 data-nosnippet>472</a>}
+<a href=#473 id=473 data-nosnippet>473</a>
+<a href=#474 id=474 data-nosnippet>474</a><span class="doccomment">/// What [`RecordFiles::hold_evidence`] did.
+<a href=#475 id=475 data-nosnippet>475</a></span><span class="attr">#[derive(Debug, Clone, Default, PartialEq, Eq)]
+<a href=#476 id=476 data-nosnippet>476</a>#[non_exhaustive]
+<a href=#477 id=477 data-nosnippet>477</a></span><span class="kw">pub struct </span>Held {
+<a href=#478 id=478 data-nosnippet>478</a>    <span class="doccomment">/// Files held as evidence now, until the date given.
+<a href=#479 id=479 data-nosnippet>479</a>    </span><span class="kw">pub </span>held: Vec&lt;Uuid&gt;,
+<a href=#480 id=480 data-nosnippet>480</a>    <span class="doccomment">/// Files NOT held, among those named in [`Which::Only`] or, for [`Which::All`], attached to the record: not attached,
+<a href=#481 id=481 data-nosnippet>481</a>    /// deleted for good, or borrowed ([`Attachments`]) and no longer published by their uploader.
+<a href=#482 id=482 data-nosnippet>482</a>    </span><span class="kw">pub </span>not_held: Vec&lt;Uuid&gt;,
+<a href=#483 id=483 data-nosnippet>483</a>}
+<a href=#484 id=484 data-nosnippet>484</a>
+<a href=#485 id=485 data-nosnippet>485</a><span class="doccomment">/// A copy of a file held as evidence, from [`RecordFiles::evidence`].
+<a href=#486 id=486 data-nosnippet>486</a></span><span class="attr">#[derive(Debug, Clone, PartialEq, Eq)]
+<a href=#487 id=487 data-nosnippet>487</a>#[non_exhaustive]
+<a href=#488 id=488 data-nosnippet>488</a></span><span class="kw">pub struct </span>Evidence {
+<a href=#489 id=489 data-nosnippet>489</a>    <span class="doccomment">/// The file as it was when it was held; its `id` is the id of the file, which may be deleted since.
+<a href=#490 id=490 data-nosnippet>490</a>    </span><span class="kw">pub </span>file: FileInfo,
+<a href=#491 id=491 data-nosnippet>491</a>    <span class="kw">pub </span>held_at: Timestamp,
+<a href=#492 id=492 data-nosnippet>492</a>    <span class="doccomment">/// When it is deleted; `None`: when the module releases it.
+<a href=#493 id=493 data-nosnippet>493</a>    </span><span class="kw">pub </span>until: <span class="prelude-ty">Option</span>&lt;Timestamp&gt;,
+<a href=#494 id=494 data-nosnippet>494</a>}
+<a href=#495 id=495 data-nosnippet>495</a>
+<a href=#496 id=496 data-nosnippet>496</a><span class="doccomment">/// A file a module stores itself, for [`RecordFiles::store`]. `Debug` does not show the content.
+<a href=#497 id=497 data-nosnippet>497</a></span><span class="attr">#[derive(Clone)]
+<a href=#498 id=498 data-nosnippet>498</a>#[must_use = <span class="string">"it is stored by `RecordFiles::store`"</span>]
+<a href=#499 id=499 data-nosnippet>499</a></span><span class="kw">pub struct </span>NewFile {
+<a href=#500 id=500 data-nosnippet>500</a>    <span class="kw">pub</span>(<span class="kw">super</span>) key: String,
+<a href=#501 id=501 data-nosnippet>501</a>    <span class="kw">pub</span>(<span class="kw">super</span>) name: String,
+<a href=#502 id=502 data-nosnippet>502</a>    <span class="kw">pub</span>(<span class="kw">super</span>) content_type: String,
+<a href=#503 id=503 data-nosnippet>503</a>    <span class="kw">pub</span>(<span class="kw">super</span>) content: bytes::Bytes,
+<a href=#504 id=504 data-nosnippet>504</a>    <span class="kw">pub</span>(<span class="kw">super</span>) uploaded_by: <span class="prelude-ty">Option</span>&lt;Uuid&gt;,
+<a href=#505 id=505 data-nosnippet>505</a>    <span class="kw">pub</span>(<span class="kw">super</span>) expires_at: <span class="prelude-ty">Option</span>&lt;Timestamp&gt;,
+<a href=#506 id=506 data-nosnippet>506</a>}
+<a href=#507 id=507 data-nosnippet>507</a>
+<a href=#508 id=508 data-nosnippet>508</a><span class="kw">impl </span>NewFile {
+<a href=#509 id=509 data-nosnippet>509</a>    <span class="doccomment">/// The file `name` of type `content_type` (a media type; the real one is read from the content and must agree) with
+<a href=#510 id=510 data-nosnippet>510</a>    /// `content`. `key` is the module's own name for it on the record, 1 to 100 visible ASCII characters: storing again with
+<a href=#511 id=511 data-nosnippet>511</a>    /// the same key gives the same file. Use what tells this file from others of the record: `pdf`, a version, the id of the
+<a href=#512 id=512 data-nosnippet>512</a>    /// job that makes it.
+<a href=#513 id=513 data-nosnippet>513</a>    </span><span class="kw">pub fn </span>new(
+<a href=#514 id=514 data-nosnippet>514</a>        key: <span class="kw">impl </span>Into&lt;String&gt;,
+<a href=#515 id=515 data-nosnippet>515</a>        name: <span class="kw">impl </span>Into&lt;String&gt;,
+<a href=#516 id=516 data-nosnippet>516</a>        content_type: <span class="kw">impl </span>Into&lt;String&gt;,
+<a href=#517 id=517 data-nosnippet>517</a>        content: <span class="kw">impl </span>Into&lt;bytes::Bytes&gt;,
+<a href=#518 id=518 data-nosnippet>518</a>    ) -&gt; <span class="self">Self </span>{
+<a href=#519 id=519 data-nosnippet>519</a>        NewFile {
+<a href=#520 id=520 data-nosnippet>520</a>            key: key.into(),
+<a href=#521 id=521 data-nosnippet>521</a>            name: name.into(),
+<a href=#522 id=522 data-nosnippet>522</a>            content_type: content_type.into(),
+<a href=#523 id=523 data-nosnippet>523</a>            content: content.into(),
+<a href=#524 id=524 data-nosnippet>524</a>            uploaded_by: <span class="prelude-val">None</span>,
+<a href=#525 id=525 data-nosnippet>525</a>            expires_at: <span class="prelude-val">None</span>,
+<a href=#526 id=526 data-nosnippet>526</a>        }
+<a href=#527 id=527 data-nosnippet>527</a>    }
+<a href=#528 id=528 data-nosnippet>528</a>
+<a href=#529 id=529 data-nosnippet>529</a>    <span class="doccomment">/// The file is user `user`'s as if they had uploaded it: it is in their files, they may rename and delete it, and it
+<a href=#530 id=530 data-nosnippet>530</a>    /// counts as their personal data. Once their account is deleted, the record keeps it. Without this it has no owner, and
+<a href=#531 id=531 data-nosnippet>531</a>    /// outside the module only `files.manage` sees it.
+<a href=#532 id=532 data-nosnippet>532</a>    ///
+<a href=#533 id=533 data-nosnippet>533</a>    /// The user of the request or job that makes the file, **never an id only typed by a caller**: `files` lists the owners of
+<a href=#534 id=534 data-nosnippet>534</a>    /// files among the people it holds data about, and what every module holds under an id without an account is erased. So
+<a href=#535 id=535 data-nosnippet>535</a>    /// [`RecordFiles::store`] refuses a user who has no account in the tenant and no access to it: `files.uploader_unknown`.
+<a href=#536 id=536 data-nosnippet>536</a>    </span><span class="kw">pub fn </span>uploaded_by(<span class="kw-2">mut </span><span class="self">self</span>, user: Uuid) -&gt; <span class="self">Self </span>{
+<a href=#537 id=537 data-nosnippet>537</a>        <span class="self">self</span>.uploaded_by = <span class="prelude-val">Some</span>(user);
 <a href=#538 id=538 data-nosnippet>538</a>        <span class="self">self
 <a href=#539 id=539 data-nosnippet>539</a>    </span>}
-<a href=#540 id=540 data-nosnippet>540</a>}
-<a href=#541 id=541 data-nosnippet>541</a>
-<a href=#542 id=542 data-nosnippet>542</a><span class="kw">impl </span>std::fmt::Debug <span class="kw">for </span>NewFile {
-<a href=#543 id=543 data-nosnippet>543</a>    <span class="kw">fn </span>fmt(<span class="kw-2">&amp;</span><span class="self">self</span>, formatter: <span class="kw-2">&amp;mut </span>std::fmt::Formatter&lt;<span class="lifetime">'_</span>&gt;) -&gt; std::fmt::Result {
-<a href=#544 id=544 data-nosnippet>544</a>        formatter
-<a href=#545 id=545 data-nosnippet>545</a>            .debug_struct(<span class="string">"NewFile"</span>)
-<a href=#546 id=546 data-nosnippet>546</a>            .field(<span class="string">"key"</span>, <span class="kw-2">&amp;</span><span class="self">self</span>.key)
-<a href=#547 id=547 data-nosnippet>547</a>            .field(<span class="string">"content_type"</span>, <span class="kw-2">&amp;</span><span class="self">self</span>.content_type)
-<a href=#548 id=548 data-nosnippet>548</a>            .field(<span class="string">"bytes"</span>, <span class="kw-2">&amp;</span><span class="self">self</span>.content.len())
-<a href=#549 id=549 data-nosnippet>549</a>            .finish_non_exhaustive()
-<a href=#550 id=550 data-nosnippet>550</a>    }
-<a href=#551 id=551 data-nosnippet>551</a>}
-<a href=#552 id=552 data-nosnippet>552</a>
-<a href=#553 id=553 data-nosnippet>553</a><span class="doccomment">/// What a module does with the files on ITS OWN records beyond attaching them. Four things: store files it made itself
-<a href=#554 id=554 data-nosnippet>554</a>/// (`store`), stop files from being public (`withdraw`, `hide`, `show`), keep them from being deleted (`keep`, `unkeep`), hold
-<a href=#555 id=555 data-nosnippet>555</a>/// copies as evidence (`hold_evidence`, `evidence`, `open_evidence`, `release_evidence`).
-<a href=#556 id=556 data-nosnippet>556</a>///
-<a href=#557 id=557 data-nosnippet>557</a>/// How a module stops the files on ITS OWN records from being public, for good ([`withdraw`](Self::withdraw)) or until
-<a href=#558 id=558 data-nosnippet>558</a>/// further notice ([`hide`](Self::hide), [`show`](Self::show)): the record was deleted, hidden after a complaint or an
-<a href=#559 id=559 data-nosnippet>559</a>/// authority's order, or a person asked for their data to be erased.
-<a href=#560 id=560 data-nosnippet>560</a>///
-<a href=#561 id=561 data-nosnippet>561</a>/// Build it once from the module's context and keep it in the service: [`new`](Self::new) in `Module::start`,
-<a href=#562 id=562 data-nosnippet>562</a>/// [`dormant`](Self::dormant) in `Module::dormant`.
-<a href=#563 id=563 data-nosnippet>563</a>///
-<a href=#564 id=564 data-nosnippet>564</a>/// ```no_run
-<a href=#565 id=565 data-nosnippet>565</a>/// # use autoxide_files::api::{RecordFiles, RecordKey, Which};
-<a href=#566 id=566 data-nosnippet>566</a>/// # use autoxide_kernel::{error::Error, event::Actor, module::StartContext, tenancy::TenantContext};
-<a href=#567 id=567 data-nosnippet>567</a>/// # async fn example(context: &amp;mut StartContext&lt;'_&gt;, tenant: &amp;TenantContext, id: uuid::Uuid) -&gt; Result&lt;(), Error&gt; {
-<a href=#568 id=568 data-nosnippet>568</a>/// let files = RecordFiles::new(context); // in `start`
-<a href=#569 id=569 data-nosnippet>569</a>///
-<a href=#570 id=570 data-nosnippet>570</a>/// // An order to take the article down: its files stop being public, and come back with `show`.
-<a href=#571 id=571 data-nosnippet>571</a>/// let article = RecordKey::new("blog.article", id)?;
-<a href=#572 id=572 data-nosnippet>572</a>/// let result = files.hide(tenant, Actor::system(), &amp;article, Which::All).await?;
-<a href=#573 id=573 data-nosnippet>573</a>/// // Another record uses these too. The order covers them as well: name them.
-<a href=#574 id=574 data-nosnippet>574</a>/// files.hide(tenant, Actor::system(), &amp;article, Which::Only(&amp;result.still_public)).await?;
-<a href=#575 id=575 data-nosnippet>575</a>/// # Ok(())
-<a href=#576 id=576 data-nosnippet>576</a>/// # }
-<a href=#577 id=577 data-nosnippet>577</a>/// ```
-<a href=#578 id=578 data-nosnippet>578</a>///
-<a href=#579 id=579 data-nosnippet>579</a>/// Rules:
-<a href=#580 id=580 data-nosnippet>580</a>///
-<a href=#581 id=581 data-nosnippet>581</a>/// - **Only the module's own records** (`&lt;module&gt;.…` of the module whose context built it; another record is an internal
-<a href=#582 id=582 data-nosnippet>582</a>///   error) and only files attached to them, in the tenant given. The caller needs no permission on the files, so **the
-<a href=#583 id=583 data-nosnippet>583</a>///   module checks first that the caller may do this to its record** (and to the record's organization unit).
-<a href=#584 id=584 data-nosnippet>584</a>/// - `actor` is who the audit log names: `Actor::from(&amp;principal)`, or `Actor::system()` in a job or an event receiver.
-<a href=#585 id=585 data-nosnippet>585</a>/// - Each call is one transaction of its own; never call it inside a write transaction of the module. So the module's change
-<a href=#586 id=586 data-nosnippet>586</a>///   may commit and this call still fail (a crash, the database away). Make the change bring the call with it: queue a job
-<a href=#587 id=587 data-nosnippet>587</a>///   in the SAME transaction (`JobQueue::enqueue(&amp;transaction, …)`), retried until it succeeds. To act without waiting for
-<a href=#588 id=588 data-nosnippet>588</a>///   the worker, also call it right after the commit.
-<a href=#589 id=589 data-nosnippet>589</a>/// - **That job carries the record's id, not the call to make.** Its handler reads the record as it is now and brings the
-<a href=#590 id=590 data-nosnippet>590</a>///   files in line: deleted for good, `withdraw`; hidden for any reason or in the trash, `hide`; otherwise `show`, then
-<a href=#591 id=591 data-nosnippet>591</a>///   read the record once more and `hide` if it was hidden meanwhile. A late or repeated job then never reopens a record
-<a href=#592 id=592 data-nosnippet>592</a>///   hidden since.
-<a href=#593 id=593 data-nosnippet>593</a>/// - A record has one hidden state per file, whatever the reasons: restoring a record from the trash must not `show` it
-<a href=#594 id=594 data-nosnippet>594</a>///   while a complaint still hides it. Its files may also be left alone while it is in the trash.
-<a href=#595 id=595 data-nosnippet>595</a>/// - For a deletion, a `Removed` event (`Manifest::resource_events`) does the same as `withdraw` with no job. Emit it when
-<a href=#596 id=596 data-nosnippet>596</a>///   the record is deleted for good, not when it goes to the trash.
-<a href=#597 id=597 data-nosnippet>597</a>/// - After `attach`, read the record again: if it was deleted or hidden meanwhile, `withdraw` or `hide`.
-<a href=#598 id=598 data-nosnippet>598</a>/// - It works while the tenant is read-only. The kernel refuses the request, job or event before the module's code runs,
-<a href=#599 id=599 data-nosnippet>599</a>///   so mark the route, tool, job or subscription `allowed_while_read_only()`, for what the law requires only; `show` is
-<a href=#600 id=600 data-nosnippet>600</a>///   ordinary work.
-<a href=#601 id=601 data-nosnippet>601</a>/// - **A file its uploader made public on their own, even before it was attached, is taken down too**: attaching it puts it
-<a href=#602 id=602 data-nosnippet>602</a>///   in the record's hands. The audit log says why (`files.file_unpublished` with `reason` `record` and the record).
-<a href=#603 id=603 data-nosnippet>603</a>///   Someone who still may (`files.share_permanent`) can make a withdrawn file public again at the same address; a hidden
-<a href=#604 id=604 data-nosnippet>604</a>///   file cannot be made public or shared by link (`409 files.file_withheld`).
-<a href=#605 id=605 data-nosnippet>605</a>/// - A record whose id is a user's own id (`hr.employee:&lt;user id&gt;`) is withdrawn by `files` when that account is deleted,
-<a href=#606 id=606 data-nosnippet>606</a>///   and evidence held for it is deleted, whatever [`keep`](Self::keep) or the date says: put what must be kept about a
-<a href=#607 id=607 data-nosnippet>607</a>///   person on a record with its own id. Do not do it again from an account-deletion handler: the events would name the
-<a href=#608 id=608 data-nosnippet>608</a>///   deleted user.
-<a href=#609 id=609 data-nosnippet>609</a>/// - While a file is hidden, attaching it to another record does not make it public, and removing the record that hides it
-<a href=#610 id=610 data-nosnippet>610</a>///   ends its publication for good, unless another hidden record that already held the file can still show it (and the
-<a href=#611 id=611 data-nosnippet>611</a>///   file was not hidden by name). Any holder counts as "another record" for [`Which::All`], a complaint the
-<a href=#612 id=612 data-nosnippet>612</a>///   file is attached to included, but not evidence ([`hold_evidence`](Self::hold_evidence)): read [`Stopped::still_public`].
-<a href=#613 id=613 data-nosnippet>613</a>/// - Events: `files.file_unpublished`, `files.file_hidden`, `files.file_shown`, besides `files.file_detached`.
-<a href=#614 id=614 data-nosnippet>614</a>///
-<a href=#615 id=615 data-nosnippet>615</a>/// How soon the file is out of reach:
-<a href=#616 id=616 data-nosnippet>616</a>///
-<a href=#617 id=617 data-nosnippet>617</a>/// - From this server at once, thumbnails included: `404`. Browsers ask again before showing their copy.
-<a href=#618 id=618 data-nosnippet>618</a>/// - A CDN in front may serve its copy for up to `AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS`, plus 5 minutes while it
-<a href=#619 id=619 data-nosnippet>619</a>///   revalidates. For a faster end purge it at the CDN: take the addresses, thumbnails included, from
-<a href=#620 id=620 data-nosnippet>620</a>///   [`Files::public_files`] before the call.
-<a href=#621 id=621 data-nosnippet>621</a>/// - Signed download addresses given to people who may see the file keep working until they expire
-<a href=#622 id=622 data-nosnippet>622</a>///   (`AUTOXIDE_FILES_DOWNLOAD_LINK_SECONDS`, 5 minutes by default).
-<a href=#623 id=623 data-nosnippet>623</a>/// - The uploader and `files.manage` still see the file. To delete its content, delete the file.
+<a href=#540 id=540 data-nosnippet>540</a>
+<a href=#541 id=541 data-nosnippet>541</a>    <span class="doccomment">/// Deletes the file for good, content included, once `at` has passed (an hourly job does it), whoever holds it, unless a
+<a href=#542 id=542 data-nosnippet>542</a>    /// record [keeps](RecordFiles::keep) it by then: it is deleted when it is no longer kept. From `at` on it is not public any
+<a href=#543 id=543 data-nosnippet>543</a>    /// more; those who may open it otherwise still can until the job has run.
+<a href=#544 id=544 data-nosnippet>544</a>    </span><span class="kw">pub fn </span>delete_after(<span class="kw-2">mut </span><span class="self">self</span>, at: Timestamp) -&gt; <span class="self">Self </span>{
+<a href=#545 id=545 data-nosnippet>545</a>        <span class="self">self</span>.expires_at = <span class="prelude-val">Some</span>(at);
+<a href=#546 id=546 data-nosnippet>546</a>        <span class="self">self
+<a href=#547 id=547 data-nosnippet>547</a>    </span>}
+<a href=#548 id=548 data-nosnippet>548</a>}
+<a href=#549 id=549 data-nosnippet>549</a>
+<a href=#550 id=550 data-nosnippet>550</a><span class="kw">impl </span>std::fmt::Debug <span class="kw">for </span>NewFile {
+<a href=#551 id=551 data-nosnippet>551</a>    <span class="kw">fn </span>fmt(<span class="kw-2">&amp;</span><span class="self">self</span>, formatter: <span class="kw-2">&amp;mut </span>std::fmt::Formatter&lt;<span class="lifetime">'_</span>&gt;) -&gt; std::fmt::Result {
+<a href=#552 id=552 data-nosnippet>552</a>        formatter
+<a href=#553 id=553 data-nosnippet>553</a>            .debug_struct(<span class="string">"NewFile"</span>)
+<a href=#554 id=554 data-nosnippet>554</a>            .field(<span class="string">"key"</span>, <span class="kw-2">&amp;</span><span class="self">self</span>.key)
+<a href=#555 id=555 data-nosnippet>555</a>            .field(<span class="string">"content_type"</span>, <span class="kw-2">&amp;</span><span class="self">self</span>.content_type)
+<a href=#556 id=556 data-nosnippet>556</a>            .field(<span class="string">"bytes"</span>, <span class="kw-2">&amp;</span><span class="self">self</span>.content.len())
+<a href=#557 id=557 data-nosnippet>557</a>            .finish_non_exhaustive()
+<a href=#558 id=558 data-nosnippet>558</a>    }
+<a href=#559 id=559 data-nosnippet>559</a>}
+<a href=#560 id=560 data-nosnippet>560</a>
+<a href=#561 id=561 data-nosnippet>561</a><span class="doccomment">/// What a module does with the files on ITS OWN records beyond attaching them. Four things: store files it made itself
+<a href=#562 id=562 data-nosnippet>562</a>/// (`store`), stop files from being public (`withdraw`, `hide`, `show`), keep them from being deleted (`keep`, `unkeep`), hold
+<a href=#563 id=563 data-nosnippet>563</a>/// copies as evidence (`hold_evidence`, `evidence`, `open_evidence`, `release_evidence`).
+<a href=#564 id=564 data-nosnippet>564</a>///
+<a href=#565 id=565 data-nosnippet>565</a>/// How a module stops the files on ITS OWN records from being public, for good ([`withdraw`](Self::withdraw)) or until
+<a href=#566 id=566 data-nosnippet>566</a>/// further notice ([`hide`](Self::hide), [`show`](Self::show)): the record was deleted, hidden after a complaint or an
+<a href=#567 id=567 data-nosnippet>567</a>/// authority's order, or a person asked for their data to be erased.
+<a href=#568 id=568 data-nosnippet>568</a>///
+<a href=#569 id=569 data-nosnippet>569</a>/// Build it once from the module's context and keep it in the service: [`new`](Self::new) in `Module::start`,
+<a href=#570 id=570 data-nosnippet>570</a>/// [`dormant`](Self::dormant) in `Module::dormant`.
+<a href=#571 id=571 data-nosnippet>571</a>///
+<a href=#572 id=572 data-nosnippet>572</a>/// ```no_run
+<a href=#573 id=573 data-nosnippet>573</a>/// # use autoxide_files::api::{RecordFiles, RecordKey, Which};
+<a href=#574 id=574 data-nosnippet>574</a>/// # use autoxide_kernel::{error::Error, event::Actor, module::StartContext, tenancy::TenantContext};
+<a href=#575 id=575 data-nosnippet>575</a>/// # async fn example(context: &amp;mut StartContext&lt;'_&gt;, tenant: &amp;TenantContext, id: uuid::Uuid) -&gt; Result&lt;(), Error&gt; {
+<a href=#576 id=576 data-nosnippet>576</a>/// let files = RecordFiles::new(context); // in `start`
+<a href=#577 id=577 data-nosnippet>577</a>///
+<a href=#578 id=578 data-nosnippet>578</a>/// // An order to take the article down: its files stop being public, and come back with `show`.
+<a href=#579 id=579 data-nosnippet>579</a>/// let article = RecordKey::new("blog.article", id)?;
+<a href=#580 id=580 data-nosnippet>580</a>/// let result = files.hide(tenant, Actor::system(), &amp;article, Which::All).await?;
+<a href=#581 id=581 data-nosnippet>581</a>/// // Another record uses these too. The order covers them as well: name them.
+<a href=#582 id=582 data-nosnippet>582</a>/// files.hide(tenant, Actor::system(), &amp;article, Which::Only(&amp;result.still_public)).await?;
+<a href=#583 id=583 data-nosnippet>583</a>/// # Ok(())
+<a href=#584 id=584 data-nosnippet>584</a>/// # }
+<a href=#585 id=585 data-nosnippet>585</a>/// ```
+<a href=#586 id=586 data-nosnippet>586</a>///
+<a href=#587 id=587 data-nosnippet>587</a>/// Rules:
+<a href=#588 id=588 data-nosnippet>588</a>///
+<a href=#589 id=589 data-nosnippet>589</a>/// - **Only the module's own records** (`&lt;module&gt;.…` of the module whose context built it; another record is an internal
+<a href=#590 id=590 data-nosnippet>590</a>///   error) and only files attached to them, in the tenant given. The caller needs no permission on the files, so **the
+<a href=#591 id=591 data-nosnippet>591</a>///   module checks first that the caller may do this to its record** (and to the record's organization unit).
+<a href=#592 id=592 data-nosnippet>592</a>/// - `actor` is who the audit log names: `Actor::from(&amp;principal)`, or `Actor::system()` in a job or an event receiver.
+<a href=#593 id=593 data-nosnippet>593</a>/// - Each call is one transaction of its own; never call it inside a write transaction of the module. So the module's change
+<a href=#594 id=594 data-nosnippet>594</a>///   may commit and this call still fail (a crash, the database away). Make the change bring the call with it: queue a job
+<a href=#595 id=595 data-nosnippet>595</a>///   in the SAME transaction (`JobQueue::enqueue(&amp;transaction, …)`), retried until it succeeds. To act without waiting for
+<a href=#596 id=596 data-nosnippet>596</a>///   the worker, also call it right after the commit.
+<a href=#597 id=597 data-nosnippet>597</a>/// - **That job carries the record's id, not the call to make.** Its handler reads the record as it is now and brings the
+<a href=#598 id=598 data-nosnippet>598</a>///   files in line: deleted for good, `withdraw`; hidden for any reason or in the trash, `hide`; otherwise `show`, then
+<a href=#599 id=599 data-nosnippet>599</a>///   read the record once more and `hide` if it was hidden meanwhile. A late or repeated job then never reopens a record
+<a href=#600 id=600 data-nosnippet>600</a>///   hidden since.
+<a href=#601 id=601 data-nosnippet>601</a>/// - A record has one hidden state per file, whatever the reasons: restoring a record from the trash must not `show` it
+<a href=#602 id=602 data-nosnippet>602</a>///   while a complaint still hides it. Its files may also be left alone while it is in the trash.
+<a href=#603 id=603 data-nosnippet>603</a>/// - For a deletion, a `Removed` event (`Manifest::resource_events`) does the same as `withdraw` with no job. Emit it when
+<a href=#604 id=604 data-nosnippet>604</a>///   the record is deleted for good, not when it goes to the trash.
+<a href=#605 id=605 data-nosnippet>605</a>/// - After `attach`, read the record again: if it was deleted or hidden meanwhile, `withdraw` or `hide`.
+<a href=#606 id=606 data-nosnippet>606</a>/// - It works while the tenant is read-only. The kernel refuses the request, job or event before the module's code runs,
+<a href=#607 id=607 data-nosnippet>607</a>///   so mark the route, tool, job or subscription `allowed_while_read_only()`, for what the law requires only; `show` is
+<a href=#608 id=608 data-nosnippet>608</a>///   ordinary work.
+<a href=#609 id=609 data-nosnippet>609</a>/// - **A file its uploader made public on their own, even before it was attached, is taken down too**: attaching it puts it
+<a href=#610 id=610 data-nosnippet>610</a>///   in the record's hands. The audit log says why (`files.file_unpublished` with `reason` `record` and the record).
+<a href=#611 id=611 data-nosnippet>611</a>///   Someone who still may (`files.share_permanent`) can make a withdrawn file public again at the same address; a hidden
+<a href=#612 id=612 data-nosnippet>612</a>///   file cannot be made public or shared by link (`409 files.file_withheld`).
+<a href=#613 id=613 data-nosnippet>613</a>/// - A record whose id is a user's own id (`hr.employee:&lt;user id&gt;`) is withdrawn by `files` when that account is deleted,
+<a href=#614 id=614 data-nosnippet>614</a>///   and evidence held for it is deleted, whatever [`keep`](Self::keep) or the date says: put what must be kept about a
+<a href=#615 id=615 data-nosnippet>615</a>///   person on a record with its own id. Do not do it again from an account-deletion handler: the events would name the
+<a href=#616 id=616 data-nosnippet>616</a>///   deleted user.
+<a href=#617 id=617 data-nosnippet>617</a>/// - While a file is hidden, attaching it to another record does not make it public, and removing the record that hides it
+<a href=#618 id=618 data-nosnippet>618</a>///   ends its publication for good, unless another hidden record that already held the file can still show it (and the
+<a href=#619 id=619 data-nosnippet>619</a>///   file was not hidden by name). Any holder counts as "another record" for [`Which::All`], a complaint the
+<a href=#620 id=620 data-nosnippet>620</a>///   file is attached to included, but not evidence ([`hold_evidence`](Self::hold_evidence)): read [`Stopped::still_public`].
+<a href=#621 id=621 data-nosnippet>621</a>/// - Events: `files.file_unpublished`, `files.file_hidden`, `files.file_shown`, besides `files.file_detached`.
+<a href=#622 id=622 data-nosnippet>622</a>///
+<a href=#623 id=623 data-nosnippet>623</a>/// How soon the file is out of reach:
 <a href=#624 id=624 data-nosnippet>624</a>///
-<a href=#625 id=625 data-nosnippet>625</a>/// Keeping and holding:
-<a href=#626 id=626 data-nosnippet>626</a>///
-<a href=#627 id=627 data-nosnippet>627</a>/// | | [`keep`](Self::keep) | [`hold_evidence`](Self::hold_evidence) |
-<a href=#628 id=628 data-nosnippet>628</a>/// | --- | --- | --- |
-<a href=#629 id=629 data-nosnippet>629</a>/// | For | a file the record cannot do without: a sold download, an accounting document | proof of what was there: a reported picture, a published version |
-<a href=#630 id=630 data-nosnippet>630</a>/// | Its uploader deletes the file | refused, `409 files.file_kept` | works as usual; the copy stays |
-<a href=#631 id=631 data-nosnippet>631</a>/// | Who reads it then | whoever could before | this module only |
-<a href=#632 id=632 data-nosnippet>632</a>/// | Ends | `unkeep`, `detach`, `withdraw`, or the `Removed` event | the date, or `release_evidence` |
-<a href=#633 id=633 data-nosnippet>633</a>///
-<a href=#634 id=634 data-nosnippet>634</a>/// Both are for what the module must keep by law or by contract: hold no longer than that needs, and tell a person who asks
-<a href=#635 id=635 data-nosnippet>635</a>/// for the erasure of their data what is kept and why. Deleting the tenant deletes everything.
-<a href=#636 id=636 data-nosnippet>636</a></span><span class="attr">#[derive(Debug, Clone)]
-<a href=#637 id=637 data-nosnippet>637</a></span><span class="kw">pub struct </span>RecordFiles {
-<a href=#638 id=638 data-nosnippet>638</a>    <span class="comment">// Module mà context đã nêu tên: chỉ bản ghi của module này.
-<a href=#639 id=639 data-nosnippet>639</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) module: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str,
-<a href=#640 id=640 data-nosnippet>640</a>    <span class="comment">// Điền khi mọi module đã khởi động; rỗng: chính `files` đang tắt.
-<a href=#641 id=641 data-nosnippet>641</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) files: Later&lt;RunningFiles&gt;,
-<a href=#642 id=642 data-nosnippet>642</a>}
-<a href=#643 id=643 data-nosnippet>643</a>
-<a href=#644 id=644 data-nosnippet>644</a><span class="comment">// Phần đang chạy của `files`, `files` công bố cho `RecordFiles` dựng ở module khác. Kiểu riêng tư: ngoài crate không gọi tên
-<a href=#645 id=645 data-nosnippet>645</a>// được, nên không ai ghi event hay lấy chứng cứ của `files` bằng đường này.
-<a href=#646 id=646 data-nosnippet>646</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">struct </span>RunningFiles {
-<a href=#647 id=647 data-nosnippet>647</a>    <span class="kw">pub</span>(<span class="kw">super</span>) outbox: Outbox,
-<a href=#648 id=648 data-nosnippet>648</a>    <span class="kw">pub</span>(<span class="kw">super</span>) evidence: Arc&lt;<span class="kw">dyn </span>EvidenceStore&gt;,
-<a href=#649 id=649 data-nosnippet>649</a>    <span class="kw">pub</span>(<span class="kw">super</span>) module_files: Arc&lt;<span class="kw">dyn </span>ModuleFiles&gt;,
+<a href=#625 id=625 data-nosnippet>625</a>/// - From this server at once, thumbnails included: `404`. Browsers ask again before showing their copy.
+<a href=#626 id=626 data-nosnippet>626</a>/// - A CDN in front may serve its copy for up to `AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS`, plus 5 minutes while it
+<a href=#627 id=627 data-nosnippet>627</a>///   revalidates. For a faster end purge it at the CDN: take the addresses, thumbnails included, from
+<a href=#628 id=628 data-nosnippet>628</a>///   [`Files::public_files`] before the call.
+<a href=#629 id=629 data-nosnippet>629</a>/// - Signed download addresses given to people who may see the file keep working until they expire
+<a href=#630 id=630 data-nosnippet>630</a>///   (`AUTOXIDE_FILES_DOWNLOAD_LINK_SECONDS`, 5 minutes by default).
+<a href=#631 id=631 data-nosnippet>631</a>/// - The uploader and `files.manage` still see the file. To delete its content, delete the file.
+<a href=#632 id=632 data-nosnippet>632</a>///
+<a href=#633 id=633 data-nosnippet>633</a>/// Keeping and holding:
+<a href=#634 id=634 data-nosnippet>634</a>///
+<a href=#635 id=635 data-nosnippet>635</a>/// | | [`keep`](Self::keep) | [`hold_evidence`](Self::hold_evidence) |
+<a href=#636 id=636 data-nosnippet>636</a>/// | --- | --- | --- |
+<a href=#637 id=637 data-nosnippet>637</a>/// | For | a file the record cannot do without: a sold download, an accounting document | proof of what was there: a reported picture, a published version |
+<a href=#638 id=638 data-nosnippet>638</a>/// | Its uploader deletes the file | refused, `409 files.file_kept` | works as usual; the copy stays |
+<a href=#639 id=639 data-nosnippet>639</a>/// | Who reads it then | whoever could before | this module only |
+<a href=#640 id=640 data-nosnippet>640</a>/// | Ends | `unkeep`, `detach`, `withdraw`, or the `Removed` event | the date, or `release_evidence` |
+<a href=#641 id=641 data-nosnippet>641</a>///
+<a href=#642 id=642 data-nosnippet>642</a>/// Both are for what the module must keep by law or by contract: hold no longer than that needs, and tell a person who asks
+<a href=#643 id=643 data-nosnippet>643</a>/// for the erasure of their data what is kept and why. Deleting the tenant deletes everything.
+<a href=#644 id=644 data-nosnippet>644</a></span><span class="attr">#[derive(Debug, Clone)]
+<a href=#645 id=645 data-nosnippet>645</a></span><span class="kw">pub struct </span>RecordFiles {
+<a href=#646 id=646 data-nosnippet>646</a>    <span class="comment">// Module mà context đã nêu tên: chỉ bản ghi của module này.
+<a href=#647 id=647 data-nosnippet>647</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) module: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str,
+<a href=#648 id=648 data-nosnippet>648</a>    <span class="comment">// Điền khi mọi module đã khởi động; rỗng: chính `files` đang tắt.
+<a href=#649 id=649 data-nosnippet>649</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) files: Later&lt;RunningFiles&gt;,
 <a href=#650 id=650 data-nosnippet>650</a>}
 <a href=#651 id=651 data-nosnippet>651</a>
-<a href=#652 id=652 data-nosnippet>652</a><span class="kw">impl </span>std::fmt::Debug <span class="kw">for </span>RunningFiles {
-<a href=#653 id=653 data-nosnippet>653</a>    <span class="kw">fn </span>fmt(<span class="kw-2">&amp;</span><span class="self">self</span>, formatter: <span class="kw-2">&amp;mut </span>std::fmt::Formatter&lt;<span class="lifetime">'_</span>&gt;) -&gt; std::fmt::Result {
-<a href=#654 id=654 data-nosnippet>654</a>        formatter.write_str(<span class="string">"RunningFiles"</span>)
-<a href=#655 id=655 data-nosnippet>655</a>    }
-<a href=#656 id=656 data-nosnippet>656</a>}
-<a href=#657 id=657 data-nosnippet>657</a>
-<a href=#658 id=658 data-nosnippet>658</a><span class="comment">// Lưu file module tự làm ra (`stored.rs`), sau khi `RecordFiles` đã kiểm bản ghi thuộc module gọi.
-<a href=#659 id=659 data-nosnippet>659</a></span><span class="attr">#[autoxide_kernel::async_trait]
-<a href=#660 id=660 data-nosnippet>660</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">trait </span>ModuleFiles: Send + Sync {
-<a href=#661 id=661 data-nosnippet>661</a>    <span class="kw">async fn </span>store(
-<a href=#662 id=662 data-nosnippet>662</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#663 id=663 data-nosnippet>663</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#664 id=664 data-nosnippet>664</a>        actor: Actor,
-<a href=#665 id=665 data-nosnippet>665</a>        record: <span class="kw-2">&amp;</span>RecordKey,
-<a href=#666 id=666 data-nosnippet>666</a>        file: NewFile,
-<a href=#667 id=667 data-nosnippet>667</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;FileInfo, Error&gt;;
-<a href=#668 id=668 data-nosnippet>668</a>}
-<a href=#669 id=669 data-nosnippet>669</a>
-<a href=#670 id=670 data-nosnippet>670</a><span class="comment">// Việc của `files` với chứng cứ (`evidence.rs`), sau khi `RecordFiles` đã kiểm bản ghi thuộc module gọi. Trait chứ không phải
-<a href=#671 id=671 data-nosnippet>671</a>// kiểu service: `api` không trỏ vào phần bên trong của crate.
-<a href=#672 id=672 data-nosnippet>672</a></span><span class="attr">#[autoxide_kernel::async_trait]
-<a href=#673 id=673 data-nosnippet>673</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">trait </span>EvidenceStore: Send + Sync {
-<a href=#674 id=674 data-nosnippet>674</a>    <span class="kw">async fn </span>hold(
-<a href=#675 id=675 data-nosnippet>675</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#676 id=676 data-nosnippet>676</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#677 id=677 data-nosnippet>677</a>        actor: Actor,
-<a href=#678 id=678 data-nosnippet>678</a>        (record, files): (<span class="kw-2">&amp;</span>RecordKey, Which&lt;<span class="lifetime">'_</span>&gt;),
-<a href=#679 id=679 data-nosnippet>679</a>        case: <span class="kw-2">&amp;</span>RecordKey,
-<a href=#680 id=680 data-nosnippet>680</a>        until: <span class="prelude-ty">Option</span>&lt;Timestamp&gt;,
-<a href=#681 id=681 data-nosnippet>681</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Held, Error&gt;;
-<a href=#682 id=682 data-nosnippet>682</a>
-<a href=#683 id=683 data-nosnippet>683</a>    <span class="kw">async fn </span>list(
-<a href=#684 id=684 data-nosnippet>684</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#685 id=685 data-nosnippet>685</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#686 id=686 data-nosnippet>686</a>        case: <span class="kw-2">&amp;</span>RecordKey,
-<a href=#687 id=687 data-nosnippet>687</a>        page: <span class="kw-2">&amp;</span>PageRequest,
-<a href=#688 id=688 data-nosnippet>688</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Page&lt;Evidence&gt;, Error&gt;;
-<a href=#689 id=689 data-nosnippet>689</a>
-<a href=#690 id=690 data-nosnippet>690</a>    <span class="kw">async fn </span>open(
-<a href=#691 id=691 data-nosnippet>691</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#692 id=692 data-nosnippet>692</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#693 id=693 data-nosnippet>693</a>        case: <span class="kw-2">&amp;</span>RecordKey,
-<a href=#694 id=694 data-nosnippet>694</a>        file_id: Uuid,
-<a href=#695 id=695 data-nosnippet>695</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;OpenedFile, Error&gt;;
-<a href=#696 id=696 data-nosnippet>696</a>
-<a href=#697 id=697 data-nosnippet>697</a>    <span class="kw">async fn </span>release(
-<a href=#698 id=698 data-nosnippet>698</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#699 id=699 data-nosnippet>699</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#700 id=700 data-nosnippet>700</a>        actor: Actor,
+<a href=#652 id=652 data-nosnippet>652</a><span class="comment">// Phần đang chạy của `files`, `files` công bố cho `RecordFiles` dựng ở module khác. Kiểu riêng tư: ngoài crate không gọi tên
+<a href=#653 id=653 data-nosnippet>653</a>// được, nên không ai ghi event hay lấy chứng cứ của `files` bằng đường này.
+<a href=#654 id=654 data-nosnippet>654</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">struct </span>RunningFiles {
+<a href=#655 id=655 data-nosnippet>655</a>    <span class="kw">pub</span>(<span class="kw">super</span>) outbox: Outbox,
+<a href=#656 id=656 data-nosnippet>656</a>    <span class="kw">pub</span>(<span class="kw">super</span>) evidence: Arc&lt;<span class="kw">dyn </span>EvidenceStore&gt;,
+<a href=#657 id=657 data-nosnippet>657</a>    <span class="kw">pub</span>(<span class="kw">super</span>) module_files: Arc&lt;<span class="kw">dyn </span>ModuleFiles&gt;,
+<a href=#658 id=658 data-nosnippet>658</a>}
+<a href=#659 id=659 data-nosnippet>659</a>
+<a href=#660 id=660 data-nosnippet>660</a><span class="kw">impl </span>std::fmt::Debug <span class="kw">for </span>RunningFiles {
+<a href=#661 id=661 data-nosnippet>661</a>    <span class="kw">fn </span>fmt(<span class="kw-2">&amp;</span><span class="self">self</span>, formatter: <span class="kw-2">&amp;mut </span>std::fmt::Formatter&lt;<span class="lifetime">'_</span>&gt;) -&gt; std::fmt::Result {
+<a href=#662 id=662 data-nosnippet>662</a>        formatter.write_str(<span class="string">"RunningFiles"</span>)
+<a href=#663 id=663 data-nosnippet>663</a>    }
+<a href=#664 id=664 data-nosnippet>664</a>}
+<a href=#665 id=665 data-nosnippet>665</a>
+<a href=#666 id=666 data-nosnippet>666</a><span class="comment">// Lưu file module tự làm ra (`stored.rs`), sau khi `RecordFiles` đã kiểm bản ghi thuộc module gọi.
+<a href=#667 id=667 data-nosnippet>667</a></span><span class="attr">#[autoxide_kernel::async_trait]
+<a href=#668 id=668 data-nosnippet>668</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">trait </span>ModuleFiles: Send + Sync {
+<a href=#669 id=669 data-nosnippet>669</a>    <span class="kw">async fn </span>store(
+<a href=#670 id=670 data-nosnippet>670</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#671 id=671 data-nosnippet>671</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#672 id=672 data-nosnippet>672</a>        actor: Actor,
+<a href=#673 id=673 data-nosnippet>673</a>        record: <span class="kw-2">&amp;</span>RecordKey,
+<a href=#674 id=674 data-nosnippet>674</a>        file: NewFile,
+<a href=#675 id=675 data-nosnippet>675</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;FileInfo, Error&gt;;
+<a href=#676 id=676 data-nosnippet>676</a>}
+<a href=#677 id=677 data-nosnippet>677</a>
+<a href=#678 id=678 data-nosnippet>678</a><span class="comment">// Việc của `files` với chứng cứ (`evidence.rs`), sau khi `RecordFiles` đã kiểm bản ghi thuộc module gọi. Trait chứ không phải
+<a href=#679 id=679 data-nosnippet>679</a>// kiểu service: `api` không trỏ vào phần bên trong của crate.
+<a href=#680 id=680 data-nosnippet>680</a></span><span class="attr">#[autoxide_kernel::async_trait]
+<a href=#681 id=681 data-nosnippet>681</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">trait </span>EvidenceStore: Send + Sync {
+<a href=#682 id=682 data-nosnippet>682</a>    <span class="kw">async fn </span>hold(
+<a href=#683 id=683 data-nosnippet>683</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#684 id=684 data-nosnippet>684</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#685 id=685 data-nosnippet>685</a>        actor: Actor,
+<a href=#686 id=686 data-nosnippet>686</a>        (record, files): (<span class="kw-2">&amp;</span>RecordKey, Which&lt;<span class="lifetime">'_</span>&gt;),
+<a href=#687 id=687 data-nosnippet>687</a>        case: <span class="kw-2">&amp;</span>RecordKey,
+<a href=#688 id=688 data-nosnippet>688</a>        until: <span class="prelude-ty">Option</span>&lt;Timestamp&gt;,
+<a href=#689 id=689 data-nosnippet>689</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Held, Error&gt;;
+<a href=#690 id=690 data-nosnippet>690</a>
+<a href=#691 id=691 data-nosnippet>691</a>    <span class="kw">async fn </span>list(
+<a href=#692 id=692 data-nosnippet>692</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#693 id=693 data-nosnippet>693</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#694 id=694 data-nosnippet>694</a>        case: <span class="kw-2">&amp;</span>RecordKey,
+<a href=#695 id=695 data-nosnippet>695</a>        page: <span class="kw-2">&amp;</span>PageRequest,
+<a href=#696 id=696 data-nosnippet>696</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Page&lt;Evidence&gt;, Error&gt;;
+<a href=#697 id=697 data-nosnippet>697</a>
+<a href=#698 id=698 data-nosnippet>698</a>    <span class="kw">async fn </span>open(
+<a href=#699 id=699 data-nosnippet>699</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#700 id=700 data-nosnippet>700</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
 <a href=#701 id=701 data-nosnippet>701</a>        case: <span class="kw-2">&amp;</span>RecordKey,
-<a href=#702 id=702 data-nosnippet>702</a>        files: Which&lt;<span class="lifetime">'_</span>&gt;,
-<a href=#703 id=703 data-nosnippet>703</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt;;
-<a href=#704 id=704 data-nosnippet>704</a>}
-<a href=#705 id=705 data-nosnippet>705</a>
-<a href=#706 id=706 data-nosnippet>706</a><span class="doccomment">/// A virus scanner that another module plugs into `files`.
-<a href=#707 id=707 data-nosnippet>707</a>///
-<a href=#708 id=708 data-nosnippet>708</a>/// The providing module declares `Manifest::provides::&lt;dyn Scanner&gt;()` and publishes it in `start` with
-<a href=#709 id=709 data-nosnippet>709</a>/// `context.provide::&lt;dyn Scanner&gt;(Arc::new(scanner))?`; the kernel starts it before `files` whatever the
-<a href=#710 id=710 data-nosnippet>710</a>/// registration order. Without a provider, `files` uses its built-in clamd connector when
-<a href=#711 id=711 data-nosnippet>711</a>/// `AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS` is set, and otherwise does not scan (`scan_status` `unscanned`). Setting
-<a href=#712 id=712 data-nosnippet>712</a>/// both is a startup error.
-<a href=#713 id=713 data-nosnippet>713</a>///
-<a href=#714 id=714 data-nosnippet>714</a>/// With a scanner, every new file starts `pending_scan` and cannot be downloaded; a background job reads its
-<a href=#715 id=715 data-nosnippet>715</a>/// content and calls [`scan`](Self::scan), at most `AUTOXIDE_FILES_SCAN_TIMEOUT_SECONDS` per call:
-<a href=#716 id=716 data-nosnippet>716</a>///
-<a href=#717 id=717 data-nosnippet>717</a>/// - [`ScanVerdict::Clean`]: the file becomes `clean` and downloadable;
-<a href=#718 id=718 data-nosnippet>718</a>/// - [`ScanVerdict::Infected`]: the file becomes `infected`, is quarantined (no download, share links revoked) and
-<a href=#719 id=719 data-nosnippet>719</a>///   the event `files.file_infected` is recorded;
-<a href=#720 id=720 data-nosnippet>720</a>/// - [`ScanError::Retry`] or a timeout: retried with backoff, up to 10 attempts, then `scan_failed`;
-<a href=#721 id=721 data-nosnippet>721</a>/// - [`ScanError::Refused`]: `scan_failed` at once.
-<a href=#722 id=722 data-nosnippet>722</a>///
-<a href=#723 id=723 data-nosnippet>723</a>/// A scan may run more than once for the same file (retries, rescans): keep it free of side effects.
+<a href=#702 id=702 data-nosnippet>702</a>        file_id: Uuid,
+<a href=#703 id=703 data-nosnippet>703</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;OpenedFile, Error&gt;;
+<a href=#704 id=704 data-nosnippet>704</a>
+<a href=#705 id=705 data-nosnippet>705</a>    <span class="kw">async fn </span>release(
+<a href=#706 id=706 data-nosnippet>706</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#707 id=707 data-nosnippet>707</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#708 id=708 data-nosnippet>708</a>        actor: Actor,
+<a href=#709 id=709 data-nosnippet>709</a>        case: <span class="kw-2">&amp;</span>RecordKey,
+<a href=#710 id=710 data-nosnippet>710</a>        files: Which&lt;<span class="lifetime">'_</span>&gt;,
+<a href=#711 id=711 data-nosnippet>711</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt;;
+<a href=#712 id=712 data-nosnippet>712</a>}
+<a href=#713 id=713 data-nosnippet>713</a>
+<a href=#714 id=714 data-nosnippet>714</a><span class="doccomment">/// A virus scanner that another module plugs into `files`.
+<a href=#715 id=715 data-nosnippet>715</a>///
+<a href=#716 id=716 data-nosnippet>716</a>/// The providing module declares `Manifest::provides::&lt;dyn Scanner&gt;()` and publishes it in `start` with
+<a href=#717 id=717 data-nosnippet>717</a>/// `context.provide::&lt;dyn Scanner&gt;(Arc::new(scanner))?`; the kernel starts it before `files` whatever the
+<a href=#718 id=718 data-nosnippet>718</a>/// registration order. Without a provider, `files` uses its built-in clamd connector when
+<a href=#719 id=719 data-nosnippet>719</a>/// `AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS` is set, and otherwise does not scan (`scan_status` `unscanned`). Setting
+<a href=#720 id=720 data-nosnippet>720</a>/// both is a startup error.
+<a href=#721 id=721 data-nosnippet>721</a>///
+<a href=#722 id=722 data-nosnippet>722</a>/// With a scanner, every new file starts `pending_scan` and cannot be downloaded; a background job reads its
+<a href=#723 id=723 data-nosnippet>723</a>/// content and calls [`scan`](Self::scan), at most `AUTOXIDE_FILES_SCAN_TIMEOUT_SECONDS` per call:
 <a href=#724 id=724 data-nosnippet>724</a>///
-<a href=#725 id=725 data-nosnippet>725</a>/// Rules for an implementation:
-<a href=#726 id=726 data-nosnippet>726</a>///
-<a href=#727 id=727 data-nosnippet>727</a>/// - Read `content` as a stream, chunk by chunk, and pass it on: never collect it in memory (files go up to
-<a href=#728 id=728 data-nosnippet>728</a>///   `AUTOXIDE_FILES_MAX_BYTES`, several GiB).
-<a href=#729 id=729 data-nosnippet>729</a>/// - Never block the thread (no blocking I/O, no long computation outside `tokio::task::spawn_blocking`): the time
-<a href=#730 id=730 data-nosnippet>730</a>///   limits only stop code that awaits.
-<a href=#731 id=731 data-nosnippet>731</a>/// - Content arrives as [`ByteStream`] (`autoxide_kernel::stream`), part of the stable contract.
-<a href=#732 id=732 data-nosnippet>732</a></span><span class="attr">#[autoxide_kernel::async_trait]
-<a href=#733 id=733 data-nosnippet>733</a></span><span class="kw">pub trait </span>Scanner: Send + Sync {
-<a href=#734 id=734 data-nosnippet>734</a>    <span class="doccomment">/// Scans `content`, the whole file, read to the end.
-<a href=#735 id=735 data-nosnippet>735</a>    </span><span class="kw">async fn </span>scan(<span class="kw-2">&amp;</span><span class="self">self</span>, content: ByteStream) -&gt; <span class="prelude-ty">Result</span>&lt;ScanVerdict, ScanError&gt;;
-<a href=#736 id=736 data-nosnippet>736</a>
-<a href=#737 id=737 data-nosnippet>737</a>    <span class="doccomment">/// Checks that the scanner answers (`autoxide doctor`, at most 10 seconds).
-<a href=#738 id=738 data-nosnippet>738</a>    </span><span class="kw">async fn </span>ping(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt;;
-<a href=#739 id=739 data-nosnippet>739</a>
-<a href=#740 id=740 data-nosnippet>740</a>    <span class="doccomment">/// What and where the scanner is, for logs and `autoxide doctor` (e.g. `clamd at 127.0.0.1:3310`). No secrets.
-<a href=#741 id=741 data-nosnippet>741</a>    </span><span class="kw">fn </span>describe(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; String;
-<a href=#742 id=742 data-nosnippet>742</a>}
-<a href=#743 id=743 data-nosnippet>743</a>
-<a href=#744 id=744 data-nosnippet>744</a><span class="doccomment">/// The answer of a [`Scanner`] about one file.
-<a href=#745 id=745 data-nosnippet>745</a></span><span class="attr">#[derive(Debug, Clone, PartialEq, Eq)]
-<a href=#746 id=746 data-nosnippet>746</a>#[non_exhaustive]
-<a href=#747 id=747 data-nosnippet>747</a></span><span class="kw">pub enum </span>ScanVerdict {
-<a href=#748 id=748 data-nosnippet>748</a>    <span class="doccomment">/// No threat found.
-<a href=#749 id=749 data-nosnippet>749</a>    </span>Clean,
-<a href=#750 id=750 data-nosnippet>750</a>    <span class="doccomment">/// A threat found, with its name as the scanner reports it (kept up to 255 characters).
-<a href=#751 id=751 data-nosnippet>751</a>    </span>Infected(String),
-<a href=#752 id=752 data-nosnippet>752</a>}
-<a href=#753 id=753 data-nosnippet>753</a>
-<a href=#754 id=754 data-nosnippet>754</a><span class="doccomment">/// Why a [`Scanner`] gave no verdict.
-<a href=#755 id=755 data-nosnippet>755</a></span><span class="attr">#[derive(Debug)]
-<a href=#756 id=756 data-nosnippet>756</a>#[non_exhaustive]
-<a href=#757 id=757 data-nosnippet>757</a></span><span class="kw">pub enum </span>ScanError {
-<a href=#758 id=758 data-nosnippet>758</a>    <span class="doccomment">/// A temporary failure (network, scanner busy, storage): the scan is retried later.
-<a href=#759 id=759 data-nosnippet>759</a>    </span>Retry(Error),
-<a href=#760 id=760 data-nosnippet>760</a>    <span class="doccomment">/// The scanner refuses this file for good (e.g. larger than it accepts), with the reason: the file is marked
-<a href=#761 id=761 data-nosnippet>761</a>    /// `scan_failed` without retrying.
-<a href=#762 id=762 data-nosnippet>762</a>    </span>Refused(String),
-<a href=#763 id=763 data-nosnippet>763</a>}
+<a href=#725 id=725 data-nosnippet>725</a>/// - [`ScanVerdict::Clean`]: the file becomes `clean` and downloadable;
+<a href=#726 id=726 data-nosnippet>726</a>/// - [`ScanVerdict::Infected`]: the file becomes `infected`, is quarantined (no download, share links revoked) and
+<a href=#727 id=727 data-nosnippet>727</a>///   the event `files.file_infected` is recorded;
+<a href=#728 id=728 data-nosnippet>728</a>/// - [`ScanError::Retry`] or a timeout: retried with backoff, up to 10 attempts, then `scan_failed`;
+<a href=#729 id=729 data-nosnippet>729</a>/// - [`ScanError::Refused`]: `scan_failed` at once.
+<a href=#730 id=730 data-nosnippet>730</a>///
+<a href=#731 id=731 data-nosnippet>731</a>/// A scan may run more than once for the same file (retries, rescans): keep it free of side effects.
+<a href=#732 id=732 data-nosnippet>732</a>///
+<a href=#733 id=733 data-nosnippet>733</a>/// Rules for an implementation:
+<a href=#734 id=734 data-nosnippet>734</a>///
+<a href=#735 id=735 data-nosnippet>735</a>/// - Read `content` as a stream, chunk by chunk, and pass it on: never collect it in memory (files go up to
+<a href=#736 id=736 data-nosnippet>736</a>///   `AUTOXIDE_FILES_MAX_BYTES`, several GiB).
+<a href=#737 id=737 data-nosnippet>737</a>/// - Never block the thread (no blocking I/O, no long computation outside `tokio::task::spawn_blocking`): the time
+<a href=#738 id=738 data-nosnippet>738</a>///   limits only stop code that awaits.
+<a href=#739 id=739 data-nosnippet>739</a>/// - Content arrives as [`ByteStream`] (`autoxide_kernel::stream`), part of the stable contract.
+<a href=#740 id=740 data-nosnippet>740</a></span><span class="attr">#[autoxide_kernel::async_trait]
+<a href=#741 id=741 data-nosnippet>741</a></span><span class="kw">pub trait </span>Scanner: Send + Sync {
+<a href=#742 id=742 data-nosnippet>742</a>    <span class="doccomment">/// Scans `content`, the whole file, read to the end.
+<a href=#743 id=743 data-nosnippet>743</a>    </span><span class="kw">async fn </span>scan(<span class="kw-2">&amp;</span><span class="self">self</span>, content: ByteStream) -&gt; <span class="prelude-ty">Result</span>&lt;ScanVerdict, ScanError&gt;;
+<a href=#744 id=744 data-nosnippet>744</a>
+<a href=#745 id=745 data-nosnippet>745</a>    <span class="doccomment">/// Checks that the scanner answers (`autoxide doctor`, at most 10 seconds).
+<a href=#746 id=746 data-nosnippet>746</a>    </span><span class="kw">async fn </span>ping(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt;;
+<a href=#747 id=747 data-nosnippet>747</a>
+<a href=#748 id=748 data-nosnippet>748</a>    <span class="doccomment">/// What and where the scanner is, for logs and `autoxide doctor` (e.g. `clamd at 127.0.0.1:3310`). No secrets.
+<a href=#749 id=749 data-nosnippet>749</a>    </span><span class="kw">fn </span>describe(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; String;
+<a href=#750 id=750 data-nosnippet>750</a>}
+<a href=#751 id=751 data-nosnippet>751</a>
+<a href=#752 id=752 data-nosnippet>752</a><span class="doccomment">/// The answer of a [`Scanner`] about one file.
+<a href=#753 id=753 data-nosnippet>753</a></span><span class="attr">#[derive(Debug, Clone, PartialEq, Eq)]
+<a href=#754 id=754 data-nosnippet>754</a>#[non_exhaustive]
+<a href=#755 id=755 data-nosnippet>755</a></span><span class="kw">pub enum </span>ScanVerdict {
+<a href=#756 id=756 data-nosnippet>756</a>    <span class="doccomment">/// No threat found.
+<a href=#757 id=757 data-nosnippet>757</a>    </span>Clean,
+<a href=#758 id=758 data-nosnippet>758</a>    <span class="doccomment">/// A threat found, with its name as the scanner reports it (kept up to 255 characters).
+<a href=#759 id=759 data-nosnippet>759</a>    </span>Infected(String),
+<a href=#760 id=760 data-nosnippet>760</a>}
+<a href=#761 id=761 data-nosnippet>761</a>
+<a href=#762 id=762 data-nosnippet>762</a><span class="doccomment">/// Why a [`Scanner`] gave no verdict.
+<a href=#763 id=763 data-nosnippet>763</a></span><span class="attr">#[derive(Debug)]
+<a href=#764 id=764 data-nosnippet>764</a>#[non_exhaustive]
+<a href=#765 id=765 data-nosnippet>765</a></span><span class="kw">pub enum </span>ScanError {
+<a href=#766 id=766 data-nosnippet>766</a>    <span class="doccomment">/// A temporary failure (network, scanner busy, storage): the scan is retried later.
+<a href=#767 id=767 data-nosnippet>767</a>    </span>Retry(Error),
+<a href=#768 id=768 data-nosnippet>768</a>    <span class="doccomment">/// The scanner refuses this file for good (e.g. larger than it accepts), with the reason: the file is marked
+<a href=#769 id=769 data-nosnippet>769</a>    /// `scan_failed` without retrying.
+<a href=#770 id=770 data-nosnippet>770</a>    </span>Refused(String),
+<a href=#771 id=771 data-nosnippet>771</a>}
 </code></pre></div></section></main></body></html>

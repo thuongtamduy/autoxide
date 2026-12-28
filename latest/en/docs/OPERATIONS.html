@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Operating Autoxide - Autoxide documentation v0.9.0</title>
+        <title>Operating Autoxide - Autoxide documentation v0.9.1</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-df8f7f4f.js";
+            window.path_to_searchindex_js = "../searchindex-8f7a0475.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-9d883031.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.9.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.9.1</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -179,7 +179,7 @@
                     <main>
                         <h1 id="operating-autoxide"><a class="header" href="#operating-autoxide">Operating Autoxide</a></h1>
 <p>Configuration and operations after <a href="DEPLOY.html">installing</a>. Incidents: <a href="RUNBOOK.html"><code>RUNBOOK.md</code></a>. Every setting, with
-its default: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.9.0/.env.example"><code>.env.example</code></a>; <code>autoxide config</code> shows the current values (secrets hidden) and every
+its default: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.9.1/.env.example"><code>.env.example</code></a>; <code>autoxide config</code> shows the current values (secrets hidden) and every
 problem at once; <code>autoxide doctor</code> checks the whole installation.</p>
 <ul>
 <li><a href="#settings-worth-knowing">Settings worth knowing</a></li>
@@ -197,7 +197,7 @@ problem at once; <code>autoxide doctor</code> checks the whole installation.</p>
 </ul>
 <h2 id="settings-worth-knowing"><a class="header" href="#settings-worth-knowing">Settings worth knowing</a></h2>
 <p>The stable settings (names, meaning and defaults covered by the <a href="COMPATIBILITY.html#configuration">compatibility policy</a>).
-Every other setting is advanced and may change in a minor release; all are in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.9.0/docs/config.json"><code>docs/config.json</code></a> with
+Every other setting is advanced and may change in a minor release; all are in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.9.1/docs/config.json"><code>docs/config.json</code></a> with
 their tier.</p>
 <div class="table-wrapper">
 <table>
@@ -368,7 +368,7 @@ GRANT TEMPORARY ON DATABASE autoxide TO autoxide;
 <p>Keep <code>DATABASE_URL</code> on the owner role. <code>permission denied for table …</code> on a read: a table made by another role; rerun
 the <code>GRANT SELECT ON ALL TABLES</code> line.</p>
 <h3 id="kubernetes"><a class="header" href="#kubernetes">Kubernetes</a></h3>
-<p><a href="https://github.com/thuongtamduy/autoxide/blob/v0.9.0/deploy/kubernetes/autoxide.yaml"><code>deploy/kubernetes/autoxide.yaml</code></a>: an upgrade <code>Job</code>, a two-pod <code>Deployment</code>, a
+<p><a href="https://github.com/thuongtamduy/autoxide/blob/v0.9.1/deploy/kubernetes/autoxide.yaml"><code>deploy/kubernetes/autoxide.yaml</code></a>: an upgrade <code>Job</code>, a two-pod <code>Deployment</code>, a
 <code>Service</code> and an HTTPS <code>Ingress</code>; commands to create the secret, apply and update are at its top.</p>
 <ul>
 <li>PostgreSQL outside the file; files on S3, mail on SMTP: pods keep nothing on disk.</li>
@@ -863,15 +863,16 @@ their old usage until the first upkeep after it is turned back on.</li>
 <li>The receiving tenant of a merge serves until the freeze step, which checks conflicts again (it reads the keys of every
 row going, while both tenants answer 503, so it takes longer on big tenants). A row written since the plan that collides
 stops the run (<code>tenancy.relocation_conflict_after_plan</code>) and both tenants serve again: run a dry run to see it. Before
-that check the freeze step also waits for work the receiving tenant’s workers still hold (up to the job hold period,
-then <code>tenant_move_busy</code>; run the step again).</li>
+that check the freeze step waits for the receiving tenant’s queued events and due jobs too, as for the merged one: run
+after the merge, they would act on the rows that came with it (an account deleted there may live on in the other tenant).</li>
 <li>Another tenant of the target database may hold a row with the same primary key as a row going (a copy kept when a
 tenant was split), or a value unique across tenants: the plan lists it (<code>taken</code>, <code>unique</code>). If such a row appears after
 the freeze step, the copy step writes nothing (or rolls back), the run fails with <code>tenancy.relocation_rows_refused</code> and
 the tenants serve again: change that row on one side (a dry run lists it), then start a new run.</li>
 <li>Source and target must be different databases (move a tenant first if needed).</li>
-<li>Tenants answer <code>503 tenant_maintenance</code>; queued events and due jobs drain first
-(<code>AUTOXIDE_RELOCATION_DRAIN_SECONDS</code>, 300; those of turned-off modules are marked failed). Rows copy in one
+<li>Tenants answer <code>503 tenant_maintenance</code>; queued events and due jobs drain first, on a merge those of both tenants
+(<code>AUTOXIDE_RELOCATION_DRAIN_SECONDS</code>, 300, then the run fails and they serve again; those of turned-off modules are marked failed at the source tenant, and wait at
+the receiving one until the module is turned on). Rows copy in one
 transaction; the branch root becomes the new tenant (same id); the switch carries attached domains (on a merge
 every domain; those of the whole merged tenant are attached to the unit it becomes); a merged tenant becomes <code>merged</code>. Files are copied; moved audit entries are rewritten into the target chain.</li>
 <li>What moves is declared per module (<a href="MODULE_GUIDE.html#splitting-and-merging-tenants"><code>Manifest::relocation</code></a>): unit-less personal data stays on split, moves on merge;
@@ -996,11 +997,11 @@ does not take every server out of rotation, and a hanging one cannot slow the pr
 5 seconds and sets the gauge <code>database_read_replica_up</code> (1 or 0) with one warning in the log when it changes; reads that go to the replica fail until it is back, and the alert <code>AutoxideReadReplicaDown</code> watches that gauge.</p>
 <p>Shipped files:</p>
 <ul>
-<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.9.0/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a>: alert rules, each with an <code>action</code>
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.9.1/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a>: alert rules, each with an <code>action</code>
 annotation; what to do: <a href="RUNBOOK.html#alerts">RUNBOOK.md</a>. Add to <code>rule_files</code>, route with Alertmanager.
 <code>AutoxideDown</code> (<code>up{job="autoxide"} == 0</code>) needs the scrape job to be named <code>autoxide</code>; <code>AutoxideNoWorker</code>
 (<code>absent(jobs_pending)</code>) needs at least one scraped process with <code>AUTOXIDE_PROCESS_ROLE</code> <code>all</code> or <code>worker</code>.</li>
-<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.9.0/deploy/grafana/autoxide-dashboard.json"><code>deploy/grafana/autoxide-dashboard.json</code></a>: Grafana dashboard (Import).</li>
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.9.1/deploy/grafana/autoxide-dashboard.json"><code>deploy/grafana/autoxide-dashboard.json</code></a>: Grafana dashboard (Import).</li>
 </ul>
 <p>Besides <code>http_requests_total</code> and <code>http_request_duration_seconds</code>, worker processes update backlog gauges every
 <code>AUTOXIDE_METRICS_BACKLOG_SECONDS</code> (30), labelled <code>database</code> and <code>module</code> (past <code>AUTOXIDE_METRICS_MAX_DATABASE_LABELS</code>,
@@ -1036,7 +1037,7 @@ collector the lines have no such fields.</p>
 <code>process_start_time_seconds</code>, and on Linux <code>process_resident_memory_bytes</code>, <code>process_virtual_memory_bytes</code>,
 <code>process_cpu_seconds_total</code> (use <code>rate()</code>), <code>process_open_fds</code> and <code>process_max_fds</code> (the soft <code>LimitNOFILE</code>), refreshed
 every 5 seconds. A steadily rising resident memory, or <code>process_open_fds / process_max_fds</code> near 1, is the sign to look at.</p>
-<p><strong>Scraping.</strong> <a href="https://github.com/thuongtamduy/autoxide/blob/v0.9.0/deploy/prometheus/scrape-config.example.yml"><code>deploy/prometheus/scrape-config.example.yml</code></a> has a scrape
+<p><strong>Scraping.</strong> <a href="https://github.com/thuongtamduy/autoxide/blob/v0.9.1/deploy/prometheus/scrape-config.example.yml"><code>deploy/prometheus/scrape-config.example.yml</code></a> has a scrape
 job for Docker Compose (<code>app:9090</code>) and one for Kubernetes pods; <code>compose.yml</code> and <code>deploy/kubernetes/autoxide.yaml</code>
 already turn the metrics port on (not published outside the Compose network; the Kubernetes NetworkPolicy lets the
 <code>monitoring</code> namespace reach it).</p>

@@ -1,0 +1,487 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `modules/files/src/stored.rs`."><title>stored.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="autoxide_files" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../static.files/storage-41dd4d93.js"></script><script defer src="../../static.files/src-script-813739b1.js"></script><script defer src="../../src-files.js"></script><script defer src="../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">autoxide_files/</div>stored.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! File module tự lưu từ byte nó có sẵn (`api::RecordFiles::store`): hoá đơn PDF vừa dựng, ảnh lấy về từ đối tác, bản xuất.
+<a href=#2 id=2 data-nosnippet>2</a>//!
+<a href=#3 id=3 data-nosnippet>3</a>//! - Không phải lượt tải lên: không dòng `files_uploads`, không người dùng nào phải gửi nội dung. Còn lại đi đúng đường của
+<a href=#4 id=4 data-nosnippet>4</a>//!   lượt tải lên: cùng luật tên, cùng trần cỡ và loại nội dung của máy chủ và của khách (`limits_for`), loại thật đọc từ nội
+<a href=#5 id=5 data-nosnippet>5</a>//!   dung (`sniff.rs`), cùng hạn mức dung lượng, cùng hàng quét virus và ảnh thu nhỏ, cùng nơi lưu theo khách, cùng event.
+<a href=#6 id=6 data-nosnippet>6</a>//! - File luôn thuộc MỘT bản ghi của module, gắn trong cùng transaction với dòng file: bản ghi quyết ai xem được, đi đâu khi
+<a href=#7 id=7 data-nosnippet>7</a>//!   tách / gộp khách (nên file không cần đơn vị tổ chức riêng), và lúc nào nó hết việc — không bao giờ có file không ai dọn.
+<a href=#8 id=8 data-nosnippet>8</a>//!   Người tải lên (`NewFile::uploaded_by`) là tuỳ chọn; không có thì file không chủ như file của tài khoản đã xoá.
+<a href=#9 id=9 data-nosnippet>9</a>//! - `key` của module trên bản ghi (`files_attachments.stored_key`) chống lưu hai lần: gọi lại (job thử lại, hai máy chủ) trả
+<a href=#10 id=10 data-nosnippet>10</a>//!   file đã lưu. Khoá theo tên (`lock_key`) xếp hàng hai lần gọi trên cùng bản ghi và khoá.
+<a href=#11 id=11 data-nosnippet>11</a>//! - Thứ tự ghi như tải lên: nội dung trước, dòng sau. Chết giữa chừng để lại nội dung không dòng, job dọn mồ côi xoá.
+<a href=#12 id=12 data-nosnippet>12</a>//! - Hạn tự xoá (`expires_at`): job dọn mỗi giờ xoá hẳn dòng, nội dung, liên kết, kể cả khi file đang nằm trong thùng rác —
+<a href=#13 id=13 data-nosnippet>13</a>//!   trừ khi một bản ghi phải giữ nó (`keep.rs`).
+<a href=#14 id=14 data-nosnippet>14</a>
+<a href=#15 id=15 data-nosnippet>15</a></span><span class="kw">use </span>autoxide_kernel::db::{AllTenants, Cond, Queries <span class="kw">as _</span>, TenantKey, TenantTx};
+<a href=#16 id=16 data-nosnippet>16</a><span class="kw">use </span>autoxide_kernel::error::{Error, ErrorKind, FieldError};
+<a href=#17 id=17 data-nosnippet>17</a><span class="kw">use </span>autoxide_kernel::event::{Actor, Change};
+<a href=#18 id=18 data-nosnippet>18</a><span class="kw">use </span>autoxide_kernel::module::Later;
+<a href=#19 id=19 data-nosnippet>19</a><span class="kw">use </span>autoxide_kernel::stream::ByteStream;
+<a href=#20 id=20 data-nosnippet>20</a><span class="kw">use </span>autoxide_kernel::tenancy::{TenantContext, TenantDirectory, TenantId};
+<a href=#21 id=21 data-nosnippet>21</a><span class="kw">use </span>autoxide_kernel::time::Timestamp;
+<a href=#22 id=22 data-nosnippet>22</a><span class="kw">use </span>autoxide_kernel::unstable::storage::Storage <span class="kw">as _</span>;
+<a href=#23 id=23 data-nosnippet>23</a><span class="kw">use </span>sha2::{Digest <span class="kw">as _</span>, Sha256};
+<a href=#24 id=24 data-nosnippet>24</a><span class="kw">use </span>uuid::Uuid;
+<a href=#25 id=25 data-nosnippet>25</a>
+<a href=#26 id=26 data-nosnippet>26</a><span class="kw">use </span><span class="kw">crate</span>::api::{FileInfo, ModuleFiles, NewFile, RecordFiles, RecordKey};
+<a href=#27 id=27 data-nosnippet>27</a><span class="kw">use </span><span class="kw">crate</span>::entity::{AttachmentRow, FileRow, NO_OWNER, storage_key};
+<a href=#28 id=28 data-nosnippet>28</a><span class="kw">use </span><span class="kw">crate</span>::events;
+<a href=#29 id=29 data-nosnippet>29</a><span class="kw">use </span><span class="kw">crate</span>::service::{FileService, STORAGE_LIMIT, check_name, details, info, storage_reference};
+<a href=#30 id=30 data-nosnippet>30</a><span class="kw">use </span><span class="kw">crate</span>::sniff::Sniffer;
+<a href=#31 id=31 data-nosnippet>31</a><span class="kw">use </span><span class="kw">crate</span>::uploads::cleanup::{Swept, open_to_sweep};
+<a href=#32 id=32 data-nosnippet>32</a>
+<a href=#33 id=33 data-nosnippet>33</a><span class="doccomment">/// Số dòng đọc mỗi lượt khi dọn file quá hạn.
+<a href=#34 id=34 data-nosnippet>34</a></span><span class="kw">const </span>SWEEP_BATCH: u64 = <span class="number">100</span>;
+<a href=#35 id=35 data-nosnippet>35</a><span class="doccomment">/// Độ dài tối đa của khoá module đặt cho file, theo byte (cột `varchar(100)`).
+<a href=#36 id=36 data-nosnippet>36</a></span><span class="kw">const </span>KEY_MAX: usize = <span class="number">100</span>;
+<a href=#37 id=37 data-nosnippet>37</a>
+<a href=#38 id=38 data-nosnippet>38</a><span class="kw">impl </span>RecordFiles {
+<a href=#39 id=39 data-nosnippet>39</a>    <span class="doccomment">/// Stores `file`, made of bytes the module already has, on `record`: an invoice it printed, a picture it fetched from a
+<a href=#40 id=40 data-nosnippet>40</a>    /// partner. Nobody uploads anything; otherwise it is a file like any other, under the same rules as an upload: the size
+<a href=#41 id=41 data-nosnippet>41</a>    /// and type limits of the server and of the tenant, the real type read from the content, the storage quota, the virus
+<a href=#42 id=42 data-nosnippet>42</a>    /// scan (not downloadable until cleared, when a scanner is set up), thumbnails, and the event `files.file_uploaded`.
+<a href=#43 id=43 data-nosnippet>43</a>    ///
+<a href=#44 id=44 data-nosnippet>44</a>    /// **It belongs to the record**, attached from the start: read it with
+<a href=#45 id=45 data-nosnippet>45</a>    /// [`Attachments::list`](crate::api::Attachments::list) and [`open`](crate::api::Attachments::open). So there is no
+<a href=#46 id=46 data-nosnippet>46</a>    /// organization unit to give: the record has one, the module checks access to it, and the file goes where the record goes
+<a href=#47 id=47 data-nosnippet>47</a>    /// when tenants are split or merged. It is not in anyone's own files unless [`NewFile::uploaded_by`] says so. Withdraw or
+<a href=#48 id=48 data-nosnippet>48</a>    /// delete the record and the file goes to the trash; [`NewFile::delete_after`] deletes it at a date.
+<a href=#49 id=49 data-nosnippet>49</a>    ///
+<a href=#50 id=50 data-nosnippet>50</a>    /// **Calling again is safe**: with the same `key` on the same record it answers with the file stored first, whatever the
+<a href=#51 id=51 data-nosnippet>51</a>    /// new content is, for as long as that file stays attached to the record. So call it from a job and let the job retry. Past
+<a href=#52 id=52 data-nosnippet>52</a>    /// its [`delete_after`](NewFile::delete_after) date the file no longer counts, and the new one is stored. A file someone
+<a href=#53 id=53 data-nosnippet>53</a>    /// moved to the trash still counts ([`open`](crate::api::Attachments::open) then answers `files.file_not_found`): use another
+<a href=#54 id=54 data-nosnippet>54</a>    /// key to store it anew. Detached, then attached again, it is no longer known by its key.
+<a href=#55 id=55 data-nosnippet>55</a>    ///
+<a href=#56 id=56 data-nosnippet>56</a>    /// The file of a record whose id is a user's own id (`hr.employee:&lt;user id&gt;`) is personal data and goes with the account:
+<a href=#57 id=57 data-nosnippet>57</a>    /// once that account of the tenant is deleted it is deleted for good, content included, without waiting in the trash, whatever
+<a href=#58 id=58 data-nosnippet>58</a>    /// [`keep`](Self::keep) says on that record. It stays only while another record holds it: put what the law makes you
+<a href=#59 id=59 data-nosnippet>59</a>    /// keep about a person on a record with its own id. A file stored as someone else's
+<a href=#60 id=60 data-nosnippet>60</a>    /// ([`uploaded_by`](NewFile::uploaded_by)) stays that person's. Read the record again after storing, as after
+<a href=#61 id=61 data-nosnippet>61</a>    /// [`attach`](crate::api::Attachments::attach): deleted meanwhile, `withdraw`.
+<a href=#62 id=62 data-nosnippet>62</a>    ///
+<a href=#63 id=63 data-nosnippet>63</a>    /// Writes to the storage and commits a transaction of its own: never call it inside a write transaction of the module.
+<a href=#64 id=64 data-nosnippet>64</a>    /// Refused content: a validation error, `files.type_not_allowed` or `files.type_mismatch`; an uploader without an account:
+<a href=#65 id=65 data-nosnippet>65</a>    /// `files.uploader_unknown`; storage full:
+<a href=#66 id=66 data-nosnippet>66</a>    /// `limit_exceeded`. When the `files` module is turned off: `503 files.not_running`. While the tenant is being split, merged
+<a href=#67 id=67 data-nosnippet>67</a>    /// or moved: `503 tenant_maintenance`; try again. Only work that is not a request or a job of the tenant can meet this, and
+<a href=#68 id=68 data-nosnippet>68</a>    /// it must open the tenant right before calling: a [`TenantContext`] kept from before the split does not know of it.
+<a href=#69 id=69 data-nosnippet>69</a>    ///
+<a href=#70 id=70 data-nosnippet>70</a>    /// ```no_run
+<a href=#71 id=71 data-nosnippet>71</a>    /// # use autoxide_files::api::{NewFile, RecordFiles, RecordKey};
+<a href=#72 id=72 data-nosnippet>72</a>    /// # use autoxide_kernel::{error::Error, event::Actor, tenancy::TenantContext};
+<a href=#73 id=73 data-nosnippet>73</a>    /// # async fn example(files: &amp;RecordFiles, tenant: &amp;TenantContext, id: uuid::Uuid, pdf: Vec&lt;u8&gt;) -&gt; Result&lt;(), Error&gt; {
+<a href=#74 id=74 data-nosnippet>74</a>    /// let invoice = RecordKey::new("shop.invoice", id)?;
+<a href=#75 id=75 data-nosnippet>75</a>    /// let file = NewFile::new("pdf", "invoice.pdf", "application/pdf", pdf);
+<a href=#76 id=76 data-nosnippet>76</a>    /// let stored = files.store(tenant, Actor::system(), &amp;invoice, file).await?;
+<a href=#77 id=77 data-nosnippet>77</a>    /// // Accounting needs it: nobody deletes it until the module says so.
+<a href=#78 id=78 data-nosnippet>78</a>    /// files.keep(tenant, Actor::system(), &amp;invoice, autoxide_files::api::Which::Only(&amp;[stored.id])).await?;
+<a href=#79 id=79 data-nosnippet>79</a>    /// # Ok(())
+<a href=#80 id=80 data-nosnippet>80</a>    /// # }
+<a href=#81 id=81 data-nosnippet>81</a>    /// ```
+<a href=#82 id=82 data-nosnippet>82</a>    </span><span class="kw">pub async fn </span>store(
+<a href=#83 id=83 data-nosnippet>83</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#84 id=84 data-nosnippet>84</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#85 id=85 data-nosnippet>85</a>        actor: Actor,
+<a href=#86 id=86 data-nosnippet>86</a>        record: <span class="kw-2">&amp;</span>RecordKey,
+<a href=#87 id=87 data-nosnippet>87</a>        file: NewFile,
+<a href=#88 id=88 data-nosnippet>88</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;FileInfo, Error&gt; {
+<a href=#89 id=89 data-nosnippet>89</a>        <span class="self">self</span>.running(tenant, record).<span class="kw">await</span><span class="question-mark">?</span>.module_files.store(tenant, actor, record, file).<span class="kw">await
+<a href=#90 id=90 data-nosnippet>90</a>    </span>}
+<a href=#91 id=91 data-nosnippet>91</a>}
+<a href=#92 id=92 data-nosnippet>92</a>
+<a href=#93 id=93 data-nosnippet>93</a><span class="attr">#[autoxide_kernel::async_trait]
+<a href=#94 id=94 data-nosnippet>94</a></span><span class="kw">impl </span>ModuleFiles <span class="kw">for </span>FileService {
+<a href=#95 id=95 data-nosnippet>95</a>    <span class="kw">async fn </span>store(
+<a href=#96 id=96 data-nosnippet>96</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#97 id=97 data-nosnippet>97</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#98 id=98 data-nosnippet>98</a>        actor: Actor,
+<a href=#99 id=99 data-nosnippet>99</a>        record: <span class="kw-2">&amp;</span>RecordKey,
+<a href=#100 id=100 data-nosnippet>100</a>        new: NewFile,
+<a href=#101 id=101 data-nosnippet>101</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;FileInfo, Error&gt; {
+<a href=#102 id=102 data-nosnippet>102</a>        check_key(<span class="kw-2">&amp;</span>new.key)<span class="question-mark">?</span>;
+<a href=#103 id=103 data-nosnippet>103</a>        <span class="kw">loop </span>{
+<a href=#104 id=104 data-nosnippet>104</a>            <span class="comment">// Đã lưu từ lần gọi trước (đường thường của job thử lại): không ghi gì xuống nơi lưu.
+<a href=#105 id=105 data-nosnippet>105</a>            </span><span class="kw">if let </span><span class="prelude-val">Some</span>(file) = <span class="self">self</span>.stored_before(tenant, record, <span class="kw-2">&amp;</span>new.key).<span class="kw">await</span><span class="question-mark">? </span>{
+<a href=#106 id=106 data-nosnippet>106</a>                <span class="kw">return </span><span class="prelude-val">Ok</span>(info(<span class="kw-2">&amp;</span>file));
+<a href=#107 id=107 data-nosnippet>107</a>            }
+<a href=#108 id=108 data-nosnippet>108</a>            <span class="comment">// `None`: lần gọi khác lưu trước. Hỏi lại từ đầu, vì file đó có thể đã quá hạn trong lúc ta ghi nội dung.
+<a href=#109 id=109 data-nosnippet>109</a>            </span><span class="kw">if let </span><span class="prelude-val">Some</span>(file) = <span class="self">self</span>.store_new(tenant, actor, record, <span class="kw-2">&amp;</span>new).<span class="kw">await</span><span class="question-mark">? </span>{
+<a href=#110 id=110 data-nosnippet>110</a>                <span class="kw">return </span><span class="prelude-val">Ok</span>(info(<span class="kw-2">&amp;</span>file));
+<a href=#111 id=111 data-nosnippet>111</a>            }
+<a href=#112 id=112 data-nosnippet>112</a>        }
+<a href=#113 id=113 data-nosnippet>113</a>    }
+<a href=#114 id=114 data-nosnippet>114</a>}
+<a href=#115 id=115 data-nosnippet>115</a>
+<a href=#116 id=116 data-nosnippet>116</a><span class="kw">impl </span>FileService {
+<a href=#117 id=117 data-nosnippet>117</a>    <span class="doccomment">/// Lưu `new` thành file mới; `None`: lần gọi khác đã lưu file mang khoá này trước, không gì của lần này còn lại.
+<a href=#118 id=118 data-nosnippet>118</a>    </span><span class="kw">async fn </span>store_new(
+<a href=#119 id=119 data-nosnippet>119</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#120 id=120 data-nosnippet>120</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#121 id=121 data-nosnippet>121</a>        actor: Actor,
+<a href=#122 id=122 data-nosnippet>122</a>        record: <span class="kw-2">&amp;</span>RecordKey,
+<a href=#123 id=123 data-nosnippet>123</a>        new: <span class="kw-2">&amp;</span>NewFile,
+<a href=#124 id=124 data-nosnippet>124</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;FileRow&gt;, Error&gt; {
+<a href=#125 id=125 data-nosnippet>125</a>        <span class="kw">let </span>(file, content) = <span class="self">self</span>.checked(tenant, new.clone()).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#126 id=126 data-nosnippet>126</a>        <span class="self">self</span>.require_uploader(tenant, new.uploaded_by).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#127 id=127 data-nosnippet>127</a>        <span class="kw">let </span>reference = storage_reference(file.id);
+<a href=#128 id=128 data-nosnippet>128</a>        <span class="self">self</span>.entitlements.reserve(tenant.id(), <span class="kw-2">&amp;</span>STORAGE_LIMIT, file.size, <span class="kw-2">&amp;</span>reference).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#129 id=129 data-nosnippet>129</a>        <span class="kw">let </span>key = storage_key(file.id);
+<a href=#130 id=130 data-nosnippet>130</a>        <span class="kw">let </span>stream: ByteStream = Box::pin(futures_util::stream::iter([<span class="prelude-val">Ok</span>(content)]));
+<a href=#131 id=131 data-nosnippet>131</a>        <span class="kw">let </span>saved = <span class="kw">match </span><span class="self">self</span>.store(tenant).put(<span class="kw-2">&amp;</span>key, stream).<span class="kw">await </span>{
+<a href=#132 id=132 data-nosnippet>132</a>            <span class="prelude-val">Ok</span>(<span class="kw">_</span>) =&gt; <span class="self">self</span>.save_stored(tenant, actor, record, new, <span class="kw-2">&amp;</span>file).<span class="kw">await</span>,
+<a href=#133 id=133 data-nosnippet>133</a>            <span class="prelude-val">Err</span>(error) =&gt; <span class="prelude-val">Err</span>(error),
+<a href=#134 id=134 data-nosnippet>134</a>        };
+<a href=#135 id=135 data-nosnippet>135</a>        <span class="kw">match </span>saved {
+<a href=#136 id=136 data-nosnippet>136</a>            <span class="prelude-val">Ok</span>(<span class="bool-val">true</span>) =&gt; {}
+<a href=#137 id=137 data-nosnippet>137</a>            <span class="comment">// Lần gọi khác đã lưu trước, hay hỏng: bỏ nội dung vừa ghi, trả chỗ.
+<a href=#138 id=138 data-nosnippet>138</a>            </span>other =&gt; {
+<a href=#139 id=139 data-nosnippet>139</a>                <span class="self">self</span>.forget_stored(tenant, file.id).<span class="kw">await</span>;
+<a href=#140 id=140 data-nosnippet>140</a>                <span class="kw">return </span>other.map(|<span class="kw">_</span>| <span class="prelude-val">None</span>);
+<a href=#141 id=141 data-nosnippet>141</a>            }
+<a href=#142 id=142 data-nosnippet>142</a>        }
+<a href=#143 id=143 data-nosnippet>143</a>        <span class="kw">if let </span><span class="prelude-val">Err</span>(error) = <span class="self">self</span>.entitlements.confirm(tenant.id(), <span class="kw-2">&amp;</span>STORAGE_LIMIT, <span class="kw-2">&amp;</span>reference).<span class="kw">await
+<a href=#144 id=144 data-nosnippet>144</a>        </span>{
+<a href=#145 id=145 data-nosnippet>145</a>            <span class="comment">// Chỗ giữ tự hết hạn; bộ đếm đối soát cộng dòng file nên số dùng được sửa lại.
+<a href=#146 id=146 data-nosnippet>146</a>            </span><span class="macro">tracing::warn!</span>(file_id = %file.id, error = %error, <span class="string">"cannot confirm the storage used by a stored file"</span>);
+<a href=#147 id=147 data-nosnippet>147</a>        }
+<a href=#148 id=148 data-nosnippet>148</a>        <span class="macro">tracing::info!</span>(file_id = %file.id, record = %record, size = file.size, <span class="string">"file stored by a module"</span>);
+<a href=#149 id=149 data-nosnippet>149</a>        <span class="macro">metrics::counter!</span>(<span class="string">"files_stored_total"</span>).increment(<span class="number">1</span>);
+<a href=#150 id=150 data-nosnippet>150</a>        <span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>(file))
+<a href=#151 id=151 data-nosnippet>151</a>    }
+<a href=#152 id=152 data-nosnippet>152</a>
+<a href=#153 id=153 data-nosnippet>153</a>    <span class="doccomment">/// File đã lưu với khoá `key` trên `record`. File quá hạn mà job dọn chưa xoá thì xoá luôn rồi tìm tiếp (hai file cùng khoá sau
+<a href=#154 id=154 data-nosnippet>154</a>    /// một lượt gộp thì xoá cả hai): trả nó thì module tưởng đã lưu file mới, và lượt dọn kế xoá nó. Còn bản ghi phải giữ thì nó
+<a href=#155 id=155 data-nosnippet>155</a>    /// vẫn là file của khoá này.
+<a href=#156 id=156 data-nosnippet>156</a>    </span><span class="kw">async fn </span>stored_before(
+<a href=#157 id=157 data-nosnippet>157</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#158 id=158 data-nosnippet>158</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#159 id=159 data-nosnippet>159</a>        record: <span class="kw-2">&amp;</span>RecordKey,
+<a href=#160 id=160 data-nosnippet>160</a>        key: <span class="kw-2">&amp;</span>str,
+<a href=#161 id=161 data-nosnippet>161</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;FileRow&gt;, Error&gt; {
+<a href=#162 id=162 data-nosnippet>162</a>        <span class="kw">let </span>row = <span class="kw">async </span>|id: Uuid| {
+<a href=#163 id=163 data-nosnippet>163</a>            <span class="kw">let </span>read = tenant.db().read_latest();
+<a href=#164 id=164 data-nosnippet>164</a>            read.find::&lt;FileRow&gt;().with_deleted().filter(FileRow::ID.eq(id)).one().<span class="kw">await
+<a href=#165 id=165 data-nosnippet>165</a>        </span>};
+<a href=#166 id=166 data-nosnippet>166</a>        <span class="comment">// Mỗi vòng một file biến mất, nên vòng lặp dừng; liên kết không có dòng file mà lần sau vẫn thế là dữ liệu hỏng.
+<a href=#167 id=167 data-nosnippet>167</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>missing = <span class="prelude-val">None</span>;
+<a href=#168 id=168 data-nosnippet>168</a>        <span class="kw">loop </span>{
+<a href=#169 id=169 data-nosnippet>169</a>            <span class="kw">let </span>read = tenant.db().read_latest();
+<a href=#170 id=170 data-nosnippet>170</a>            <span class="comment">// Bản ghi dùng chung hai khách, mỗi khách lưu một file cùng khoá, rồi gộp: có hai. Luôn trả một, file cũ hơn.
+<a href=#171 id=171 data-nosnippet>171</a>            </span><span class="kw">let </span>links = read.find::&lt;AttachmentRow&gt;().filter(stored_as(record, key));
+<a href=#172 id=172 data-nosnippet>172</a>            <span class="kw">let </span><span class="prelude-val">Some</span>(link) = links.order_asc(AttachmentRow::FILE_ID).one().<span class="kw">await</span><span class="question-mark">? </span><span class="kw">else </span>{
+<a href=#173 id=173 data-nosnippet>173</a>                <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>);
+<a href=#174 id=174 data-nosnippet>174</a>            };
+<a href=#175 id=175 data-nosnippet>175</a>            <span class="comment">// Liên kết còn mà dòng file vừa mất: lượt khác xoá giữa hai câu đọc, tìm lại.
+<a href=#176 id=176 data-nosnippet>176</a>            </span><span class="kw">let </span><span class="prelude-val">Some</span>(file) = row(link.file_id).<span class="kw">await</span><span class="question-mark">? </span><span class="kw">else </span>{
+<a href=#177 id=177 data-nosnippet>177</a>                <span class="kw">if </span>missing.replace(link.file_id) == <span class="prelude-val">Some</span>(link.file_id) {
+<a href=#178 id=178 data-nosnippet>178</a>                    <span class="kw">return </span><span class="prelude-val">Err</span>(Error::internal(<span class="string">"a stored file has a link but no row"</span>));
+<a href=#179 id=179 data-nosnippet>179</a>                }
+<a href=#180 id=180 data-nosnippet>180</a>                <span class="kw">continue</span>;
+<a href=#181 id=181 data-nosnippet>181</a>            };
+<a href=#182 id=182 data-nosnippet>182</a>            <span class="kw">let </span>now = Timestamp::now();
+<a href=#183 id=183 data-nosnippet>183</a>            <span class="kw">if </span>file.expires_at.is_none_or(|at| at &gt; now) {
+<a href=#184 id=184 data-nosnippet>184</a>                <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>(file));
+<a href=#185 id=185 data-nosnippet>185</a>            }
+<a href=#186 id=186 data-nosnippet>186</a>            <span class="comment">// `false`: bản ghi phải giữ nó, hay lượt dọn / lần gọi khác vừa xoá mất. Chỉ dòng còn đó mới là file để trả.
+<a href=#187 id=187 data-nosnippet>187</a>            </span><span class="kw">if </span>!<span class="self">self</span>.expire(tenant, file.id, now).<span class="kw">await</span><span class="question-mark">?
+<a href=#188 id=188 data-nosnippet>188</a>                </span>&amp;&amp; <span class="kw">let </span><span class="prelude-val">Some</span>(kept) = row(file.id).<span class="kw">await</span><span class="question-mark">?
+<a href=#189 id=189 data-nosnippet>189</a>            </span>{
+<a href=#190 id=190 data-nosnippet>190</a>                <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>(kept));
+<a href=#191 id=191 data-nosnippet>191</a>            }
+<a href=#192 id=192 data-nosnippet>192</a>        }
+<a href=#193 id=193 data-nosnippet>193</a>    }
+<a href=#194 id=194 data-nosnippet>194</a>
+<a href=#195 id=195 data-nosnippet>195</a>    <span class="doccomment">/// Người tải lên mà module nêu phải là tài khoản thuộc khách này (có ở đây, hay đang có quyền vào từ khách khác). `files` nêu chủ
+<a href=#196 id=196 data-nosnippet>196</a>    /// file cho lượt quét người đã mất tài khoản: một ID gõ sai sẽ bị coi là tài khoản đã xoá, và MỌI module xoá thứ mang ID đó.
+<a href=#197 id=197 data-nosnippet>197</a>    </span><span class="kw">async fn </span>require_uploader(
+<a href=#198 id=198 data-nosnippet>198</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#199 id=199 data-nosnippet>199</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#200 id=200 data-nosnippet>200</a>        user: <span class="prelude-ty">Option</span>&lt;Uuid&gt;,
+<a href=#201 id=201 data-nosnippet>201</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#202 id=202 data-nosnippet>202</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(user) = user <span class="kw">else </span>{ <span class="kw">return </span><span class="prelude-val">Ok</span>(()) };
+<a href=#203 id=203 data-nosnippet>203</a>        <span class="kw">let </span>accounts = <span class="self">self</span>.accounts.as_ref().map(Later::get).transpose()<span class="question-mark">?</span>.flatten();
+<a href=#204 id=204 data-nosnippet>204</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(accounts) = accounts <span class="kw">else </span>{ <span class="kw">return </span><span class="prelude-val">Ok</span>(()) };
+<a href=#205 id=205 data-nosnippet>205</a>        <span class="kw">if </span>accounts.belongs(tenant, user).<span class="kw">await</span><span class="question-mark">? </span>{
+<a href=#206 id=206 data-nosnippet>206</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(());
+<a href=#207 id=207 data-nosnippet>207</a>        }
+<a href=#208 id=208 data-nosnippet>208</a>        <span class="prelude-val">Err</span>(Error::new(
+<a href=#209 id=209 data-nosnippet>209</a>            ErrorKind::Validation,
+<a href=#210 id=210 data-nosnippet>210</a>            <span class="string">"files.uploader_unknown"</span>,
+<a href=#211 id=211 data-nosnippet>211</a>            <span class="string">"User `{user}` has no account that belongs to this tenant, so the file cannot be stored as theirs. Store it without \
+<a href=#212 id=212 data-nosnippet>212</a>             an uploader."</span>,
+<a href=#213 id=213 data-nosnippet>213</a>        )
+<a href=#214 id=214 data-nosnippet>214</a>        .with_param(<span class="string">"user"</span>, user))
+<a href=#215 id=215 data-nosnippet>215</a>    }
+<a href=#216 id=216 data-nosnippet>216</a>
+<a href=#217 id=217 data-nosnippet>217</a>    <span class="doccomment">/// Dòng file mới và nội dung của `new`, sau khi kiểm như một lượt tải lên; mọi lỗi của các trường báo một lần.
+<a href=#218 id=218 data-nosnippet>218</a>    </span><span class="kw">async fn </span>checked(
+<a href=#219 id=219 data-nosnippet>219</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#220 id=220 data-nosnippet>220</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#221 id=221 data-nosnippet>221</a>        new: NewFile,
+<a href=#222 id=222 data-nosnippet>222</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;(FileRow, bytes::Bytes), Error&gt; {
+<a href=#223 id=223 data-nosnippet>223</a>        <span class="kw">let </span><span class="kw-2">mut </span>problems: Vec&lt;FieldError&gt; = Vec::new();
+<a href=#224 id=224 data-nosnippet>224</a>        <span class="kw">let </span>name = check_name(<span class="kw-2">&amp;</span>new.name)
+<a href=#225 id=225 data-nosnippet>225</a>            .map_err(|error| problems.extend(error.fields().iter().cloned()))
+<a href=#226 id=226 data-nosnippet>226</a>            .unwrap_or_default();
+<a href=#227 id=227 data-nosnippet>227</a>        <span class="kw">let </span>limits = <span class="self">self</span>.limits_for(tenant).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#228 id=228 data-nosnippet>228</a>        <span class="kw">let </span>declared = <span class="self">Self</span>::declared_type(<span class="kw-2">&amp;</span>limits, <span class="kw-2">&amp;</span>new.content_type, <span class="kw-2">&amp;mut </span>problems);
+<a href=#229 id=229 data-nosnippet>229</a>        <span class="kw">let </span>size = new.content.len() <span class="kw">as </span>u64;
+<a href=#230 id=230 data-nosnippet>230</a>        <span class="kw">if </span>!(<span class="number">1</span>..=limits.max_bytes).contains(<span class="kw-2">&amp;</span>size) {
+<a href=#231 id=231 data-nosnippet>231</a>            problems.push(
+<a href=#232 id=232 data-nosnippet>232</a>                FieldError::new(<span class="string">"size"</span>, <span class="string">"out_of_range"</span>, <span class="string">"must be 1 to {max} bytes"</span>)
+<a href=#233 id=233 data-nosnippet>233</a>                    .with_param(<span class="string">"max"</span>, limits.max_bytes),
+<a href=#234 id=234 data-nosnippet>234</a>            );
+<a href=#235 id=235 data-nosnippet>235</a>        }
+<a href=#236 id=236 data-nosnippet>236</a>        <span class="kw">let </span>now = Timestamp::now();
+<a href=#237 id=237 data-nosnippet>237</a>        problems.extend(past_date(new.expires_at, now));
+<a href=#238 id=238 data-nosnippet>238</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(declared) = declared.filter(|<span class="kw">_</span>| problems.is_empty()) <span class="kw">else </span>{
+<a href=#239 id=239 data-nosnippet>239</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(Error::validation(problems));
+<a href=#240 id=240 data-nosnippet>240</a>        };
+<a href=#241 id=241 data-nosnippet>241</a>        <span class="kw">let </span><span class="kw-2">mut </span>sniffer = Sniffer::new();
+<a href=#242 id=242 data-nosnippet>242</a>        sniffer.feed(<span class="kw-2">&amp;</span>new.content);
+<a href=#243 id=243 data-nosnippet>243</a>        <span class="kw">let </span>content_type =
+<a href=#244 id=244 data-nosnippet>244</a>            sniffer.judge(<span class="kw-2">&amp;</span>declared, <span class="kw-2">&amp;</span>limits).map_err(<span class="kw">crate</span>::uploads::type_refused)<span class="question-mark">?</span>;
+<a href=#245 id=245 data-nosnippet>245</a>        <span class="kw">let </span>file = FileRow {
+<a href=#246 id=246 data-nosnippet>246</a>            id: Uuid::now_v7(),
+<a href=#247 id=247 data-nosnippet>247</a>            tenant_id: TenantKey::new(tenant.id()),
+<a href=#248 id=248 data-nosnippet>248</a>            owner_id: new.uploaded_by.unwrap_or(NO_OWNER),
+<a href=#249 id=249 data-nosnippet>249</a>            search_text: autoxide_kernel::search::word_key(<span class="kw-2">&amp;</span>name),
+<a href=#250 id=250 data-nosnippet>250</a>            name,
+<a href=#251 id=251 data-nosnippet>251</a>            content_type,
+<a href=#252 id=252 data-nosnippet>252</a>            size: <span class="kw">crate</span>::uploads::as_i64(size)<span class="question-mark">?</span>,
+<a href=#253 id=253 data-nosnippet>253</a>            sha256: <span class="kw">crate</span>::uploads::hex(<span class="kw-2">&amp;</span>Sha256::digest(<span class="kw-2">&amp;</span>new.content)),
+<a href=#254 id=254 data-nosnippet>254</a>            created_at: now,
+<a href=#255 id=255 data-nosnippet>255</a>            updated_at: now,
+<a href=#256 id=256 data-nosnippet>256</a>            scan_status: <span class="self">self</span>.initial_scan_status(),
+<a href=#257 id=257 data-nosnippet>257</a>            scan_threat: <span class="prelude-val">None</span>,
+<a href=#258 id=258 data-nosnippet>258</a>            scanned_at: <span class="prelude-val">None</span>,
+<a href=#259 id=259 data-nosnippet>259</a>            scan_id: <span class="self">self</span>.initial_scan_id(),
+<a href=#260 id=260 data-nosnippet>260</a>            deleted_at: <span class="prelude-val">None</span>,
+<a href=#261 id=261 data-nosnippet>261</a>            deleted_by: <span class="prelude-val">None</span>,
+<a href=#262 id=262 data-nosnippet>262</a>            published_at: <span class="prelude-val">None</span>,
+<a href=#263 id=263 data-nosnippet>263</a>            withheld_at: <span class="prelude-val">None</span>,
+<a href=#264 id=264 data-nosnippet>264</a>            copied_from: <span class="prelude-val">None</span>,
+<a href=#265 id=265 data-nosnippet>265</a>            width: <span class="prelude-val">None</span>,
+<a href=#266 id=266 data-nosnippet>266</a>            height: <span class="prelude-val">None</span>,
+<a href=#267 id=267 data-nosnippet>267</a>            expires_at: new.expires_at,
+<a href=#268 id=268 data-nosnippet>268</a>        };
+<a href=#269 id=269 data-nosnippet>269</a>        <span class="prelude-val">Ok</span>((file, new.content))
+<a href=#270 id=270 data-nosnippet>270</a>    }
+<a href=#271 id=271 data-nosnippet>271</a>
+<a href=#272 id=272 data-nosnippet>272</a>    <span class="doccomment">/// Một transaction: dòng file, liên kết với `record`, hàng quét, event. `false`: lần gọi khác đã lưu file mang khoá này
+<a href=#273 id=273 data-nosnippet>273</a>    /// trước, không ghi gì.
+<a href=#274 id=274 data-nosnippet>274</a>    </span><span class="kw">async fn </span>save_stored(
+<a href=#275 id=275 data-nosnippet>275</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#276 id=276 data-nosnippet>276</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#277 id=277 data-nosnippet>277</a>        actor: Actor,
+<a href=#278 id=278 data-nosnippet>278</a>        record: <span class="kw-2">&amp;</span>RecordKey,
+<a href=#279 id=279 data-nosnippet>279</a>        new: <span class="kw-2">&amp;</span>NewFile,
+<a href=#280 id=280 data-nosnippet>280</a>        file: <span class="kw-2">&amp;</span>FileRow,
+<a href=#281 id=281 data-nosnippet>281</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;bool, Error&gt; {
+<a href=#282 id=282 data-nosnippet>282</a>        <span class="kw">let </span>transaction = tenant.db().begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#283 id=283 data-nosnippet>283</a>        transaction.lock_key(<span class="kw-2">&amp;</span><span class="macro">format!</span>(<span class="string">"files.stored:{record}:{}"</span>, new.key)).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#284 id=284 data-nosnippet>284</a>        <span class="kw">if </span>transaction.find::&lt;AttachmentRow&gt;().filter(stored_as(record, <span class="kw-2">&amp;</span>new.key)).exists().<span class="kw">await</span><span class="question-mark">? </span>{
+<a href=#285 id=285 data-nosnippet>285</a>            transaction.rollback().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#286 id=286 data-nosnippet>286</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="bool-val">false</span>);
+<a href=#287 id=287 data-nosnippet>287</a>        }
+<a href=#288 id=288 data-nosnippet>288</a>        <span class="comment">// Ghi nội dung lâu hơn hạn: lưu bây giờ thì lượt dọn kế xoá ngay, mà module tưởng đã có file.
+<a href=#289 id=289 data-nosnippet>289</a>        </span><span class="kw">if let </span><span class="prelude-val">Some</span>(problem) = past_date(file.expires_at, Timestamp::now()) {
+<a href=#290 id=290 data-nosnippet>290</a>            transaction.rollback().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#291 id=291 data-nosnippet>291</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(Error::validation(<span class="macro">vec!</span>[problem]));
+<a href=#292 id=292 data-nosnippet>292</a>        }
+<a href=#293 id=293 data-nosnippet>293</a>        transaction.insert(file.clone()).exec().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#294 id=294 data-nosnippet>294</a>        <span class="kw">let </span>link = AttachmentRow {
+<a href=#295 id=295 data-nosnippet>295</a>            tenant_id: TenantKey::new(tenant.id()),
+<a href=#296 id=296 data-nosnippet>296</a>            record: record.as_str().to_owned(),
+<a href=#297 id=297 data-nosnippet>297</a>            file_id: file.id,
+<a href=#298 id=298 data-nosnippet>298</a>            created_at: file.created_at,
+<a href=#299 id=299 data-nosnippet>299</a>            hidden: <span class="prelude-val">None</span>,
+<a href=#300 id=300 data-nosnippet>300</a>            kept: <span class="prelude-val">None</span>,
+<a href=#301 id=301 data-nosnippet>301</a>            borrowed: <span class="prelude-val">None</span>,
+<a href=#302 id=302 data-nosnippet>302</a>            lent_elsewhere: <span class="prelude-val">None</span>,
+<a href=#303 id=303 data-nosnippet>303</a>            stored_key: <span class="prelude-val">Some</span>(new.key.clone()),
+<a href=#304 id=304 data-nosnippet>304</a>        };
+<a href=#305 id=305 data-nosnippet>305</a>        transaction.insert(link).exec().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#306 id=306 data-nosnippet>306</a>        <span class="self">self</span>.queue_scan(<span class="kw-2">&amp;</span>transaction, tenant, file).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#307 id=307 data-nosnippet>307</a>        <span class="kw">if </span><span class="kw">crate</span>::scan::ensure_downloadable(file).is_ok() {
+<a href=#308 id=308 data-nosnippet>308</a>            <span class="self">self</span>.queue_variants(<span class="kw-2">&amp;</span>transaction, tenant, file).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#309 id=309 data-nosnippet>309</a>        }
+<a href=#310 id=310 data-nosnippet>310</a>        <span class="kw">let </span>subject = || events::file_subject(file.id);
+<a href=#311 id=311 data-nosnippet>311</a>        <span class="kw">let </span>uploaded = events::FileUploaded(Change::created(details(file)));
+<a href=#312 id=312 data-nosnippet>312</a>        <span class="self">self</span>.outbox.record(<span class="kw-2">&amp;</span>transaction, tenant, actor, subject(), <span class="kw-2">&amp;</span>uploaded).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#313 id=313 data-nosnippet>313</a>        <span class="kw">let </span>attached = events::FileAttached(<span class="kw">crate</span>::attachments::snapshot(record.as_str(), file.id));
+<a href=#314 id=314 data-nosnippet>314</a>        <span class="self">self</span>.outbox.record(<span class="kw-2">&amp;</span>transaction, tenant, actor, subject(), <span class="kw-2">&amp;</span>attached).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#315 id=315 data-nosnippet>315</a>        transaction.commit().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#316 id=316 data-nosnippet>316</a>        <span class="prelude-val">Ok</span>(<span class="bool-val">true</span>)
+<a href=#317 id=317 data-nosnippet>317</a>    }
+<a href=#318 id=318 data-nosnippet>318</a>
+<a href=#319 id=319 data-nosnippet>319</a>    <span class="doccomment">/// Bỏ nội dung đã ghi của một file không có dòng, trả chỗ trong hạn mức. Chỉ khi chắc chắn không có dòng: lỗi ở lệnh
+<a href=#320 id=320 data-nosnippet>320</a>    /// commit có thể là mất câu trả lời của một commit đã xong.
+<a href=#321 id=321 data-nosnippet>321</a>    </span><span class="kw">async fn </span>forget_stored(<span class="kw-2">&amp;</span><span class="self">self</span>, tenant: <span class="kw-2">&amp;</span>TenantContext, id: Uuid) {
+<a href=#322 id=322 data-nosnippet>322</a>        <span class="kw">let </span>latest = tenant.db().read_latest();
+<a href=#323 id=323 data-nosnippet>323</a>        <span class="kw">let </span>saved = latest.find::&lt;FileRow&gt;().with_deleted().filter(FileRow::ID.eq(id)).one().<span class="kw">await</span>;
+<a href=#324 id=324 data-nosnippet>324</a>        <span class="kw">if </span>!<span class="macro">matches!</span>(saved, <span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>)) {
+<a href=#325 id=325 data-nosnippet>325</a>            <span class="kw">return</span>;
+<a href=#326 id=326 data-nosnippet>326</a>        }
+<a href=#327 id=327 data-nosnippet>327</a>        <span class="kw">if let </span><span class="prelude-val">Err</span>(error) = <span class="self">self</span>.store(tenant).delete(<span class="kw-2">&amp;</span>storage_key(id)).<span class="kw">await </span>{
+<a href=#328 id=328 data-nosnippet>328</a>            <span class="macro">tracing::warn!</span>(file_id = %id, error = %error, <span class="string">"unsaved file content remains"</span>);
+<a href=#329 id=329 data-nosnippet>329</a>        }
+<a href=#330 id=330 data-nosnippet>330</a>        <span class="self">self</span>.release_hold(tenant, id).<span class="kw">await</span>;
+<a href=#331 id=331 data-nosnippet>331</a>    }
+<a href=#332 id=332 data-nosnippet>332</a>
+<a href=#333 id=333 data-nosnippet>333</a>    <span class="doccomment">/// Xoá hẳn file quá hạn tự xoá trên database của `sweep` (mọi khách), từng lô theo ID tới hết. Một file lỗi không chặn
+<a href=#334 id=334 data-nosnippet>334</a>    /// file khác; lượt sau thử lại. Trả số file đã xoá.
+<a href=#335 id=335 data-nosnippet>335</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>sweep_expired(
+<a href=#336 id=336 data-nosnippet>336</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#337 id=337 data-nosnippet>337</a>        tenants: <span class="kw-2">&amp;</span>TenantDirectory,
+<a href=#338 id=338 data-nosnippet>338</a>        sweep: <span class="kw-2">&amp;</span>AllTenants&lt;<span class="lifetime">'_</span>&gt;,
+<a href=#339 id=339 data-nosnippet>339</a>        now: Timestamp,
+<a href=#340 id=340 data-nosnippet>340</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Swept, Error&gt; {
+<a href=#341 id=341 data-nosnippet>341</a>        <span class="kw">let </span>read = sweep.read_latest();
+<a href=#342 id=342 data-nosnippet>342</a>        <span class="kw">let </span>(<span class="kw-2">mut </span>swept, <span class="kw-2">mut </span>after) = (Swept::default(), <span class="prelude-val">None</span>::&lt;Uuid&gt;);
+<a href=#343 id=343 data-nosnippet>343</a>        <span class="kw">loop </span>{
+<a href=#344 id=344 data-nosnippet>344</a>            <span class="kw">let </span><span class="kw-2">mut </span>page =
+<a href=#345 id=345 data-nosnippet>345</a>                read.find::&lt;FileRow&gt;().with_deleted().filter(FileRow::EXPIRES_AT.lte(<span class="prelude-val">Some</span>(now)));
+<a href=#346 id=346 data-nosnippet>346</a>            <span class="kw">if let </span><span class="prelude-val">Some</span>(after) = after {
+<a href=#347 id=347 data-nosnippet>347</a>                page = page.filter(FileRow::ID.gt(after));
+<a href=#348 id=348 data-nosnippet>348</a>            }
+<a href=#349 id=349 data-nosnippet>349</a>            <span class="comment">// tenant-scope: job dọn quét file quá hạn tự xoá của mọi khách trên database này.
+<a href=#350 id=350 data-nosnippet>350</a>            </span><span class="kw">let </span>due: Vec&lt;(TenantKey, Uuid)&gt; = page
+<a href=#351 id=351 data-nosnippet>351</a>                .order_asc(FileRow::ID)
+<a href=#352 id=352 data-nosnippet>352</a>                .select((FileRow::TENANT_ID, FileRow::ID))
+<a href=#353 id=353 data-nosnippet>353</a>                .limit(SWEEP_BATCH)
+<a href=#354 id=354 data-nosnippet>354</a>                .all()
+<a href=#355 id=355 data-nosnippet>355</a>                .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#356 id=356 data-nosnippet>356</a>            <span class="kw">let </span>full = due.len() <span class="kw">as </span>u64 == SWEEP_BATCH;
+<a href=#357 id=357 data-nosnippet>357</a>            <span class="kw">for </span>(tenant, id) <span class="kw">in </span>due {
+<a href=#358 id=358 data-nosnippet>358</a>                after = <span class="prelude-val">Some</span>(id);
+<a href=#359 id=359 data-nosnippet>359</a>                <span class="kw">let </span>tenant = TenantId::from_uuid(tenant.as_uuid());
+<a href=#360 id=360 data-nosnippet>360</a>                <span class="kw">let </span>expired = <span class="kw">async </span>{
+<a href=#361 id=361 data-nosnippet>361</a>                    <span class="kw">let </span><span class="prelude-val">Some</span>(tenant) = open_to_sweep(tenants, tenant).<span class="kw">await</span><span class="question-mark">? </span><span class="kw">else </span>{
+<a href=#362 id=362 data-nosnippet>362</a>                        <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="bool-val">false</span>);
+<a href=#363 id=363 data-nosnippet>363</a>                    };
+<a href=#364 id=364 data-nosnippet>364</a>                    <span class="self">self</span>.expire(<span class="kw-2">&amp;</span>tenant, id, now).<span class="kw">await
+<a href=#365 id=365 data-nosnippet>365</a>                </span>};
+<a href=#366 id=366 data-nosnippet>366</a>                <span class="kw">if let </span><span class="prelude-val">Err</span>(error) = swept.count(expired.<span class="kw">await</span>) {
+<a href=#367 id=367 data-nosnippet>367</a>                    <span class="macro">tracing::warn!</span>(file_id = %id, error = %error, <span class="string">"cannot delete a file past its date"</span>);
+<a href=#368 id=368 data-nosnippet>368</a>                }
+<a href=#369 id=369 data-nosnippet>369</a>            }
+<a href=#370 id=370 data-nosnippet>370</a>            <span class="kw">if </span>!full {
+<a href=#371 id=371 data-nosnippet>371</a>                <span class="kw">return </span><span class="prelude-val">Ok</span>(swept);
+<a href=#372 id=372 data-nosnippet>372</a>            }
+<a href=#373 id=373 data-nosnippet>373</a>        }
+<a href=#374 id=374 data-nosnippet>374</a>    }
+<a href=#375 id=375 data-nosnippet>375</a>
+<a href=#376 id=376 data-nosnippet>376</a>    <span class="doccomment">/// Xoá hẳn file `id` nếu nó vẫn quá hạn và không bản ghi nào phải giữ nó.
+<a href=#377 id=377 data-nosnippet>377</a>    </span><span class="kw">async fn </span>expire(
+<a href=#378 id=378 data-nosnippet>378</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#379 id=379 data-nosnippet>379</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#380 id=380 data-nosnippet>380</a>        id: Uuid,
+<a href=#381 id=381 data-nosnippet>381</a>        now: Timestamp,
+<a href=#382 id=382 data-nosnippet>382</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;bool, Error&gt; {
+<a href=#383 id=383 data-nosnippet>383</a>        <span class="comment">// File quá hạn mà một bản ghi còn giữ được lượt dọn gặp lại mỗi giờ: thấy dấu giữ thì thôi, không mở transaction ghi.
+<a href=#384 id=384 data-nosnippet>384</a>        // Chưa thấy thì kiểm lại dưới khoá.
+<a href=#385 id=385 data-nosnippet>385</a>        </span><span class="kw">let </span>read = tenant.db().read_latest();
+<a href=#386 id=386 data-nosnippet>386</a>        <span class="kw">let </span>kept = read.find::&lt;AttachmentRow&gt;().filter(AttachmentRow::FILE_ID.eq(id));
+<a href=#387 id=387 data-nosnippet>387</a>        <span class="kw">if </span>kept.filter(AttachmentRow::KEPT.eq(<span class="prelude-val">Some</span>(<span class="bool-val">true</span>))).exists().<span class="kw">await</span><span class="question-mark">? </span>{
+<a href=#388 id=388 data-nosnippet>388</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="bool-val">false</span>);
+<a href=#389 id=389 data-nosnippet>389</a>        }
+<a href=#390 id=390 data-nosnippet>390</a>        <span class="kw">let </span>transaction = tenant.db().begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#391 id=391 data-nosnippet>391</a>        <span class="kw">let </span>due = FileRow::EXPIRES_AT.lte(<span class="prelude-val">Some</span>(now));
+<a href=#392 id=392 data-nosnippet>392</a>        <span class="kw">let </span>locked = transaction
+<a href=#393 id=393 data-nosnippet>393</a>            .find::&lt;FileRow&gt;()
+<a href=#394 id=394 data-nosnippet>394</a>            .with_deleted()
+<a href=#395 id=395 data-nosnippet>395</a>            .filter(FileRow::ID.eq(id))
+<a href=#396 id=396 data-nosnippet>396</a>            .filter(due)
+<a href=#397 id=397 data-nosnippet>397</a>            .for_update()
+<a href=#398 id=398 data-nosnippet>398</a>            .one()
+<a href=#399 id=399 data-nosnippet>399</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#400 id=400 data-nosnippet>400</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(file) = locked <span class="kw">else </span>{
+<a href=#401 id=401 data-nosnippet>401</a>            transaction.rollback().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#402 id=402 data-nosnippet>402</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="bool-val">false</span>);
+<a href=#403 id=403 data-nosnippet>403</a>        };
+<a href=#404 id=404 data-nosnippet>404</a>        <span class="kw">if </span>!<span class="kw">crate</span>::keep::kept_among(<span class="kw-2">&amp;</span>transaction, <span class="kw-2">&amp;</span>[id]).<span class="kw">await</span><span class="question-mark">?</span>.is_empty() {
+<a href=#405 id=405 data-nosnippet>405</a>            transaction.rollback().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#406 id=406 data-nosnippet>406</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="bool-val">false</span>);
+<a href=#407 id=407 data-nosnippet>407</a>        }
+<a href=#408 id=408 data-nosnippet>408</a>        <span class="kw">let </span>variants = <span class="self">self</span>.delete_row(<span class="kw-2">&amp;</span>transaction, tenant, <span class="kw-2">&amp;</span>file).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#409 id=409 data-nosnippet>409</a>        transaction.commit().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#410 id=410 data-nosnippet>410</a>        <span class="self">self</span>.forget_variants(tenant, <span class="kw-2">&amp;</span>variants).<span class="kw">await</span>;
+<a href=#411 id=411 data-nosnippet>411</a>        <span class="self">self</span>.forget_content(tenant, <span class="kw-2">&amp;</span>file).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#412 id=412 data-nosnippet>412</a>        <span class="prelude-val">Ok</span>(<span class="bool-val">true</span>)
+<a href=#413 id=413 data-nosnippet>413</a>    }
+<a href=#414 id=414 data-nosnippet>414</a>
+<a href=#415 id=415 data-nosnippet>415</a>    <span class="kw">async fn </span>delete_row(
+<a href=#416 id=416 data-nosnippet>416</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#417 id=417 data-nosnippet>417</a>        transaction: <span class="kw-2">&amp;</span>TenantTx,
+<a href=#418 id=418 data-nosnippet>418</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#419 id=419 data-nosnippet>419</a>        file: <span class="kw-2">&amp;</span>FileRow,
+<a href=#420 id=420 data-nosnippet>420</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;<span class="kw">crate</span>::entity::VariantRow&gt;, Error&gt; {
+<a href=#421 id=421 data-nosnippet>421</a>        <span class="comment">// `delete` xoá cả dòng còn sống lẫn trong thùng rác.
+<a href=#422 id=422 data-nosnippet>422</a>        </span>transaction.delete::&lt;FileRow&gt;().filter(FileRow::ID.eq(file.id)).exec().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#423 id=423 data-nosnippet>423</a>        <span class="kw">let </span>variants = <span class="kw">crate</span>::variants::drop_dependents(transaction, <span class="kw-2">&amp;</span>[file.id]).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#424 id=424 data-nosnippet>424</a>        <span class="kw">crate</span>::attachments::drop_links(transaction, <span class="kw-2">&amp;</span>[file.id]).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#425 id=425 data-nosnippet>425</a>        <span class="self">self</span>.record_purged(transaction, tenant, Actor::system(), file).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#426 id=426 data-nosnippet>426</a>        <span class="prelude-val">Ok</span>(variants)
+<a href=#427 id=427 data-nosnippet>427</a>    }
+<a href=#428 id=428 data-nosnippet>428</a>
+<a href=#429 id=429 data-nosnippet>429</a>    <span class="doccomment">/// Event của file vừa xoá hẳn — trừ file về một người đã xoá tài khoản ([`is_erased`]).
+<a href=#430 id=430 data-nosnippet>430</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>record_purged(
+<a href=#431 id=431 data-nosnippet>431</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#432 id=432 data-nosnippet>432</a>        transaction: <span class="kw-2">&amp;</span>TenantTx,
+<a href=#433 id=433 data-nosnippet>433</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#434 id=434 data-nosnippet>434</a>        actor: Actor,
+<a href=#435 id=435 data-nosnippet>435</a>        file: <span class="kw-2">&amp;</span>FileRow,
+<a href=#436 id=436 data-nosnippet>436</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#437 id=437 data-nosnippet>437</a>        <span class="kw">if </span>is_erased(file) {
+<a href=#438 id=438 data-nosnippet>438</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(());
+<a href=#439 id=439 data-nosnippet>439</a>        }
+<a href=#440 id=440 data-nosnippet>440</a>        <span class="kw">let </span>event = events::FilePurged(Change::deleted(details(file)));
+<a href=#441 id=441 data-nosnippet>441</a>        <span class="self">self</span>.outbox
+<a href=#442 id=442 data-nosnippet>442</a>            .record(transaction, tenant, actor, events::file_subject(file.id), <span class="kw-2">&amp;</span>event)
+<a href=#443 id=443 data-nosnippet>443</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#444 id=444 data-nosnippet>444</a>        <span class="prelude-val">Ok</span>(())
+<a href=#445 id=445 data-nosnippet>445</a>    }
+<a href=#446 id=446 data-nosnippet>446</a>}
+<a href=#447 id=447 data-nosnippet>447</a>
+<a href=#448 id=448 data-nosnippet>448</a><span class="doccomment">/// Hạn tự xoá của file về một người đã xoá tài khoản: từ lâu rồi, nên lượt dọn mỗi giờ xoá nốt nếu lượt xoá tài khoản hỏng giữa
+<a href=#449 id=449 data-nosnippet>449</a>/// chừng. Module không đặt được hạn đã qua, nên không file nào khác mang giá trị này.
+<a href=#450 id=450 data-nosnippet>450</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>erased_with_account() -&gt; Timestamp {
+<a href=#451 id=451 data-nosnippet>451</a>    Timestamp::from_unix_seconds(<span class="number">0</span>).unwrap_or(Timestamp::MIN)
+<a href=#452 id=452 data-nosnippet>452</a>}
+<a href=#453 id=453 data-nosnippet>453</a>
+<a href=#454 id=454 data-nosnippet>454</a><span class="doccomment">/// File đang chờ xoá hẳn theo một người đã xoá tài khoản (`privacy.rs`; lượt xoá hỏng giữa chừng thì nó nằm lại một lúc): không event nào nêu
+<a href=#455 id=455 data-nosnippet>455</a>/// nó nữa, vì tên file là dữ liệu của người đó.
+<a href=#456 id=456 data-nosnippet>456</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>is_erased(file: <span class="kw-2">&amp;</span>FileRow) -&gt; bool {
+<a href=#457 id=457 data-nosnippet>457</a>    file.expires_at == <span class="prelude-val">Some</span>(erased_with_account())
+<a href=#458 id=458 data-nosnippet>458</a>}
+<a href=#459 id=459 data-nosnippet>459</a>
+<a href=#460 id=460 data-nosnippet>460</a><span class="doccomment">/// Lỗi của hạn tự xoá đã qua.
+<a href=#461 id=461 data-nosnippet>461</a></span><span class="kw">fn </span>past_date(at: <span class="prelude-ty">Option</span>&lt;Timestamp&gt;, now: Timestamp) -&gt; <span class="prelude-ty">Option</span>&lt;FieldError&gt; {
+<a href=#462 id=462 data-nosnippet>462</a>    at.filter(|at| <span class="kw-2">*</span>at &lt;= now)
+<a href=#463 id=463 data-nosnippet>463</a>        .map(|<span class="kw">_</span>| FieldError::new(<span class="string">"delete_after"</span>, <span class="string">"invalid"</span>, <span class="string">"must be in the future"</span>))
+<a href=#464 id=464 data-nosnippet>464</a>}
+<a href=#465 id=465 data-nosnippet>465</a>
+<a href=#466 id=466 data-nosnippet>466</a><span class="kw">fn </span>stored_as(record: <span class="kw-2">&amp;</span>RecordKey, key: <span class="kw-2">&amp;</span>str) -&gt; Cond&lt;AttachmentRow&gt; {
+<a href=#467 id=467 data-nosnippet>467</a>    Cond::all()
+<a href=#468 id=468 data-nosnippet>468</a>        .with(AttachmentRow::RECORD.eq(record.as_str().to_owned()))
+<a href=#469 id=469 data-nosnippet>469</a>        .with(AttachmentRow::STORED_KEY.eq(<span class="prelude-val">Some</span>(key.to_owned())))
+<a href=#470 id=470 data-nosnippet>470</a>}
+<a href=#471 id=471 data-nosnippet>471</a>
+<a href=#472 id=472 data-nosnippet>472</a><span class="kw">fn </span>check_key(key: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#473 id=473 data-nosnippet>473</a>    <span class="kw">let </span>valid =
+<a href=#474 id=474 data-nosnippet>474</a>        (<span class="number">1</span>..=KEY_MAX).contains(<span class="kw-2">&amp;</span>key.len()) &amp;&amp; key.bytes().all(|byte| byte.is_ascii_graphic());
+<a href=#475 id=475 data-nosnippet>475</a>    <span class="kw">if </span>valid {
+<a href=#476 id=476 data-nosnippet>476</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(());
+<a href=#477 id=477 data-nosnippet>477</a>    }
+<a href=#478 id=478 data-nosnippet>478</a>    <span class="prelude-val">Err</span>(Error::validation(<span class="macro">vec!</span>[
+<a href=#479 id=479 data-nosnippet>479</a>        FieldError::new(<span class="string">"key"</span>, <span class="string">"invalid"</span>, <span class="string">"must be 1 to {max} visible ASCII characters"</span>)
+<a href=#480 id=480 data-nosnippet>480</a>            .with_param(<span class="string">"max"</span>, KEY_MAX),
+<a href=#481 id=481 data-nosnippet>481</a>    ]))
+<a href=#482 id=482 data-nosnippet>482</a>}
+<a href=#483 id=483 data-nosnippet>483</a>
+<a href=#484 id=484 data-nosnippet>484</a><span class="attr">#[cfg(test)]
+<a href=#485 id=485 data-nosnippet>485</a>#[path = <span class="string">"stored_tests.rs"</span>]
+<a href=#486 id=486 data-nosnippet>486</a></span><span class="kw">mod </span>tests;
+</code></pre></div></section></main></body></html>

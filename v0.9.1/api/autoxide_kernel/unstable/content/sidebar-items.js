@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["EVERY_OTHER_INPUT","MAX_IDS"],"enum":["Coverage","OutsideUse","Reading","Want"],"struct":["ContentChange","ContentField","ContentKind","ContentPicture","ContentRecord","ContentText","Contents","Finding","Place","Verdict"],"trait":["ContentChecker","ContentSource"]};

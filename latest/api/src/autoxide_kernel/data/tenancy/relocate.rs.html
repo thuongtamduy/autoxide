@@ -109,11 +109,11 @@
 <a href=#109 id=109 data-nosnippet>109</a>    <span class="string">"An operator attached the rows of one table that named a unit outside the organization tree to a unit of it."</span>,
 <a href=#110 id=110 data-nosnippet>110</a>);
 <a href=#111 id=111 data-nosnippet>111</a>
-<a href=#112 id=112 data-nosnippet>112</a><span class="doccomment">/// Waits until the tenant's due outbox / jobs are empty before copying.
+<a href=#112 id=112 data-nosnippet>112</a><span class="doccomment">/// Waits until the due outbox / jobs of the tenants of the run are empty before copying.
 <a href=#113 id=113 data-nosnippet>113</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">const </span>DRAIN_SECONDS: Setting = Setting::new(
 <a href=#114 id=114 data-nosnippet>114</a>    <span class="string">"AUTOXIDE_RELOCATION_DRAIN_SECONDS"</span>,
-<a href=#115 id=115 data-nosnippet>115</a>    <span class="string">"Seconds a split or merge of tenants waits for the tenant's queued events and due jobs to run \
-<a href=#116 id=116 data-nosnippet>116</a>     before it gives up (1 to 86400)."</span>,
+<a href=#115 id=115 data-nosnippet>115</a>    <span class="string">"Seconds a split or merge of tenants waits for the queued events and due jobs of the tenant (a merge: of both \
+<a href=#116 id=116 data-nosnippet>116</a>     tenants) to run before it gives up (1 to 86400)."</span>,
 <a href=#117 id=117 data-nosnippet>117</a>)
 <a href=#118 id=118 data-nosnippet>118</a>.with_default(<span class="string">"300"</span>);
 <a href=#119 id=119 data-nosnippet>119</a>
@@ -502,7 +502,7 @@
 <a href=#502 id=502 data-nosnippet>502</a>    <span class="kw">pub fn </span>drain_timeout(rows: u64) -&gt; Error {
 <a href=#503 id=503 data-nosnippet>503</a>        Error::conflict(
 <a href=#504 id=504 data-nosnippet>504</a>            <span class="string">"tenancy.relocation_drain_timeout"</span>,
-<a href=#505 id=505 data-nosnippet>505</a>            <span class="string">"{rows} queued events or due jobs of the tenant did not run in time; the tenant works \
+<a href=#505 id=505 data-nosnippet>505</a>            <span class="string">"{rows} queued events or due jobs of the tenants of this run did not run in time; the tenants work \
 <a href=#506 id=506 data-nosnippet>506</a>             again. Try later, or raise AUTOXIDE_RELOCATION_DRAIN_SECONDS."</span>,
 <a href=#507 id=507 data-nosnippet>507</a>        )
 <a href=#508 id=508 data-nosnippet>508</a>        .with_param(<span class="string">"rows"</span>, rows)

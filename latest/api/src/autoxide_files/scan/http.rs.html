@@ -107,79 +107,80 @@
 <a href=#107 id=107 data-nosnippet>107</a>///
 <a href=#108 id=108 data-nosnippet>108</a>/// In the background, every file of the tenant (also in the trash) in one of `scan_status` goes back to
 <a href=#109 id=109 data-nosnippet>109</a>/// `pending_scan` (not downloadable meanwhile) and is scanned again, a batch at a time: for the files uploaded before
-<a href=#110 id=110 data-nosnippet>110</a>/// the scanner was set up, after failed scans, or to check `clean` files with newer virus signatures. Follow the
-<a href=#111 id=111 data-nosnippet>111</a>/// files with `GET /api/v1/files?scan_status=pending_scan`. Asking again while the same state still waits for its
-<a href=#112 id=112 data-nosnippet>112</a>/// turn adds nothing. Requires `files.manage`.
-<a href=#113 id=113 data-nosnippet>113</a></span><span class="attr">#[endpoint(
-<a href=#114 id=114 data-nosnippet>114</a>    post,
-<a href=#115 id=115 data-nosnippet>115</a>    path = <span class="string">"/scan"</span>,
-<a href=#116 id=116 data-nosnippet>116</a>    permission = <span class="string">"files.manage"</span>,
-<a href=#117 id=117 data-nosnippet>117</a>    operation_id = <span class="string">"rescan_files"</span>,
-<a href=#118 id=118 data-nosnippet>118</a>    request_body = RescanFilesRequest,
-<a href=#119 id=119 data-nosnippet>119</a>    responses(
-<a href=#120 id=120 data-nosnippet>120</a>        (status = <span class="number">202</span>, description = <span class="string">"Accepted: the states whose files are being scanned again."</span>, body = autoxide_kernel::response::Data&lt;RescanFilesResponse&gt;),
-<a href=#121 id=121 data-nosnippet>121</a>        (status = <span class="number">401</span>, description = <span class="string">"Not signed in; see `GET /api/v1/auth/me` for the codes."</span>, body = Problem),
-<a href=#122 id=122 data-nosnippet>122</a>        (status = <span class="number">403</span>, description = <span class="string">"Missing permission `files.manage`; code `permission_denied`."</span>, body = Problem),
-<a href=#123 id=123 data-nosnippet>123</a>        (status = <span class="number">409</span>, description = <span class="string">"No virus scanner is configured; code `files.scan_unavailable`."</span>, body = Problem),
-<a href=#124 id=124 data-nosnippet>124</a>        (status = <span class="number">422</span>, description = <span class="string">"`scan_status` is empty or names a state that cannot be scanned again; see `errors`."</span>, body = Problem),
-<a href=#125 id=125 data-nosnippet>125</a>    )
-<a href=#126 id=126 data-nosnippet>126</a>)]
-<a href=#127 id=127 data-nosnippet>127</a></span><span class="kw">async fn </span>rescan_files(
-<a href=#128 id=128 data-nosnippet>128</a>    State(service): State&lt;Arc&lt;FileService&gt;&gt;,
-<a href=#129 id=129 data-nosnippet>129</a>    tenant: TenantContext,
-<a href=#130 id=130 data-nosnippet>130</a>    principal: Principal,
-<a href=#131 id=131 data-nosnippet>131</a>    ValidJson(input): ValidJson&lt;RescanFilesRequest&gt;,
-<a href=#132 id=132 data-nosnippet>132</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Accepted&lt;RescanFilesResponse&gt;, Error&gt; {
-<a href=#133 id=133 data-nosnippet>133</a>    <span class="kw">let </span>scan_status = service.rescan_files(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, input.scan_status).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#134 id=134 data-nosnippet>134</a>    <span class="prelude-val">Ok</span>(Accepted(RescanFilesResponse { scan_status }))
-<a href=#135 id=135 data-nosnippet>135</a>}
-<a href=#136 id=136 data-nosnippet>136</a>
-<a href=#137 id=137 data-nosnippet>137</a><span class="doccomment">/// Tool MCP của quét virus: cùng service và permission với REST.
-<a href=#138 id=138 data-nosnippet>138</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>tools(service: <span class="kw-2">&amp;</span>Arc&lt;FileService&gt;) -&gt; Vec&lt;Tool&gt; {
-<a href=#139 id=139 data-nosnippet>139</a>    <span class="kw">let </span>(list, scan, all) = (service.clone(), service.clone(), service.clone());
-<a href=#140 id=140 data-nosnippet>140</a>    <span class="macro">vec!</span>[
-<a href=#141 id=141 data-nosnippet>141</a>        Tool::new(
-<a href=#142 id=142 data-nosnippet>142</a>            <span class="string">"list_quarantined_files"</span>,
-<a href=#143 id=143 data-nosnippet>143</a>            <span class="string">"List the files of every user in which the virus scanner found a threat (nobody can download \
-<a href=#144 id=144 data-nosnippet>144</a>             them); follow `pagination.next_cursor` for more."</span>,
-<a href=#145 id=145 data-nosnippet>145</a>            <span class="kw">move </span>|tenant: TenantContext, principal: Principal, input: PageInput| {
-<a href=#146 id=146 data-nosnippet>146</a>                <span class="kw">let </span>service = list.clone();
-<a href=#147 id=147 data-nosnippet>147</a>                <span class="kw">async move </span>{
-<a href=#148 id=148 data-nosnippet>148</a>                    <span class="kw">let </span>page = service.quarantine(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, <span class="kw-2">&amp;</span>input.page()<span class="question-mark">?</span>).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#149 id=149 data-nosnippet>149</a>                    <span class="prelude-val">Ok</span>::&lt;Page&lt;FileResponse&gt;, Error&gt;(page.map(FileResponse::from))
-<a href=#150 id=150 data-nosnippet>150</a>                }
-<a href=#151 id=151 data-nosnippet>151</a>            },
-<a href=#152 id=152 data-nosnippet>152</a>        )
-<a href=#153 id=153 data-nosnippet>153</a>        .requires(FILES_MANAGE)
-<a href=#154 id=154 data-nosnippet>154</a>        .read_only(),
-<a href=#155 id=155 data-nosnippet>155</a>        Tool::new(
-<a href=#156 id=156 data-nosnippet>156</a>            <span class="string">"scan_file"</span>,
-<a href=#157 id=157 data-nosnippet>157</a>            <span class="string">"Scan a file for viruses again, in the background: it is `pending_scan` (not downloadable) until \
-<a href=#158 id=158 data-nosnippet>158</a>             the scan ends; check it with `get_file`."</span>,
-<a href=#159 id=159 data-nosnippet>159</a>            <span class="kw">move </span>|tenant: TenantContext, principal: Principal, input: FileId| {
-<a href=#160 id=160 data-nosnippet>160</a>                <span class="kw">let </span>service = scan.clone();
-<a href=#161 id=161 data-nosnippet>161</a>                <span class="kw">async move </span>{
-<a href=#162 id=162 data-nosnippet>162</a>                    <span class="kw">let </span>file = service.rescan(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, input.id).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#163 id=163 data-nosnippet>163</a>                    <span class="prelude-val">Ok</span>::&lt;<span class="kw">_</span>, Error&gt;(FileResponse::from(file))
-<a href=#164 id=164 data-nosnippet>164</a>                }
-<a href=#165 id=165 data-nosnippet>165</a>            },
-<a href=#166 id=166 data-nosnippet>166</a>        )
-<a href=#167 id=167 data-nosnippet>167</a>        .requires(FILES_MANAGE),
-<a href=#168 id=168 data-nosnippet>168</a>        Tool::new(
-<a href=#169 id=169 data-nosnippet>169</a>            <span class="string">"rescan_files"</span>,
-<a href=#170 id=170 data-nosnippet>170</a>            <span class="string">"Scan again, in the background, every file in some virus scan states (`scan_status`: `unscanned`, \
-<a href=#171 id=171 data-nosnippet>171</a>             `scan_failed`, `clean`, `infected`): they are `pending_scan` (not downloadable) until scanned; follow \
-<a href=#172 id=172 data-nosnippet>172</a>             them with `list_files` and `scan_status` `pending_scan`."</span>,
-<a href=#173 id=173 data-nosnippet>173</a>            <span class="kw">move </span>|tenant: TenantContext, principal: Principal, input: RescanFilesRequest| {
-<a href=#174 id=174 data-nosnippet>174</a>                <span class="kw">let </span>service = all.clone();
-<a href=#175 id=175 data-nosnippet>175</a>                <span class="kw">async move </span>{
-<a href=#176 id=176 data-nosnippet>176</a>                    <span class="kw">let </span>scan_status =
-<a href=#177 id=177 data-nosnippet>177</a>                        service.rescan_files(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, input.scan_status).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#178 id=178 data-nosnippet>178</a>                    <span class="prelude-val">Ok</span>::&lt;<span class="kw">_</span>, Error&gt;(RescanFilesResponse { scan_status })
-<a href=#179 id=179 data-nosnippet>179</a>                }
-<a href=#180 id=180 data-nosnippet>180</a>            },
-<a href=#181 id=181 data-nosnippet>181</a>        )
-<a href=#182 id=182 data-nosnippet>182</a>        .requires(FILES_MANAGE),
-<a href=#183 id=183 data-nosnippet>183</a>    ]
-<a href=#184 id=184 data-nosnippet>184</a>}
+<a href=#110 id=110 data-nosnippet>110</a>/// the scanner was set up, after failed scans, or to check `clean` files with newer virus signatures. Copies held
+<a href=#111 id=111 data-nosnippet>111</a>/// as evidence whose file was deleted for good are scanned again too. Follow the
+<a href=#112 id=112 data-nosnippet>112</a>/// files with `GET /api/v1/files?scan_status=pending_scan`. Asking again while the same state still waits for its
+<a href=#113 id=113 data-nosnippet>113</a>/// turn adds nothing. Requires `files.manage`.
+<a href=#114 id=114 data-nosnippet>114</a></span><span class="attr">#[endpoint(
+<a href=#115 id=115 data-nosnippet>115</a>    post,
+<a href=#116 id=116 data-nosnippet>116</a>    path = <span class="string">"/scan"</span>,
+<a href=#117 id=117 data-nosnippet>117</a>    permission = <span class="string">"files.manage"</span>,
+<a href=#118 id=118 data-nosnippet>118</a>    operation_id = <span class="string">"rescan_files"</span>,
+<a href=#119 id=119 data-nosnippet>119</a>    request_body = RescanFilesRequest,
+<a href=#120 id=120 data-nosnippet>120</a>    responses(
+<a href=#121 id=121 data-nosnippet>121</a>        (status = <span class="number">202</span>, description = <span class="string">"Accepted: the states whose files are being scanned again."</span>, body = autoxide_kernel::response::Data&lt;RescanFilesResponse&gt;),
+<a href=#122 id=122 data-nosnippet>122</a>        (status = <span class="number">401</span>, description = <span class="string">"Not signed in; see `GET /api/v1/auth/me` for the codes."</span>, body = Problem),
+<a href=#123 id=123 data-nosnippet>123</a>        (status = <span class="number">403</span>, description = <span class="string">"Missing permission `files.manage`; code `permission_denied`."</span>, body = Problem),
+<a href=#124 id=124 data-nosnippet>124</a>        (status = <span class="number">409</span>, description = <span class="string">"No virus scanner is configured; code `files.scan_unavailable`."</span>, body = Problem),
+<a href=#125 id=125 data-nosnippet>125</a>        (status = <span class="number">422</span>, description = <span class="string">"`scan_status` is empty or names a state that cannot be scanned again; see `errors`."</span>, body = Problem),
+<a href=#126 id=126 data-nosnippet>126</a>    )
+<a href=#127 id=127 data-nosnippet>127</a>)]
+<a href=#128 id=128 data-nosnippet>128</a></span><span class="kw">async fn </span>rescan_files(
+<a href=#129 id=129 data-nosnippet>129</a>    State(service): State&lt;Arc&lt;FileService&gt;&gt;,
+<a href=#130 id=130 data-nosnippet>130</a>    tenant: TenantContext,
+<a href=#131 id=131 data-nosnippet>131</a>    principal: Principal,
+<a href=#132 id=132 data-nosnippet>132</a>    ValidJson(input): ValidJson&lt;RescanFilesRequest&gt;,
+<a href=#133 id=133 data-nosnippet>133</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Accepted&lt;RescanFilesResponse&gt;, Error&gt; {
+<a href=#134 id=134 data-nosnippet>134</a>    <span class="kw">let </span>scan_status = service.rescan_files(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, input.scan_status).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#135 id=135 data-nosnippet>135</a>    <span class="prelude-val">Ok</span>(Accepted(RescanFilesResponse { scan_status }))
+<a href=#136 id=136 data-nosnippet>136</a>}
+<a href=#137 id=137 data-nosnippet>137</a>
+<a href=#138 id=138 data-nosnippet>138</a><span class="doccomment">/// Tool MCP của quét virus: cùng service và permission với REST.
+<a href=#139 id=139 data-nosnippet>139</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>tools(service: <span class="kw-2">&amp;</span>Arc&lt;FileService&gt;) -&gt; Vec&lt;Tool&gt; {
+<a href=#140 id=140 data-nosnippet>140</a>    <span class="kw">let </span>(list, scan, all) = (service.clone(), service.clone(), service.clone());
+<a href=#141 id=141 data-nosnippet>141</a>    <span class="macro">vec!</span>[
+<a href=#142 id=142 data-nosnippet>142</a>        Tool::new(
+<a href=#143 id=143 data-nosnippet>143</a>            <span class="string">"list_quarantined_files"</span>,
+<a href=#144 id=144 data-nosnippet>144</a>            <span class="string">"List the files of every user in which the virus scanner found a threat (nobody can download \
+<a href=#145 id=145 data-nosnippet>145</a>             them); follow `pagination.next_cursor` for more."</span>,
+<a href=#146 id=146 data-nosnippet>146</a>            <span class="kw">move </span>|tenant: TenantContext, principal: Principal, input: PageInput| {
+<a href=#147 id=147 data-nosnippet>147</a>                <span class="kw">let </span>service = list.clone();
+<a href=#148 id=148 data-nosnippet>148</a>                <span class="kw">async move </span>{
+<a href=#149 id=149 data-nosnippet>149</a>                    <span class="kw">let </span>page = service.quarantine(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, <span class="kw-2">&amp;</span>input.page()<span class="question-mark">?</span>).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#150 id=150 data-nosnippet>150</a>                    <span class="prelude-val">Ok</span>::&lt;Page&lt;FileResponse&gt;, Error&gt;(page.map(FileResponse::from))
+<a href=#151 id=151 data-nosnippet>151</a>                }
+<a href=#152 id=152 data-nosnippet>152</a>            },
+<a href=#153 id=153 data-nosnippet>153</a>        )
+<a href=#154 id=154 data-nosnippet>154</a>        .requires(FILES_MANAGE)
+<a href=#155 id=155 data-nosnippet>155</a>        .read_only(),
+<a href=#156 id=156 data-nosnippet>156</a>        Tool::new(
+<a href=#157 id=157 data-nosnippet>157</a>            <span class="string">"scan_file"</span>,
+<a href=#158 id=158 data-nosnippet>158</a>            <span class="string">"Scan a file for viruses again, in the background: it is `pending_scan` (not downloadable) until \
+<a href=#159 id=159 data-nosnippet>159</a>             the scan ends; check it with `get_file`."</span>,
+<a href=#160 id=160 data-nosnippet>160</a>            <span class="kw">move </span>|tenant: TenantContext, principal: Principal, input: FileId| {
+<a href=#161 id=161 data-nosnippet>161</a>                <span class="kw">let </span>service = scan.clone();
+<a href=#162 id=162 data-nosnippet>162</a>                <span class="kw">async move </span>{
+<a href=#163 id=163 data-nosnippet>163</a>                    <span class="kw">let </span>file = service.rescan(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, input.id).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#164 id=164 data-nosnippet>164</a>                    <span class="prelude-val">Ok</span>::&lt;<span class="kw">_</span>, Error&gt;(FileResponse::from(file))
+<a href=#165 id=165 data-nosnippet>165</a>                }
+<a href=#166 id=166 data-nosnippet>166</a>            },
+<a href=#167 id=167 data-nosnippet>167</a>        )
+<a href=#168 id=168 data-nosnippet>168</a>        .requires(FILES_MANAGE),
+<a href=#169 id=169 data-nosnippet>169</a>        Tool::new(
+<a href=#170 id=170 data-nosnippet>170</a>            <span class="string">"rescan_files"</span>,
+<a href=#171 id=171 data-nosnippet>171</a>            <span class="string">"Scan again, in the background, every file in some virus scan states (`scan_status`: `unscanned`, \
+<a href=#172 id=172 data-nosnippet>172</a>             `scan_failed`, `clean`, `infected`): they are `pending_scan` (not downloadable) until scanned; follow \
+<a href=#173 id=173 data-nosnippet>173</a>             them with `list_files` and `scan_status` `pending_scan`."</span>,
+<a href=#174 id=174 data-nosnippet>174</a>            <span class="kw">move </span>|tenant: TenantContext, principal: Principal, input: RescanFilesRequest| {
+<a href=#175 id=175 data-nosnippet>175</a>                <span class="kw">let </span>service = all.clone();
+<a href=#176 id=176 data-nosnippet>176</a>                <span class="kw">async move </span>{
+<a href=#177 id=177 data-nosnippet>177</a>                    <span class="kw">let </span>scan_status =
+<a href=#178 id=178 data-nosnippet>178</a>                        service.rescan_files(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, input.scan_status).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#179 id=179 data-nosnippet>179</a>                    <span class="prelude-val">Ok</span>::&lt;<span class="kw">_</span>, Error&gt;(RescanFilesResponse { scan_status })
+<a href=#180 id=180 data-nosnippet>180</a>                }
+<a href=#181 id=181 data-nosnippet>181</a>            },
+<a href=#182 id=182 data-nosnippet>182</a>        )
+<a href=#183 id=183 data-nosnippet>183</a>        .requires(FILES_MANAGE),
+<a href=#184 id=184 data-nosnippet>184</a>    ]
+<a href=#185 id=185 data-nosnippet>185</a>}
 </code></pre></div></section></main></body></html>

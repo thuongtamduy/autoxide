@@ -1,0 +1,225 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `crates/kernel/src/data/db/check.rs`."><title>check.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../../../" data-static-root-path="../../../../static.files/" data-current-crate="autoxide_kernel" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../../static.files/src-script-813739b1.js"></script><script defer src="../../../../src-files.js"></script><script defer src="../../../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">autoxide_kernel/data/db/</div>check.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! Startup cross-check: every record a module declares matches the live schema its migrations built — the
+<a href=#2 id=2 data-nosnippet>2</a>//! table exists, every field is a column, and a tenant record's table has `tenant_id` while a global record's
+<a href=#3 id=3 data-nosnippet>3</a>//! does not. A mismatch stops startup with a message naming the record and the fix.
+<a href=#4 id=4 data-nosnippet>4</a>
+<a href=#5 id=5 data-nosnippet>5</a></span><span class="kw">use </span>sea_orm::{ConnectionTrait, DbBackend};
+<a href=#6 id=6 data-nosnippet>6</a>
+<a href=#7 id=7 data-nosnippet>7</a><span class="kw">use </span>std::collections::BTreeSet;
+<a href=#8 id=8 data-nosnippet>8</a><span class="kw">use </span>std::sync::{OnceLock, PoisonError, RwLock};
+<a href=#9 id=9 data-nosnippet>9</a>
+<a href=#10 id=10 data-nosnippet>10</a><span class="kw">use </span><span class="kw">super</span>::record::{Record, Scope};
+<a href=#11 id=11 data-nosnippet>11</a><span class="kw">use </span><span class="kw">crate</span>::database::Database;
+<a href=#12 id=12 data-nosnippet>12</a>
+<a href=#13 id=13 data-nosnippet>13</a><span class="doccomment">/// What a module declares about one of its records (`Manifest::records`), for the startup cross-check.
+<a href=#14 id=14 data-nosnippet>14</a></span><span class="attr">#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+<a href=#15 id=15 data-nosnippet>15</a>#[non_exhaustive]
+<a href=#16 id=16 data-nosnippet>16</a></span><span class="kw">pub struct </span>RecordInfo {
+<a href=#17 id=17 data-nosnippet>17</a>    <span class="doccomment">/// Table name.
+<a href=#18 id=18 data-nosnippet>18</a>    </span><span class="kw">pub </span>table: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str,
+<a href=#19 id=19 data-nosnippet>19</a>    <span class="doccomment">/// Scope `tenant`.
+<a href=#20 id=20 data-nosnippet>20</a>    </span><span class="kw">pub </span>tenant: bool,
+<a href=#21 id=21 data-nosnippet>21</a>    <span class="doccomment">/// Column names.
+<a href=#22 id=22 data-nosnippet>22</a>    </span><span class="kw">pub </span>columns: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>[<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str],
+<a href=#23 id=23 data-nosnippet>23</a>    <span class="doccomment">/// Whether each column is an `Option` field.
+<a href=#24 id=24 data-nosnippet>24</a>    </span><span class="kw">pub </span>nullable: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>[bool],
+<a href=#25 id=25 data-nosnippet>25</a>    <span class="doccomment">/// Whether the record declares a trash (`soft_delete`).
+<a href=#26 id=26 data-nosnippet>26</a>    </span><span class="kw">pub </span>soft_delete: bool,
+<a href=#27 id=27 data-nosnippet>27</a>}
+<a href=#28 id=28 data-nosnippet>28</a>
+<a href=#29 id=29 data-nosnippet>29</a><span class="kw">impl </span>RecordInfo {
+<a href=#30 id=30 data-nosnippet>30</a>    <span class="doccomment">/// The declaration of record `R`.
+<a href=#31 id=31 data-nosnippet>31</a>    </span><span class="kw">pub fn </span>of&lt;R: Record&gt;() -&gt; <span class="self">Self </span>{
+<a href=#32 id=32 data-nosnippet>32</a>        RecordInfo {
+<a href=#33 id=33 data-nosnippet>33</a>            table: R::TABLE,
+<a href=#34 id=34 data-nosnippet>34</a>            tenant: R::Scope::TENANT,
+<a href=#35 id=35 data-nosnippet>35</a>            columns: R::COLUMNS,
+<a href=#36 id=36 data-nosnippet>36</a>            nullable: R::NULLABLE,
+<a href=#37 id=37 data-nosnippet>37</a>            soft_delete: R::SOFT_DELETE,
+<a href=#38 id=38 data-nosnippet>38</a>        }
+<a href=#39 id=39 data-nosnippet>39</a>    }
+<a href=#40 id=40 data-nosnippet>40</a>}
+<a href=#41 id=41 data-nosnippet>41</a>
+<a href=#42 id=42 data-nosnippet>42</a><span class="doccomment">/// Problems of `records` of `module` against the schema of `database`; empty when they match.
+<a href=#43 id=43 data-nosnippet>43</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>problems(
+<a href=#44 id=44 data-nosnippet>44</a>    database: <span class="kw-2">&amp;</span>Database,
+<a href=#45 id=45 data-nosnippet>45</a>    module: <span class="kw-2">&amp;</span>str,
+<a href=#46 id=46 data-nosnippet>46</a>    records: <span class="kw-2">&amp;</span>[RecordInfo],
+<a href=#47 id=47 data-nosnippet>47</a>    control_plane_tables: <span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span>str],
+<a href=#48 id=48 data-nosnippet>48</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;String&gt;, String&gt; {
+<a href=#49 id=49 data-nosnippet>49</a>    <span class="kw">let </span><span class="kw-2">mut </span>problems = Vec::new();
+<a href=#50 id=50 data-nosnippet>50</a>    <span class="kw">for </span>record <span class="kw">in </span>records {
+<a href=#51 id=51 data-nosnippet>51</a>        <span class="kw">let </span>table = record.table;
+<a href=#52 id=52 data-nosnippet>52</a>        <span class="kw">let </span>prefix = <span class="macro">format!</span>(<span class="string">"{module}_"</span>);
+<a href=#53 id=53 data-nosnippet>53</a>        <span class="kw">if </span>!table.starts_with(<span class="kw-2">&amp;</span>prefix) {
+<a href=#54 id=54 data-nosnippet>54</a>            problems.push(<span class="macro">format!</span>(
+<a href=#55 id=55 data-nosnippet>55</a>                <span class="string">"module `{module}` declares record of table `{table}`, which is not one of its tables (`{prefix}…`)"
+<a href=#56 id=56 data-nosnippet>56</a>            </span>));
+<a href=#57 id=57 data-nosnippet>57</a>            <span class="kw">continue</span>;
+<a href=#58 id=58 data-nosnippet>58</a>        }
+<a href=#59 id=59 data-nosnippet>59</a>        <span class="comment">// Record `global` chỉ cho bảng control-plane mà module khai: bảng của khách không có đường đọc không lọc.
+<a href=#60 id=60 data-nosnippet>60</a>        </span><span class="kw">if </span>!record.tenant &amp;&amp; !control_plane_tables.contains(<span class="kw-2">&amp;</span>table) {
+<a href=#61 id=61 data-nosnippet>61</a>            problems.push(<span class="macro">format!</span>(
+<a href=#62 id=62 data-nosnippet>62</a>                <span class="string">"record of `{table}` (module `{module}`) is `scope = global`, but `{table}` is not in the module's \
+<a href=#63 id=63 data-nosnippet>63</a>                 `control_plane_tables`: a tenant table's records are `scope = tenant` with `tenant_id: TenantKey`"
+<a href=#64 id=64 data-nosnippet>64</a>            </span>));
+<a href=#65 id=65 data-nosnippet>65</a>        }
+<a href=#66 id=66 data-nosnippet>66</a>        <span class="kw">let </span>columns = columns(database, table).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#67 id=67 data-nosnippet>67</a>        <span class="kw">if </span>columns.is_empty() {
+<a href=#68 id=68 data-nosnippet>68</a>            problems.push(<span class="macro">format!</span>(
+<a href=#69 id=69 data-nosnippet>69</a>                <span class="string">"record of `{table}` (module `{module}`): the table does not exist; add the migration that creates it"
+<a href=#70 id=70 data-nosnippet>70</a>            </span>));
+<a href=#71 id=71 data-nosnippet>71</a>            <span class="kw">continue</span>;
+<a href=#72 id=72 data-nosnippet>72</a>        }
+<a href=#73 id=73 data-nosnippet>73</a>        <span class="kw">for </span>(index, column) <span class="kw">in </span>record.columns.iter().enumerate() {
+<a href=#74 id=74 data-nosnippet>74</a>            <span class="kw">match </span>columns.iter().find(|existing| existing.name == <span class="kw-2">*</span>column) {
+<a href=#75 id=75 data-nosnippet>75</a>                <span class="prelude-val">None </span>=&gt; problems.push(<span class="macro">format!</span>(
+<a href=#76 id=76 data-nosnippet>76</a>                    <span class="string">"record of `{table}` (module `{module}`): field `{column}` has no column; add it in a migration \
+<a href=#77 id=77 data-nosnippet>77</a>                     or remove the field"
+<a href=#78 id=78 data-nosnippet>78</a>                </span>)),
+<a href=#79 id=79 data-nosnippet>79</a>                <span class="comment">// Cột cho NULL mà trường không phải `Option`: đọc một dòng NULL sẽ lỗi giữa chừng.
+<a href=#80 id=80 data-nosnippet>80</a>                </span><span class="prelude-val">Some</span>(existing) <span class="kw">if </span>existing.nullable &amp;&amp; !record.nullable.get(index).copied().unwrap_or(<span class="bool-val">false</span>) =&gt; {
+<a href=#81 id=81 data-nosnippet>81</a>                    problems.push(<span class="macro">format!</span>(
+<a href=#82 id=82 data-nosnippet>82</a>                        <span class="string">"record of `{table}` (module `{module}`): column `{column}` may be NULL, so field `{column}` \
+<a href=#83 id=83 data-nosnippet>83</a>                         must be an `Option`"
+<a href=#84 id=84 data-nosnippet>84</a>                    </span>));
+<a href=#85 id=85 data-nosnippet>85</a>                }
+<a href=#86 id=86 data-nosnippet>86</a>                <span class="prelude-val">Some</span>(<span class="kw">_</span>) =&gt; {}
+<a href=#87 id=87 data-nosnippet>87</a>            }
+<a href=#88 id=88 data-nosnippet>88</a>        }
+<a href=#89 id=89 data-nosnippet>89</a>        <span class="comment">// Bảng có cột thùng rác mà record không khai `soft_delete`: đọc qua record đó sẽ thấy dòng đã xoá như dòng sống.
+<a href=#90 id=90 data-nosnippet>90</a>        </span><span class="kw">let </span>has_trash = columns.iter().any(|existing| existing.name == <span class="kw">super</span>::trash::DELETED_AT);
+<a href=#91 id=91 data-nosnippet>91</a>        <span class="kw">if </span>has_trash &amp;&amp; !record.soft_delete {
+<a href=#92 id=92 data-nosnippet>92</a>            problems.push(<span class="macro">format!</span>(
+<a href=#93 id=93 data-nosnippet>93</a>                <span class="string">"record of `{table}` (module `{module}`): the table has a trash (`deleted_at`), so the record must \
+<a href=#94 id=94 data-nosnippet>94</a>                 declare `soft_delete` (with fields `deleted_at` and `deleted_by`) to hide trashed rows"
+<a href=#95 id=95 data-nosnippet>95</a>            </span>));
+<a href=#96 id=96 data-nosnippet>96</a>        }
+<a href=#97 id=97 data-nosnippet>97</a>        <span class="kw">let </span>has_tenant = columns.iter().any(|existing| existing.name == <span class="string">"tenant_id"</span>);
+<a href=#98 id=98 data-nosnippet>98</a>        <span class="kw">match </span>(record.tenant, has_tenant) {
+<a href=#99 id=99 data-nosnippet>99</a>            (<span class="bool-val">true</span>, <span class="bool-val">false</span>) =&gt; problems.push(<span class="macro">format!</span>(
+<a href=#100 id=100 data-nosnippet>100</a>                <span class="string">"record of `{table}` (module `{module}`) is `scope = tenant` but the table has no `tenant_id`"
+<a href=#101 id=101 data-nosnippet>101</a>            </span>)),
+<a href=#102 id=102 data-nosnippet>102</a>            (<span class="bool-val">false</span>, <span class="bool-val">true</span>) =&gt; problems.push(<span class="macro">format!</span>(
+<a href=#103 id=103 data-nosnippet>103</a>                <span class="string">"record of `{table}` (module `{module}`) is `scope = global` but the table has `tenant_id`: declare \
+<a href=#104 id=104 data-nosnippet>104</a>                 `scope = tenant`"
+<a href=#105 id=105 data-nosnippet>105</a>            </span>)),
+<a href=#106 id=106 data-nosnippet>106</a>            <span class="kw">_ </span>=&gt; {}
+<a href=#107 id=107 data-nosnippet>107</a>        }
+<a href=#108 id=108 data-nosnippet>108</a>    }
+<a href=#109 id=109 data-nosnippet>109</a>    <span class="prelude-val">Ok</span>(problems)
+<a href=#110 id=110 data-nosnippet>110</a>}
+<a href=#111 id=111 data-nosnippet>111</a>
+<a href=#112 id=112 data-nosnippet>112</a><span class="doccomment">/// The problem of control-plane table `table` of `module` when it does not carry the module's prefix: a module
+<a href=#113 id=113 data-nosnippet>113</a>/// declares only its own tables, never another module's (or a tenant table it does not own).
+<a href=#114 id=114 data-nosnippet>114</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>control_plane_prefix_problem(module: <span class="kw-2">&amp;</span>str, table: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Option</span>&lt;String&gt; {
+<a href=#115 id=115 data-nosnippet>115</a>    <span class="kw">let </span>prefix = <span class="macro">format!</span>(<span class="string">"{module}_"</span>);
+<a href=#116 id=116 data-nosnippet>116</a>    (!table.starts_with(<span class="kw-2">&amp;</span>prefix) || table.len() == prefix.len()).then(|| {
+<a href=#117 id=117 data-nosnippet>117</a>        <span class="macro">format!</span>(
+<a href=#118 id=118 data-nosnippet>118</a>            <span class="string">"module `{module}` declares control-plane table `{table}`, which is not one of its tables \
+<a href=#119 id=119 data-nosnippet>119</a>             (`{prefix}…`)"
+<a href=#120 id=120 data-nosnippet>120</a>        </span>)
+<a href=#121 id=121 data-nosnippet>121</a>    })
+<a href=#122 id=122 data-nosnippet>122</a>}
+<a href=#123 id=123 data-nosnippet>123</a>
+<a href=#124 id=124 data-nosnippet>124</a><span class="doccomment">/// One column of the live schema.
+<a href=#125 id=125 data-nosnippet>125</a></span><span class="kw">struct </span>LiveColumn {
+<a href=#126 id=126 data-nosnippet>126</a>    name: String,
+<a href=#127 id=127 data-nosnippet>127</a>    nullable: bool,
+<a href=#128 id=128 data-nosnippet>128</a>}
+<a href=#129 id=129 data-nosnippet>129</a>
+<a href=#130 id=130 data-nosnippet>130</a><span class="doccomment">/// Columns of `table` (empty when the table does not exist).
+<a href=#131 id=131 data-nosnippet>131</a></span><span class="kw">async fn </span>columns(database: <span class="kw-2">&amp;</span>Database, table: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;LiveColumn&gt;, String&gt; {
+<a href=#132 id=132 data-nosnippet>132</a>    <span class="comment">// Database chính: ngay sau migration, bản sao đọc trễ chưa có bảng mới — máy chủ từng từ chối khởi động vì "bảng
+<a href=#133 id=133 data-nosnippet>133</a>    // không tồn tại".
+<a href=#134 id=134 data-nosnippet>134</a>    </span><span class="kw">let </span>connection = database.fresh_connection();
+<a href=#135 id=135 data-nosnippet>135</a>    <span class="kw">let </span>backend = connection.get_database_backend();
+<a href=#136 id=136 data-nosnippet>136</a>    <span class="comment">// SQLite: `notnull` = 1 khi NOT NULL; khoá chính `pk &gt; 0` cũng không nhận NULL (bảng của module luôn UUID).
+<a href=#137 id=137 data-nosnippet>137</a>    </span><span class="kw">let </span>statement = <span class="kw">match </span>backend {
+<a href=#138 id=138 data-nosnippet>138</a>        DbBackend::Sqlite =&gt; <span class="kw">crate</span>::database::statement(
+<a href=#139 id=139 data-nosnippet>139</a>            backend,
+<a href=#140 id=140 data-nosnippet>140</a>            <span class="string">"SELECT name, CASE WHEN \"notnull\" = 1 OR pk &gt; 0 THEN 0 ELSE 1 END AS nullable \
+<a href=#141 id=141 data-nosnippet>141</a>             FROM pragma_table_info(?) ORDER BY cid"</span>,
+<a href=#142 id=142 data-nosnippet>142</a>            [table.into()],
+<a href=#143 id=143 data-nosnippet>143</a>        ),
+<a href=#144 id=144 data-nosnippet>144</a>        DbBackend::Postgres =&gt; <span class="kw">crate</span>::database::statement(
+<a href=#145 id=145 data-nosnippet>145</a>            backend,
+<a href=#146 id=146 data-nosnippet>146</a>            <span class="string">"SELECT column_name::text AS name, CASE WHEN is_nullable = 'YES' THEN 1 ELSE 0 END AS nullable \
+<a href=#147 id=147 data-nosnippet>147</a>             FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 \
+<a href=#148 id=148 data-nosnippet>148</a>             ORDER BY ordinal_position"</span>,
+<a href=#149 id=149 data-nosnippet>149</a>            [table.into()],
+<a href=#150 id=150 data-nosnippet>150</a>        ),
+<a href=#151 id=151 data-nosnippet>151</a>        other =&gt; <span class="kw">return </span><span class="prelude-val">Err</span>(<span class="macro">format!</span>(<span class="string">"unsupported database {other:?}"</span>)),
+<a href=#152 id=152 data-nosnippet>152</a>    };
+<a href=#153 id=153 data-nosnippet>153</a>    <span class="kw">let </span>rows = connection.query_all_raw(statement).<span class="kw">await</span>.map_err(|error| error.to_string())<span class="question-mark">?</span>;
+<a href=#154 id=154 data-nosnippet>154</a>    rows.iter()
+<a href=#155 id=155 data-nosnippet>155</a>        .map(|row| {
+<a href=#156 id=156 data-nosnippet>156</a>            <span class="kw">let </span>name = row.try_get::&lt;String&gt;(<span class="string">""</span>, <span class="string">"name"</span>).map_err(|error| error.to_string())<span class="question-mark">?</span>;
+<a href=#157 id=157 data-nosnippet>157</a>            <span class="kw">let </span>nullable = row.try_get::&lt;i32&gt;(<span class="string">""</span>, <span class="string">"nullable"</span>).map_err(|error| error.to_string())<span class="question-mark">?</span>;
+<a href=#158 id=158 data-nosnippet>158</a>            <span class="prelude-val">Ok</span>(LiveColumn { name, nullable: nullable == <span class="number">1 </span>})
+<a href=#159 id=159 data-nosnippet>159</a>        })
+<a href=#160 id=160 data-nosnippet>160</a>        .collect()
+<a href=#161 id=161 data-nosnippet>161</a>}
+<a href=#162 id=162 data-nosnippet>162</a>
+<a href=#163 id=163 data-nosnippet>163</a><span class="comment">// Sổ chung của tiến trình: mọi bảng control-plane mà module đã khai, ghi khi dựng `Modules` (chỉ thêm, không bớt).
+<a href=#164 id=164 data-nosnippet>164</a>// Đọc ở mỗi truy vấn record `global` — tập nhỏ (vài chục tên), khoá đọc rẻ.
+<a href=#165 id=165 data-nosnippet>165</a></span><span class="kw">static </span>CONTROL_PLANE: OnceLock&lt;RwLock&lt;BTreeSet&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;&gt;&gt; = OnceLock::new();
+<a href=#166 id=166 data-nosnippet>166</a>
+<a href=#167 id=167 data-nosnippet>167</a><span class="kw">fn </span>control_plane_set() -&gt; <span class="kw-2">&amp;</span><span class="lifetime">'static </span>RwLock&lt;BTreeSet&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;&gt; {
+<a href=#168 id=168 data-nosnippet>168</a>    CONTROL_PLANE.get_or_init(|| RwLock::new(BTreeSet::new()))
+<a href=#169 id=169 data-nosnippet>169</a>}
+<a href=#170 id=170 data-nosnippet>170</a>
+<a href=#171 id=171 data-nosnippet>171</a><span class="doccomment">/// Records `tables` as control-plane tables (called when the modules are built).
+<a href=#172 id=172 data-nosnippet>172</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>register_control_plane(tables: <span class="kw">impl </span>IntoIterator&lt;Item = <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;) {
+<a href=#173 id=173 data-nosnippet>173</a>    <span class="kw">let </span><span class="kw-2">mut </span>set = control_plane_set().write().unwrap_or_else(PoisonError::into_inner);
+<a href=#174 id=174 data-nosnippet>174</a>    set.extend(tables);
+<a href=#175 id=175 data-nosnippet>175</a>}
+<a href=#176 id=176 data-nosnippet>176</a>
+<a href=#177 id=177 data-nosnippet>177</a><span class="doccomment">/// Whether `table` is a registered control-plane table.
+<a href=#178 id=178 data-nosnippet>178</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>is_control_plane(table: <span class="kw-2">&amp;</span>str) -&gt; bool {
+<a href=#179 id=179 data-nosnippet>179</a>    control_plane_set().read().unwrap_or_else(PoisonError::into_inner).contains(table)
+<a href=#180 id=180 data-nosnippet>180</a>}
+<a href=#181 id=181 data-nosnippet>181</a>
+<a href=#182 id=182 data-nosnippet>182</a><span class="attr">#[cfg(test)]
+<a href=#183 id=183 data-nosnippet>183</a></span><span class="kw">mod </span>tests {
+<a href=#184 id=184 data-nosnippet>184</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
+<a href=#185 id=185 data-nosnippet>185</a>
+<a href=#186 id=186 data-nosnippet>186</a>    <span class="comment">// Bảng có cột thùng rác: record không khai `soft_delete` (sẽ đọc dòng đã xoá như dòng sống) chặn khởi động; record
+<a href=#187 id=187 data-nosnippet>187</a>    // khai đủ thì qua.
+<a href=#188 id=188 data-nosnippet>188</a>    </span><span class="attr">#[tokio::test]
+<a href=#189 id=189 data-nosnippet>189</a>    </span><span class="kw">async fn </span>bang_co_thung_rac_bat_record_khai_soft_delete() {
+<a href=#190 id=190 data-nosnippet>190</a>        autoxide_testkit::TestDatabase::run(<span class="kw">async </span>|test| {
+<a href=#191 id=191 data-nosnippet>191</a>            <span class="kw">let </span>source = <span class="kw">crate</span>::config::ConfigSource::from_pairs([(<span class="string">"DATABASE_URL"</span>, test.url())]);
+<a href=#192 id=192 data-nosnippet>192</a>            <span class="kw">let </span><span class="kw-2">mut </span>reader = <span class="kw">crate</span>::config::ConfigReader::new(<span class="kw-2">&amp;</span>source);
+<a href=#193 id=193 data-nosnippet>193</a>            <span class="kw">let </span>config = <span class="kw">crate</span>::config::DatabaseConfig::read(<span class="kw-2">&amp;mut </span>reader);
+<a href=#194 id=194 data-nosnippet>194</a>            <span class="kw">let </span>database = Database::connect(<span class="kw-2">&amp;</span>reader.finish(config).unwrap().<span class="number">0</span>).<span class="kw">await</span>.unwrap();
+<a href=#195 id=195 data-nosnippet>195</a>            <span class="kw">let </span>backend = database.write().get_database_backend();
+<a href=#196 id=196 data-nosnippet>196</a>            <span class="kw">let </span>create = <span class="string">"CREATE TABLE tmodtrash_items (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, \
+<a href=#197 id=197 data-nosnippet>197</a>                          deleted_at timestamptz NULL, deleted_by uuid NULL)"</span>;
+<a href=#198 id=198 data-nosnippet>198</a>            database
+<a href=#199 id=199 data-nosnippet>199</a>                .write()
+<a href=#200 id=200 data-nosnippet>200</a>                .execute_raw(<span class="kw">crate</span>::database::statement(backend, create, []))
+<a href=#201 id=201 data-nosnippet>201</a>                .<span class="kw">await
+<a href=#202 id=202 data-nosnippet>202</a>                </span>.unwrap();
+<a href=#203 id=203 data-nosnippet>203</a>            <span class="kw">let </span>record = |columns: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>[<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str], soft_delete| RecordInfo {
+<a href=#204 id=204 data-nosnippet>204</a>                table: <span class="string">"tmodtrash_items"</span>,
+<a href=#205 id=205 data-nosnippet>205</a>                tenant: <span class="bool-val">true</span>,
+<a href=#206 id=206 data-nosnippet>206</a>                columns,
+<a href=#207 id=207 data-nosnippet>207</a>                nullable: <span class="kw-2">&amp;</span>[<span class="bool-val">false</span>, <span class="bool-val">false</span>, <span class="bool-val">true</span>, <span class="bool-val">true</span>],
+<a href=#208 id=208 data-nosnippet>208</a>                soft_delete,
+<a href=#209 id=209 data-nosnippet>209</a>            };
+<a href=#210 id=210 data-nosnippet>210</a>            <span class="kw">let </span>plain = [record(<span class="kw-2">&amp;</span>[<span class="string">"id"</span>, <span class="string">"tenant_id"</span>], <span class="bool-val">false</span>)];
+<a href=#211 id=211 data-nosnippet>211</a>            <span class="kw">let </span>problems = problems(<span class="kw-2">&amp;</span>database, <span class="string">"tmodtrash"</span>, <span class="kw-2">&amp;</span>plain, <span class="kw-2">&amp;</span>[]).<span class="kw">await</span>.unwrap();
+<a href=#212 id=212 data-nosnippet>212</a>            <span class="macro">assert!</span>(problems.iter().any(|p| p.contains(<span class="string">"must declare `soft_delete`"</span>)), <span class="string">"{problems:?}"</span>);
+<a href=#213 id=213 data-nosnippet>213</a>            <span class="kw">let </span>trashed = [record(<span class="kw-2">&amp;</span>[<span class="string">"id"</span>, <span class="string">"tenant_id"</span>, <span class="string">"deleted_at"</span>, <span class="string">"deleted_by"</span>], <span class="bool-val">true</span>)];
+<a href=#214 id=214 data-nosnippet>214</a>            <span class="kw">let </span>problems = problems_of(<span class="kw-2">&amp;</span>database, <span class="kw-2">&amp;</span>trashed).<span class="kw">await</span>;
+<a href=#215 id=215 data-nosnippet>215</a>            <span class="macro">assert!</span>(problems.is_empty(), <span class="string">"{problems:?}"</span>);
+<a href=#216 id=216 data-nosnippet>216</a>        })
+<a href=#217 id=217 data-nosnippet>217</a>        .<span class="kw">await
+<a href=#218 id=218 data-nosnippet>218</a>        </span>.unwrap();
+<a href=#219 id=219 data-nosnippet>219</a>    }
+<a href=#220 id=220 data-nosnippet>220</a>
+<a href=#221 id=221 data-nosnippet>221</a>    <span class="kw">async fn </span>problems_of(database: <span class="kw-2">&amp;</span>Database, records: <span class="kw-2">&amp;</span>[RecordInfo]) -&gt; Vec&lt;String&gt; {
+<a href=#222 id=222 data-nosnippet>222</a>        problems(database, <span class="string">"tmodtrash"</span>, records, <span class="kw-2">&amp;</span>[]).<span class="kw">await</span>.unwrap()
+<a href=#223 id=223 data-nosnippet>223</a>    }
+<a href=#224 id=224 data-nosnippet>224</a>}
+</code></pre></div></section></main></body></html>
