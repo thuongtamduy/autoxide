@@ -213,8 +213,9 @@ Only through a **support grant** (never a delegation, see §2 Guardrails): `basi
   `auth.support_request_closed`).
 - **Approval**: kind `auth.support_access` in `/kernel/approvals`; `auth.support_access.approve` at the root, step-up.
   The grant gets the asked scope and hours; role permissions frozen at grant time.
-- **Scope `read`**: only `read`-risk permissions; any method but `GET` / `HEAD` / `OPTIONS` and any non-`read_only`
-  MCP tool → 403 `read_only_access` before the handler.
+- **Scope `read`**: only `read`-risk permissions; any method but `GET` / `HEAD` / `OPTIONS` (except a `POST` its module
+  declares as only reading, `Routes::reads_only`) and any non-`read_only` MCP tool → 403 `read_only_access` before the
+  handler.
 - **`legal_request`**: `POST /api/v1/auth/support-grants` with required `legal_reference`, any mode; scope `read` when
   `withhold_notice = true` (grant, events and request log hidden from the tenant until
   `POST /support-grants/{id}/disclose`); the tenant cannot revoke it (403 `auth.support_grant_legal_request`).

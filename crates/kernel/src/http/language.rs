@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use axum::extract::Request;
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, header};
 use axum::middleware::Next;
 use axum::response::Response;
 
@@ -22,10 +22,46 @@ impl<S: Send + Sync> axum::extract::FromRequestParts<S> for Language {
         parts: &mut axum::http::request::Parts,
         _state: &S,
     ) -> Result<Self, Self::Rejection> {
-        Ok(Language::negotiate(
-            parts.headers.get(header::ACCEPT_LANGUAGE).and_then(|value| value.to_str().ok()),
-        ))
+        Ok(asked(&parts.headers))
     }
+}
+
+/// The language a request with `headers` asks for.
+pub(super) fn asked(headers: &HeaderMap) -> Language {
+    Language::negotiate(headers.get(header::ACCEPT_LANGUAGE).and_then(|value| value.to_str().ok()))
+}
+
+/// The body of `error` in `language`: translated title, message and field messages; `type` points at the module's
+/// error page when it declares one (`Manifest::error_docs`).
+pub(super) fn problem(translations: &Translations, error: &Error, language: Language) -> Problem {
+    let mut problem = Problem::from(error);
+    problem.type_uri = translations.problem_type(error.code());
+    problem.title = translations.status_title(problem.status, language);
+    problem.detail = translations.message(error, language);
+    // `errors` dựng theo đúng thứ tự `error.fields()`.
+    for (entry, field) in problem.errors.iter_mut().zip(error.fields()) {
+        entry.detail = translations.field_message(field, language);
+    }
+    problem
+}
+
+/// Like [`localize`], for the layers OUTSIDE it (idempotency, the limit per address): translates an error one of them
+/// built; a response that already has its `Content-Language` passes unchanged.
+// Lớp idempotency phải ở ngoài lớp ngôn ngữ (nó lưu đúng response client nhận lần đầu), nên lỗi của chính nó không đi qua
+// `localize`; giới hạn theo địa chỉ cũng vậy. Bản phát lại mang `Content-Language` của lần đầu nên không bị đụng.
+pub(super) async fn localize_outer(
+    translations: Arc<Translations>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let language = asked(request.headers());
+    let response = next.run(request).await;
+    if response.headers().contains_key(header::CONTENT_LANGUAGE)
+        || response.extensions().get::<Arc<Error>>().is_none()
+    {
+        return response;
+    }
+    translated(&translations, language, response)
 }
 
 pub(super) async fn localize(
@@ -33,16 +69,18 @@ pub(super) async fn localize(
     request: Request,
     next: Next,
 ) -> Response {
-    let language = Language::negotiate(
-        request.headers().get(header::ACCEPT_LANGUAGE).and_then(|value| value.to_str().ok()),
-    );
-    let mut response = next.run(request).await;
+    let language = asked(request.headers());
+    let response = next.run(request).await;
+    translated(&translations, language, response)
+}
+
+/// Writes `Content-Language`, and the body again in `language` when the response is an error.
+fn translated(translations: &Translations, language: Language, mut response: Response) -> Response {
     response
         .headers_mut()
         .insert(header::CONTENT_LANGUAGE, HeaderValue::from_static(language.tag()));
-    // Lỗi nào cũng mang chính `Error` trong extensions (do `IntoResponse` của `Error`,
-    // hay do lớp chuẩn hoá lỗi gắn vào): dựng lại thân Problem với `title` và `detail` đã dịch, `type` trỏ trang lỗi
-    // của module nếu module khai (`Manifest::error_docs`).
+    // Lỗi nào cũng mang chính `Error` trong extensions (do `IntoResponse` của `Error`, hay do lớp chuẩn hoá lỗi gắn
+    // vào): dựng lại thân Problem đã dịch.
     let Some(error) = response.extensions().get::<Arc<Error>>().cloned() else {
         return response;
     };
@@ -50,15 +88,12 @@ pub(super) async fn localize(
     if language == Language::En && translations.module_docs(error.code()).is_none() {
         return response;
     }
-    let status: StatusCode = response.status();
-    let mut problem = Problem::from(error.as_ref());
-    problem.type_uri = translations.problem_type(error.code());
-    problem.status = status.as_u16();
-    problem.title = translations.status_title(status.as_u16(), language);
-    problem.detail = translations.message(&error, language);
-    // Câu của từng ô cũng dịch; `errors` dựng theo đúng thứ tự `error.fields()`.
-    for (entry, field) in problem.errors.iter_mut().zip(error.fields()) {
-        entry.detail = translations.field_message(field, language);
+    // Trạng thái của response, không phải của `Error`: một lớp có thể đã đổi nó.
+    let status = response.status().as_u16();
+    let mut problem = problem(translations, &error, language);
+    if problem.status != status {
+        problem.status = status;
+        problem.title = translations.status_title(status, language);
     }
     let Ok(body) = serde_json::to_vec(&problem) else {
         return response;

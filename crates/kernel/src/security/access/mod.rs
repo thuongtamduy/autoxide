@@ -56,7 +56,7 @@ pub(crate) use bound::{covered, within_fence};
 pub(crate) use catalog::{PermissionCatalog, PermissionConflict};
 pub use decision::Decision;
 pub use identity::{IdentityConfirmation, IdentityMethod, IdentityRecorder, IdentityVerification};
-pub(crate) use limits::read_only_access;
+pub(crate) use limits::{ReadsOnly, read_only_access};
 pub(crate) use oauth::{AuthorizationServer, OAuthAccess, canonical_resource};
 pub(crate) use share::SelfShare;
 pub(crate) use share::{ShareKind, ShareRelation, ShareSubject, ShareTarget};
@@ -703,7 +703,7 @@ impl<S: Send + Sync> FromRequestParts<S> for Principal {
         let principal =
             Box::pin(crate::tenancy::request::authenticate(&authenticator, parts)).await?;
         // Vào bằng quyền chỉ đọc: mọi lệnh ghi bị từ chối trước handler, kể cả endpoint chỉ đòi quyền đọc.
-        principal.ensure_may_write(&parts.method)?;
+        principal.ensure_may_send(parts)?;
         Ok(principal)
     }
 }

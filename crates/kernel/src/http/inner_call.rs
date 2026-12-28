@@ -7,8 +7,7 @@ use axum::http::Extensions;
 
 /// The extensions of the outer request an inner call keeps — an ALLOW LIST of what the outer layers attach and the
 /// REST handlers need: database registry, authenticator, client address, host, origin decision, OAuth resources,
-/// sandbox slot, connection. The authentication result, the resolved tenant, the matched path and the marks of the
-/// layers that counted the outer request do not travel: each inner call authenticates and resolves its tenant again,
+/// sandbox slot, connection. The authentication result, the resolved tenant and the matched path do not travel: each inner call authenticates and resolves its tenant again,
 /// and the limits per address, per API key and per tenant count it as one request.
 pub(crate) fn kept_extensions(from: &Extensions) -> Extensions {
     let mut kept = Extensions::new();

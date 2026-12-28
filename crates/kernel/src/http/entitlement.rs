@@ -10,8 +10,13 @@
 //!
 //! In this order, the same as MCP: refusals that do not go away by waiting come before the 429.
 //!
+//! Two layers, with the agent-approval layer between them: [`gate`] refuses before the approval layer, so a command the
+//! plan refuses neither asks a person nor uses an approval up; [`count`] counts right before the handler, so a command
+//! that waits for approval (`202`) or that the approval layer refuses is not counted.
+//!
 //! Only signed-in callers are counted and held to the quota, against the tenant they act in (see
-//! `tenant_rate_limit::budget_tenant`); a request refused by the rate limit per tenant is not counted. The request's tenant
+//! `tenant_rate_limit::budget_tenant`); a request refused by the rate limit per tenant is not counted. Each command of
+//! a sync batch and each GraphQL field goes through these layers itself and counts as one request. The request's tenant
 //! for the plan checks is resolved with the same extractor the handlers use (the result is cached in the
 //! request, so handlers do not resolve it again). If it cannot be resolved (a public route without a
 //! tenant...), the request passes through: the handler returns its own error.
@@ -22,11 +27,13 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 
 use crate::entitlement::{EntitlementsHandle, TenantAccess, module_not_enabled};
+use crate::tenancy::SignedInTenant;
 
-/// Marks a request already counted for `kernel.api_requests`.
+/// On a request [`gate`] let through: the tenant whose `kernel.api_requests` quota it uses, for [`count`].
 #[derive(Clone, Copy)]
-struct Counted;
+struct Budget(SignedInTenant);
 
+/// Refuses what the tenant's plan does not allow (see the module documentation).
 pub(crate) async fn gate(
     entitlements: EntitlementsHandle,
     module: &'static str,
@@ -41,15 +48,10 @@ pub(crate) async fn gate(
     // Khách chịu hạn mức `kernel.api_requests` của request này: chỉ người gọi đã xác thực, vào khách họ làm
     // việc (của mình hay khách đã uỷ quyền).
     // Request ẩn danh nêu tên khách không làm cạn, cũng không bị chặn bởi, lượng của khách đó; nhân sự nền tảng
-    // và quyền hỗ trợ cũng vậy, để hỗ trợ được khách đã hết lượng. Lệnh trong một lô ghi mang dấu của lô: lô
-    // tính một lần.
-    let budget = if parts.extensions.get::<Counted>().is_some() {
-        None
-    } else {
-        match super::tenant_rate_limit::signed_in(&mut parts).await {
-            Ok(principal) => principal.as_ref().and_then(super::tenant_rate_limit::budget_tenant),
-            Err(error) => return error.into_response(),
-        }
+    // và quyền hỗ trợ cũng vậy, để hỗ trợ được khách đã hết lượng.
+    let budget = match super::tenant_rate_limit::signed_in(&mut parts).await {
+        Ok(principal) => principal.as_ref().and_then(super::tenant_rate_limit::budget_tenant),
+        Err(error) => return error.into_response(),
     };
     if let Ok(tenant) = crate::tenancy::request::tenant(&mut parts).await
         && !always_enabled
@@ -79,11 +81,22 @@ pub(crate) async fn gate(
         return crate::entitlement::quota_exhausted(crate::entitlement::API_REQUESTS.key(), wait)
             .into_response();
     }
-    // Đếm khi request được cho qua (sau giới hạn theo khách ở lớp ngoài và các chốt của gói ở trên): request bị
-    // từ chối không tiêu lượng của gói, nên agent retry qua 429 không đốt hạn mức.
     if let Some(budget) = budget {
-        entitlements.count_request(budget);
-        parts.extensions.insert(Counted);
+        parts.extensions.insert(Budget(budget));
     }
     next.run(Request::from_parts(parts, body)).await
+}
+
+/// Counts a request [`gate`] let through, right before the handler runs.
+// Đếm sau mọi lớp có thể từ chối (giới hạn theo khách, permission, gói, duyệt của agent): request bị từ chối hay còn chờ
+// người duyệt không tiêu lượng của gói, nên agent retry qua 429 hay hỏi lại một lệnh chưa duyệt không đốt hạn mức.
+pub(crate) async fn count(
+    entitlements: EntitlementsHandle,
+    request: Request,
+    next: Next,
+) -> Response {
+    if let Some(Budget(budget)) = request.extensions().get::<Budget>().copied() {
+        entitlements.count_request(budget);
+    }
+    next.run(request).await
 }

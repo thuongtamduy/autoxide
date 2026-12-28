@@ -90,11 +90,12 @@ impl McpServer {
         if let Err(error) = self.admit_form_turn(caller).await {
             return Ok(Next::Refused(error));
         }
-        // Lời gọi đằng nào cũng bị từ chối (permission, step-up, gói, khách chỉ đọc, cần người duyệt): báo ngay,
-        // không bắt người dùng điền form vô ích.
+        // Lời gọi đằng nào cũng bị từ chối (permission, step-up, gói, khách chỉ đọc, hết lượng, cần người duyệt): báo
+        // ngay, không bắt người dùng điền form vô ích.
+        let Caller { tenant, principal, .. } = caller;
+        let budget = crate::http::tenant_rate_limit::budget_tenant(principal);
         if let Err(error) =
-            super::precheck(&self.entitlements, tool, &caller.tenant, &caller.principal, arguments)
-                .await
+            super::precheck(&self.entitlements, tool, tenant, principal, arguments, budget).await
         {
             return Ok(Next::Refused(error));
         }

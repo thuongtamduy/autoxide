@@ -19,15 +19,9 @@ use crate::mapping::MappingFilter;
 use crate::service::AddressService;
 
 pub(crate) fn routes(service: Arc<AddressService>) -> Routes {
-    routes![
-        list_provinces,
-        list_communes,
-        search_units,
-        get_unit,
-        list_unit_mappings,
-        validate_address
-    ]
-    .with_state(service)
+    routes![list_provinces, list_communes, search_units, get_unit, list_unit_mappings,]
+        .merge(routes![validate_address].reads_only())
+        .with_state(service)
 }
 
 /// Dữ liệu công khai giữ trong cache tối đa một ngày.

@@ -59,6 +59,8 @@ pub(super) struct SyncState {
     pub(super) router: OnceLock<Router>,
     /// The request timeout: the commands are cut a little before it, inside the idempotency layer.
     pub(super) request_timeout: std::time::Duration,
+    /// For the error of a write that failed before reaching its endpoint.
+    pub(super) translations: Arc<crate::i18n::Translations>,
 }
 
 pub(super) fn routes(state: Arc<SyncState>) -> OpenApiRouter {
@@ -238,12 +240,21 @@ async fn sync_batch(
     let deadline = super::timeout::inner_deadline(&parts.extensions, state.request_timeout);
     // Cỡ cấp phát cố định, không theo số lệnh client gửi (`check` đã chặn quá `MAX_OPERATIONS`).
     let mut results = Vec::with_capacity(MAX_OPERATIONS);
+    // Lệnh không chạy được không đi qua lớp ngôn ngữ của router con: dịch lỗi của nó ở đây, theo header của cả lô.
+    let language = super::language::asked(&parts.headers);
+    let failed = |id: String, error: &Error| {
+        failed(id, &super::language::problem(&state.translations, error, language))
+    };
     for operation in input.operations {
         if tokio::time::Instant::now() >= deadline {
             results.push(failed(operation.id, &super::timeout::not_started()));
             continue;
         }
-        results.push(run(router, &parts, operation, deadline).await?);
+        let id = operation.id.clone();
+        results.push(match run(router, &parts, operation, deadline).await? {
+            Ok(result) => result,
+            Err(error) => failed(id, &error),
+        });
     }
     // Response lô không bao giờ được lưu, cả ở lớp idempotency bao ngoài (như response GraphQL): nó gộp thân của từng
     // lệnh, mà mỗi lệnh đã giữ kết quả theo key riêng và theo đúng luật của route đó (`no-store`, lỗi tạm, chờ duyệt).
@@ -311,13 +322,14 @@ fn allowed(resources: &[(&'static str, SyncResource)], path: &str) -> bool {
     })
 }
 
-/// Runs one command through the sub-router with the identity of the batch request.
+/// Runs one command through the sub-router with the identity of the batch request. The inner error: this command
+/// could not be sent to its endpoint (the others still run).
 async fn run(
     router: &Router,
     parts: &Parts,
     operation: BatchOperation,
     deadline: tokio::time::Instant,
-) -> Result<BatchResult, Error> {
+) -> Result<Result<BatchResult, Error>, Error> {
     let body = match &operation.body {
         Some(value) => Body::from(serde_json::to_vec(value).map_err(Error::internal)?),
         None => Body::empty(),
@@ -327,7 +339,7 @@ async fn run(
     // `check` đã kiểm đường dẫn là URI hợp lệ; lỗi ở đây chỉ còn là lỗi của lệnh này, không của cả lô.
     *request.uri_mut() = match operation.path.parse() {
         Ok(uri) => uri,
-        Err(_) => return Ok(failed(operation.id, &invalid_path())),
+        Err(_) => return Ok(Err(invalid_path())),
     };
     *request.version_mut() = parts.version;
     // Danh tính, khách, ngôn ngữ đi theo request lô; thân và điều kiện là của từng lệnh.
@@ -351,14 +363,14 @@ async fn run(
         Ok(key) => {
             headers.insert("idempotency-key", key);
         }
-        Err(error) => return Ok(failed(operation.id, &error)),
+        Err(error) => return Ok(Err(error)),
     }
     if let Some(version) = &operation.if_match {
         match HeaderValue::from_str(version) {
             Ok(value) => {
                 headers.insert(header::IF_MATCH, value);
             }
-            Err(_) => return Ok(failed(operation.id, &crate::version::changed())),
+            Err(_) => return Ok(Err(crate::version::changed())),
         }
     }
     // Phần mở rộng theo danh sách trắng như field GraphQL (bộ xác thực, sổ database, địa chỉ client…): không mang kết
@@ -386,7 +398,7 @@ async fn run(
             None
         }
     };
-    Ok(BatchResult { id: operation.id, status, etag, location, body })
+    Ok(Ok(BatchResult { id: operation.id, status, etag, location, body }))
 }
 
 /// A command's path that is not a valid URI.
@@ -399,8 +411,7 @@ fn invalid_path() -> Error {
 }
 
 /// The result of a command that failed before reaching the endpoint.
-fn failed(id: String, error: &Error) -> BatchResult {
-    let problem = Problem::from(error);
+fn failed(id: String, problem: &Problem) -> BatchResult {
     BatchResult {
         id,
         status: problem.status,
@@ -413,7 +424,8 @@ fn failed(id: String, error: &Error) -> BatchResult {
 /// Sub-router for the sync write batch: the routes of modules that have syncable records under
 /// `/api/v1/<module>`, wrapped in the layers a single command needs like a real REST request - idempotency,
 /// language, error normalization, panic catching, the command's deadline (inside idempotency: a command cut
-/// midway is stored as "outcome unknown"), body limit, and the limit per client address. The authenticator and
+/// midway is stored as "outcome unknown"), body limit, the limit per client address, and the tenant's request log (one
+/// row per command, like a GraphQL field). The authenticator and
 /// database registry travel with the batch request's extensions (`kept_extensions`); each command is counted against
 /// the three rate limits like a request of its own, as a GraphQL field is.
 pub(super) fn sync_router(
@@ -422,7 +434,9 @@ pub(super) fn sync_router(
     translations: Arc<crate::i18n::Translations>,
     idempotency: Option<Arc<super::idempotency::Settings>>,
     limiter: Option<Arc<super::rate_limit::RateLimiter>>,
+    request_log: Option<crate::ops::request_log::RequestLog>,
 ) -> Router {
+    let outer_translations = translations.clone();
     let mut router = Router::new();
     for (name, routes) in routes {
         router = router.nest(&format!("{}/{name}", super::API_PREFIX), Router::from(routes));
@@ -445,6 +459,12 @@ pub(super) fn sync_router(
         }))
         .layer(axum::middleware::from_fn(move |request: Request, next: Next| {
             super::rate_limit::limit(limiter.clone(), request, next)
+        }))
+        .layer(axum::middleware::from_fn(move |request: Request, next: Next| {
+            super::language::localize_outer(outer_translations.clone(), request, next)
+        }))
+        .layer(axum::middleware::from_fn(move |request: Request, next: Next| {
+            super::log::log_requests(request_log.clone(), request, next)
         }))
 }
 
