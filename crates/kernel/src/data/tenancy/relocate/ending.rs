@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use crate::time::Timestamp;
 use sea_orm::sea_query::{Alias, Expr, Query};
-use sea_orm::{ColumnTrait, ConnectionTrait as _, EntityTrait, QueryFilter};
+use sea_orm::{ColumnTrait, ConnectionTrait as _, DatabaseTransaction, EntityTrait, QueryFilter};
 use uuid::Uuid;
 
 use super::lease::Lease;
@@ -20,7 +20,7 @@ use crate::event::Actor;
 use crate::security::keys::schema::KEY_TABLES;
 use crate::tenancy::admin::TenantRow;
 use crate::tenancy::{TenantId, TenantStatus};
-use crate::transfer::{TenantTables, TransferError};
+use crate::transfer::{TenantTables, TransferError, same_database};
 
 /// States of a run that can still be ended: the switch step has not run, the source tenant has all its rows.
 const ENDABLE: [&str; 4] = [store::PLANNED, store::FROZEN, store::COPIED, store::VERIFIED];
@@ -54,13 +54,14 @@ fn is_refusal(error: &Error) -> bool {
 
 impl TenantRelocations {
     /// Cancels run `id` before it switches the tenants: copied rows at the target are deleted, the new tenant of a split
-    /// (not open yet) goes, the tenants serve again and the run is `failed` with `tenancy.relocation_cancelled`. A run
-    /// that already failed is returned as is. Refused (`tenancy.relocation_not_cancellable`) for a request not started,
+    /// (not open yet) goes, the tenants serve again and the run is `failed` with `tenancy.relocation_cancelled`. For a run
+    /// that already failed, deletes what it could not delete at the target then, if anything. Refused (`tenancy.relocation_not_cancellable`) for a request not started,
     /// once the tenants switched, and once a merge has written its rows into the receiving tenant; refused
     /// (`tenancy.relocation_in_progress`) while a step of the run works.
     pub async fn cancel(&self, actor: Actor, id: Uuid) -> Result<TenantRelocation, Error> {
         let found = self.find(id).await?;
         if found.state == store::FAILED {
+            self.delete_leftovers(&found).await?;
             return self.get(id).await;
         }
         if !ENDABLE.contains(&found.state.as_str()) {
@@ -88,6 +89,17 @@ impl TenantRelocations {
     /// and a run that has not switched ends, so the tenants serve again. Past that point it stays as it is, to be
     /// resumed. A run another party holds is left to it.
     pub(super) async fn give_up(&self, id: Uuid, runner: &str, error: &str) {
+        // Móc này có thể chạy (lại) sau khi người vận hành đã tự chạy tiếp lượt: lease của họ được trả giữa hai bước.
+        if let Ok(row) = self.find(id).await
+            && crate::tenancy::moves::left_to_another(
+                row.runner.as_deref(),
+                row.runner_until,
+                runner,
+            )
+        {
+            tracing::warn!(relocation_id = %id, state = %row.state, "relocation not ended after its job gave up: another party went on with it");
+            return;
+        }
         let row = match self.acquire(id, runner).await {
             Ok(Some(row)) => row,
             Ok(None) => return,
@@ -169,8 +181,8 @@ impl TenantRelocations {
         // `row` đọc lúc bắt đầu bước; lúc đóng băng ghi vào `options` sau đó.
         let row = &self.find(row.id).await?;
         let kind = Self::kind_of(row)?;
-        let options = Options::parse(&row.options)?;
-        let mut message = crate::tenancy::moves::describe(error);
+        let mut options = Options::parse(&row.options)?;
+        let message = crate::tenancy::moves::describe(error);
         let copying = row.state != store::PLANNED;
         let receiving = row.target_tenant_id.unwrap_or_default();
         let mut closed = None;
@@ -193,11 +205,7 @@ impl TenantRelocations {
             };
             if let Err(left) = undone {
                 tracing::warn!(relocation_id = %row.id, error = %left, "cannot delete the copied rows at the target");
-                message.push_str(&format!(
-                    " (rows already copied may remain at the target placement and are deleted when the same branch is \
-                     split there again: {})",
-                    crate::tenancy::moves::describe(&left)
-                ));
+                options.left = Some(crate::tenancy::moves::describe(&left));
             }
         }
         let ids = Self::frozen_tenants(row, kind);
@@ -225,8 +233,11 @@ impl TenantRelocations {
                 .exec()
                 .await?;
         }
+        let json = options.json()?;
         self.set_state(&control.transaction, row, runner, store::FAILED, |query| {
-            Ok(query.col_expr(Column::Error, Expr::value(message.clone())))
+            Ok(query
+                .col_expr(Column::Error, Expr::value(message.clone()))
+                .col_expr(Column::Options, Expr::value(json)))
         })
         .await?;
         control.commit().await?;
@@ -299,27 +310,38 @@ impl TenantRelocations {
         let (Some(tenant), Some(placement)) = (row.target_tenant_id, row.placement_id) else {
             return Ok(());
         };
-        let target = self.target_database(row, RelocationKind::Split).await?;
-        let (modules, control_plane) = self.setup.tenant_tables()?;
-        let tables = TenantTables::read(&target, &target, &modules, &control_plane)
-            .await
-            .map_err(transfer)?;
-        let at_control = lease.at_control(&target).await?;
-        let transaction = target.begin_write().await?;
-        tables
-            .delete(&transaction, TenantId::from_uuid(tenant), |table| !KEY_TABLES.contains(&table))
-            .await
-            .map_err(transfer)?;
+        let (transaction, at_control) = self.delete_copied(row).await?;
         // Bị treo tới mất lease thì bên khác có thể đã chạy lượt tới xong: khách mới đang phục vụ bằng chính các dòng này.
         lease.commit(transaction, at_control).await?;
-        lease.hold().await?;
         crate::tenancy::erasure::delete_tenant_files(
             &self.registry,
             tenant,
             placement,
             &Default::default(),
+            Some(lease),
         )
         .await?;
         Ok(())
+    }
+
+    /// Deletes the rows of the new tenant of split `row` at its target, in a transaction left open; also whether that is on
+    /// the control database.
+    pub(super) async fn delete_copied(
+        &self,
+        row: &Model,
+    ) -> Result<(DatabaseTransaction, bool), Error> {
+        let tenant = TenantId::from_uuid(row.target_tenant_id.unwrap_or_default());
+        let target = self.target_database(row, RelocationKind::Split).await?;
+        let (modules, control_plane) = self.setup.tenant_tables()?;
+        let tables = TenantTables::read(&target, &target, &modules, &control_plane)
+            .await
+            .map_err(transfer)?;
+        let at_control = same_database(self.control(), &target).await.map_err(transfer)?;
+        let transaction = target.begin_write().await?;
+        tables
+            .delete(&transaction, tenant, |table| !KEY_TABLES.contains(&table))
+            .await
+            .map_err(transfer)?;
+        Ok((transaction, at_control))
     }
 }

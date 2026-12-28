@@ -114,7 +114,14 @@ pub(crate) struct Options {
     /// Later steps use this instead of looking again: the copy itself writes rows of those tables.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) occupied: Option<std::collections::BTreeSet<String>>,
+    /// Split that ended before the switch: why what it had copied could not be deleted at the target. `None`: nothing is
+    /// left there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) left: Option<String>,
 }
+
+/// Starts the part of a run's error that says what it left at the target.
+const LEFT: &str = " (rows already copied may remain at the target placement: ";
 
 impl Options {
     pub(crate) fn parse(raw: &str) -> Result<Self, Error> {
@@ -129,6 +136,13 @@ impl Options {
 /// A saved run, for callers.
 pub(crate) fn describe(row: Model, placement: Option<String>) -> Result<TenantRelocation, Error> {
     let options = Options::parse(&row.options)?;
+    let error = match (row.error, &options.left) {
+        (Some(error), Some(left)) => Some(format!(
+            "{error}{LEFT}cancel this run again to delete them, or split the same branch there again. They were not \
+             deleted because of {left})"
+        )),
+        (error, _) => error,
+    };
     let plan: Option<RelocationPlan> = match &row.plan {
         Some(raw) => Some(serde_json::from_str(raw).map_err(Error::internal)?),
         None => None,
@@ -148,7 +162,7 @@ pub(crate) fn describe(row: Model, placement: Option<String>) -> Result<TenantRe
         reason: options.reason,
         plan,
         tables,
-        error: row.error,
+        error,
         created_at: row.created_at,
         updated_at: row.updated_at,
         finished_at: row.finished_at,
@@ -187,6 +201,10 @@ pub(crate) fn for_tenant(mut relocation: TenantRelocation, withheld: &[&str]) ->
             || queues.iter().any(|table| names_table(text, table))
     };
     relocation.tables.retain(|table| !hidden(&table.table));
+    // Phần sót ở đích là việc của nhân sự nền tảng: khách chỉ thấy vì sao lượt dừng.
+    if let Some((own, _)) = relocation.error.as_deref().and_then(|error| error.split_once(LEFT)) {
+        relocation.error = Some(own.to_owned());
+    }
     // Lỗi lưu dạng `code: câu` (`moves::describe`): câu nhắc tên bảng ẩn, lỗi nội bộ (câu thô của database có thể nêu
     // bảng / constraint), số xung đột xuất hiện sau kế hoạch (đếm cả bảng ẩn) — khách thấy câu chung.
     if let Some(error) = &relocation.error {

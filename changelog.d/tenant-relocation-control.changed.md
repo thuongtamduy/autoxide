@@ -5,5 +5,13 @@
   hours per try.
 - Moving a tenant to a placement where another tenant holds the ids of its rows is refused with
   `tenant_move_rows_refused`; the dry run names the table.
+- Splitting, merging and moving tenants: a server that stalls while it runs a step commits nothing once another one has
+  taken the run over, whatever `AUTOXIDE_DATABASE_STATEMENT_TIMEOUT_SECONDS` is; `purge-copy` checks again, right before it
+  commits and before each file, that the tenant does not use that placement.
+- `placement storage` is refused with `tenant_placement_storage_moving` while an unfinished move goes to or from the
+  placement (`--force` skips it, as for `tenant_placement_storage_in_use`).
+- `JobHandler::gave_up` runs again when the process stopped before it was over; it must be safe to repeat.
+- Creating a sandbox while the tenant's database is being upgraded answers `tenancy.sandbox_database_behind` instead of
+  `tenant_placement_behind`.
 - Audit entries about an account keep their content when the account was deleted at one tenant before a merge brought it
   back.

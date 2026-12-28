@@ -91,6 +91,20 @@ async fn job_bo_cuoc_khong_dung_luot_ben_khac_dang_giu() {
         app.database().write().execute(&other).await.unwrap();
         drain(&app).await;
         assert_eq!(service.get(id).await.unwrap().state, "frozen");
+
+        // Móc chạy lại đúng lúc bên khác vừa trả lượt giữa hai bước của nó: vẫn không đụng vào.
+        assert_eq!(service.step(id, "someone-else").await.unwrap().state, "copied");
+        let lapsed = Query::update()
+            .table(Alias::new("kernel_jobs"))
+            .value(
+                Alias::new("claimed_until"),
+                Timestamp::now() - jiff::SignedDuration::from_secs(1),
+            )
+            .and_where(Expr::col(Alias::new("id")).eq(job))
+            .to_owned();
+        app.database().write().execute(&lapsed).await.unwrap();
+        drain(&app).await;
+        assert_eq!(service.get(id).await.unwrap().state, "copied");
         assert_eq!(service.run(id, "someone-else").await.unwrap().state, "done");
     })
     .await

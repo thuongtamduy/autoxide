@@ -14,7 +14,9 @@ use crate::error::Error;
 use crate::event::Actor;
 use crate::i18n::Language;
 use crate::job::EnqueueOptions;
-use crate::tenancy::admin::{MAX_TENANT_DEPTH, TenantRow, lock_tree, path_depth, path_of};
+use crate::tenancy::admin::{
+    MAX_TENANT_DEPTH, TenantRow, hold_placement, lock_tree, path_depth, path_of,
+};
 use crate::tenancy::erasure::unfinished_run;
 use crate::tenancy::{TenantStatus, errors as tenancy};
 
@@ -152,6 +154,7 @@ impl TenantRelocations {
             return Ok(());
         }
         let control = plane.begin_write().await?;
+        hold_placement(&control, prepared.placement.id).await?;
         if options.keep_parent {
             lock_tree(&control).await?;
         }
@@ -166,7 +169,10 @@ impl TenantRelocations {
 async fn claim(control: &GlobalTx, new: &NewRun<'_>) -> Result<(), Error> {
     let prepared = new.prepared;
     let split = new.spec.kind == RelocationKind::Split;
-    // Cây trước, khách sau: cùng thứ tự với mọi nơi khoá cả hai.
+    // Placement, cây, khách, rồi dòng của lượt: cùng thứ tự với mọi nơi khoá nhiều thứ trong số đó.
+    if split {
+        hold_placement(control, prepared.placement.id).await?;
+    }
     if split && new.spec.options.keep_parent {
         lock_tree(control).await?;
     }

@@ -181,6 +181,15 @@ pub fn sandbox_nested() -> Error {
     )
 }
 
+/// `tenancy.sandbox_database_behind` (409): the database of the tenant has migrations to apply.
+fn sandbox_database_behind() -> Error {
+    Error::conflict(
+        "tenancy.sandbox_database_behind",
+        "The database that keeps the tenant's data is being upgraded, so no sandbox can be made yet. Try again later; if \
+         it stays so, tell the platform staff.",
+    )
+}
+
 /// `tenancy.sandbox_role_not_found` (422): the `role_id` chosen for a new sandbox is not a role of the tenant.
 pub fn sandbox_role_not_found(role: uuid::Uuid) -> Error {
     Error::new(

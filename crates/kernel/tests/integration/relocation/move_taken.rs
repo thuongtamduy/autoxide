@@ -90,3 +90,24 @@ async fn dong_cung_khoa_xuat_hien_sau_ke_hoach_thi_luot_doi_tu_huy() {
     .await
     .unwrap();
 }
+
+/// Huỷ lượt dời mà hỏng giữa chừng: lượt được trả ngay, gọi lại không phải đợi hết hạn lease.
+#[tokio::test]
+async fn huy_luot_doi_hong_thi_goi_lai_duoc_ngay() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        seed(&app).await;
+        let moves = app.api::<TenantMoves>().unwrap();
+        let moving = moves.start(Actor::system(), "a", "spare", false, false).await.unwrap().id;
+        app.skip_move_wait().await.unwrap();
+        assert_eq!(moves.step(moving, "test").await.unwrap().state, "copied");
+        // Không mở lại được khách: transaction cuối của lần huỷ hỏng.
+        leftovers::stuck(app.database(), "UPDATE ON kernel_tenants", true).await;
+        moves.abort("a").await.unwrap_err();
+        leftovers::stuck(app.database(), "UPDATE ON kernel_tenants", false).await;
+        assert_eq!(moves.abort("a").await.unwrap().state, "aborted");
+        assert_eq!(tenant(&app, "a").await.status().as_str(), "active");
+    })
+    .await
+    .unwrap();
+}

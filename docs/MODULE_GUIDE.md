@@ -519,6 +519,13 @@ and registered with `context.routes(…)`. A module declares only the tail; it i
   the version it read (428), shows it to the person and, when the record changed before the approved command ran, turns
   your 412 into `kernel.approval_outdated` (nothing done, ask again). A command that creates the record the first time
   and replaces it afterwards takes [`Precondition`](#create-or-replace) instead.
+- **Only a signed-in person** (the service refuses API keys): declare `extensions(("x-session-only" = json!(true)))` in
+  `#[endpoint]`, so OpenAPI lists `bearer` without `apiKey`; refuse the key before looking anything up, so the answer
+  does not tell which records exist.
+- **A `POST` that only reads** (its input does not fit a URL: a check, a preview): register it with
+  `Routes::reads_only()`, else callers with read-only access get 403 `read_only_access` and a read-only tenant refuses
+  it. Only for a handler that saves, sends and queues nothing; `checks.reads_only().merge(writes)` marks the routes
+  added so far. Its MCP tool is `.read_only()`.
 - **Docs**: a `///` summary, the permission, and a `description` for every response naming its error `code`s —
   English, for callers.
 - **Input**: JSON bodies with `ValidJson<T>`. A field the service checks is checked only there; the service collects

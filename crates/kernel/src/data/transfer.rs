@@ -535,6 +535,15 @@ impl TenantTables {
         Ok(counts)
     }
 
+    /// The rows of tenant `tenant` in `table` of `database`.
+    pub(crate) async fn rows_of(
+        database: &Database,
+        table: &str,
+        tenant: TenantId,
+    ) -> Result<u64, TransferError> {
+        count_where(fresh(database), table, Some(tenant)).await
+    }
+
     /// Deletes the rows of tenant `tenant` in every table whose name satisfies `only`, through `connection`
     /// (usually the caller's transaction): referencing tables before referenced tables (reverse creation
     /// order). Returns the rows deleted per table, in that order (a report built from what each `DELETE` removed,

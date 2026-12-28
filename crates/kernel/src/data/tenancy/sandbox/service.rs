@@ -23,8 +23,8 @@ use crate::job::{EnqueueOptions, JobContext, JobHandler, JobQueue, JobRegistrati
 use crate::module::StartContext;
 use crate::pagination::{Page, PageRequest};
 use crate::tenancy::{
-    DatabaseRegistry, MAIN_PLACEMENT, TENANTS_MANAGE, TenantAdmin, TenantChanges, TenantContext,
-    TenantId, TenantStatus, errors, require_platform,
+    DatabaseRegistry, TENANTS_MANAGE, TenantAdmin, TenantChanges, TenantContext, TenantId,
+    TenantStatus, errors, require_platform,
 };
 use crate::time::Duration;
 
@@ -353,10 +353,15 @@ impl TenantSandboxes {
         };
         let write = plane.begin_write().await?;
         // Như khi tạo khách: khoá dòng placement tới hết transaction, để lệnh đổi nơi lưu file của placement (chỉ được khi
-        // chưa có khách) không đếm xong rồi mới thấy sandbox này. `main` không đổi nơi lưu được nên không cần khoá.
-        if source.placement() != MAIN_PLACEMENT {
-            crate::tenancy::admin::hold_placement(&write, row.placement_id).await?;
-        }
+        // chưa có khách) không đếm xong rồi mới thấy sandbox này.
+        crate::tenancy::admin::hold_placement(&write, row.placement_id).await.map_err(|error| {
+            // Người gọi là quản trị của khách: tên placement và lệnh `migrate` là chuyện của người vận hành.
+            if error.code() == "tenant_placement_behind" {
+                super::sandbox_database_behind()
+            } else {
+                error
+            }
+        })?;
         write.insert(row.clone()).exec().await?;
         write.commit().await?;
         let job_id = self.enqueue_copy(&source, principal, &row).await?;

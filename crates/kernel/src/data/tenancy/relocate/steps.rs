@@ -13,6 +13,7 @@ use uuid::Uuid;
 use super::policy::{Resolved, Treatment};
 use super::prepare::Prepared;
 use super::run::TenantRelocations;
+use super::start::lock_tenants;
 use super::store::{self, Column, Model, Options};
 use super::{RelocationContext, RelocationKind, errors};
 use crate::db::Queries as _;
@@ -21,7 +22,7 @@ use crate::event::{Actor, Event};
 use crate::secret::{Sealer, is_sealed};
 use crate::sync::relocation as sync;
 use crate::tenancy::admin::Seeds;
-use crate::tenancy::admin::{MAX_TENANT_DEPTH, TenantRow, plane};
+use crate::tenancy::admin::{MAX_TENANT_DEPTH, TenantRow, hold_placement, lock_tree, plane};
 use crate::tenancy::{PlacementId, TenantContext, TenantId, TenantStatus, TenantTableRows};
 use crate::transfer::{CopiedTable, Row, TenantTables, TransferError, primary_key, tenant_is};
 
@@ -388,6 +389,13 @@ impl TenantRelocations {
             access: crate::db::EveryTenant,
         };
         let transaction = &control.transaction;
+        // Khoá trước mọi câu ghi, cùng thứ tự với lúc lập lượt và lúc kết thúc lượt (placement, cây, khách, rồi dòng của
+        // lượt): không khoá chết nhau với tạo khách, đổi nơi lưu file, hay lượt khác.
+        match prepared.kind {
+            RelocationKind::Split => hold_placement(&control, prepared.placement.id).await?,
+            RelocationKind::Merge => lock_tree(&control).await?,
+        }
+        lock_tenants(&control, &[source, target]).await?;
         // Việc đồng bộ của module (vd chép rào quyền) TRƯỚC khi khách mới hoạt động, trong cùng
         // transaction: lỗi thì không gì đổi, khách mới không mở.
         let switch = super::RelocationSwitch {
@@ -405,6 +413,8 @@ impl TenantRelocations {
                 options.from_root = Some(from_root);
                 options.to_root = Some(if options.keep_parent { from_root } else { target });
                 domains = self.move_domains(&control, source, target, branch.as_deref()).await?;
+                // Phần sót của lượt hỏng trước đó ở chỗ này đã được bước chép xoá và ghi đè.
+                super::leftovers_gone(transaction, target, prepared.placement.id).await?;
                 self.set_status(
                     &control,
                     &[target],
@@ -557,9 +567,7 @@ async fn adopt_children<A: crate::db::Access>(
     source: Uuid,
     target: Uuid,
 ) -> Result<(), Error> {
-    use crate::tenancy::admin::{below, lock_tree, path_depth, path_of};
-    // Khoá cây trước khi đọc đường dẫn nào: tạo khách hay gộp khác chạy cùng lúc chờ tới khi lần gộp này xong.
-    lock_tree(control).await?;
+    use crate::tenancy::admin::{below, path_depth, path_of};
     let missing = |id: Uuid| Error::internal(format!("relocation: tenant {id} has no path"));
     let from = path_of(control, source).await?.ok_or_else(|| missing(source))?;
     let to = path_of(control, target).await?.ok_or_else(|| missing(target))?;

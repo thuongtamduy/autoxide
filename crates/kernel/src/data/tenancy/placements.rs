@@ -157,7 +157,8 @@ impl Placements {
     /// Sets (`Some`) or removes (`None`, the tenant's files go back to the shared storage) the own file
     /// storage of placement `name`. Stored encrypted (purpose `PLACEMENT_STORAGE`); never returns the secret
     /// key. A placement that has tenants is refused (`tenant_placement_storage_in_use`: their files are in
-    /// the old storage) unless `force`, for when the new storage already holds exactly those files (e.g. an
+    /// the old storage), and so is one that an unfinished move goes to or from (`tenant_placement_storage_moving`), unless
+    /// `force`, for when the new storage already holds exactly those files (e.g. an
     /// access key change). Does not try to connect: a configuration error appears on the first file read /
     /// write (`autoxide doctor`).
     pub async fn set_storage(
@@ -207,6 +208,11 @@ impl Placements {
             if tenants > 0 {
                 let tenants = u64::try_from(tenants).unwrap_or_default();
                 return Err(errors::tenant_placement_storage_in_use(name, tenants));
+            }
+            // Lượt dời chưa xong chép file tới (hay xoá file ở) nơi lưu mà placement có lúc này. Khách mới của lượt tách đã
+            // được đếm ở trên: dòng của nó có từ lúc lập lượt.
+            if let Some(run) = super::moves::unfinished_at(&tx.transaction, row.id).await? {
+                return Err(errors::tenant_placement_storage_moving(name, run));
             }
         }
         tx.update::<PlacementRow>()

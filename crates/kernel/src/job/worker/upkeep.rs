@@ -6,7 +6,7 @@ use jiff::SignedDuration;
 use std::time::{Duration, Instant};
 
 use super::super::each_tenant::first_page;
-use super::super::execute::{Ending, cleanup_table, dead_letter_stranded, stranded};
+use super::super::execute::{Ending, cleanup_table, dead_letter_stranded, to_end};
 use super::super::schedule::slot_key;
 use super::super::{EnqueueOptions, JobQueue, module_of, table_name};
 use super::{CLEANUP_EVERY, Placement, Worker};
@@ -171,8 +171,8 @@ impl Worker {
     }
 
     /// Moves jobs that ran their last attempt without recording a result to the dead-letter queue: cut off at shutdown
-    /// once their hold ended, or still held by a stopped process a fifth of the lease after it ended (see
-    /// [`stranded`]). Runs every fifth of the lease (one minute by default), not with the hourly cleanup: a job cut off
+    /// once their hold ended, or still held by a stopped process a fifth of the lease after it ended; ends those whose
+    /// worker stopped before it had (see [`to_end`]). Runs every fifth of the lease (one minute by default), not with the hourly cleanup: a job cut off
     /// at its last attempt does not wait an hour for its [`JobHandler::gave_up`]. One statement per database asks
     /// which tables have such jobs.
     pub(super) async fn dead_letter(&self, databases: &[Placement]) -> Result<(), Error> {
@@ -195,7 +195,7 @@ impl Worker {
             let (placement, _, database) = target;
             let work = async {
                 let now = Timestamp::now();
-                let condition = stranded(now, now - grace);
+                let condition = to_end(now, now - grace);
                 let busy = crate::data::busy::tables_with(database, &tables, &condition).await?;
                 for (module, _) in self.modules.iter().zip(busy).filter(|(_, busy)| *busy) {
                     dead_letter_stranded(*placement, database, module, grace, ending).await?;

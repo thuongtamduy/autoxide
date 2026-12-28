@@ -2,6 +2,7 @@
 
 use super::files::{Held, delete_files, tenant_prefix};
 use super::*;
+use crate::tenancy::erasure::{UnfinishedRun, lock_placement_of, unfinished_run};
 
 impl TenantMoves {
     /// Aborts a move that has not yet changed the placement of tenant `tenant`: deletes the rows already
@@ -21,7 +22,11 @@ impl TenantMoves {
             return self.describe(self.find(moving.id).await?).await;
         };
         let aborted = self.holding(moving.id, &runner, self.abort_as(&moving, &runner, None)).await;
-        self.describe(aborted?).await
+        // Huỷ hỏng thì trả lượt ngay: gọi lại không phải đợi hết hạn lease.
+        let released = self.release(moving.id, &runner).await;
+        let aborted = aborted?;
+        released?;
+        self.describe(aborted).await
     }
 
     /// Aborts move `moving`, whose lease `runner` holds; `reason`: why the move ended itself (kept as its `error`).
@@ -51,19 +56,13 @@ impl TenantMoves {
             if let Some((from_store, to_store)) = self.file_stores(&from, &to).await? {
                 let held = Held { moves: self, moving, runner, to: &to.name };
                 let prefix = tenant_prefix(moving.tenant_id);
-                delete_files(&*to_store, &*from_store, &prefix, Some(&held)).await?;
+                delete_files(&*to_store, &*from_store, &prefix, &held).await?;
             }
             Ok::<_, Error>(())
         }
         .await;
         match &cleaned {
-            // Đích sạch: lượt huỷ trước tới cùng đích không còn để lại gì ở đó.
-            // Lỗi ở đây chỉ để lại đánh dấu thừa (xoá hẳn sau này dọn lại đích): không chặn lượt huỷ.
-            Ok(()) => {
-                if let Err(error) = self.copy_gone(moving.tenant_id, to.id).await {
-                    tracing::warn!(move_id = %moving.id, error = %error, "cannot clear the copy marks of earlier moves");
-                }
-            }
+            Ok(()) => {}
             // Bên khác đã nhận lượt dời: không còn gì để huỷ ở đây.
             Err(error) if error.code() == "tenant_move_running" => {
                 return Err(errors::tenant_move_running(&to.name));
@@ -84,6 +83,10 @@ impl TenantMoves {
             .filter(TenantRow::STATUS.eq(TenantStatus::Moving.as_str().to_owned()))
             .exec()
             .await?;
+        // Đích sạch: lượt huỷ trước tới cùng đích không còn để lại gì ở đó.
+        if cleaned.is_ok() {
+            copy_gone(transaction, moving.tenant_id, to.id).await?;
+        }
         self.set_state(transaction, moving, runner, &to.name, ABORTED, None).await?;
         let problems: Vec<String> =
             reason.into_iter().chain(cleaned.as_ref().err()).map(describe).collect();
@@ -114,12 +117,8 @@ impl TenantMoves {
             .iter()
             .find(|found| found.name == placement)
             .ok_or_else(|| errors::tenant_placement_not_found(placement))?;
-        if copy.id == row.placement_id {
-            return Err(errors::tenant_purge_current(placement));
-        }
-        if self.unfinished(row.id).await?.is_some() {
-            return Err(errors::tenant_moving());
-        }
+        let held = Copy { moves: self, tenant: row.id, placement: copy };
+        held.check(self.control().write()).await?;
         let current = placements
             .iter()
             .find(|found| found.id == row.placement_id)
@@ -131,28 +130,30 @@ impl TenantMoves {
         }
         let tables = self.tables(&live, &database).await?;
         let tenant_id = TenantId::from_uuid(row.id);
+        let at_control = same_database(self.control(), &database).await.map_err(transfer)?;
         let transaction = database.begin_write().await?;
         // Báo cáo từ số dòng mỗi câu xoá thật sự xoá, không từ một lần đếm trước.
         let deleted = tables.delete(&transaction, tenant_id, |_| true).await.map_err(transfer)?;
-        transaction.commit().await?;
+        // Khách có thể vừa được dời tới chính nơi này: kiểm lại khi đã khoá dòng của khách, giữ khoá tới khi commit xong.
+        let fence = Fence::open(self.control(), transaction, at_control).await?;
+        held.check(fence.at_control()).await?;
+        fence.commit().await?;
         let mut files = 0;
         if let Some((copy_store, live_store)) = self.file_stores(copy, current).await? {
-            files = delete_files(&*copy_store, &*live_store, &tenant_prefix(row.id), None)
+            files = delete_files(&*copy_store, &*live_store, &tenant_prefix(row.id), &held)
                 .await
-                .map_err(|error| {
-                    errors::tenant_move_storage_unavailable(placement, &error.to_string())
-                })?;
+                .map_err(|error| match error.kind() {
+                // Lời từ chối của `held`, không phải lỗi của nơi lưu.
+                crate::error::ErrorKind::Conflict => error,
+                _ => errors::tenant_move_storage_unavailable(placement, &error.to_string()),
+            })?;
         }
-        self.copy_gone(row.id, copy.id).await?;
+        let control = self.begin_control().await?;
+        held.check(&control.transaction).await?;
+        copy_gone(&control.transaction, row.id, copy.id).await?;
+        control.commit().await?;
         tracing::info!(tenant_id = %row.id, placement, files, "copy of the tenant's data deleted");
         Ok(deleted.into_iter().map(TenantTableRows::from).filter(|table| table.rows > 0).collect())
-    }
-
-    /// The copy of `tenant` at `placement` is gone (purged, or cleaned by a later move): the earlier moves stop
-    /// saying a copy is kept there (`keep_source` of a finished move from it, `error` of an aborted move to it), so
-    /// erasing the tenant no longer needs that placement.
-    pub(super) async fn copy_gone(&self, tenant: Uuid, placement: Uuid) -> Result<(), Error> {
-        copy_gone(self.control(), tenant, placement).await
     }
 
     /// Move `id` of tenant `tenant` (ID or slug).
@@ -194,10 +195,46 @@ impl TenantMoves {
     }
 }
 
-/// The copy of `tenant` at `placement` is gone (see [`TenantMoves::copy_gone`]); also called by a tenant erasure once
-/// it deleted that copy.
-pub(crate) async fn copy_gone(
-    control: &Database,
+/// Data of a tenant at a placement other than its own.
+struct Copy<'a> {
+    moves: &'a TenantMoves,
+    tenant: Uuid,
+    placement: &'a PlacementRow,
+}
+
+impl Copy<'_> {
+    /// Refused once the tenant uses the placement, or may be about to (a move of it is not finished). Its row stays locked
+    /// until the end of the transaction of `control`: a move starts by writing that row.
+    async fn check<C: ConnectionTrait>(&self, control: &C) -> Result<(), Error> {
+        let current = lock_placement_of(control, self.tenant).await?;
+        if current == Some(self.placement.id) {
+            return Err(errors::tenant_purge_current(&self.placement.name));
+        }
+        match unfinished_run(control, self.tenant).await? {
+            Some(UnfinishedRun::Move(_)) => Err(errors::tenant_moving()),
+            // Tách / gộp chỉ ghi ở nơi khách đang dùng.
+            Some(UnfinishedRun::Relocation(_)) | None => Ok(()),
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl Holder for Copy<'_> {
+    async fn still_held(&self) -> Result<(), Error> {
+        self.check(self.moves.control().write()).await
+    }
+
+    // Không có lease nào giữ khách ở yên: hỏi lại trước mỗi file.
+    fn stands(&self) -> jiff::SignedDuration {
+        jiff::SignedDuration::ZERO
+    }
+}
+
+/// The copy of `tenant` at `placement` is gone (purged, cleaned by a later move, erased): the earlier moves stop saying a
+/// copy is kept there (`keep_source` of a finished move from it, `error` of an aborted move to it) and so do failed
+/// splits, so erasing the tenant no longer needs that placement.
+pub(crate) async fn copy_gone<C: ConnectionTrait>(
+    control: &C,
     tenant: Uuid,
     placement: Uuid,
 ) -> Result<(), Error> {
@@ -206,14 +243,14 @@ pub(crate) async fn copy_gone(
         .filter(Column::TenantId.eq(tenant))
         .filter(Column::FromPlacementId.eq(placement))
         .filter(Column::State.eq(DONE))
-        .exec(control.write())
+        .exec(control)
         .await?;
     Entity::update_many()
         .col_expr(Column::Error, Expr::value(Option::<String>::None))
         .filter(Column::TenantId.eq(tenant))
         .filter(Column::ToPlacementId.eq(placement))
         .filter(Column::State.eq(ABORTED))
-        .exec(control.write())
+        .exec(control)
         .await?;
-    Ok(())
+    crate::tenancy::relocate::leftovers_gone(control, tenant, placement).await
 }

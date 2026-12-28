@@ -68,6 +68,7 @@ impl TenantMoves {
         // cùng lúc thì điều kiện `status = active` chỉ cho một bên qua.
         let control = self.begin_control().await?;
         let transaction = &control.transaction;
+        hold_placement(&control, checked.to.id).await?;
         let updated = control
             .update::<TenantRow>()
             .set(TenantRow::STATUS, TenantStatus::Moving.as_str().to_owned())

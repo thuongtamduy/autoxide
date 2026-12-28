@@ -647,12 +647,14 @@ autoxide tenant move acme --to acme-db               # in a maintenance window
 - Files (`tenants/<id>/`) stay when storage is shared; with a placement's own storage they are copied first and deleted
   from the old at the end.
 - `--keep-source` keeps the old copy (jobs and events removed); delete it later with `autoxide tenant purge-copy acme
-  --placement main`.
+  --placement main`. Refused while the tenant is moving (`tenant_moving`) or lives there (`tenant_purge_current`), also
+  when that became so while it ran.
 - API: `POST /api/v1/kernel/tenants/{id}/move` `{"to": "acme-db"}` is a dry run; `"dry_run": false` starts a job
   (`kernel.tenants.move`; follow the `Location`; MCP `kernel.move_tenant`). One try of the job runs 24 hours at most.
 - Ids are unique in a database: a placement where another tenant holds the id of a row of this one (a copy left by a
   split) is refused (`tenant_move_rows_refused`, names the table; the dry run lists it). Such a row written after the
-  start ends the move as `aborted` and the tenant works again: use another placement.
+  start ends the move as `aborted` and the tenant works again: use another placement. `tenant_move_rows_left`: the rows
+  are what a failed split left there; cancel the run it names again, then move.
 - A tenant whose split or merge is not finished cannot be moved (`tenancy.relocation_in_progress`), nor the reverse.
 - **Stopped half-way**: nothing is lost. Rerun the same command (resumes), or before the switch `autoxide tenant move
   acme --abort`. `GET /api/v1/kernel/tenants/{id}/moves/{move_id}` shows `state` and `error`.
@@ -667,7 +669,9 @@ printf '%s' "$SECRET_ACCESS_KEY" | autoxide placement storage acme-db \
 autoxide placement storage acme-db --dir /var/lib/autoxide/files-acme   # or a directory
 ```
 
-The bucket must exist. Changing it later is refused unless `--force` (same files, e.g. a new key); `--clear` sends new
+The bucket must exist. Changing it later is refused while the placement has tenants
+(`tenant_placement_storage_in_use`) or an unfinished move goes to or from it (`tenant_placement_storage_moving`), unless
+`--force` (same files, e.g. a new key); `--clear` sends new
 uploads back to shared storage. Every server must run the `files` module.
 
 ### Splitting a branch into its own tenant, and merging tenants
@@ -744,12 +748,17 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
   (`tenancy.relocation_not_cancellable`) once the tenants switched, and for a merge once its rows are in the receiving
   tenant (`frozen` with rows copied, `copied`, `verified`): resume it. `tenancy.relocation_in_progress`: a step is running,
   or the process that ran it died less than two minutes ago. To cancel while a step runs, stop the CLI command, or
-  every worker (another one would take the job `kernel.relocate` and go on), wait two minutes, then cancel. A process
+  every worker (another one would take the job `kernel.relocate` and go on), wait two minutes, then cancel. When the
+  target could not be reached or was busy, the tenants serve again all the same and `error` says that copied rows may
+  remain there: **cancel the same run again** once the target works, and they are deleted (nothing else changes). If the
+  branch was split again meanwhile, to another placement, the answer is `tenancy.relocation_left_copy` with the
+  `purge-copy` command to use. A process
   that lost the run commits no row, event or tenant status any more; a file it was writing, or the first data a module
   was seeding for the new tenant, may still land at the target.
 - **When a run stops**: a refusal that trying again cannot clear ends the run as `failed` and the tenants serve again;
   another error (a database out of reach) leaves it to be resumed, and the job of the API tries again. A job out of tries
-  writes the reason to `error` and ends the run too, unless it switched, or a merge copied its rows: resume that one.
+  writes the reason to `error` and ends the run too, unless it switched, or a merge copied its rows: resume that one. If
+  the server stopped before it had ended the run, a worker does it about two minutes later.
 - **Limits**: one try of the job runs 24 hours plus the drain time at most. Rows copy in one transaction, so a try cut off
   starts the copy again from nothing. On SQLite a split or merge into the main database holds its only write connection
   while the rows copy: other writes wait, then fail as busy. Use a maintenance window.

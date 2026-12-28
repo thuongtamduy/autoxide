@@ -465,3 +465,10 @@ impl RelocationContext {
         }
     }
 }
+
+#[async_trait::async_trait]
+impl crate::tenancy::moves::Holder for RelocationContext {
+    async fn still_held(&self) -> Result<(), Error> {
+        self.hold().await
+    }
+}

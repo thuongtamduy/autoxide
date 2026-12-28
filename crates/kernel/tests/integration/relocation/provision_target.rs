@@ -48,3 +48,33 @@ async fn dung_khach_dich_cua_luot_tach_do_bi_tu_choi() {
     .await
     .unwrap();
 }
+
+/// Placement đích tụt lại sau schema trước bước chuyển: lượt dừng để chạy tiếp, không mở khách mới ở đó.
+#[tokio::test]
+async fn placement_dich_tut_lai_thi_luot_tach_cho() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let seeded = seed(&app).await;
+        let service = app.api::<TenantRelocations>().unwrap();
+        let schema = async |state: &str| {
+            let update = Query::update()
+                .table(Alias::new("kernel_placements"))
+                .value(Alias::new("schema_state"), state)
+                .and_where(Expr::col(Alias::new("name")).eq("spare"))
+                .to_owned();
+            app.database().write().execute(&update).await.unwrap();
+        };
+        let run =
+            service.start(Actor::system(), &split(seeded.north), None, false).await.unwrap().id;
+        while service.step(run, "test").await.unwrap().state != "verified" {}
+        schema("behind").await;
+        let refused = service.step(run, "test").await.unwrap_err();
+        assert_eq!(refused.code(), "tenant_placement_behind");
+        assert_eq!(service.get(run).await.unwrap().state, "verified");
+        schema("ready").await;
+        assert_eq!(service.run(run, "test").await.unwrap().state, "done");
+        assert_eq!(tenant(&app, "a-north").await.status().as_str(), "active");
+    })
+    .await
+    .unwrap();
+}

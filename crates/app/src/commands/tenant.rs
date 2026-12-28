@@ -135,7 +135,7 @@ enum Action {
     /// Show a split or merge of tenants.
     RelocationStatus { id: uuid::Uuid },
     /// Cancel a split or merge that has not switched the tenants yet: what was copied is deleted and the
-    /// tenants work again.
+    /// tenants work again. On a run that already failed: delete the copied rows it left at the target.
     RelocationCancel { id: uuid::Uuid },
     /// List the rows of a tenant attached to an organization unit that is not in its tree (written
     /// before units had to exist): people with a tenant-wide grant see them in lists but cannot

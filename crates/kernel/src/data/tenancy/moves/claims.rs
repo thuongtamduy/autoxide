@@ -18,7 +18,7 @@ const CLAIM_POLL: Duration = Duration::from_millis(500);
 pub(crate) const CLAIM_WAIT: Duration = Duration::from_secs(330);
 
 /// Waits until no job or event of tenant `tenant` at `source` is still held (by a worker or an event
-/// dispatcher running it). Workers and dispatchers accept no new work of a `moving` tenant, so only the part
+/// dispatcher running it, or ending one that failed for good). Workers and dispatchers accept no new work of a `moving` tenant, so only the part
 /// accepted earlier must be awaited, at most `wait` (normally [`CLAIM_WAIT`]).
 pub(crate) async fn wait_claims(
     source: &Database,
@@ -40,8 +40,8 @@ pub(crate) async fn wait_claims(
                 .from(Alias::new(table))
                 .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.as_uuid()))
                 .and_where(Expr::col(Alias::new("claimed_until")).gt(at))
+                // Job đã hỏng hẳn mà còn được giữ: móc `gave_up` của nó đang ghi vào dữ liệu của khách.
                 .and_where(Expr::col(Alias::new(finished)).is_null())
-                .and_where(Expr::col(Alias::new("failed_at")).is_null())
                 .to_owned();
             let row = source.write().query_one(&select).await?;
             let count: i64 = match row {

@@ -41,14 +41,16 @@ mod http;
 
 use crate::time::Timestamp;
 use sea_orm::sea_query::Expr;
-use sea_orm::{ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set};
+use sea_orm::{
+    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, QueryFilter, Set,
+};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use super::admin::{PlacementRow, TenantRow, plane};
+use super::admin::{PlacementRow, TenantRow, hold_placement, plane};
 use super::{
     DEFAULT_TENANT, DatabaseRegistry, MAIN_PLACEMENT, PlacementId, TenantContext, TenantId,
     TenantStatus, errors,
@@ -65,10 +67,14 @@ use crate::storage::Storage;
 use crate::transfer::{CopiedTable, TableKind, TenantTables, TransferError, same_database};
 
 pub(super) use claims::{CLAIM_WAIT, wait_claims};
+pub(super) use fence::Fence;
 pub(crate) use finish::copy_gone;
 pub(crate) use http::{routes, tools};
-pub(super) use renewal::{Paced, commit_held, free_for, job_runner, renewing};
+pub(super) use renewal::{
+    Holder, Paced, commit_held, free_for, job_runner, left_to_another, renewing,
+};
 
+mod fence;
 mod files;
 mod finish;
 mod phases;
@@ -437,6 +443,19 @@ impl MoveSetup {
 /// there and was not migrated all the way down).
 async fn installed_on(module: &str, database: &Database) -> Result<bool, Error> {
     Ok(crate::migration::module_installed(database.read(), &format!("{module}_migrations")).await?)
+}
+
+/// An unfinished move to or from placement `placement`, if any.
+pub(super) async fn unfinished_at<C: ConnectionTrait>(
+    control: &C,
+    placement: Uuid,
+) -> Result<Option<Uuid>, Error> {
+    let there = Condition::any()
+        .add(Column::FromPlacementId.eq(placement))
+        .add(Column::ToPlacementId.eq(placement));
+    let found =
+        Entity::find().filter(Column::State.is_in(UNFINISHED)).filter(there).one(control).await?;
+    Ok(found.map(|moving| moving.id))
 }
 
 /// Result of checking a move, before running it.

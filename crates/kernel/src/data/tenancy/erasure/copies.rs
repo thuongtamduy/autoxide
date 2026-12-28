@@ -93,6 +93,22 @@ impl UnfinishedRun {
     }
 }
 
+/// Locks the row of `tenant` (Postgres `FOR UPDATE`; a write transaction of SQLite holds the whole database) until the end
+/// of the transaction of `control`, and returns the placement it is on; `None` when there is no such tenant.
+pub(crate) async fn lock_placement_of<C: ConnectionTrait>(
+    control: &C,
+    tenant: Uuid,
+) -> Result<Option<Uuid>, Error> {
+    let select = Query::select()
+        .column(Alias::new("placement_id"))
+        .from(Alias::new("kernel_tenants"))
+        .and_where(Expr::col(Alias::new("id")).eq(tenant))
+        .lock_exclusive()
+        .to_owned();
+    let row = control.query_one(&select).await?;
+    Ok(row.map(|row| row.try_get("", "placement_id")).transpose()?)
+}
+
 /// The unfinished move, or split / merge (as source or target), of `tenant`, read through `connection` on the control
 /// database: a connection that sees every committed row, or the write transaction that is about to act on the tenant
 /// (erasing, provisioning), so the check and the write are one.
@@ -201,7 +217,8 @@ impl TenantAdmin {
     }
 
     /// The placements other than `current` that may still keep a copy of `tenant` (the source of a finished move
-    /// with `keep_source` not purged yet, the target of an aborted move whose copied rows could not be deleted),
+    /// with `keep_source` not purged yet, the target of an aborted move or a failed split whose copied rows could not be
+    /// deleted),
     /// opened: database, tables and file storage, so that one that cannot be reached stops the erasure
     /// (`tenant_erase_copy_unreachable`) before anything is deleted. A placement on the same database as `live` is
     /// left out: the erasure itself cleans that database.
@@ -234,6 +251,12 @@ impl TenantAdmin {
                 row.try_get("", if kept { "from_placement_id" } else { "to_placement_id" })?;
             if id != current && !ids.contains(&id) {
                 ids.push(id);
+            }
+        }
+        // Phần sót của lượt tách hỏng trước đó, khi nhánh này chưa thành khách.
+        for left in crate::tenancy::relocate::left_of(control, tenant).await? {
+            if left.placement != current && !ids.contains(&left.placement) {
+                ids.push(left.placement);
             }
         }
         let setup = self.setup()?;
@@ -304,13 +327,18 @@ impl TenantAdmin {
                 &**store,
                 &format!("tenants/{}/", tenant.as_uuid()),
                 &Default::default(),
+                None,
             )
             .await
             .map_err(|error| unreachable(error.message()))?;
         }
         // Bản sao đã mất: lượt dời cũ thôi đánh dấu nơi đó — xoá hẳn hỏng ở bước sau thì gọi lại không đòi nơi đó nữa.
-        crate::tenancy::moves::copy_gone(self.registry().control(), tenant.as_uuid(), copy.id)
-            .await?;
+        crate::tenancy::moves::copy_gone(
+            self.registry().control().write(),
+            tenant.as_uuid(),
+            copy.id,
+        )
+        .await?;
         tracing::warn!(tenant_id = %tenant, placement = %copy.name, rows, files, "copy of an erased tenant's data deleted");
         Ok(TenantErasedCopy { placement: copy.name.clone(), rows, files })
     }

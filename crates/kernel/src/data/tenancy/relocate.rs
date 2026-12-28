@@ -35,6 +35,7 @@ mod jobs;
 mod kernel_tables;
 mod keys;
 mod lease;
+mod leftovers;
 mod narrow;
 mod plan;
 mod policy;
@@ -70,6 +71,7 @@ pub use custom::{RelocateTable, RelocationCheck, RelocationContext, RelocationTx
 pub use declaration::{CombineRow, OnMerge, OnSplit, Relocation, SealedColumn, TablePolicy};
 pub(crate) use http::{RelocationRequestsWork, routes, tools};
 pub(crate) use kernel_tables::kernel_relocation;
+pub(crate) use leftovers::{left_at, left_of, leftovers_gone};
 pub use narrow::Narrowed;
 #[cfg(feature = "unstable")]
 pub use narrow::NarrowedValue;
@@ -497,6 +499,18 @@ pub(crate) mod errors {
              that id.",
         )
         .with_param("id", id)
+    }
+
+    /// What a failed split left cannot be told from a copy of the tenant that the branch became since.
+    pub fn left_copy(id: &str, tenant: &str, placement: &str) -> Error {
+        Error::conflict(
+            "tenancy.relocation_left_copy",
+            "The branch of the run `{id}` was split again and is the tenant `{tenant}`, at another placement. Delete what \
+             the run left with `{program} tenant purge-copy {tenant} --placement {placement}`.",
+        )
+        .with_param("id", id)
+        .with_param("tenant", tenant)
+        .with_param("placement", placement)
     }
 
     pub fn not_active(tenant: &str, status: &str) -> Error {

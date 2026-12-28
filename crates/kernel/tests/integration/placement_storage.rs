@@ -338,7 +338,10 @@ async fn tao_sandbox_cho_placement_dang_doi() {
         tx.commit().await.unwrap();
         let refused = create.await.unwrap();
         assert_eq!(refused.status_code(), 409, "{}", refused.text());
-        assert_eq!(refused.json()["code"], "tenant_placement_behind");
+        assert_eq!(refused.json()["code"], "tenancy.sandbox_database_behind");
+        // Quản trị của khách không thấy tên placement hay lệnh của người vận hành.
+        let detail = refused.json()["detail"].as_str().unwrap().to_owned();
+        assert!(!detail.contains("acme") && !detail.contains("migrate"), "{detail}");
 
         // Placement lại sẵn sàng: tạo được, và lần bị từ chối không để lại sandbox dở nào.
         let tx = all_tenants(app.database()).begin_write().await.unwrap();
@@ -351,6 +354,70 @@ async fn tao_sandbox_cho_placement_dang_doi() {
         assert_eq!(listed.json()["data"], serde_json::json!([]), "{}", listed.text());
         let created = sandbox().send().await.unwrap();
         assert_eq!(created.status_code(), 201, "{}", created.text());
+    })
+    .await
+    .unwrap();
+}
+
+/// Lượt dời chưa xong chép file vào nơi lưu mà placement có lúc này: đổi nơi lưu của đích bị từ chối tới khi lượt xong hay
+/// bị huỷ, trừ khi `force`.
+#[tokio::test]
+async fn doi_noi_luu_khi_luot_doi_chua_xong() {
+    TestDatabase::run(async |test| {
+        let world = world(test).await;
+        let (placements, moves) = (world.placements(), world.moves());
+        placements.set_storage("spare", local("x"), false).await.unwrap();
+        let key = "photo.jpg";
+        world.store(&world.tenant("a").await).put(key, body("photo")).await.unwrap();
+        let moving = moves.start(Actor::system(), "a", "spare", false, false).await.unwrap().id;
+        world.app.skip_move_wait().await.unwrap();
+        for state in ["copying", "copied"] {
+            assert_eq!(moves.get("a", moving).await.unwrap().state, state);
+            let refused = placements.set_storage("spare", local("y"), false).await.unwrap_err();
+            assert_eq!(refused.code(), "tenant_placement_storage_moving", "{state}");
+            assert!(refused.message().contains(&moving.to_string()), "{refused:?}");
+            if state == "copying" {
+                moves.step(moving, "test").await.unwrap();
+            }
+        }
+        // Cùng nơi, chỉ đổi cách vào: người vận hành nói rõ bằng `force`.
+        placements.set_storage("spare", local("x"), true).await.unwrap();
+        assert_eq!(moves.run(moving, "test").await.unwrap().state, "done");
+        let store = world.store(&world.tenant("a").await);
+        assert_eq!(read(&store, key).await.as_deref(), Some("photo"));
+        // Hết lượt dời và không còn khách: đổi được.
+        world.move_to("main", false).await;
+        placements.set_storage("spare", local("y"), false).await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Đích của lượt dời tụt lại sau schema giữa chừng: bước chuyển chờ lần ghi đang mở, rồi từ chối thay vì chuyển khách vào.
+#[tokio::test]
+async fn doi_khach_sang_placement_vua_tut_lai() {
+    TestDatabase::run(async |test| {
+        let world = world(test).await;
+        let moves = world.moves();
+        let schema = async |state: &str| {
+            let tx = all_tenants(world.app.database()).begin_write().await.unwrap();
+            let sql = "UPDATE kernel_placements SET schema_state = :s WHERE name = 'spare'";
+            tx.sql(sql).bind("s", state.to_owned()).execute().await.unwrap();
+            tx
+        };
+        let moving = moves.start(Actor::system(), "a", "spare", false, false).await.unwrap().id;
+        world.app.skip_move_wait().await.unwrap();
+        assert_eq!(moves.step(moving, "test").await.unwrap().state, "copied");
+        let tx = schema("behind").await;
+        let switch = moves.step(moving, "test");
+        tokio::pin!(switch);
+        let early = tokio::time::timeout(std::time::Duration::from_millis(500), &mut switch).await;
+        assert!(early.is_err(), "must wait for the placement being changed: {early:?}");
+        tx.commit().await.unwrap();
+        assert_eq!(switch.await.unwrap_err().code(), "tenant_placement_behind");
+        assert_eq!(moves.get("a", moving).await.unwrap().state, "copied");
+        schema("ready").await.commit().await.unwrap();
+        assert_eq!(moves.run(moving, "test").await.unwrap().state, "done");
     })
     .await
     .unwrap();

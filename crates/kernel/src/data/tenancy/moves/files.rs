@@ -1,6 +1,6 @@
 //! Copies, deletes and compares a tenant's stored files between two stores.
 
-use super::renewal::Paced;
+use super::renewal::{Holder, Paced};
 use super::*;
 
 /// Key prefix of the files of tenant `tenant` (not the default tenant, which cannot be moved).
@@ -41,8 +41,9 @@ pub(super) struct Held<'a> {
     pub(super) to: &'a str,
 }
 
-impl Held<'_> {
-    pub(super) async fn check(&self) -> Result<(), Error> {
+#[async_trait::async_trait]
+impl Holder for Held<'_> {
+    async fn still_held(&self) -> Result<(), Error> {
         self.moves.hold_lease(self.moving, self.runner, self.to).await
     }
 }
@@ -64,16 +65,12 @@ pub(super) async fn copy_files(
     let wanted: std::collections::HashSet<&str> = keys.iter().map(String::as_str).collect();
     for stale in target.keys_with_prefix(prefix).await? {
         if !wanted.contains(stale.as_str()) {
-            if check.due() {
-                held.check().await?;
-            }
+            check.ask(held).await?;
             target.delete(&stale).await?;
         }
     }
     for key in &keys {
-        if check.due() {
-            held.check().await?;
-        }
+        check.ask(held).await?;
         // File biến mất giữa lúc liệt kê và lúc đọc (khách `moving` không ghi gì; chỉ job dọn có
         // thể xoá): bỏ qua, phép so bên dưới bắt lệch.
         let Some(file) = source.get(key).await? else { continue };
@@ -87,27 +84,17 @@ pub(super) async fn copy_files(
 }
 
 /// Deletes every file under `prefix` at `doomed`, unless `doomed` is really the same store as `kept`.
-/// Returns the number of files deleted. `held`: the move this is a step of, if any.
+/// Returns the number of files deleted. `held`: whom the deletion is for, asked again along the way.
 pub(super) async fn delete_files(
     doomed: &dyn Storage,
     kept: &dyn Storage,
     prefix: &str,
-    held: Option<&Held<'_>>,
+    held: &dyn Holder,
 ) -> Result<u64, Error> {
     if same_store(doomed, kept, prefix).await? {
         return Ok(0);
     }
-    let keys = doomed.keys_with_prefix(prefix).await?;
-    let mut check = Paced::default();
-    for key in &keys {
-        if let Some(held) = held
-            && check.due()
-        {
-            held.check().await?;
-        }
-        doomed.delete(key).await?;
-    }
-    Ok(keys.len() as u64)
+    crate::tenancy::erasure::delete_files(doomed, prefix, &Default::default(), Some(held)).await
 }
 
 /// Compares the tenant's row counts in the two databases, table by table; the target has exactly one extra

@@ -75,6 +75,18 @@ pub(crate) fn tenant_placement_taken(placement: &str) -> Error {
         .with_param("placement", placement)
 }
 
+/// `tenant_placement_storage_moving` (409): the file storage of a placement cannot change under the unfinished move `run`.
+pub(crate) fn tenant_placement_storage_moving(placement: &str, run: uuid::Uuid) -> Error {
+    Error::conflict(
+        "tenant_placement_storage_moving",
+        "The move `{run}` of a tenant to or from the placement `{placement}` is not finished, and it copies files to the \
+         storage the placement has now. Finish or abort it first, or add `--force` when the new storage already holds \
+         exactly those files (e.g. only the access key changes).",
+    )
+    .with_param("placement", placement)
+    .with_param("run", run.to_string())
+}
+
 pub(crate) fn tenant_placement_behind(placement: &str) -> Error {
     Error::conflict(
         "tenant_placement_behind",
@@ -300,6 +312,18 @@ pub(crate) fn tenant_move_rows_refused(placement: &str, table: &str, rows: u64) 
     .with_param("placement", placement)
     .with_param("table", table)
     .with_param("rows", rows)
+}
+
+/// `tenant_move_rows_left` (409): the rows in the way are what the failed split `run` could not delete.
+pub(crate) fn tenant_move_rows_left(placement: &str, table: &str, run: uuid::Uuid) -> Error {
+    Error::conflict(
+        "tenant_move_rows_left",
+        "Rows that the failed split `{run}` left at the placement `{placement}` hold the keys of rows of `{table}`. \
+         Delete them by cancelling that run again (`{program} tenant relocation-cancel {run}`), then move the tenant.",
+    )
+    .with_param("placement", placement)
+    .with_param("table", table)
+    .with_param("run", run.to_string())
 }
 
 pub(crate) fn tenant_move_unreachable(placement: &str, error: &str) -> Error {

@@ -827,6 +827,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   dụng (không email). Job API chung `/api/v1/kernel/jobs`.
 - **Job tự hoãn** (`Deferred::until(t)`, `unstable::job`): về hàng đợi tới `t`, không tăng số lần thử, không vào
   dead-letter; không thêm mã lỗi. Dùng cho việc chờ hạn mức (mail).
+- **Job hỏng hẳn vẫn bị giữ (`claimed_until`) tới khi móc `gave_up` chạy xong** (28/12/2026, do AI chọn): tiến trình
+  chết trước đó thì worker khác chạy lại móc, khoảng hai phút sau, nên móc phải lặp lại được. Vì: móc là chỗ mở lại khách
+  của lượt tách / gộp; mất nó thì khách không phục vụ cho tới khi có người vào sửa. Lượt dời khách thì `gave_up` chỉ đánh
+  dấu, khách vẫn `moving` chờ người vận hành chạy tiếp hay huỷ.
+  Giới hạn: móc chạy xong mà bên trong nó gặp lỗi thì không chạy lại (chỉ ghi log).
 - **Dead-letter theo khách:** `GET /kernel/dead-letter/jobs` và lần giao event hỏng, quyền `kernel.jobs.read` /
   `kernel.jobs.manage`; nhân sự nền tảng dùng header `Autoxide-Tenant`; ops toàn database dùng CLI `autoxide jobs`.
   Chạy lại job / lần giao event không cần duyệt (chỉ đưa lại hàng đợi, bên nhận chịu được nhận lại) nhưng tool MCP đánh
@@ -2555,9 +2560,21 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   chừng; worker đợi thay vì dừng job (không worker nào khác nhận được lúc đó), và transaction chép tự gia hạn trước commit.
 - **Bên mất lượt không commit được gì**: mọi transaction của lượt dời / tách / gộp (dòng, trạng thái khách, event) chỉ
   commit khi câu gia hạn lease còn trúng dòng của lượt (cùng trạng thái, cùng tên bên chạy). Khác database thì dòng của
-  lượt bị khoá ở database điều khiển cho tới khi đích commit xong. Mỗi lần thử của một job là một bên riêng; lần sau nhận
-  lượt của lần trước ngay. Giới hạn: file đang ghi dở và phần gieo dữ liệu đầu của một module (gieo lại vô hại) không nằm
-  trong transaction đó, chỉ được hỏi trước khi bắt đầu.
+  lượt bị khoá ở database điều khiển cho tới khi đích commit xong, và **transaction đích phải chết trước khoá đó**
+  (`moves/fence.rs`): đích Postgres có trần rỗi bằng nửa trần của database điều khiển (trần tắt thì lấy 60 giây) kể từ
+  trước lúc khoá; đích SQLite không cắt được nên khoá không có trần. Mỗi lần thử của một job là một bên riêng, tên xếp
+  theo số lần thử; lần sau nhận lượt của lần trước ngay, không có chiều ngược lại.
+  Vì: server cắt phiên của một bên bị treo, khoá mất, bên khác làm xong, rồi bên bị treo tỉnh lại và commit.
+  Giới hạn: file không có transaction, vòng chép / xoá file hỏi lại lượt mỗi 10 giây, nên file đang ghi dở vẫn có thể tới
+  đích; phần gieo dữ liệu đầu của một module (gieo lại vô hại) chỉ được hỏi trước khi bắt đầu.
+- **`purge-copy` và lệnh dọn phần sót kiểm lại khách ngay trước commit**, khi đang khoá dòng của khách ở database điều
+  khiển, và hỏi lại trước mỗi file: hai việc này không có lượt nào giữ khách ở yên.
+- **Dòng sót của lượt tách hỏng dọn bằng cách huỷ lượt đó lần nữa** (28/12/2026, do AI chọn): đích bận hay hỏng lúc kết
+  thúc lượt thì khách vẫn phục vụ lại ngay, lượt `failed` mang dấu `left` trong `options`. Không thêm lệnh, endpoint hay
+  permission: CLI, REST, MCP dùng chung `cancel`. Nhánh đã tách lại đúng chỗ đó thì dòng là của khách, chỉ gỡ dấu; đã
+  tách sang nơi khác thì từ chối và chỉ sang `purge-copy`. Xoá hẳn khách cũng dọn nơi có dấu.
+- **Thứ tự khoá khi dời / tách / gộp / tạo khách**: dòng placement (`hold_placement`), cây khách (`lock_tree`), dòng các
+  khách theo ID (`lock_tenants`), rồi dòng của lượt.
 - **Tách / gộp**: chính sách theo bảng do module khai (`Manifest::relocation`, hạng ổn định); bảng không khai mà kernel
   không chắc thì **chặn lượt** (`tenancy.relocation_table_undeclared`: kế hoạch, lúc bắt đầu, bước đóng băng), dù khách
   có dòng ở đó hay không; test của binary còn đòi khai mọi bảng của repo. Nguồn, đích là hai database khác nhau
@@ -2767,9 +2784,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Khách đã gộp rồi bị xoá hẳn trước khi job chạy lại thì event mất; máy chủ chết ngay sau khi ghi rồi khách bị gộp trước
   lần chạy lại thì event giao hai lần (nhật ký không trùng vì khoá là id của event).
 - **Đổi nơi lưu file của placement và đưa khách vào placement xếp hàng trên dòng placement** (28/12/2026, do AI chọn):
-  `set_storage` khoá dòng rồi mới đếm khách; tạo khách, tạo sandbox giữ khoá chia sẻ tới khi commit. Vì: đếm ngoài
-  transaction thì khách vào đúng lúc đó có file ở nơi lưu cũ.
-  Giới hạn: dời khách và tách khách chưa giữ khoá này; đừng đổi nơi lưu của placement đang là đích của một lượt dời.
+  `set_storage` khoá dòng rồi mới đếm khách; tạo khách, tạo sandbox, lúc lập lượt và lúc chuyển của lượt dời / tách giữ
+  khoá chia sẻ tới khi commit. Còn lượt dời chưa xong tới hay từ placement đó thì đổi nơi lưu cũng bị từ chối (khách mới
+  của lượt tách đã được đếm). Vì: khách vào đúng lúc đó, hay file đã chép trước lúc đổi, nằm ở nơi lưu cũ.
 - **Trạng thái cuối `deleted`, `merged`, `abandoned`**: không mở lại, không dựng lại, không gán gói, vì mở lại thì có
   khách "sống" mà dữ liệu đã mất hay thuộc khách khác. Khách dựng dở muốn xoá thành `abandoned` (không phải
   `suspended`) để chỉ còn đường xoá. Chỉ `active` / `suspended` đổi tay.

@@ -269,7 +269,8 @@ pub(crate) async fn lock_tree<A: crate::db::Access>(
 /// Holds placement `id` as it is until the end of `transaction`, for a transaction that puts a tenant on it: whoever
 /// changes the placement only while it has no tenant (`Placements::set_storage`) locks the same row, counts, then
 /// writes, so the two run one after the other. Several tenants may be put on one placement at the same time (a
-/// shared lock). Refused like at the first check when the placement went away or fell behind meanwhile.
+/// shared lock). Refused like at the first check when the placement went away or fell behind meanwhile. `main` never
+/// changes. Take it before the lock of the tenant tree and those of tenants.
 //
 // Đếm rồi ghi mà không khoá: lệnh đổi nơi lưu file thấy "chưa có khách", khách vào ngay sau đó, và file của khách nằm ở
 // nơi lưu cũ không ai đọc nữa.
@@ -277,6 +278,9 @@ pub(crate) async fn hold_placement<A: crate::db::Access>(
     transaction: &crate::db::Tx<A>,
     id: Uuid,
 ) -> Result<(), Error> {
+    if id == MAIN_PLACEMENT.as_uuid() {
+        return Ok(());
+    }
     let row = transaction
         .find::<PlacementRow>()
         .for_share()
@@ -543,9 +547,7 @@ impl TenantAdmin {
         let id = Uuid::now_v7();
         // Hai yêu cầu cùng slug cùng lúc: khoá unique của bảng chặn bên sau.
         let tx = plane.begin_write().await?;
-        if placement != MAIN_PLACEMENT.as_uuid() {
-            hold_placement(&tx, placement).await?;
-        }
+        hold_placement(&tx, placement).await?;
         // Đường dẫn của cha đọc sau khoá cây, trong cùng transaction ghi: không lệch với lần dời cây (gộp khách) xen giữa.
         let parent_path = match input.parent_id {
             None => None,

@@ -29,7 +29,7 @@
 //! continues.
 
 mod copies;
-pub(crate) use copies::{UnfinishedRun, unfinished_run};
+pub(crate) use copies::{UnfinishedRun, lock_placement_of, unfinished_run};
 
 use crate::time::Timestamp;
 use sea_orm::ConnectionTrait;
@@ -40,7 +40,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::admin::{TenantAdmin, TenantRow, plane, require_platform};
-use super::moves::TenantTableRows;
+use super::moves::{Holder, Paced, TenantTableRows};
 use super::{DEFAULT_TENANT, PlacementId, TenantId, TenantStatus, errors};
 use crate::access::{Permission, Principal, Risk};
 use crate::db::Queries as _;
@@ -126,15 +126,21 @@ pub(crate) fn tenant_not_suspended() -> Error {
     )
 }
 
-/// Deletes every file under `prefix` in `store` except the keys in `keep`; returns the file count.
-async fn delete_files(
+/// Deletes every file under `prefix` in `store` except the keys in `keep`; returns the file count. `held`: whom the
+/// deletion is for when another party may take that over, asked again along the way.
+pub(super) async fn delete_files(
     store: &dyn Storage,
     prefix: &str,
     keep: &std::collections::HashSet<String>,
+    held: Option<&dyn Holder>,
 ) -> Result<u64, Error> {
     let mut deleted = 0;
+    let mut check = Paced::default();
     for key in store.keys_with_prefix(prefix).await? {
         if !keep.contains(&key) {
+            if let Some(held) = held {
+                check.ask(held).await?;
+            }
             store.delete(&key).await?;
             deleted += 1;
         }
@@ -144,12 +150,14 @@ async fn delete_files(
 
 /// Deletes every file of tenant `tenant` (under `tenants/<id>/`) in the shared storage and the own storage of
 /// placement `placement`, except the keys in `keep`; returns the file count. Used when a tenant is erased (nothing
-/// kept) and when it was merged into another (files whose copy the receiving tenant lacks are kept).
+/// kept), when it was merged into another (files whose copy the receiving tenant lacks are kept) and when a split is
+/// undone. `held`: as for [`delete_files`].
 pub(super) async fn delete_tenant_files(
     registry: &super::DatabaseRegistry,
     tenant: Uuid,
     placement: Uuid,
     keep: &std::collections::HashSet<String>,
+    held: Option<&dyn Holder>,
 ) -> Result<u64, Error> {
     let prefix = format!("tenants/{tenant}/");
     let mut stores: Vec<Arc<dyn Storage>> = Vec::new();
@@ -161,7 +169,7 @@ pub(super) async fn delete_tenant_files(
     }
     let mut files = 0;
     for store in &stores {
-        files += delete_files(&**store, &prefix, keep).await?;
+        files += delete_files(&**store, &prefix, keep, held).await?;
     }
     Ok(files)
 }
@@ -323,9 +331,14 @@ impl TenantAdmin {
             .and_where(Expr::col(Alias::new("tenant_id")).eq(row.id))
             .to_owned();
         self.registry().control().write().execute(&exports).await?;
-        let files =
-            delete_tenant_files(self.registry(), row.id, row.placement_id, &Default::default())
-                .await?;
+        let files = delete_tenant_files(
+            self.registry(),
+            row.id,
+            row.placement_id,
+            &Default::default(),
+            None,
+        )
+        .await?;
         // Huỷ khoá của khách: dữ liệu mã hoá bằng nó trong mọi bản backup cũ không mở được nữa. Sau khi
         // xoá dòng: lỗi ở đây thì khách vẫn `suspended`, gọi xoá lần nữa làm tiếp.
         if let Some(keys) = self.data_keys() {

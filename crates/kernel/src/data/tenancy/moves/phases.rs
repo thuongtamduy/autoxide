@@ -110,6 +110,7 @@ impl TenantMoves {
         let at = Timestamp::now();
         let control = self.begin_control().await?;
         let transaction = &control.transaction;
+        hold_placement(&control, to.id).await?;
         let switched = control
             .update::<TenantRow>()
             .set(TenantRow::PLACEMENT_ID, to.id)
@@ -163,15 +164,17 @@ impl TenantMoves {
         if !keep && let Some((from_store, to_store)) = self.file_stores(&from, &to).await? {
             let held = Held { moves: self, moving, runner, to: &to.name };
             let prefix = tenant_prefix(moving.tenant_id);
-            files = delete_files(&*from_store, &*to_store, &prefix, Some(&held))
+            files = delete_files(&*from_store, &*to_store, &prefix, &held)
                 .await
                 .map_err(|error| storage_error(&from.name, error))?;
         }
+        let control = self.begin_control().await?;
         if !keep {
             // Nguồn đã sạch: bản `keep_source` cũ ở đó (lượt dời trước) cũng đã mất.
-            self.copy_gone(moving.tenant_id, from.id).await?;
+            copy_gone(&control.transaction, moving.tenant_id, from.id).await?;
         }
-        self.set_state(self.control().write(), moving, runner, &to.name, DONE, None).await?;
+        self.set_state(&control.transaction, moving, runner, &to.name, DONE, None).await?;
+        control.commit().await?;
         tracing::info!(move_id = %moving.id, tenant_id = %tenant, deleted, files, keep_source = keep, "tenant move done");
         self.find(moving.id).await
     }

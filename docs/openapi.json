@@ -71070,7 +71070,7 @@
     },
     "/api/v1/kernel/relocations/{id}/cancel": {
       "post": {
-        "description": "Requires `kernel.tenants.relocate` and an account of the platform tenant. Possible until the run switches the tenants (a merge: until\nits rows are in the receiving tenant): what was already copied is deleted, the tenants work again as before, and the\nrun is `failed` with `tenancy.relocation_cancelled` in `error`. Cancelling a run that already failed changes nothing.\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "description": "Requires `kernel.tenants.relocate` and an account of the platform tenant. Possible until the run switches the tenants (a merge: until\nits rows are in the receiving tenant): what was already copied is deleted, the tenants work again as before, and the\nrun is `failed` with `tenancy.relocation_cancelled` in `error`. When the target could not be reached, `error` says that copied\nrows may remain there: cancel the same run again to delete them; for any other run that already failed, nothing changes.\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "kernel_cancel_relocation",
         "parameters": [
           {
@@ -71168,7 +71168,7 @@
                 }
               }
             },
-            "description": "The run did not start yet, has switched the tenants or has merged its rows (`tenancy.relocation_not_cancellable`), or a step of it is running (`tenancy.relocation_in_progress`): try again in a few minutes. The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "The run did not start yet, has switched the tenants or has merged its rows (`tenancy.relocation_not_cancellable`), or a step of it, or a new split of the same branch, is running (`tenancy.relocation_in_progress`): try again in a few minutes. What a failed run left cannot be deleted here because the branch is a tenant at another placement now (`tenancy.relocation_left_copy`, with the command to use). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "422": {
             "content": {
@@ -75635,7 +75635,7 @@
                 }
               }
             },
-            "description": "The placement (database) that keeps the tenant's data has migrations to apply (`tenant_placement_behind`): the operator runs `migrate up --all` first."
+            "description": "The database that keeps the tenant's data is being upgraded (`tenancy.sandbox_database_behind`): try again later."
           },
           "422": {
             "content": {

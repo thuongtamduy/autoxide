@@ -19124,7 +19124,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Cancel a split or merge of tenants that has not switched the tenants yet (platform staff only): what was already copied is deleted, the tenants work again as before, and the run is `failed`. Refused for a merge whose rows are already in the receiving tenant.",
+      "description": "Cancel a split or merge of tenants that has not switched the tenants yet (platform staff only): what was already copied is deleted, the tenants work again as before, and the run is `failed`. Refused for a merge whose rows are already in the receiving tenant. On a run that already `failed` and whose `error` says copied rows may remain at the target: deletes them.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which split / merge, or which request of your tenant.",

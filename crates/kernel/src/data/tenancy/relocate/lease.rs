@@ -12,7 +12,7 @@ use super::errors;
 use super::store::{Column, Entity, Model};
 use crate::database::Database;
 use crate::error::Error;
-use crate::tenancy::moves::commit_held;
+use crate::tenancy::moves::{Holder, commit_held};
 use crate::transfer::same_database;
 
 /// A party holds a run for at most this long without extending.
@@ -84,5 +84,12 @@ impl Lease {
 
     fn lost(&self) -> Error {
         errors::in_progress(&self.run.to_string())
+    }
+}
+
+#[async_trait::async_trait]
+impl Holder for Lease {
+    async fn still_held(&self) -> Result<(), Error> {
+        self.hold().await
     }
 }

@@ -193,7 +193,8 @@ pub(crate) struct RelocationAsk {
 ///
 /// Requires `kernel.tenants.relocate` and an account of the platform tenant. Possible until the run switches the tenants (a merge: until
 /// its rows are in the receiving tenant): what was already copied is deleted, the tenants work again as before, and the
-/// run is `failed` with `tenancy.relocation_cancelled` in `error`. Cancelling a run that already failed changes nothing.
+/// run is `failed` with `tenancy.relocation_cancelled` in `error`. When the target could not be reached, `error` says that copied
+/// rows may remain there: cancel the same run again to delete them; for any other run that already failed, nothing changes.
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[utoipa::path(
     post,
@@ -210,7 +211,7 @@ pub(crate) struct RelocationAsk {
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
         (status = 403, description = "Missing permission `kernel.tenants.relocate` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`).", body = Problem),
         (status = 404, description = "No such run; code `tenancy.relocation_not_found`.", body = Problem),
-        (status = 409, description = "The run did not start yet, has switched the tenants or has merged its rows (`tenancy.relocation_not_cancellable`), or a step of it is running (`tenancy.relocation_in_progress`): try again in a few minutes.", body = Problem),
+        (status = 409, description = "The run did not start yet, has switched the tenants or has merged its rows (`tenancy.relocation_not_cancellable`), or a step of it, or a new split of the same branch, is running (`tenancy.relocation_in_progress`): try again in a few minutes. What a failed run left cannot be deleted here because the branch is a tenant at another placement now (`tenancy.relocation_left_copy`, with the command to use).", body = Problem),
         (status = 503, description = "The target database of a merge cannot be reached, so it is not known whether its rows are there; code `tenant_move_unreachable`.", body = Problem),
     )
 )]
@@ -467,7 +468,8 @@ pub(crate) fn tools(service: Arc<TenantRelocations>) -> Vec<crate::mcp::Tool> {
             "cancel_relocation",
             "Cancel a split or merge of tenants that has not switched the tenants yet (platform staff only): what was \
              already copied is deleted, the tenants work again as before, and the run is `failed`. Refused for a merge \
-             whose rows are already in the receiving tenant.",
+             whose rows are already in the receiving tenant. On a run that already `failed` and whose `error` says copied \
+             rows may remain at the target: deletes them.",
             move |_tenant: TenantContext, principal: Principal, input: RelocationRef| {
                 let service = cancel.clone();
                 async move {

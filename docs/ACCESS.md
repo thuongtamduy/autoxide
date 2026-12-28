@@ -123,7 +123,8 @@ never asked); settings `auth.step_up`, `auth.step_up_permissions`, `auth.api_key
 connections, `kernel.public_url`, `auth.link.*`, `auth.passkey_rp_id`; another user's first password
 (`PUT /users/{id}/password`), turning off their MFA (`DELETE /users/{id}/mfa`), deleting their account
 (`DELETE /users/{id}`, `DELETE /end-users/{id}`), enabling a disabled account (`PATCH /users/{id}`, `PATCH /end-users/{id}`); creating a webhook endpoint or changing its `url` / `events` (`webhooks.manage` is
-`sensitive_data`); recording that you compared someone's identity documents. An automation rule never does these (403 `step_up_not_automatable`). Protect exports or reads by
+`sensitive_data`); taking a copy of a tenant's data (starting an export, downloading it, making a download link); recording that you compared someone's identity documents.
+API keys and OAuth clients cannot do any of these (403 `step_up_not_delegable`), except an agent's command a person approved. An automation rule never does these (403 `step_up_not_automatable`). Protect exports or reads by
 adding their permissions to `auth.step_up_permissions`.
 
 **Giving high-risk access** asks too (error names `auth.roles.grant`). High-risk role: `admin`, or holding a
@@ -139,8 +140,9 @@ syncs and OIDC sign-ins then follow saved rules. A SCIM group mapping gives its 
 to give the role with lasting permissions, not an activated eligible role (403 `auth.role_beyond_you`).
 
 Tenant settings (`PUT /api/v1/kernel/settings/{name}`, `kernel.settings.manage` at the root): `auth.step_up` =
-`true` (default) / `multi_factor` (needs `acr = mfa`, TOTP or passkey) / `false` (off for every caller, OAuth
-included; while on, OAuth clients cannot do these actions); `auth.step_up_permissions` = extra permissions. **API keys
+`true` (default) / `multi_factor` (needs `acr = mfa`, TOTP or passkey) / `false` (nobody is asked;
+OAuth clients may then use the `destructive`, `money` and tenant-marked permissions, which they cannot while it is on,
+but still none of the actions the service asks for explicitly, above); `auth.step_up_permissions` = extra permissions. **API keys
 are never asked**: sensitive agent work goes through approval; keep `kernel.settings.manage` off keys. With
 `auth.api_keys.require_approval` on, a key made by a holder of `auth.api_keys.approve` works at once only if their
 session would pass step-up.

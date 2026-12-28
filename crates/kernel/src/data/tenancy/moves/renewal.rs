@@ -4,10 +4,9 @@ use std::time::Duration;
 
 use jiff::SignedDuration;
 use sea_orm::{ColumnTrait, Condition, DatabaseTransaction, EntityTrait, UpdateMany};
-use uuid::Uuid;
 
+use super::fence::Fence;
 use crate::database::Database;
-
 use crate::error::Error;
 use crate::job::JobContext;
 use crate::time::Timestamp;
@@ -16,12 +15,17 @@ const JOB_RUNNER: &str = "job-";
 /// Length of the name every try of one job starts with: the prefix and the id of the job.
 const JOB_NAME: usize = JOB_RUNNER.len() + 36;
 
-/// Who runs a move, a split or a merge for this try of job `job` (the holder of its lease): a new name at every call.
+/// Who runs a move, a split or a merge for this try of job `job` (the holder of its lease): a new name at every call,
+/// after the names of the earlier tries in text order.
 //
 // Mỗi lần thử một tên: worker bị treo lúc job đã sang worker khác thì lần thử cũ không còn giữ lượt, dù cùng là một job.
+// Xếp theo số lần thử (database đếm lúc nhận job) rồi mới tới giờ: đồng hồ của hai máy có thể lệch.
 pub(in crate::data::tenancy) fn job_runner(job: &JobContext) -> String {
-    let own = Uuid::now_v7().simple().to_string();
-    format!("{JOB_RUNNER}{}-{}", job.id, own.get(20..).unwrap_or_default())
+    try_name(job.id, job.attempt, Timestamp::now())
+}
+
+fn try_name(job: uuid::Uuid, attempt: i32, began: Timestamp) -> String {
+    format!("{JOB_RUNNER}{job}-{attempt:08x}{:012x}", began.as_unix_millis())
 }
 
 /// The name the tries of a job share, when `runner` is one of them ([`job_runner`]).
@@ -29,8 +33,19 @@ fn job_name(runner: &str) -> Option<&str> {
     runner.get(..JOB_NAME).filter(|name| name.starts_with(JOB_RUNNER))
 }
 
+/// Whether another party than the job of `runner` took the run last and let it go in order (`holder`, `until`: the columns
+/// of the lease): it goes on with the run between two steps, or leaves it to its operator.
+pub(in crate::data::tenancy) fn left_to_another(
+    holder: Option<&str>,
+    until: Option<Timestamp>,
+    runner: &str,
+) -> bool {
+    until.is_none()
+        && holder.is_some_and(|holder| job_name(holder).is_none_or(|job| !runner.starts_with(job)))
+}
+
 /// Runs `runner` may take at `at`: nobody holds them, or the holder is `runner` itself or an earlier try of the same job
-/// (the queue started this try because that one is over). `holder`, `until`: the columns of the lease.
+/// (the queue started this try because that one is over; never the reverse). `holder`, `until`: the columns of the lease.
 pub(in crate::data::tenancy) fn free_for<C: ColumnTrait>(
     runner: &str,
     at: Timestamp,
@@ -39,7 +54,8 @@ pub(in crate::data::tenancy) fn free_for<C: ColumnTrait>(
 ) -> Condition {
     let free = Condition::any().add(until.is_null()).add(until.lt(at)).add(holder.eq(runner));
     match job_name(runner) {
-        Some(job) => free.add(holder.starts_with(job)),
+        // Tên các lần thử của một job cùng độ dài, chỉ khác phần số hệ 16: collation nào của database cũng xếp như nhau.
+        Some(job) => free.add(Condition::all().add(holder.starts_with(job)).add(holder.lt(runner))),
         None => free,
     }
 }
@@ -49,8 +65,8 @@ pub(in crate::data::tenancy) fn free_for<C: ColumnTrait>(
 /// control database, where the run is (asked before it opened: SQLite has one write connection); the hold of the worker on
 /// the job of `runner` is extended with the lease then.
 //
-// Hai database khác nhau: dòng của lượt bị khoá trong một transaction ở database điều khiển cho tới khi `transaction` đã
-// commit, nên bên khác không nhận được lượt ở giữa lần hỏi và lần commit, dù bên này bị treo đúng lúc đó.
+// Hai database khác nhau: dòng của lượt bị khoá ở database điều khiển cho tới khi `transaction` đã commit hay đã chết
+// (`Fence`), nên bên khác không nhận được lượt ở giữa lần hỏi và lần commit, dù bên này bị treo đúng lúc đó.
 pub(in crate::data::tenancy) async fn commit_held<E: EntityTrait>(
     control: &Database,
     transaction: DatabaseTransaction,
@@ -59,26 +75,18 @@ pub(in crate::data::tenancy) async fn commit_held<E: EntityTrait>(
     held: UpdateMany<E>,
     lost: Error,
 ) -> Result<(), Error> {
-    if at_control {
-        if held.exec(&transaction).await?.rows_affected != 1 {
-            return Err(lost);
-        }
-        // SQLite: vòng gia hạn của worker đang đợi chính transaction này. Gia hạn ở đây để không worker nào nhận job ngay
-        // khi khoá ghi được nhả.
-        if let Some(id) = job_name(runner).and_then(|name| name[JOB_RUNNER.len()..].parse().ok()) {
-            crate::job::extend_claim(&transaction, id).await?;
-        }
-        return Ok(transaction.commit().await?);
-    }
-    let lease = control.begin_write().await?;
-    if held.exec(&lease).await?.rows_affected != 1 {
+    let fence = Fence::open(control, transaction, at_control).await?;
+    if held.exec(fence.at_control()).await?.rows_affected != 1 {
         return Err(lost);
     }
-    transaction.commit().await?;
-    if let Err(error) = lease.commit().await {
-        tracing::warn!(runner, error = %error, "lease of a tenant run not extended");
+    // SQLite: vòng gia hạn của worker đang đợi chính transaction này. Gia hạn ở đây để không worker nào nhận job ngay
+    // khi khoá ghi được nhả.
+    if at_control
+        && let Some(id) = job_name(runner).and_then(|name| name[JOB_RUNNER.len()..].parse().ok())
+    {
+        crate::job::extend_claim(fence.at_control(), id).await?;
     }
-    Ok(())
+    fence.commit().await
 }
 
 /// Runs `work`, calling `renew` every `every` until it finishes. The renewals are part of the same future: dropping it
@@ -104,21 +112,33 @@ where
     }
 }
 
-/// Paces a check in a loop of short writes: due at the first one, then once every ten seconds, well inside a lease.
+/// What a loop of writes outside any transaction (stored files) works for.
+#[async_trait::async_trait]
+pub(in crate::data::tenancy) trait Holder: Send + Sync {
+    /// An error once the loop must stop: another party took the run, the files became those of a serving tenant.
+    async fn still_held(&self) -> Result<(), Error>;
+
+    /// How long an answer stands. Default: well inside a lease.
+    fn stands(&self) -> SignedDuration {
+        SignedDuration::from_secs(10)
+    }
+}
+
+/// Asks a [`Holder`] in a loop of short writes: before the first one, then whenever its last answer is too old.
 //
 // Đồng hồ thật, không phải `Instant`: `Instant` không chạy lúc máy ngủ, mà lease vẫn hết hạn.
 #[derive(Default)]
 pub(in crate::data::tenancy) struct Paced(Option<Timestamp>);
 
 impl Paced {
-    pub(in crate::data::tenancy) fn due(&mut self) -> bool {
+    pub(in crate::data::tenancy) async fn ask(&mut self, holder: &dyn Holder) -> Result<(), Error> {
         let now = Timestamp::now();
-        let recent = SignedDuration::ZERO..SignedDuration::from_secs(10);
-        let due = self.0.is_none_or(|last| !recent.contains(&now.duration_since(last)));
-        if due {
+        let recent = SignedDuration::ZERO..holder.stands();
+        if self.0.is_none_or(|last| !recent.contains(&now.duration_since(last))) {
+            holder.still_held().await?;
             self.0 = Some(now);
         }
-        due
+        Ok(())
     }
 }
 
@@ -185,10 +205,15 @@ mod tests {
     // Tên mỗi lần thử một khác, vừa cột `runner` (64 ký tự), và lần sau nhận ra lần trước của cùng job.
     #[test]
     fn every_try_of_a_job_has_its_own_name() {
-        let job = Uuid::now_v7();
-        let name = |own: &str| format!("{JOB_RUNNER}{job}-{own}");
-        assert_eq!(job_name(&name("0123456789ab")), Some(format!("{JOB_RUNNER}{job}").as_str()));
-        assert!(name("0123456789ab").len() <= 64);
+        let job = uuid::Uuid::now_v7();
+        let at = Timestamp::now();
+        let name = |attempt: i32| try_name(job, attempt, at);
+        // Đồng hồ của máy chạy lần sau có thể chậm hơn.
+        let (first, second) = (name(1), try_name(job, 2, at - SignedDuration::from_hours(1)));
+        assert_eq!(job_name(&first), Some(format!("{JOB_RUNNER}{job}").as_str()));
+        assert!(first.len() <= 64 && first.len() == second.len(), "{first} {second}");
+        assert!(first < second && second < name(10) && name(255) < name(256));
+        assert!(name(1) < try_name(job, 1, at + SignedDuration::from_secs(1)));
         assert_eq!(job_name("cancel-01a2bb95-b003-7454-9282-731af5b4a15d"), None);
         assert_eq!(job_name("cli"), None);
     }

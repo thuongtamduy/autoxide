@@ -141,6 +141,18 @@ impl TenantMoves {
         let Some(first) = taken.first() else { return Ok(None) };
         let names: Vec<&str> = taken.iter().map(|table| table.table.as_str()).collect();
         tracing::warn!(tenant_id = %tenant, placement = %to.name, tables = ?names, "another tenant of the target placement holds keys of the tenant's rows");
+        // Không khách nào giữ các dòng đó mà là phần sót của một lượt tách hỏng: nói đúng cách dọn.
+        let tenants = plane(self.control());
+        let control = self.control().fresh_connection();
+        for left in crate::tenancy::relocate::left_at(control, to.id).await? {
+            let owner = TenantId::from_uuid(left.tenant);
+            let there = TenantTables::rows_of(target, &first.table, owner).await;
+            let read = tenants.read_latest();
+            let opened = read.find::<TenantRow>().filter(TenantRow::ID.eq(left.tenant));
+            if there.map_err(transfer)? > 0 && !opened.exists().await? {
+                return Ok(Some(errors::tenant_move_rows_left(&to.name, &first.table, left.run)));
+            }
+        }
         Ok(Some(errors::tenant_move_rows_refused(&to.name, &first.table, first.rows)))
     }
 

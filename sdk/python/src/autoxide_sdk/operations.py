@@ -4083,7 +4083,8 @@ class Operations:
 
         Requires `kernel.tenants.relocate` and an account of the platform tenant. Possible until the run switches the tenants (a merge: until
         its rows are in the receiving tenant): what was already copied is deleted, the tenants work again as before, and the
-        run is `failed` with `tenancy.relocation_cancelled` in `error`. Cancelling a run that already failed changes nothing.
+        run is `failed` with `tenancy.relocation_cancelled` in `error`. When the target could not be reached, `error` says that copied
+        rows may remain there: cancel the same run again to delete them; for any other run that already failed, nothing changes.
         An AI agent's call waits for a person's approval (202, see `x-approval`).
         """
         return cast(

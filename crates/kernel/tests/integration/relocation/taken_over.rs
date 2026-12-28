@@ -2,6 +2,7 @@
 //! gì nữa — dòng ở đích có thể đang là của khách đang phục vụ. Và lời từ chối ở bước chuyển kết thúc lượt. Chạy trên cả
 //! SQLite và Postgres.
 
+use super::stalled::{stall, unless_blocked};
 use super::*;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::migration::prelude::*;
@@ -269,15 +270,8 @@ impl Module for Tagging {
     }
 }
 
-/// Lease của bên đang giữ lượt `run` coi như đã hết hạn.
 async fn lapse(app: &TestApp, run: Uuid) {
-    let past = autoxide_kernel::time::Timestamp::now() - jiff::SignedDuration::from_mins(5);
-    let lapsed = Query::update()
-        .table(Alias::new("kernel_relocations"))
-        .value(Alias::new("runner_until"), past)
-        .and_where(Expr::col(Alias::new("id")).eq(run))
-        .to_owned();
-    app.database().write().execute(&lapsed).await.unwrap();
+    stalled::lapse(app, "kernel_relocations", run).await;
 }
 
 async fn deliver(app: &TestApp) {
@@ -358,18 +352,6 @@ async fn lo_dang_mo_luc_mat_luot_khong_commit() {
     stale_at(("frozen", At::InBatch), taken, after).await;
 }
 
-/// Chạy `step` tới khi nó dừng chờ lần thứ `times`; `true` nếu nó xong trước đó.
-async fn stall<F: Future>(mut step: std::pin::Pin<&mut F>, mut times: usize) -> bool {
-    std::future::poll_fn(|context| {
-        if times == 0 {
-            return std::task::Poll::Ready(false);
-        }
-        times -= 1;
-        step.as_mut().poll(context).map(|_| true)
-    })
-    .await
-}
-
 /// Treo bên cũ ở bước sau `state`, cứ `stride` lần chờ một điểm; bên khác huỷ lượt; bên cũ tỉnh lại không đổi được gì.
 async fn cancelled_anywhere(state: &str, stride: usize) {
     TestDatabase::run(async |test| {
@@ -406,9 +388,9 @@ async fn cancelled_anywhere(state: &str, stride: usize) {
                 lapse(&app, run).await;
                 service.cancel(Actor::system(), run).await
             };
-            let taken = tokio::time::timeout(Duration::from_secs(1), other).await;
+            let taken = unless_blocked(&app, &spare, other).await;
             let woke = if done { None } else { Some(stale.await) };
-            if let Ok(cancelled) = taken {
+            if let Some(cancelled) = taken {
                 assert_eq!(cancelled.unwrap().state, "failed", "{times}");
                 // Chưa kịp nhận lượt thì bên cũ chỉ đọc lại một lượt đã khép.
                 let ended = |woke: Result<TenantRelocation, Error>| {

@@ -168,12 +168,12 @@ impl TenantRelocations {
                 .into_iter()
                 .map(|(key, _)| key)
                 .collect();
-            context.hold().await?;
             deleted += crate::tenancy::erasure::delete_tenant_files(
                 &self.registry,
                 context.source_tenant().as_uuid(),
                 prepared.source.placement_id,
                 &waiting,
+                Some(&lease),
             )
             .await?;
         }
