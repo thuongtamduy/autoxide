@@ -48,6 +48,7 @@ pub(super) fn requester_snapshot(
 // Người duyệt "có permission ở một đơn vị nào đó" là chưa đủ: lệnh của agent chạy với phạm vi của agent. Mỗi grant của
 // agent phải được grant của người duyệt phủ — một grant phủ, hay nhiều grant hẹp cùng phủ cả nhánh (`covered`); `own`
 // là bản ghi của chính agent (chủ key), chỉ grant toàn khách / phủ cả cây phủ được nó khi người duyệt là người khác.
+// Cây tổ chức đọc qua `tenant`: câu trả lời dẫn tới một lần ghi (quyết, dùng lượt duyệt) thì đưa `tenant.reading_latest()`.
 pub(super) async fn covers_requester(
     catalog: Option<&crate::access::PermissionCatalog>,
     tenant: &TenantContext,
@@ -176,8 +177,10 @@ pub(super) async fn approver_still_decides(
     let Some(approver) = authenticator.principal_of(tenant, approver).await? else {
         return Ok(false);
     };
+    // Cây tổ chức cũng đọc bản vừa commit: đơn vị vừa chuyển nhánh thì trưởng nhánh cũ không còn phủ nó.
+    let latest = tenant.reading_latest();
     Ok(may_decide(&approver, approval)
-        && covers_requester(catalog, tenant, &approver, approval, requester).await?)
+        && covers_requester(catalog, &latest, &approver, approval, requester).await?)
 }
 
 /// Whether `principal` came into this tenant from another one: platform staff, delegation or support.

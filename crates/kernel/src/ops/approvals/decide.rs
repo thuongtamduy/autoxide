@@ -73,7 +73,9 @@ async fn decide(
         .with_param("permissions", approval.permissions.join(", ")));
     }
     let catalog = state.permissions.as_ref();
-    if !covers_requester(catalog, tenant, principal, &approval, requester.as_deref()).await? {
+    // Cây tổ chức cũng đọc bản vừa commit (đơn vị vừa chuyển nhánh).
+    let latest = tenant.reading_latest();
+    if !covers_requester(catalog, &latest, principal, &approval, requester.as_deref()).await? {
         return Err(Error::forbidden(
             "kernel.approval_out_of_scope",
             "The agent asked with {permissions}: you lack one of them, or hold it over a narrower part of the \

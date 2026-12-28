@@ -1,5 +1,6 @@
 - An approval request is always checked against the reach of the AI agent that asked, also when several read replicas
-  lag differently: the request and the reach are read together.
+  lag differently: the request and the reach are read together. The organization tree is read from the primary when someone
+  decides and when the agent uses the approval, so a unit just moved to another branch is judged by its new branch.
 - The `details` of an approval request write every invisible or direction-changing character (Unicode
   `Default_Ignorable_Code_Point` and `Bidi_Control`) as `\uXXXX`, so a value cannot look like another one to the person
   who decides.

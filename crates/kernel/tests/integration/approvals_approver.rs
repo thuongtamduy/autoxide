@@ -10,7 +10,8 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::http::endpoint;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::routes;
-use autoxide_kernel::tenancy::OrgId;
+use autoxide_kernel::tenancy::{OrgId, OrgTree, root_of};
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, TestResponse};
 use uuid::Uuid;
@@ -177,6 +178,63 @@ async fn dung_ban_duyet_ngay_du_ban_sao_tre() {
             refused.text()
         );
         app.users().set("boss", person(1));
+        let ran = send(&app, PULL, &id).await;
+        assert_eq!(ran.status_code(), StatusCode::OK, "{}", ran.text());
+    })
+    .await
+    .unwrap();
+}
+
+// Đơn vị vừa chuyển từ nhánh A sang nhánh B mà bản sao đọc chưa thấy: xét theo cây MỚI, cả lúc quyết lẫn lúc dùng lượt duyệt.
+#[tokio::test]
+async fn don_vi_vua_chuyen_nhanh_xet_theo_cay_moi() {
+    TestDatabase::run(async |test| {
+        let [unit, branch_a, branch_b] =
+            [71, 72, 73].map(|id| OrgId::from_uuid(Uuid::from_u128(id)));
+        let head = |id: u128, branch: OrgId| {
+            let grant = Grant::new(branch, Scope::Subtree);
+            Principal::with_grants(Uuid::from_u128(id), [(ACT.to_owned(), grant)])
+        };
+        let robot =
+            head(9, unit).via_api_key(Uuid::from_u128(10)).with_actor_kind(ActorKind::Agent);
+        let app = TestApp::builder(test)
+            .principal("head_a", head(1, branch_a))
+            .principal("head_b", head(2, branch_b))
+            .principal("robot", robot)
+            .module(Lever)
+            .build()
+            .await
+            .unwrap();
+        let tenants = autoxide_testkit::all_tenants(app.database());
+        let write = tenants.begin_write().await.unwrap();
+        OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+        let root = root_of(DEFAULT_TENANT);
+        for (node, parent) in [(branch_a, root), (branch_b, root), (unit, branch_a)] {
+            OrgTree::insert(&write, DEFAULT_TENANT, node, parent, 8).await.unwrap();
+        }
+        write.commit().await.unwrap();
+        let before = approved(&app, PULL, "head_a").await;
+        test.freeze_reads(app.database()).await.unwrap();
+        let write = tenants.begin_write().await.unwrap();
+        OrgTree::move_subtree(&write, DEFAULT_TENANT, unit, branch_b, 8).await.unwrap();
+        write.commit().await.unwrap();
+
+        // Lượt nhánh A đã duyệt: nhánh A không còn phủ đơn vị đó.
+        let refused = send(&app, PULL, &before).await;
+        assert_eq!(
+            refused.json()["code"],
+            "kernel.approval_approver_revoked",
+            "{}",
+            refused.text()
+        );
+        // Yêu cầu mới: nhánh A không quyết được nữa, nhánh B quyết được, và lệnh chạy.
+        let asked = app.post(PULL).token("robot").send().await.unwrap();
+        let id = asked.json()["data"]["id"].as_str().unwrap().to_owned();
+        let path = format!("/api/v1/kernel/approvals/{id}/approve");
+        let refused = app.post(&path).token("head_a").send().await.unwrap();
+        assert_eq!(refused.json()["code"], "kernel.approval_out_of_scope", "{}", refused.text());
+        let decided = app.post(&path).token("head_b").send().await.unwrap();
+        assert_eq!(decided.status_code(), StatusCode::OK, "{}", decided.text());
         let ran = send(&app, PULL, &id).await;
         assert_eq!(ran.status_code(), StatusCode::OK, "{}", ran.text());
     })
