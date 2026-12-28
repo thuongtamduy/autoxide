@@ -10,13 +10,14 @@ use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::tenancy::{TenantContext, TenantDirectory};
+use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::accounts::AccountPresence;
 use uuid::Uuid;
 
 use crate::api_key::entity::KeyRow;
 use crate::cross_tenant::HOME_TENANT;
 use crate::delegation::DelegationService;
-use crate::deleted_accounts::{Homes, counting_for, without_account};
+use crate::deleted_accounts::{Homes, counting_for, disprove, without_account};
 use crate::events;
 use crate::oauth::entity::GrantRow;
 use crate::support::SupportService;
@@ -38,13 +39,24 @@ impl AccountPresence for Presence {
         }
         // Không đoán khách nhà theo cây khách: khách có thể đã gộp hay tách từ lúc dữ liệu được ghi. Mỗi database một lần tra theo khoá
         // chính (`auth_user.id`). Bằng chứng đọc lại sau khi mở: một lượt gộp vừa xong trước đó có thể đã làm nó hết tính.
+        let asked = Timestamp::now();
         let homes = self.tenants.tenant_homes(&HOME_TENANT).await?;
         let counting = counting_for(&self.tenants, tenant, user_ids).await?;
         if counting.is_empty() {
             return Ok(Vec::new());
         }
-        let people = user_ids.iter().copied().filter(|id| counting.contains(id)).collect();
-        without_account(homes, people).await
+        let people: Vec<Uuid> =
+            user_ids.iter().copied().filter(|id| counting.contains(id)).collect();
+        let gone = without_account(homes, people.clone()).await?;
+        let back: Vec<Uuid> = people.into_iter().filter(|id| !gone.contains(id)).collect();
+        if !back.is_empty() {
+            disprove(&self.tenants, tenant, &back, asked).await?;
+            tracing::info!(
+                people = back.len(),
+                "people whose account was deleted have one again: that deletion no longer counts"
+            );
+        }
+        Ok(gone)
     }
 
     async fn forget_gone(

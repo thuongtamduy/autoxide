@@ -210,17 +210,18 @@ pub(crate) fn for_tenant(mut relocation: TenantRelocation, withheld: &[&str]) ->
     relocation.tables.retain(|table| !hidden(&table.table));
     // Lỗi lưu dạng `code: câu` (`moves::describe`): câu nhắc tên bảng ẩn, lỗi nội bộ (câu thô của database có thể nêu
     // bảng / constraint), số xung đột xuất hiện sau kế hoạch (đếm cả bảng ẩn) — khách thấy câu chung.
+    // Lượt hết hạn khi còn chờ thì nêu lỗi nó chờ bên trong câu của nó: tìm mã ở mọi chỗ, không chỉ ở đầu.
     if let Some(error) = &relocation.error {
         // Số việc chờ trong hàng đợi (gồm job ẩn): câu chung nói đúng điều khách cần biết — chạy lại sau.
         if ["tenancy.relocation_drain_timeout:", "tenant_move_busy:"]
             .iter()
-            .any(|code| error.starts_with(code))
+            .any(|code| error.contains(code))
         {
             relocation.error = Some(QUEUE_WITHHELD.to_owned());
         } else if names(error)
             || ["internal_error:", "tenancy.relocation_conflict_after_plan:"]
                 .iter()
-                .any(|code| error.starts_with(code))
+                .any(|code| error.contains(code))
         {
             relocation.error = Some(WITHHELD.to_owned());
         }

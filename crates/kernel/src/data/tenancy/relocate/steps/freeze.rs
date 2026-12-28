@@ -49,6 +49,11 @@ impl From<Error> for NotNow {
 
 fn held(row: &Model, error: Error) -> Error {
     tracing::warn!(relocation_id = %row.id, code = error.code(), %error, "a tenant split or merge cannot start yet");
+    put_off(error)
+}
+
+/// `error`, for which the job of a run is put off instead of failing.
+pub(in crate::data::tenancy::relocate) fn put_off(error: Error) -> Error {
     let why =
         std::error::Error::source(&error).map_or_else(|| error.to_string(), ToString::to_string);
     error.with_source(Held { why, until: Deferred::by(HELD_FOR) })
@@ -68,8 +73,11 @@ impl TenantRelocations {
         let ids = Self::frozen_tenants(row, spec.kind);
         let actor = row.created_by.map_or_else(Actor::system, Actor::user);
         if options.frozen_at.is_none() {
-            // Chờ mãi thì khách không lập được lượt khác, và lượt tự chạy vào một lúc không ai còn nhớ tới nó.
-            if row.created_at + WAITS_FOR < Timestamp::now() {
+            // Chờ mãi thì khách không lập được lượt khác, và lượt tự chạy vào một lúc không ai còn nhớ tới nó. Module vừa trả lời thì không phải chờ: việc của nó
+            // ở một khách lớn có thể mất hơn một ngày.
+            let now = Timestamp::now();
+            let answered = options.settled_at.is_some_and(|at| at + SETTLED_FOR >= now);
+            if row.created_at + WAITS_FOR < now && !answered {
                 let reason = row.error.as_deref().unwrap_or("nothing carried it on");
                 return self.refuse(row, runner, spec.kind, errors::expired(reason)).await;
             }
@@ -300,7 +308,11 @@ impl TenantRelocations {
         })
         .await?;
         tracing::warn!(relocation_id = %row.id, error = %message, "a tenant split or merge was given up before it started");
-        // Khách nguồn có thể đã bị xoá hẳn: khi đó không còn nhật ký nào để ghi vào.
+        // Khách nguồn đã bị xoá hẳn: không ghi gì vào chỗ đã dọn.
+        let source = TenantId::from_uuid(row.source_tenant_id);
+        if self.registry.erased_tenants(&[source]).await?.contains(&source) {
+            return Ok(());
+        }
         let actor = row.created_by.map_or_else(Actor::system, Actor::user);
         let event = Failed(RelocationEvent::of(row, kind, &Options::parse(&row.options)?));
         if let Err(error) = self.record(row.source_tenant_id, actor, row.id, &event).await {

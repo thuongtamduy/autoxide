@@ -686,7 +686,12 @@ impl JobHandler for RelocateRunner {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let payload: Relocate =
             serde_json::from_value(job.payload.clone()).map_err(Error::internal)?;
-        let done = self.0.run(payload.relocation_id, &format!("job-{}", job.id)).await?;
+        let done = self.0.run(payload.relocation_id, &format!("job-{}", job.id)).await;
+        // Bên khác đang chạy lượt này: job xem lại sau, không phải là hỏng.
+        let done = done.map_err(|error| match error.code() {
+            "tenancy.relocation_in_progress" => super::steps::freeze::put_off(error),
+            _ => error,
+        })?;
         tracing::info!(relocation_id = %done.id, state = %done.state, "tenant relocation job finished");
         Ok(())
     }

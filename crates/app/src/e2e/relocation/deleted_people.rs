@@ -9,6 +9,7 @@ use autoxide_kernel::time::Duration;
 use autoxide_kernel::unstable::tenancy::{TenantAdmin, TenantChanges};
 
 mod parents;
+mod restored;
 mod tree;
 mod waiting;
 
@@ -126,18 +127,16 @@ async fn erasing_the_old_tenant_leaves_the_people_of_the_new_one() {
     .unwrap();
 }
 
-/// Dấu "đã xoá tài khoản" của khách `tenant`: ai, và có còn tính cho dữ liệu của chính khách đó không.
-async fn proofs(tenant: &TenantContext) -> Vec<(Uuid, bool)> {
+/// Khách `tenant` có dấu "đã xoá tài khoản" của ai.
+async fn proofs(tenant: &TenantContext) -> Vec<Uuid> {
     let select = Query::select()
-        .columns(["user_id", "applies_here"].map(Alias::new))
+        .column(Alias::new("user_id"))
         .from(Alias::new("auth_deleted_account"))
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
         .order_by(Alias::new("user_id"), sea_orm::sea_query::Order::Asc)
         .to_owned();
     let rows = tenant.database().write().query_all(&select).await.unwrap();
-    rows.iter()
-        .map(|row| (row.try_get("", "user_id").unwrap(), row.try_get("", "applies_here").unwrap()))
-        .collect()
+    rows.iter().map(|row| row.try_get("", "user_id").unwrap()).collect()
 }
 
 /// Dữ liệu một module ghi muộn cho `owner` ở khách `tenant`, sau khi event xoá đã qua.
@@ -172,7 +171,7 @@ async fn a_deletion_before_the_split_counts_in_the_new_tenant_too() {
         delete_account(&app, "a", people[0]).await;
         settle(&app).await;
         let moved = quiet_split(&app, "a", north, "a-north", "spare").await;
-        assert_eq!(proofs(&moved).await, [(people[0], true)]);
+        assert_eq!(proofs(&moved).await, [people[0]]);
         assert_eq!(notes_of(&moved, people[0]).await, 0);
         written_late(&moved, people[0]).await;
         erase_tenant(&app, "a").await;
@@ -205,12 +204,12 @@ async fn a_merge_does_not_apply_an_old_deletion_to_what_arrives() {
             delete_account(&app, "a", people[0]).await;
             nights(&app, 1).await;
             let a = tenant(&app, "a").await;
-            assert_eq!(proofs(&a).await, [(people[0], true)]);
+            assert_eq!(proofs(&a).await, [people[0]]);
 
             let (from, into) = if into_old { ("a-north", "a") } else { ("a", "a-north") };
             let under = OrgId::from_uuid(tenant(&app, into).await.id().as_uuid());
             let merged = quiet_merge(&app, from, into, under).await;
-            assert_eq!(proofs(&merged).await, [(people[0], false)], "into {into}");
+            assert!(proofs(&merged).await.is_empty(), "into {into}");
             nights(&app, 2).await;
             assert_eq!(notes_of(&merged, people[0]).await, 1, "into {into}: the branch's own note");
             assert_eq!(notes_of(&merged, people[1]).await, 2);
@@ -240,12 +239,12 @@ async fn both_sides_with_the_same_proof_merge() {
         let moved = quiet_split(&app, "a", north, "a-north", "spare").await;
         let a = tenant(&app, "a").await;
         for side in [&a, &moved] {
-            assert_eq!(proofs(side).await, [(people[0], true)]);
+            assert_eq!(proofs(side).await, [people[0]]);
         }
         written_late(&moved, people[0]).await;
         let under = OrgId::from_uuid(a.id().as_uuid());
         let merged = quiet_merge(&app, "a-north", "a", under).await;
-        assert_eq!(proofs(&merged).await, [(people[0], false)]);
+        assert!(proofs(&merged).await.is_empty());
         nights(&app, 2).await;
         assert_eq!(notes_of(&merged, people[0]).await, 0);
         assert_eq!(notes_of(&merged, people[1]).await, 2);
@@ -309,7 +308,7 @@ async fn the_proof_of_a_deletion_moves_with_its_tenant() {
             assert_eq!(moves.run(started.id, "test").await.unwrap().state, "done", "{slug}");
         }
         let (a, moved) = (tenant(&app, "a").await, tenant(&app, "a-north").await);
-        assert_eq!((proofs(&a).await, proofs(&moved).await), (vec![(people[0], true)], vec![]));
+        assert_eq!((proofs(&a).await, proofs(&moved).await), (vec![people[0]], vec![]));
         written_late(&a, people[0]).await;
         nights(&app, 2).await;
         assert_eq!((notes_of(&a, people[0]).await, notes_of(&moved, people[0]).await), (0, 1));

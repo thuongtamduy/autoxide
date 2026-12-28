@@ -16,6 +16,7 @@ use crate::delegation_tests::{call, chain, person};
 use crate::deleted_accounts::{DeletedAccountRow, Deletion, after_merge};
 use crate::user::entity::{UserRow, realm_str};
 
+mod restored_tests;
 mod searching_tests;
 
 async fn make_end_user(tenant: &TenantContext, id: Uuid) {
@@ -254,8 +255,8 @@ async fn khach_nha_bi_ngung_van_tra_loi() {
     .unwrap();
 }
 
-/// Sau một lượt gộp vào khách này, lần xoá có từ trước không nói gì về dữ liệu vừa sang; vẫn tính cho khách mà nhân sự của nó vào làm. Xoá lần
-/// nữa sau đó thì lại tính.
+/// Sau một lượt gộp vào khách này, lần xoá có từ trước không nói gì về dữ liệu vừa sang, ở khách con cũng không tính nữa. Xoá lần nữa sau đó
+/// thì lại tính.
 #[tokio::test]
 async fn gop_xong_thi_lan_xoa_cu_het_tinh_o_day() {
     TestDatabase::run(async |test| {
@@ -265,13 +266,12 @@ async fn gop_xong_thi_lan_xoa_cu_het_tinh_o_day() {
         let staff = person(&services, parent, "staff@parent.example").await;
         services.users.delete(parent, Actor::system(), staff).await.unwrap();
         let write = parent.db().begin_write().await.unwrap();
-        after_merge(&chain.app.tenant("stranger").await.unwrap().db().read_latest(), &write)
-            .await
-            .unwrap();
+        after_merge(&write, parent.id()).await.unwrap();
         write.commit().await.unwrap();
-        assert!(presence.gone(parent, &[staff]).await.unwrap().is_empty());
-        assert!(presence.forget_gone(parent, &[staff]).await.unwrap().is_empty());
-        assert_eq!(presence.gone(child, &[staff]).await.unwrap(), [staff]);
+        for tenant in [parent, child] {
+            assert!(presence.gone(tenant, &[staff]).await.unwrap().is_empty());
+            assert!(presence.forget_gone(tenant, &[staff]).await.unwrap().is_empty());
+        }
         deleted(parent, staff).await;
         assert_eq!(presence.gone(parent, &[staff]).await.unwrap(), [staff]);
         let rows = parent.db().read_latest().find::<DeletedAccountRow>().count().await.unwrap();
@@ -532,38 +532,6 @@ async fn luot_dang_do_cua_khach_khac() {
         for still in ["planned", "done"] {
             state(still).await;
             assert_eq!(presence.gone(child, &[staff, asked]).await.unwrap(), [staff], "{still}");
-        }
-    })
-    .await
-    .unwrap();
-}
-
-/// Hai khách cùng có dấu của một người thì sau lượt gộp dòng ở lại nói đủ điều cả hai nói.
-#[tokio::test]
-async fn gop_hai_dau_cua_mot_nguoi() {
-    TestDatabase::run(async |test| {
-        let (chain, _) = chain(test).await;
-        let (receiving, merged) = (&chain.parent, &chain.child);
-        let ids = [Uuid::now_v7(), Uuid::now_v7()];
-        for id in ids {
-            let write = receiving.db().begin_write().await.unwrap();
-            crate::deleted_accounts::record_request(&write, receiving, id).await.unwrap();
-            let buyer = Deletion { staff: false, last_account: false };
-            crate::deleted_accounts::record(&write, receiving, id, buyer).await.unwrap();
-            write.commit().await.unwrap();
-        }
-        test.clock().advance(Duration::from_hours(1));
-        deleted(merged, ids[0]).await;
-        let later = Timestamp::now();
-        let write = receiving.db().begin_write().await.unwrap();
-        after_merge(&merged.db().read_latest(), &write).await.unwrap();
-        write.commit().await.unwrap();
-        let rows = receiving.db().read_latest().find::<DeletedAccountRow>().all().await.unwrap();
-        for row in rows {
-            let both = row.user_id == ids[0];
-            assert_eq!((row.applies_here, row.staff, row.last_account), (false, both, both));
-            assert_eq!(row.account_deleted_at.unwrap() + Duration::from_mins(1) > later, both);
-            assert_eq!(row.erasure_requested_at, None);
         }
     })
     .await

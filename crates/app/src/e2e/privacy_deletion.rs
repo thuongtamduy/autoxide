@@ -404,7 +404,9 @@ pub(super) async fn deleted_account(tenant: &TenantContext, user: Uuid) {
     let id = tenant.id().as_uuid();
     let insert = Query::insert()
         .into_table(Alias::new("auth_deleted_account"))
-        .columns(["tenant_id", "user_id", "staff", "applies_here", "recorded_at"].map(Alias::new))
+        .columns(
+            ["tenant_id", "user_id", "staff", "last_account", "account_deleted_at"].map(Alias::new),
+        )
         .values_panic([id.into(), user.into(), true.into(), true.into(), Timestamp::now().into()])
         .to_owned();
     tenant.database().write().execute(&insert).await.unwrap();

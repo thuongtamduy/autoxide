@@ -1124,9 +1124,12 @@
     column tenant_id uuid NOT NULL
     column user_id uuid NOT NULL
     column staff boolean NOT NULL
-    column applies_here boolean NOT NULL
     column last_account boolean NOT NULL
     column account_deleted_at timestamp with time zone NULL
     column erasure_requested_at timestamp with time zone NULL
     UNIQUE index (auto) (tenant_id, user_id)
     index auth_deleted_account_user_sweep_idx (user_id)
++ table auth_merge_received
+    column tenant_id uuid NOT NULL
+    column received_at timestamp with time zone NOT NULL
+    UNIQUE index (auto) (tenant_id)

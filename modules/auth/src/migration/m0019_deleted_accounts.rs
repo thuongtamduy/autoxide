@@ -1,5 +1,7 @@
 //! `auth_deleted_account`: that an account was deleted, by its id alone. The only proof the nightly sweep of the data of people whose
 //! account is gone acts on: an account that is merely not found (its tenant was erased, a backup was restored) proves nothing.
+//! `auth_merge_received`: when the tenant last received the rows of a merged one, kept with them: a main database restored from an older backup
+//! does not know of that merge.
 
 use autoxide_kernel::migration::prelude::*;
 
@@ -19,7 +21,6 @@ impl autoxide_kernel::migration::Migration for Migration {
                 .column(schema::uuid("tenant_id"))
                 .column(schema::uuid("user_id"))
                 .column(schema::boolean("staff"))
-                .column(schema::boolean("applies_here"))
                 .column(schema::boolean("last_account"))
                 .column(schema::timestamp_with_time_zone_null("account_deleted_at"))
                 .column(schema::timestamp_with_time_zone_null("erasure_requested_at"))
@@ -29,9 +30,16 @@ impl autoxide_kernel::migration::Migration for Migration {
             Index::new("auth_deleted_account_user_sweep_idx")
                 .on("auth_deleted_account", ["user_id"]),
         );
+        plan.create_table(
+            Table::new("auth_merge_received")
+                .column(schema::uuid("tenant_id"))
+                .column(schema::timestamp_with_time_zone("received_at"))
+                .primary_key(["tenant_id"]),
+        );
     }
 
     fn down(&self, plan: &mut Plan) {
+        plan.drop_table("auth_merge_received");
         plan.drop_table("auth_deleted_account");
     }
 }

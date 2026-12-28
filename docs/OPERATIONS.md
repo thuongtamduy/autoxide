@@ -335,7 +335,9 @@ other.
   create an empty database at the placement's address, stop the service, then `autoxide restore <dir> --placement
   <name>` (same name and id; its tenants get 503 meanwhile). Main restored from an older backup than its placements lacks
   the accounts made since (what their owners left in other tenants [stays](PRIVACY.md#people-whose-account-is-gone)) and has back those
-  deleted since: delete them again. No command restores one tenant into a live database:
+  deleted since: delete them again. It does not know of a split or merge done since either: which tenant is below which is as before, while the
+  rows are where the run took them. Restore the placements of the tenants involved from the same backup, and start with the module `privacy`
+  left out until that is done. No command restores one tenant into a live database:
   [RUNBOOK](RUNBOOK.md#restoring-one-tenant-from-a-backup).
 - **Checking a backup.** `backup.json` records the SHA-256 of `database.sqlite` and of every file. `autoxide backup
   verify <dir>` checks them without a database or configuration (and every placement of an `--all` backup); it exits

@@ -26,7 +26,7 @@ use crate::transfer::{CopiedTable, Row, TenantTables, TransferError, primary_key
 
 mod blobs;
 mod clean;
-mod freeze;
+pub(super) mod freeze;
 mod rows;
 
 fn transfer(error: TransferError) -> Error {

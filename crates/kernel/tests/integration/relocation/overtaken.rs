@@ -12,11 +12,18 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::Notify;
 
+/// Câu lỗi của database, không cho khách thấy.
+const RAW: &str = "relation \"gate_ledger\" on 192.0.2.7 is gone";
+
 /// Cửa giữ lượt lại một lần: lúc lập kế hoạch, hay sau lần kiểm cuối và trước lúc đóng băng.
 #[derive(Default)]
 struct Door {
     plan: AtomicBool,
     freeze: AtomicBool,
+    /// Module có việc phải làm trước, một lần.
+    work: AtomicBool,
+    /// Module không làm được việc phải làm trước.
+    fail: AtomicBool,
     entered: Notify,
     go: Notify,
 }
@@ -48,7 +55,10 @@ impl RelocationCheck for Check {
 
     async fn before_freeze(&self, _tenant: &TenantContext) -> Result<bool, Error> {
         self.0.pass(&self.0.freeze).await;
-        Ok(false)
+        if self.0.fail.load(Ordering::SeqCst) {
+            return Err(Error::internal(RAW));
+        }
+        Ok(self.0.work.swap(false, Ordering::SeqCst))
     }
 }
 
@@ -334,6 +344,124 @@ async fn a_start_does_not_deadlock_with_a_merge_taking_the_children() {
         let (switched, started) = tokio::join!(relocations.step(run, "test"), start);
         assert_eq!(switched.unwrap().state, "switched");
         assert_eq!(started.unwrap().state, "planned");
+    })
+    .await
+    .unwrap();
+}
+
+/// Lượt gộp: một trong hai khách bị tạm ngưng đúng lúc đóng băng thì không khách nào bị giữ.
+#[tokio::test]
+async fn a_merge_freezes_both_tenants_or_none() {
+    for (slug, other) in [("a", "a-north"), ("a-north", "a")] {
+        TestDatabase::run(async |test| {
+            let (app, door, seeded) = gated(test).await;
+            app.split_tenant("a", seeded.north, "a-north", "spare").await.unwrap();
+            settle(&app).await;
+            let input = merge(OrgId::from_uuid(id_of(&app, "a").await));
+            let run = service(&app).start(Actor::system(), &input, None, false).await.unwrap().id;
+            door.freeze.store(true, Ordering::SeqCst);
+            let relocations = service(&app);
+            let suspend = door.meanwhile(set(&app, slug, "suspended"));
+            let (waits, ()) = tokio::join!(relocations.run(run, "test"), suspend);
+            assert_eq!(waits.unwrap_err().code(), "tenancy.relocation_not_active");
+            assert_eq!(status(&app, slug).await, "suspended");
+            assert_eq!(status(&app, other).await, "active");
+        })
+        .await
+        .unwrap();
+    }
+}
+
+/// Lượt chờ một module rồi hết hạn: nhân sự nền tảng thấy lý do, khách thấy câu chung, như lúc còn chờ.
+#[tokio::test]
+async fn an_expired_run_keeps_internal_errors_from_the_tenant() {
+    TestDatabase::run(async |test| {
+        let (app, door, seeded) = gated(test).await;
+        let a = tenant(&app, "a").await;
+        door.fail.store(true, Ordering::SeqCst);
+        let input = split(seeded.north, "a-north");
+        let run = service(&app).start(Actor::system(), &input, None, true).await.unwrap().id;
+        for state in ["planned", "failed"] {
+            settle(&app).await;
+            let seen = service(&app).get(run).await.unwrap();
+            assert_eq!(seen.state, state);
+            assert!(seen.error.unwrap().contains("gate_ledger"));
+            let own = service(&app).get_own(&a, run).await.unwrap().error.unwrap();
+            assert!(!own.contains("gate_ledger"), "{own}");
+            test.clock().advance(Duration::from_hours(25));
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Khách bị xoá hẳn khi lượt của nó còn chờ: lượt dừng, không ghi gì vào chỗ đã dọn.
+#[tokio::test]
+async fn a_run_of_an_erased_tenant_writes_nothing_there() {
+    TestDatabase::run(async |test| {
+        let (app, door, seeded) = gated(test).await;
+        settle(&app).await;
+        let a = tenant(&app, "a").await.id();
+        door.fail.store(true, Ordering::SeqCst);
+        let input = split(seeded.north, "a-north");
+        let run = service(&app).start(Actor::system(), &input, None, true).await.unwrap().id;
+        settle(&app).await;
+        set(&app, "a", "suspended").await;
+        app.api::<TenantAdmin>().unwrap().erase(Actor::system(), "a", "closing").await.unwrap();
+        settle(&app).await;
+        test.clock().advance(Duration::from_mins(6));
+        settle(&app).await;
+        assert_eq!(service(&app).get(run).await.unwrap().state, "failed");
+        assert_eq!(count(app.database(), "kernel_events", a).await, 0);
+    })
+    .await
+    .unwrap();
+}
+
+/// Job xem lại sau một ngày gặp lượt mà bên khác còn đang chạy: hoãn, không thành job hỏng.
+#[tokio::test]
+async fn the_later_job_waits_for_the_party_that_runs() {
+    TestDatabase::run(async |test| {
+        let (app, _, seeded) = gated(test).await;
+        settle(&app).await;
+        let input = split(seeded.north, "a-north");
+        let run = service(&app).start(Actor::system(), &input, None, false).await.unwrap().id;
+        assert_eq!(service(&app).step(run, "one").await.unwrap().state, "frozen");
+        test.clock().advance(Duration::from_hours(25));
+        for _ in 0..12 {
+            let until = autoxide_kernel::time::Timestamp::now() + Duration::from_mins(2);
+            let holds = Query::update()
+                .table(Alias::new("kernel_relocations"))
+                .value(Alias::new("runner"), "one")
+                .value(Alias::new("runner_until"), until)
+                .to_owned();
+            app.database().write().execute(&holds).await.unwrap();
+            settle(&app).await;
+            test.clock().advance(Duration::from_mins(20));
+        }
+        assert_eq!(service(&app).get(run).await.unwrap().state, "frozen");
+        settle(&app).await;
+        assert_eq!(service(&app).get(run).await.unwrap().state, "done");
+    })
+    .await
+    .unwrap();
+}
+
+/// Việc của module trước lúc đóng băng mất hơn một ngày: lượt không hết hạn vì chính việc đó.
+#[tokio::test]
+async fn work_that_takes_more_than_a_day_does_not_end_the_run() {
+    TestDatabase::run(async |test| {
+        let (app, door, seeded) = gated(test).await;
+        settle(&app).await;
+        let input = split(seeded.north, "a-north");
+        let run = service(&app).start(Actor::system(), &input, None, false).await.unwrap().id;
+        door.work.store(true, Ordering::SeqCst);
+        door.freeze.store(true, Ordering::SeqCst);
+        let relocations = service(&app);
+        let day = async { test.clock().advance(Duration::from_hours(25)) };
+        let (done, ()) = tokio::join!(relocations.run(run, "one"), door.meanwhile(day));
+        let done = done.unwrap();
+        assert_eq!(done.state, "done", "{:?}", done.error);
     })
     .await
     .unwrap();

@@ -319,6 +319,7 @@ A user id is in one of three states, and the job acts only on the second:
 
 *Unknown* is an id that never was an account (typed by staff, imported), the account of a tenant that was erased, and an account
 lost when a database was restored from an older backup. An account that is merely not found is never taken for a deletion.
+Whoever has an account again after such a restore did not leave: once the job sees the account, the earlier deletion no longer counts.
 
 Since a split a person may have an account in both tenants. Deleting one is not leaving: they may go on working in either tenant with the
 other, and that one may go with its tenant, which nobody asked for. So only the deletion of the **last** account counts, never an earlier one,
@@ -345,7 +346,7 @@ separate controllers of what each holds: the split transfers data for the new te
 Article 17, clause 1, point c), and each carries out the requests it receives (Article 4, clause 5; Article 14). The law does not
 make the first tenant pass a later request on: who answers data subjects is settled in the transfer agreement (Decree 356/2025,
 Article 7, clause 1, point e). So the server erases nothing in the other tenant, and does not tell it who left. The one exception
-is a member of staff whose account is newer than the split by more than a day: they can only have worked there.
+is a member of staff whose account is newer, by more than a day, than the last split or merge of either tenant: they can only have worked there.
 
 **When such a person asks this tenant** (or the other tenant passes their request on, as agreed), staff record it with their user id
 and carry it out: `POST /subjects/resolve` `{"kind": "user", "value": "<user id>"}`, `POST /requests` (`kind: delete`), then

@@ -3,8 +3,9 @@
   carried it out, for a tenant split off after it and, for staff, for the tenants they may work in with that account; not for a
   tenant split off before it, which is a separate controller, also once the first one was merged into another. Someone who had an account
   in two tenants since a split is erased only where the deletion of the last one counts. For staff of a
-  parent tenant, a deletion no longer counts in a tenant below once either of them, or one in between, was split or merged since. Restoring an older backup of the main database no longer
-  needs the module `privacy` left out.
+  parent tenant, a deletion no longer counts in a tenant below once either of them, or one in between, was split or merged since. Restoring an older backup of the main database
+  needs the module `privacy` left out only when a split or merge ran since that backup. Whoever has an account again after a restore is no
+  longer taken for deleted.
 - `privacy`: a split and a merge first erase what the tenants involved still hold of people who deleted their account, as the nightly
   job does, and wait for it. While that cannot be done, the run stays `planned` with nothing changed: one started through the API
   tries again every 5 minutes, one started with the command is resumed with `--resume`.
