@@ -42,6 +42,7 @@ mod records;
 mod remap;
 mod resolver;
 mod run;
+mod runner;
 mod steps;
 mod store;
 
@@ -434,6 +435,16 @@ pub(crate) mod errors {
              `--resume` or wait until it is done.",
         )
         .with_param("id", id)
+    }
+
+    /// A run still planned a day after `start`. `reason`: what it last waited for.
+    pub fn expired(reason: &str) -> Error {
+        Error::conflict(
+            "tenancy.relocation_expired",
+            "The split or merge was planned more than a day ago and did not start: {reason}. Nothing changed. Start a \
+             new one.",
+        )
+        .with_param("reason", reason)
     }
 
     pub fn not_found(id: &str) -> Error {

@@ -625,3 +625,33 @@ async fn gop_giu_theo_ngay_lau_hon() {
     .await
     .unwrap();
 }
+
+/// Hai khách tách ra, mỗi bên giữ cùng file cho cùng hồ sơ, rồi gộp lại: có hai dòng. Module đặt lại ngày giữ bằng đúng ngày của một dòng thì dòng kia vẫn
+/// phải theo.
+#[tokio::test]
+async fn dat_lai_ngay_giu_toi_moi_dong_cua_ho_so() {
+    TestDatabase::run(async |test| {
+        let rig = Rig::new(test, Some(ScanVerdict::Clean)).await;
+        rig.hold("x").await;
+        let soon = Timestamp::now() + Duration::from_days(30);
+        let soon = Timestamp::from_unix_seconds(soon.as_unix_seconds()).unwrap();
+        let write = rig.fx.tenant.db().begin_write().await.unwrap();
+        let row = write.find::<EvidenceRow>().one().await.unwrap().unwrap();
+        let set = write.update::<EvidenceRow>().set(EvidenceRow::HELD_UNTIL, Some(soon));
+        set.exec().await.unwrap();
+        // Một dòng trước, một dòng sau dòng đã đúng ngày: đọc theo thứ tự nào cũng gặp.
+        for id in [Uuid::from_u128(1), Uuid::max()] {
+            write.insert(EvidenceRow { id, ..row.clone() }).exec().await.unwrap();
+        }
+        write.commit().await.unwrap();
+        let (case, post) = (RecordKey::new("blog.case", "x").unwrap(), article("1"));
+        let (blog, tenant) = (&rig.fx.blog, &rig.fx.tenant);
+        let again =
+            blog.hold_evidence(tenant, Actor::system(), &post, Which::All, &case, Some(soon));
+        again.await.unwrap();
+        let dates: Vec<_> = rig.evidence().await.into_iter().map(|row| row.held_until).collect();
+        assert_eq!(dates, [Some(soon); 3]);
+    })
+    .await
+    .unwrap();
+}

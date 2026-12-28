@@ -16,7 +16,7 @@ use uuid::Uuid;
 use crate::api_key::entity::KeyRow;
 use crate::cross_tenant::HOME_TENANT;
 use crate::delegation::DelegationService;
-use crate::deleted_accounts::{Found, Homes, counting_for};
+use crate::deleted_accounts::{Homes, counting_for, without_account};
 use crate::events;
 use crate::oauth::entity::GrantRow;
 use crate::support::SupportService;
@@ -43,7 +43,8 @@ impl AccountPresence for Presence {
         if counting.is_empty() {
             return Ok(Vec::new());
         }
-        counting.gone(homes, user_ids).await
+        let people = user_ids.iter().copied().filter(|id| counting.contains(id)).collect();
+        without_account(homes, people).await
     }
 
     async fn forget_gone(
@@ -162,7 +163,7 @@ impl Presence {
     /// Không khách nào có tài khoản `user_id`.
     async fn nowhere(&self, user_id: Uuid) -> Result<bool, Error> {
         let homes = self.tenants.tenant_homes(&HOME_TENANT).await?;
-        Ok(!Found::among(homes, vec![user_id]).await?.without_account.is_empty())
+        Ok(!without_account(homes, vec![user_id]).await?.is_empty())
     }
 }
 

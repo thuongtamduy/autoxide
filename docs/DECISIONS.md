@@ -2499,6 +2499,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   lẫn cột (chỉ cột thì nhật ký giao hàng của module bị coi là việc phải rút). Khai cột không có thật cũng chặn
   (`tenancy.relocation_columns_invalid`): SQLite đọc tên lạ trong `"…"` thành chuỗi nên điều kiện khớp 0 dòng, không lỗi.
   Giới hạn: bảng control-plane có `tenant_id` không đi theo, không cảnh báo.
+- **Lượt tách / gộp nào cũng tới một kết cục, không khách nào nằm lại ngoài phục vụ** (do AI chọn, 28/12/2026; `relocate/runner.rs`, `steps/freeze.rs`,
+  `steps/unborn.rs`). Đã đóng băng mà một bước cứ lỗi quá một giờ thì lượt lùi (`failed`, khách phục vụ lại), trừ khi dữ liệu của lượt gộp đã sang khách nhận hay
+  lượt đã chuyển: khi đó chỉ còn đường đi tiếp. Job hết lượt thử thì xếp job kế; mỗi lượt có thêm một job xem lại sau một ngày, cho lượt lập bằng lệnh rồi bị bỏ.
+  Một giờ: đủ để sửa một database, ngắn hơn hẳn một ngày khách không dùng được.
+  Lượt tách hỏng thì xoá khách mới dở dang (ID của nó là ID nhánh: còn dòng đó thì nhánh không bao giờ tách lại được); đích không mở được thì lượt tách sau xoá.
+  Hai lượt gộp ghép lại thành vòng thì lượt sau chờ trước khi đóng băng (kiểm dưới khoá cây); trần độ sâu chỉ kiểm trước khi đóng băng: vượt vài tầng
+  không hỏng gì, còn từ chối khi dữ liệu đã sang thì khách kẹt mãi. Mọi chỗ khoá nhiều dòng khách: khoá cây trước, rồi theo ID.
+  Lượt chờ hàng đợi cạn thì job của nó hoãn 2 giây một lần chứ không giữ chỗ: việc nó chờ có thể cần đúng chỗ đó.
 - **Hợp đồng khai bảng khi tách / gộp là ổn định** (22/12/2026, do AI chọn, theo yêu cầu của module ở repo riêng):
   `autoxide_kernel::tenancy::{Relocation, OnSplit, CombineRow}` với `by_org`, `follow` (mọi tầng, cả bảng nối),
   `referenced`, `shared_from_above`, `shared_tree_from_above`, `binding_below`, `by_record`, `held_by`, `copy_on_split`,
@@ -4051,12 +4059,13 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   lượt tách / gộp, nên khi đó cây lúc xoá đúng là cây bây giờ. Không suy xem lượt nào thật sự liên quan: từng làm vậy, và mỗi hình cây mới lại là một đường xoá nhầm.
   Đổi lại, sau một lượt tách / gộp ở khách cha, thứ ghi muộn ở khách con của người đã nghỉ trước lượt đó ở lại tới khi có người xin.
   Khách nhà đã xoá hẳn thì hỏi sổ khách (`TenantDirectory::erased_tenants`), không mở: database của nó có thể không còn.
-  Chỉ lần xoá MUỘN NHẤT, trong các nơi mà một tài khoản vào được khách này (chính nó, khách cha, khách gốc của sandbox, nền tảng), quyết: người có tài
-  khoản ở đây và ở khách cha, bỏ cái ở đây rồi vẫn vào làm bằng cái kia, thì lần bỏ đầu không nói gì về thứ họ làm sau đó.
-  Ngoài ra họ phải mất tài khoản cuối cùng vì chính họ bỏ nó. Sau lượt tách một người có thể có tài khoản ở hai khách; xoá một cái rồi cái kia mất vì khách
-  của nó bị xoá hẳn thì không phải là rời đi. Khách chưa từng tách / gộp (hay tài khoản tạo sau lượt đó) thì ghi `last_account` ngay; còn lại hỏi mọi
-  khách ngay SAU khi xoá (hỏi sau thì hai khách cùng xoá một lúc vẫn ra đúng). Chỉ người có một lần xoá đã xác nhận như vậy mới được dọn. Không hỏi được hết lúc
-  đó (có khách đang dời, database không mở được) thì giữ, không hỏi lại: về sau không thấy tài khoản kia thì không biết họ đã bỏ nó hay nó mất cùng khách.
+  **Chỉ lần bỏ tài khoản CUỐI CÙNG mới tính.** Sau lượt tách một người có thể có tài khoản ở hai khách; bỏ một cái rồi họ vẫn làm tiếp được (kể cả ở chính khách
+  ấy, bằng cái kia), và cái kia có thể mất vì khách của nó bị xoá hẳn. Khách chưa từng tách / gộp (hay tài khoản tạo sau lượt đó) thì ghi `last_account` ngay;
+  còn lại hỏi mọi khách ngay SAU khi xoá (hỏi sau thì hai khách cùng xoá một lúc vẫn ra đúng). Không hỏi được hết lúc đó (có khách đang dời, database không
+  mở được) thì giữ, không hỏi lại: về sau không thấy tài khoản kia thì không biết họ đã bỏ nó hay nó mất cùng khách. Lần bỏ chưa phải cái cuối không bao giờ
+  tính, dù về sau họ bỏ nốt cái kia: từng cho tính khi suy ra được họ không còn đường vào, và khách nhà đang xoá hẳn dở dang hay sổ khách đọc trễ là
+  suy sai. Đổi lại, dòng ghi muộn ở khách của lần bỏ trước ở lại tới khi có người xin. Có nhiều dấu thì dấu muộn nhất, trong các nơi mà một tài khoản vào
+  được khách này (chính nó, khách cha, khách gốc của sandbox, nền tảng), quyết. Cây khách đọc bản vừa commit (`tenant_ancestors`).
   Không sửa dấu ở khách khác lúc xoá hẳn một khách: phải ghi vào mọi database đúng lúc đó, sót một cái là xoá nhầm.
   **Quét trước khi tách / gộp** (`RelocationCheck::before_freeze`, `privacy` cài): sau lượt đó dấu không còn tính cho dữ liệu đã đi hay vừa tới, nên thứ đang
   chờ lượt đêm phải dọn trước, khi khách còn phục vụ; không quét được, hay khách của lượt đang bị tạm ngưng, thì lượt ở lại `planned`, job của nó hoãn 5 phút một lần tới
@@ -4076,7 +4085,7 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   Lượt dời đã bỏ cuộc (`gave_up`) không chặn: không ai chạy nó nên không dòng nào đang di chuyển, và sổ khách nói nơi nào giữ bản đủ; tách /
   gộp dở dang thì vẫn chặn. Việc xoá khoá gốc (`secret/retire.rs`) thì vẫn tính lượt bỏ cuộc: bản dở còn giá trị niêm phong bằng khoá cũ.
   Giới hạn: tài khoản xoá trước khi có bảng này, hay xoá lúc chưa hỏi được mọi khách, là "không biết"; nhân sự khách cha làm ở khách từng chung dữ liệu với nó thì không tự dọn (trừ tài khoản tạo
-  sau lượt tách hơn 24 giờ); người bỏ một trong hai tài khoản rồi mới bỏ cái ở khách cha thì dòng ghi muộn của họ ở khách kia ở lại tới khi xin xoá.
+  sau lượt tách hơn 24 giờ); người có hai tài khoản thì dòng ghi muộn ở khách của lần bỏ trước ở lại tới khi xin xoá; khách giữ dấu bị xoá hẳn thì dấu mất theo.
 - **Khách mới tách là bên kiểm soát riêng; yêu cầu xoá ở khách cũ không lan sang** (do AI chọn, 28/12/2026). Không xoá ngầm, cũng không báo khách mới
   biết ai đã xoá tài khoản ở khách cũ. Người đó xin khách mới, hay khách cũ chuyển yêu cầu theo thoả thuận, thì nhân sự khách mới xoá: `POST
   /privacy/subjects/{id}/erase` nhận cả người dùng không có tài khoản lẫn đường vào ở khách này (`AccountPresence::forget_on_request`), và ghi thay được cho

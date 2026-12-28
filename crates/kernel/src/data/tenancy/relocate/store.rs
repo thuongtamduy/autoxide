@@ -122,6 +122,9 @@ pub(crate) struct Options {
     /// When the tenants were switched: from then on the rows that went belong to the receiving tenant.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) switched_at: Option<Timestamp>,
+    /// The state in which every step of the run has failed so far, and since when.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) failing: Option<Failing>,
     /// Merge: the answers of the `merge_remap` hooks at the end of the freeze step, by table; the copy and verify
     /// steps use these instead of asking again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -130,6 +133,13 @@ pub(crate) struct Options {
     /// Later steps use this instead of looking again: the copy itself writes rows of those tables.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) occupied: Option<std::collections::BTreeSet<String>>,
+}
+
+/// Since when the steps of a run fail in one state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Failing {
+    pub(crate) state: String,
+    pub(crate) since: Timestamp,
 }
 
 impl Options {

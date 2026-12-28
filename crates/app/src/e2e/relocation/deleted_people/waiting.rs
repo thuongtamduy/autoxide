@@ -253,7 +253,7 @@ async fn work_done_after_the_spare_account_went_stays() {
     .unwrap();
 }
 
-/// Hai tài khoản của một người bị xoá cùng lúc ở hai khách: dòng ghi muộn vẫn được dọn ở cả hai. Một tài khoản bị xoá khi lượt gộp còn đang dọn: lúc đó không
+/// Hai tài khoản của một người bị xoá cùng lúc ở hai khách: ít nhất một bên thấy mình là cái cuối cùng, và bên đó dọn dòng ghi muộn. Một tài khoản bị xoá khi lượt gộp còn đang dọn: lúc đó không
 /// hỏi được mọi khách xem nó có phải cái cuối cùng, nên dòng ghi muộn ở lại tới khi có người xin.
 #[tokio::test]
 async fn deleted_at_an_awkward_moment() {
@@ -272,7 +272,8 @@ async fn deleted_at_an_awkward_moment() {
         written_late(&a, people[0]).await;
         written_late(&moved, people[0]).await;
         nights(&app, 2).await;
-        assert_eq!((notes_of(&a, people[0]).await, notes_of(&moved, people[0]).await), (0, 0));
+        let left = notes_of(&a, people[0]).await + notes_of(&moved, people[0]).await;
+        assert!(left <= 1, "neither deletion was found to be the last");
 
         quiet(&app, &["a-north", "a"]).await;
         let input = RelocationInput::new(RelocationKind::Merge, "a-north", "Back.")

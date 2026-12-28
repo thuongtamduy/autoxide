@@ -441,7 +441,8 @@ impl FileService {
         let mut saved = None;
         let held = if let Some(mut first) = known.first().cloned() {
             unused = copy;
-            if first.held_until != until {
+            // Mọi dòng, không chỉ dòng đầu: hai khách tách ra rồi gộp lại thì một hồ sơ có hai dòng của cùng file.
+            if known.iter().any(|row| row.held_until != until) {
                 transaction
                     .update::<EvidenceRow>()
                     .set(EvidenceRow::HELD_UNTIL, until)

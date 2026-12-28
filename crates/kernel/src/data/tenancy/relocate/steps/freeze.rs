@@ -11,6 +11,35 @@ const HELD_FOR: std::time::Duration = std::time::Duration::from_secs(300);
 /// How long after it was planned a run may still wait for what holds it up.
 const WAITS_FOR: jiff::SignedDuration = jiff::SignedDuration::from_hours(24);
 
+/// How long one look at the queues of the tenants waits for them to empty.
+const DRAIN_LOOK: std::time::Duration = std::time::Duration::from_secs(1);
+/// How long the job of a run whose tenants still have work is put off, for that work to get its place.
+const DRAIN_PAUSE: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// The queues of the tenants are not empty yet.
+#[derive(Debug)]
+struct Draining {
+    waiting: u64,
+    until: Deferred,
+}
+
+impl std::fmt::Display for Draining {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} queued events or due jobs of the tenants still have to run", self.waiting)
+    }
+}
+
+impl std::error::Error for Draining {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.until)
+    }
+}
+
+/// Whether `error` only says that the queues of the tenants still drain.
+pub(in crate::data::tenancy::relocate) fn is_draining(error: &Error) -> bool {
+    std::error::Error::source(error).is_some_and(|cause| cause.is::<Draining>())
+}
+
 /// The run cannot freeze its tenants yet: a module cannot do what has to come first (another tenant is being moved, a database does not
 /// answer), or one of the tenants is suspended or being moved. Nothing was frozen, so the job of the run is put off instead of failing: it goes on by
 /// itself once it can.
@@ -34,7 +63,7 @@ impl std::error::Error for Held {
 }
 
 /// Why a run does not freeze its tenants now.
-enum NotNow {
+pub(super) enum NotNow {
     /// It may later.
     Held(Error),
     /// It never can: what it needs is gone.
@@ -68,6 +97,11 @@ impl TenantRelocations {
         let ids = Self::frozen_tenants(row, spec.kind);
         let actor = row.created_by.map_or_else(Actor::system, Actor::user);
         if options.frozen_at.is_none() {
+            // Chờ mãi thì khách không lập được lượt khác, và lượt tự chạy vào một lúc không ai còn nhớ tới nó.
+            if row.created_at + WAITS_FOR < Timestamp::now() {
+                let reason = row.error.as_deref().unwrap_or("nothing carried it on");
+                return self.refuse(row, runner, spec.kind, errors::expired(reason)).await;
+            }
             match self.settled(row, &spec, &options).await {
                 Ok(false) => {}
                 // Có việc thì dừng bước ở đây (lượt vẫn `planned`), để bên chạy từng bước trong một tiến trình (test) giao nó trước khi vòng rút hàng đợi bên dưới chờ.
@@ -77,15 +111,17 @@ impl TenantRelocations {
                     Entity::update_options(&control.transaction, row, runner, &options).await?;
                     return control.commit().await;
                 }
-                // Chờ mãi thì khách không lập được lượt khác, và lượt tự chạy vào một lúc không ai còn nhớ tới nó.
-                Err(NotNow::Held(error)) if row.created_at + WAITS_FOR >= Timestamp::now() => {
-                    return Err(held(row, error));
-                }
-                Err(NotNow::Held(error) | NotNow::Never(error)) => {
+                Err(NotNow::Held(error)) => return Err(held(row, error)),
+                Err(NotNow::Never(error)) => {
                     return self.refuse(row, runner, spec.kind, error).await;
                 }
             }
             let control = self.begin_control().await?;
+            if spec.kind == RelocationKind::Merge
+                && let Some(other) = entangled(&control, row).await?
+            {
+                return Err(held(row, errors::in_progress(&other.to_string())));
+            }
             let changed = self
                 .set_status(&control, &ids, &[TenantStatus::Active], TenantStatus::Maintenance)
                 .await?;
@@ -99,18 +135,19 @@ impl TenantRelocations {
             control.commit().await?;
         }
         let mut prepared = self.prepare(&spec, Stage::Frozen(row)).await?;
+        // Điều lượt cần vừa mất giữa lần kiểm khi khách còn phục vụ và lúc đóng băng. Trước khi mở hai database: khách vừa dời tới đúng database đích thì
+        // không có hai database để mở.
+        if let Some(blocker) = prepared.take_lasting_blocker() {
+            return self.fail(row, runner, spec.kind, blocker).await;
+        }
         let (source, _) = databases(&prepared)?;
         let tables = self.tables(&source, &source, true).await?;
         let started = options.frozen_at.unwrap_or_else(Timestamp::now);
-        // Điều lượt cần vừa mất giữa lần kiểm khi khách còn phục vụ và lúc đóng băng.
-        if let Some(blocker) = prepared.take_lasting_blocker() {
-            return self.fail(row, runner, &spec.kind, (&tables, &source), blocker).await;
-        }
         let policies = self.setup.policies()?;
         // Module vừa đổi (bản mới triển khai giữa kế hoạch và bước này) thêm bảng mà không khai: dừng trước khi chép gì.
         let refusals = self.declaration_refusals(&policies, &tables, &source).await?;
         if let Some(refusal) = refusals.into_iter().next() {
-            return self.fail(row, runner, &spec.kind, (&tables, &source), refusal).await;
+            return self.fail(row, runner, spec.kind, refusal).await;
         }
         let source_tenant = TenantId::from_uuid(row.source_tenant_id);
         // Các khách phải hết việc trước khi chép. Lượt gộp: cả khách nhận. Event chờ giao ở đó nói về dữ liệu của riêng nó lúc event
@@ -132,6 +169,7 @@ impl TenantRelocations {
             self.set_status(&control, &ids, &[TenantStatus::Moving], TenantStatus::Maintenance)
                 .await?;
             control.commit().await?;
+            let looked = tokio::time::Instant::now();
             loop {
                 let waiting = pending_work(&queues, &policies).await?;
                 if waiting == 0 {
@@ -139,7 +177,11 @@ impl TenantRelocations {
                 }
                 if waited() > self.drain {
                     let error = errors::drain_timeout(waiting);
-                    return self.fail(row, runner, &spec.kind, (&tables, &source), error).await;
+                    return self.fail(row, runner, spec.kind, error).await;
+                }
+                if looked.elapsed() > DRAIN_LOOK {
+                    let until = Deferred::by(DRAIN_PAUSE);
+                    return Err(Error::internal(Draining { waiting, until }));
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(500)).await;
             }
@@ -169,7 +211,7 @@ impl TenantRelocations {
             tracing::warn!(relocation_id = %row.id, late, "work for the tenant arrived after its queues drained; draining again");
             if waited() > self.drain {
                 let error = errors::drain_timeout(late);
-                return self.fail(row, runner, &spec.kind, (&tables, &source), error).await;
+                return self.fail(row, runner, spec.kind, error).await;
             }
         }
         // Kiểm của module (trần của khách nhận…) lần cuối, khi các khách đã thôi nhận ghi: từ chối thì dừng lượt trước khi
@@ -190,14 +232,14 @@ impl TenantRelocations {
             let retained = self.setup.retained()?;
             match policies.apply_remaps(&both, &mut resolved, &mut context, None, &retained).await {
                 Err(refusal) if super::super::remap::is_refusal(&refusal) => {
-                    return self.fail(row, runner, &spec.kind, (&tables, &source), refusal).await;
+                    return self.fail(row, runner, spec.kind, refusal).await;
                 }
                 other => other?,
             }
             if let Err(error) =
                 policies.apply_narrowing(&both, &mut resolved, &mut context, &retained).await
             {
-                return self.fail(row, runner, &spec.kind, (&tables, &source), error).await;
+                return self.fail(row, runner, spec.kind, error).await;
             }
             // Lỗi của chính check cũng dừng lượt, như `narrow`: không giữ các khách đóng băng chờ sửa module.
             let refusal = match policies.refusals(&context).await {
@@ -205,7 +247,7 @@ impl TenantRelocations {
                 Err(error) => Some(error),
             };
             if let Some(refusal) = refusal {
-                return self.fail(row, runner, &spec.kind, (&tables, &source), refusal).await;
+                return self.fail(row, runner, spec.kind, refusal).await;
             }
             if merge {
                 let conflicts =
@@ -215,7 +257,7 @@ impl TenantRelocations {
                         conflicts.iter().map(|conflict| conflict.table.as_str()).collect();
                     tracing::warn!(relocation_id = %row.id, tables = ?at, "conflicts appeared after the plan; the merge stops");
                     let error = errors::conflict_after_plan(conflicts.len());
-                    return self.fail(row, runner, &spec.kind, (&tables, &source), error).await;
+                    return self.fail(row, runner, spec.kind, error).await;
                 }
                 options.occupied = Some(super::super::combine::occupied_in(&resolved));
             }
@@ -266,6 +308,7 @@ impl TenantRelocations {
         if let Some(blocker) = prepared.blockers.into_iter().next() {
             return Err(blocker.into());
         }
+        self.clear_left_over(row, spec.kind).await?;
         // Lần hỏi đã cũ (tiến trình chết, lượt nằm lại vài giờ) thì hỏi lại.
         let now = Timestamp::now();
         if options.settled_at.is_some_and(|at| at + SETTLED_FOR >= now) {
@@ -303,26 +346,25 @@ impl TenantRelocations {
         Ok(())
     }
 
-    /// Stops the run before anything changes: the tenant is served again, the run is `failed`. Work of turned-off
-    /// modules this run marked failed at `queues` (tables, source database) — an earlier attempt that died after
-    /// marking — waits again for its module.
-    pub(super) async fn fail(
+    /// Stops the run before anything it did is final: its tenants are served again, the tenant a split was creating is gone, the run is `failed`.
+    /// Work of turned-off modules this run marked failed at the source tenant (an earlier attempt that died after marking) waits again for its module.
+    pub(in crate::data::tenancy::relocate) async fn fail(
         &self,
         row: &Model,
         runner: &str,
-        kind: &RelocationKind,
-        queues: (&TenantTables, &crate::database::Database),
+        kind: RelocationKind,
         error: Error,
     ) -> Result<(), Error> {
-        let ids = Self::frozen_tenants(row, *kind);
+        let ids = Self::frozen_tenants(row, kind);
         let message = crate::tenancy::moves::describe(&error);
         // Gỡ dấu TRƯỚC khi lượt thành `failed`: chết giữa chừng thì lần chạy lại vẫn ở bước đóng băng và gỡ lại.
         // Chỉ gỡ khi bên này còn giữ lease: bên chạy cũ đã mất lease mà gỡ thì bên đang chạy tiếp (đã giữ các dấu
         // đó) sẽ chép dữ liệu đi trong khi việc của module tắt lại chờ ở khách nguồn.
         self.hold_lease(row, runner).await?;
-        let (tables, source) = queues;
         let note = super::super::policy::left_behind_note(row.id);
         let source_tenant = TenantId::from_uuid(row.source_tenant_id);
+        let source = self.registry.tenant(source_tenant).await?.database().clone();
+        let tables = self.tables(&source, &source, false).await?;
         for (table, _) in tables.queues() {
             let update = sea_orm::sea_query::Query::update()
                 .table(sea_orm::sea_query::Alias::new(table))
@@ -335,7 +377,11 @@ impl TenantRelocations {
                 .to_owned();
             sea_orm::ConnectionTrait::execute(source.write(), &update).await?;
         }
+        let unborn = self.unborn(row, kind).await?;
         let control = self.begin_control().await?;
+        if let Some(unborn) = &unborn {
+            self.remove_unborn(&control, unborn).await?;
+        }
         self.set_status(
             &control,
             &ids,
@@ -350,11 +396,48 @@ impl TenantRelocations {
         control.commit().await?;
         let options = Options::parse(&row.options)?;
         let actor = row.created_by.map_or_else(Actor::system, Actor::user);
-        let event = Failed(RelocationEvent::of(row, *kind, &options));
+        let event = Failed(RelocationEvent::of(row, kind, &options));
         self.record(row.source_tenant_id, actor, row.id, &event).await?;
         tracing::warn!(relocation_id = %row.id, error = %message, "tenant relocation failed; the tenants work again");
         Ok(())
     }
+}
+
+/// Another merge under way that merge `row` must wait for, read under the lock of the tenant tree: one whose receiving tenant is below the tenant
+/// `row` merges, or the other way round. Each alone is fine; done both, a tenant would end up beneath itself, which only the later one would find
+/// out, with its rows already copied.
+//
+// Đủ cho mọi vòng: vòng qua nhiều lượt cũng có hai lượt kề nhau mà khách nhận của lượt này nằm dưới khách bị gộp của lượt kia.
+async fn entangled(control: &crate::db::GlobalTx, row: &Model) -> Result<Option<Uuid>, Error> {
+    use crate::tenancy::admin::{lock_tree, path_of};
+    lock_tree(control).await?;
+    let ends = async |run: &Model| {
+        let source = path_of(control, run.source_tenant_id).await?;
+        let target = path_of(control, run.target_tenant_id.unwrap_or_default()).await?;
+        Ok::<_, Error>(source.zip(target))
+    };
+    let Some((source, target)) = ends(row).await? else { return Ok(None) };
+    let others = store::Entity::find()
+        .filter(Column::Id.ne(row.id))
+        .filter(Column::Kind.eq(RelocationKind::Merge.as_str()))
+        .filter(Column::State.is_in([
+            store::PLANNED,
+            store::FROZEN,
+            store::COPIED,
+            store::VERIFIED,
+        ]))
+        .all(&control.transaction)
+        .await?;
+    for other in others {
+        if !store::holds_tenants(&other.state, &other.options)? {
+            continue;
+        }
+        let Some((from, to)) = ends(&other).await? else { continue };
+        if to.starts_with(source.as_str()) || target.starts_with(from.as_str()) {
+            return Ok(Some(other.id));
+        }
+    }
+    Ok(None)
 }
 
 /// Due jobs and undelivered events of each tenant still waiting in the queues of its database (what the freeze step drains).

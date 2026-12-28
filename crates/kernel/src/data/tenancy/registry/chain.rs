@@ -26,7 +26,9 @@ impl DatabaseRegistry {
     pub async fn tenant_ancestors(&self, id: TenantId) -> Result<Vec<TenantId>, Error> {
         use crate::tenancy::admin::{path_ids, path_of, plane};
         let plane = plane(self.control());
-        let Some(path) = path_of(&plane.read(), id.as_uuid()).await? else { return Ok(Vec::new()) };
+        // Quyền vào khách con và việc dọn dữ liệu của người đã nghỉ dựa vào đây: không đọc bản sao trễ. Một lần tra theo khoá chính.
+        let read = plane.read_latest();
+        let Some(path) = path_of(&read, id.as_uuid()).await? else { return Ok(Vec::new()) };
         // Đường dẫn là các id từ gốc xuống, đoạn cuối là chính khách: bỏ đoạn cuối, đảo lại để cha đứng đầu.
         let mut found = path_ids(&path)?;
         found.pop();

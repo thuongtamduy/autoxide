@@ -4,16 +4,16 @@
 //! khoản đã bị xoá hẳn, database khôi phục từ bản cũ, tài khoản xoá trước khi có bảng này. Không thấy tài khoản KHÔNG phải là đã xoá: chỉ
 //! trạng thái thứ hai mới cho phép dọn dữ liệu của người đó (`presence.rs`).
 //!
-//! Dọn dữ liệu của ai ở một khách cần đủ ba điều: một lần xoá TÍNH CHO khách đó (bên dưới), và sau lần ấy họ không thể vào làm ở đó bằng tài khoản
-//! khác ([`counting_for`]); không còn tài khoản ở đâu; và một lần xoá của họ đã được xác nhận, ngay lúc đó, là bỏ tài khoản cuối cùng
-//! ([`Found::departed`]). Sau một lượt tách, một người có thể có tài khoản ở hai khách; xoá một cái không phải là rời đi, và cái kia có thể mất vì
-//! khách của nó bị xoá hẳn chứ không vì họ xin.
+//! Dọn dữ liệu của ai ở một khách cần đủ hai điều: họ không còn tài khoản ở đâu; và lần xoá MUỘN NHẤT trong các nơi mà một tài khoản vào được khách đó
+//! ([`counting_for`]) tính cho nó (bên dưới) và đã được xác nhận, ngay lúc đó, là bỏ tài khoản cuối cùng ([`confirm_last`]). Sau một lượt tách, một
+//! người có thể có tài khoản ở hai khách. Xoá một cái không phải là rời đi: họ có thể làm tiếp ở chính khách ấy bằng cái kia, và cái kia có thể mất vì
+//! khách của nó bị xoá hẳn (hay xoá dở dang) chứ không vì họ xin. Nên lần xoá đó không bao giờ cho phép dọn, dù về sau họ bỏ nốt cái kia: event của
+//! chính nó đã dọn thứ có lúc ấy, thứ ghi muộn ở lại tới khi có người xin. Không suy xem giữa hai lần họ còn vào được đâu.
 //!
 //! Lần xoá là yêu cầu gửi tới MỘT khách (bên kiểm soát), nên chỉ tính cho dữ liệu khách đó giữ lúc ấy:
 //!
 //! - **chính khách đó**, tới khi nó nhận dữ liệu của khách khác trong một lượt gộp ([`after_merge`]): dữ liệu vừa sang không phải thứ người đó
-//!   đã xin xoá. Tách thì dấu có từ trước được chép cho khách mới: nó nói về đúng phần dữ liệu đi theo, miễn đó là tài khoản cuối cùng của họ
-//!   (nếu không, họ có thể đã làm tiếp ở khách cũ bằng tài khoản kia, và phần đi theo có cả thứ ấy);
+//!   đã xin xoá. Tách thì dấu có từ trước được chép cho khách mới: nó nói về đúng phần dữ liệu đi theo;
 //! - **khách mà nhân sự của nó vào làm** ([`Realm::Staff`](autoxide_kernel::access::Realm)): khách con, sandbox, mọi khách với nhân sự nền
 //!   tảng. Ở đó họ chỉ là người của khách nhà. Trừ khi dữ liệu hai khách từng ở chung một chỗ (khách này tách từ khách kia, hay cả hai có
 //!   phần của một khách thứ ba, vd. khách cũ đã gộp vào khách nhà bây giờ): từ lúc tách, hai bên là hai bên kiểm soát, dữ liệu về người đó
@@ -29,7 +29,7 @@ use autoxide_kernel::db::{Queries as _, Record, TenantKey, TenantLatest, TenantT
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{TenantContext, TenantDirectory, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
-use autoxide_kernel::unstable::tenancy::{TenantHomes, TenantStatus};
+use autoxide_kernel::unstable::tenancy::TenantHomes;
 use uuid::Uuid;
 
 use crate::cross_tenant::{HOME_TENANT, PLATFORM};
@@ -136,7 +136,7 @@ pub(crate) async fn confirm_last(
     id: Uuid,
 ) -> Result<(), Error> {
     let homes = tenants.tenant_homes(&HOME_TENANT).await?;
-    if Found::among(homes, vec![id]).await?.without_account.is_empty() {
+    if without_account(homes, vec![id]).await?.is_empty() {
         return Ok(());
     }
     let transaction = tenant.db().begin_write().await?;
@@ -150,59 +150,33 @@ pub(crate) async fn confirm_last(
     transaction.commit().await
 }
 
-/// Câu trả lời của mọi khách về một nhóm người.
-#[derive(Debug)]
-pub(crate) struct Found {
-    /// Không khách nào có tài khoản của họ.
-    pub without_account: Vec<Uuid>,
-    /// Ai có dấu đã xác nhận xoá tài khoản cuối cùng, ở bất kỳ khách nào.
-    left: BTreeSet<Uuid>,
-}
-
-impl Found {
-    /// Hỏi `homes`, mọi nơi có khách, về `people`. Trả lời sai ở đây là xoá dữ liệu của người còn tài khoản: chỉ kết luận khi `finish` nói đã
-    /// hỏi hết và không khách nào dời giữa chừng.
-    pub(crate) async fn among(
-        mut homes: TenantHomes,
-        mut people: Vec<Uuid>,
-    ) -> Result<Self, Error> {
-        let mut left = BTreeSet::new();
-        while let Some(place) = homes.next().await? {
-            let read = place.all_tenants().read_latest();
-            // tenant-scope: tài khoản của người này có thể ở bất kỳ khách nào; chỉ lấy ID.
-            let accounts = read.find::<UserRow>().filter(UserRow::ID.is_in(people.clone()));
-            let accounts = accounts.select((UserRow::ID, UserRow::TENANT_ID)).all().await?;
-            // tenant-scope: dấu xoá tài khoản ở bất kỳ khách nào; chỉ lấy ID.
-            let proofs = read
-                .find::<DeletedAccountRow>()
-                .filter(DeletedAccountRow::USER_ID.is_in(people.clone()))
-                .filter(DeletedAccountRow::LAST_ACCOUNT.eq(true))
-                .select((DeletedAccountRow::USER_ID, DeletedAccountRow::TENANT_ID))
-                .all()
-                .await?;
-            // Bản sao ở nơi khách đã rời đi không phải tài khoản còn dùng, cũng không phải dấu còn giá trị.
-            let named = accounts.iter().map(|(_, tenant)| tenant.as_uuid());
-            let named = named.chain(proofs.iter().map(|(_, tenant)| tenant.as_uuid()));
-            let named: BTreeSet<Uuid> = named.collect();
-            let living = homes.living(&place, named).await?;
-            let lives = |tenant: &TenantKey| living.contains(&tenant.as_uuid());
-            left.extend(proofs.iter().filter(|(_, tenant)| lives(tenant)).map(|(id, _)| *id));
-            people
-                .retain(|id| !accounts.iter().any(|(found, tenant)| found == id && lives(tenant)));
-            if people.is_empty() {
-                return Ok(Found { without_account: people, left });
-            }
-        }
+/// Ai trong `people` không có tài khoản ở khách nào. Hỏi `homes`, mọi nơi có khách. Trả lời sai ở đây là xoá dữ liệu của người còn tài khoản: chỉ kết luận
+/// khi `finish` nói đã hỏi hết và không khách nào dời giữa chừng.
+pub(crate) async fn without_account(
+    mut homes: TenantHomes,
+    mut people: Vec<Uuid>,
+) -> Result<Vec<Uuid>, Error> {
+    while !people.is_empty()
+        && let Some(place) = homes.next().await?
+    {
+        let read = place.all_tenants().read_latest();
+        // tenant-scope: tài khoản của người này có thể ở bất kỳ khách nào; chỉ lấy ID.
+        let accounts = read.find::<UserRow>().filter(UserRow::ID.is_in(people.clone()));
+        let accounts = accounts.select((UserRow::ID, UserRow::TENANT_ID)).all().await?;
+        // Bản sao ở nơi khách đã rời đi không phải tài khoản còn dùng.
+        let named: BTreeSet<Uuid> = accounts.iter().map(|(_, tenant)| tenant.as_uuid()).collect();
+        let living = homes.living(&place, named).await?;
+        people.retain(|id| {
+            !accounts
+                .iter()
+                .any(|(found, tenant)| found == id && living.contains(&tenant.as_uuid()))
+        });
+    }
+    // Ai cũng còn tài khoản: không kết luận điều gì nên không cần hỏi hết.
+    if !people.is_empty() {
         homes.finish().await?;
-        Ok(Found { without_account: people, left })
     }
-
-    /// Những người không còn tài khoản vì chính họ đã bỏ cái cuối cùng. Chỉ có dấu chưa xác nhận thì chưa biết: tài khoản kia của họ có thể mất cùng
-    /// khách giữ nó.
-    fn departed(self) -> impl Iterator<Item = Uuid> {
-        let Found { without_account, left } = self;
-        without_account.into_iter().filter(move |id| left.contains(id))
-    }
+    Ok(people)
 }
 
 /// Số dấu mỗi lô khi gộp.
@@ -265,66 +239,17 @@ pub(crate) async fn after_merge(
     }
 }
 
-/// Những ai có thể dọn ở một khách, chưa xét họ còn tài khoản hay không ([`Found`]).
-#[derive(Debug, Default)]
-pub(crate) struct Counting {
-    /// Đã xoá tài khoản bằng một lần xoá tính cho dữ liệu của khách. Còn phải biết đó có phải tài khoản cuối cùng.
-    deleted: BTreeSet<Uuid>,
-    /// Đã xin chính khách này xoá: đủ, miễn họ không có tài khoản ở đâu.
-    asked: BTreeSet<Uuid>,
-}
-
-impl Counting {
-    pub(crate) fn is_empty(&self) -> bool {
-        self.deleted.is_empty() && self.asked.is_empty()
-    }
-
-    fn contains(&self, id: &Uuid) -> bool {
-        self.deleted.contains(id) || self.asked.contains(id)
-    }
-
-    /// Ai trong số này đã rời đi, theo câu trả lời của `homes`; theo thứ tự của `user_ids`.
-    pub(crate) async fn gone(
-        &self,
-        homes: TenantHomes,
-        user_ids: &[Uuid],
-    ) -> Result<Vec<Uuid>, Error> {
-        let people = user_ids.iter().copied().filter(|id| self.contains(id)).collect();
-        let mut found = Found::among(homes, people).await?;
-        let asked = |id: &Uuid| self.asked.contains(id);
-        let mut gone: BTreeSet<Uuid> =
-            found.without_account.iter().copied().filter(asked).collect();
-        found.without_account.retain(|id| !asked(id));
-        gone.extend(found.departed());
-        Ok(user_ids.iter().copied().filter(|id| gone.contains(id)).collect())
-    }
-}
-
-/// Điều cuối cùng xảy ra với tài khoản mà một người vào `tenant` bằng nó.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Ended {
-    /// Một lần xoá không tính cho `tenant`: tới lúc đó họ còn vào được đây, và thứ họ làm không ai xin xoá.
-    Elsewhere,
-    Counts,
-    Asked,
-}
-
-/// Ai trong `user_ids` có lần xoá tính cho dữ liệu của `tenant` (xem đầu file). Chỉ lần muộn nhất, trong các nơi mà một tài khoản vào được `tenant`,
-/// quyết: người có tài khoản ở đây và ở khách cha, bỏ cái ở đây rồi vẫn vào làm bằng cái kia, thì lần bỏ đầu không nói gì về thứ họ làm sau
-/// đó. Đọc bản vừa commit.
+/// Ai trong `user_ids` có lần xoá, hay lời xin, tính cho dữ liệu của `tenant` (xem đầu file), chưa xét họ còn tài khoản hay không ([`without_account`]).
+/// Chỉ điều muộn nhất, trong các nơi mà một tài khoản vào được `tenant`, quyết. Đọc bản vừa commit.
 pub(crate) async fn counting_for(
     tenants: &TenantDirectory,
     tenant: &TenantContext,
     user_ids: &[Uuid],
-) -> Result<Counting, Error> {
+) -> Result<BTreeSet<Uuid>, Error> {
     let homes = Homes::of(tenants, tenant).await?;
-    let mut lost_home = homes.lost();
     let mut opened = Vec::new();
     for home in &homes.living {
-        let home = tenants.open_other_tenant(*home, &HOME_TENANT).await?;
-        // Vừa bị xoá hẳn, sau khi hỏi sổ.
-        lost_home |= home.status() == TenantStatus::Deleted;
-        opened.push(home);
+        opened.push(tenants.open_other_tenant(*home, &HOME_TENANT).await?);
     }
     opened.push(tenants.platform_tenant(&PLATFORM)?);
     let asked = DeletedAccountRow::USER_ID.is_in(user_ids.iter().copied());
@@ -342,53 +267,42 @@ pub(crate) async fn counting_for(
     }
     // Hầu hết lần gọi không có dấu nào: khi đó không hỏi sổ tách / gộp.
     if here.is_empty() && visitors.is_empty() {
-        return Ok(Counting::default());
+        return Ok(BTreeSet::new());
     }
     let sources = tenants.tenant_sources(tenant.id()).await?;
-    let settled = settled_since(tenants, tenant.id(), &homes.all).await?;
-    let after = |at: Timestamp| settled.is_none_or(|settled| at > settled + CLOCK_SKEW);
     // Một lượt gộp đưa dữ liệu tới đây sau lần xoá thì lần đó không nói gì về thứ vừa sang.
     let since_merge = |at: Timestamp| sources.last_merge.is_none_or(|merged| at > merged);
 
-    let mut latest: HashMap<Uuid, (Timestamp, Ended)> = HashMap::new();
-    let mut note = |id: Uuid, at: Timestamp, ended: Ended| {
-        let known = latest.entry(id).or_insert((at, ended));
+    let mut latest: HashMap<Uuid, (Timestamp, bool)> = HashMap::new();
+    let mut note = |id: Uuid, at: Timestamp, counts: bool| {
+        let known = latest.entry(id).or_insert((at, counts));
         // Cùng lúc là cùng một lần xoá, chép sang đây theo lượt tách: dấu ở đây được xét trước, nên nó quyết.
         if known.0 < at {
-            *known = (at, ended);
+            *known = (at, counts);
         }
     };
-    let counted = |counts: bool| if counts { Ended::Counts } else { Ended::Elsewhere };
     for row in &here {
         if let Some(at) = row.account_deleted_at {
-            // Tài khoản cuối cùng: từ đó không ai vào làm bằng ID này nữa. Còn cái khác thì phải biết mọi nơi họ vào được đây.
-            let certain = row.last_account || (!lost_home && after(at));
-            note(row.user_id, at, counted(row.applies_here && since_merge(at) && certain));
+            note(row.user_id, at, row.last_account && row.applies_here && since_merge(at));
         }
         if let Some(at) = row.erasure_requested_at.filter(|at| since_merge(*at)) {
-            note(row.user_id, at, Ended::Asked);
+            note(row.user_id, at, true);
         }
     }
-    for (home, found) in &visitors {
-        let theirs = tenants.tenant_sources(*home).await?;
-        let shared = sources.shared_with(tenant.id(), &theirs, *home);
-        for row in found {
-            let Some(at) = row.account_deleted_at else { continue };
-            let visited = !shared || created_after(row.user_id, settled);
-            // Khách nhà đã xoá hẳn: dấu mất cùng khách, nên không biết ai từng vào đây từ nó tới lúc nào.
-            let certain = row.last_account || !lost_home;
-            note(row.user_id, at, counted(visited && after(at) && certain));
+    if !visitors.is_empty() {
+        let settled = settled_since(tenants, tenant.id(), &homes.all).await?;
+        let after = |at: Timestamp| settled.is_none_or(|settled| at > settled + CLOCK_SKEW);
+        for (home, found) in &visitors {
+            let theirs = tenants.tenant_sources(*home).await?;
+            let shared = sources.shared_with(tenant.id(), &theirs, *home);
+            for row in found {
+                let Some(at) = row.account_deleted_at else { continue };
+                let visited = !shared || created_after(row.user_id, settled);
+                note(row.user_id, at, row.last_account && visited && after(at));
+            }
         }
     }
-    let mut counting = Counting::default();
-    for (id, (_, ended)) in latest {
-        match ended {
-            Ended::Elsewhere => false,
-            Ended::Counts => counting.deleted.insert(id),
-            Ended::Asked => counting.asked.insert(id),
-        };
-    }
-    Ok(counting)
+    Ok(latest.into_iter().filter(|(_, (_, counts))| *counts).map(|(id, _)| id).collect())
 }
 
 /// Lúc lượt tách / gộp cuối cùng của `tenant`, hay của một khách nhà trong `homes`, đưa dữ liệu tới nơi. `None`: chưa từng.
@@ -422,11 +336,6 @@ impl Homes {
         let erased = tenants.erased_tenants(&all).await?;
         let living = all.iter().copied().filter(|home| !erased.contains(home)).collect();
         Ok(Homes { all, living })
-    }
-
-    /// Có khách nhà đã bị xoá hẳn.
-    fn lost(&self) -> bool {
-        self.living.len() < self.all.len()
     }
 }
 

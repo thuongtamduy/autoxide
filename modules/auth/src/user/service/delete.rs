@@ -164,11 +164,11 @@ impl UserService {
         self.outbox.record(&transaction, tenant, actor, events::user_subject(id), &event).await?;
         transaction.commit().await?;
         tracing::info!(user_id = %id, "user deleted");
-        // Tài khoản đã xoá xong: không hỏi được các khách khác thì người xoá không phải chờ, lượt quét đêm hỏi lại.
+        // Tài khoản đã xoá xong: không hỏi được các khách khác thì người xoá không phải chờ. Không ai hỏi lại sau.
         if let Some(tenants) = self.tenants.as_ref().filter(|_| !last_account)
             && let Err(error) = crate::deleted_accounts::confirm_last(tenants, tenant, id).await
         {
-            tracing::info!(user_id = %id, code = error.code(), "not every tenant could be asked for another account of a deleted user; the nightly sweep asks again");
+            tracing::info!(user_id = %id, code = error.code(), "not every tenant could be asked for another account of a deleted user; data recorded about them later stays until it is erased on request");
         }
         Ok(true)
     }

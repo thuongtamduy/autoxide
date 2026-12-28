@@ -7,7 +7,7 @@ use autoxide_kernel::time::Duration;
 use autoxide_kernel::unstable::tenancy::{NewTenant, TenantAdmin, TenantChanges, TenantMoves};
 use std::sync::Arc;
 
-async fn status(app: &TestApp, slug: &str) -> String {
+pub(super) async fn status(app: &TestApp, slug: &str) -> String {
     let select = Query::select()
         .column(Alias::new("status"))
         .from(Alias::new("kernel_tenants"))
@@ -18,11 +18,11 @@ async fn status(app: &TestApp, slug: &str) -> String {
 }
 
 /// Giao hết event, chạy hết job tới hạn.
-async fn settle(app: &TestApp) {
+pub(super) async fn settle(app: &TestApp) {
     while app.run_jobs().await.unwrap() + app.deliver_events().await.unwrap() > 0 {}
 }
 
-async fn set(app: &TestApp, slug: &str, status: &str) {
+pub(super) async fn set(app: &TestApp, slug: &str, status: &str) {
     let mut change = TenantChanges::default();
     change.status = Some(status.to_owned());
     let id = tenant(app, slug).await.id().as_uuid();
@@ -76,7 +76,7 @@ async fn stops(
     .unwrap();
 }
 
-fn split(unit: OrgId, slug: &str) -> RelocationInput {
+pub(super) fn split(unit: OrgId, slug: &str) -> RelocationInput {
     RelocationInput::new(RelocationKind::Split, "a", "A test.")
         .org_id(Some(unit.as_uuid()))
         .slug(Some(slug.to_owned()))

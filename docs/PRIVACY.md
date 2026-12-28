@@ -314,13 +314,15 @@ A user id is in one of three states, and the job acts only on the second:
 | State | What happens |
 | --- | --- |
 | Has an account, in any tenant | Nothing |
-| Its last account **was deleted**, and one of its deletions counts here | Erased |
+| Its last account **was deleted**, and that deletion counts here | Erased |
 | Unknown: nobody deleted it as far as the server knows | Nothing |
 
 *Unknown* is an id that never was an account (typed by staff, imported), the account of a tenant that was erased, and an account
-lost when a database was restored from an older backup. An account that is merely not found is never taken for a deletion. Nor is
-one of two deletions: since a split a person may have an account in both tenants, and deleting one is not leaving. When the other goes
-with its tenant, nobody asked for that. Whether the deleted account was the last one is asked of every tenant right after the deletion.
+lost when a database was restored from an older backup. An account that is merely not found is never taken for a deletion.
+
+Since a split a person may have an account in both tenants. Deleting one is not leaving: they may go on working in either tenant with the
+other, and that one may go with its tenant, which nobody asked for. So only the deletion of the **last** account counts, never an earlier one,
+also not once the last one is deleted too. What a tenant that saw an earlier one recorded after it stays until someone asks. Whether the deleted account was the last one is asked of every tenant right after the deletion.
 When that is not possible (a tenant is being moved, a database does not answer) it stays unknown, since an account missing later may have
 gone with its tenant: what is left of the person stays, and staff erase on request. A tenant that never took part in a split or a merge
 has nobody to ask.
@@ -333,8 +335,9 @@ A deletion is a request to **one** tenant, the controller that received it. It c
   while neither such a tenant nor one above it was split or merged since: a split or a merge changes who works where and whose data is
   where. What an earlier deletion had not reached by then stays until someone asks.
 
-The latest deletion decides, among the accounts that let the person into the tenant. Someone who dropped a spare account here and went on
-working here with the one of the parent tenant did not ask to have that later work erased: when they leave the parent, it stays.
+Someone who dropped a spare account here and went on working here with the one of the parent tenant did not ask to have that later work
+erased: when they leave the parent, it stays. The record of a deletion goes with the tenant that keeps it: once that tenant is erased, the
+other tenants the person worked in no longer act on it.
 
 It does not count in a tenant split off **before** it, even one that is a child of the tenant it left, nor when the tenant it left has
 since been merged into another and the account is deleted there. Since the split the two are

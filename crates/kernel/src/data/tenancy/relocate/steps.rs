@@ -28,6 +28,10 @@ mod blobs;
 mod clean;
 mod freeze;
 mod rows;
+mod unborn;
+
+pub(super) use freeze::is_draining;
+pub(super) use unborn::is_left_over;
 
 fn transfer(error: TransferError) -> Error {
     Error::internal(error.to_string())
@@ -102,16 +106,21 @@ impl TenantRelocations {
         from: &[TenantStatus],
         status: TenantStatus,
     ) -> Result<u64, Error> {
-        let updated = control
-            .update::<TenantRow>()
-            .set(TenantRow::STATUS, status.as_str().to_owned())
-            .set(TenantRow::UPDATED_AT, Timestamp::now())
-            .filter(TenantRow::ID.is_in(ids.iter().copied()))
-            .filter(TenantRow::STATUS.is_in(from.iter().map(|status| status.as_str().to_owned())))
-            .exec()
-            .await?;
+        // Từng dòng, theo ID, như mọi chỗ khoá nhiều khách: hai lượt không khoá chéo nhau.
+        let mut ids = ids.to_vec();
+        ids.sort_unstable();
+        let mut updated = 0;
         for id in ids {
-            self.registry.invalidate(TenantId::from_uuid(*id));
+            let from = from.iter().map(|status| status.as_str().to_owned());
+            updated += control
+                .update::<TenantRow>()
+                .set(TenantRow::STATUS, status.as_str().to_owned())
+                .set(TenantRow::UPDATED_AT, Timestamp::now())
+                .filter(TenantRow::ID.eq(id))
+                .filter(TenantRow::STATUS.is_in(from))
+                .exec()
+                .await?;
+            self.registry.invalidate(TenantId::from_uuid(id));
         }
         Ok(updated)
     }
@@ -123,6 +132,16 @@ impl TenantRelocations {
             ids.extend(row.target_tenant_id);
         }
         ids
+    }
+
+    /// Saves `options` of run `row`, while `runner` holds it.
+    pub(super) async fn save_options(
+        &self,
+        row: &Model,
+        runner: &str,
+        options: &Options,
+    ) -> Result<(), Error> {
+        Entity::update_options(self.control().write(), row, runner, options).await
     }
 
     /// Records the event `event` for tenant `tenant` in its own database (outside other transactions).
@@ -188,9 +207,7 @@ impl TenantRelocations {
         if committed.is_none()
             && let Some(blocker) = prepared.take_lasting_blocker()
         {
-            return self
-                .fail(row, runner, &prepared.kind, (&tables, context.source()), blocker)
-                .await;
+            return self.fail(row, runner, prepared.kind, blocker).await;
         }
         if !prepared.blockers.is_empty() {
             return Err(prepared.blockers.swap_remove(0));
@@ -208,9 +225,7 @@ impl TenantRelocations {
                 if super::combine::committed(&context, row.id).await?.is_some() {
                     return Err(error);
                 }
-                return self
-                    .fail(row, runner, &prepared.kind, (&tables, context.source()), error)
-                    .await;
+                return self.fail(row, runner, prepared.kind, error).await;
             }
         }
         for table in resolved.iter().filter(|_| committed.is_none()) {
@@ -218,18 +233,14 @@ impl TenantRelocations {
             let refused = super::plan::refused_rows(&tables, table, condition, &context).await?;
             if refused > 0 {
                 let error = errors::rows_refused(&table.table, refused);
-                return self
-                    .fail(row, runner, &prepared.kind, (&tables, context.source()), error)
-                    .await;
+                return self.fail(row, runner, prepared.kind, error).await;
             }
         }
         if prepared.kind == RelocationKind::Split {
             // Slug bị lấy, hay cây khách sâu thêm, sau lần kiểm ở trên: khách mới chưa có, chưa chép gì.
             match self.create_target(&prepared, &options).await {
                 Err(error) if ["tenant_slug_taken", "tenant_too_deep"].contains(&error.code()) => {
-                    return self
-                        .fail(row, runner, &prepared.kind, (&tables, context.source()), error)
-                        .await;
+                    return self.fail(row, runner, prepared.kind, error).await;
                 }
                 created => created?,
             }
@@ -254,14 +265,14 @@ impl TenantRelocations {
         let mut copied = match committed {
             // Phần của kernel đã commit (`combine.rs`): không chép lại.
             Some(copied) => copied,
-            None => match self.copy_rows(row.id, &tables, &resolved, &context, &sealer).await? {
-                Ok(copied) => copied,
-                Err(refusal) => {
-                    return self
-                        .fail(row, runner, &prepared.kind, (&tables, context.source()), refusal)
-                        .await;
+            None => {
+                match self.copy_rows((row, runner), &tables, &resolved, &context, &sealer).await? {
+                    Ok(copied) => copied,
+                    Err(refusal) => {
+                        return self.fail(row, runner, prepared.kind, refusal).await;
+                    }
                 }
-            },
+            }
         };
         // Bảng `Custom`: sau khi phần của kernel đã commit, mỗi bảng tự chép theo lô, mỗi lô một transaction ngắn (bảng
         // của một khách có thể tới hàng triệu dòng: một transaction cho cả bảng giữ khoá và bộ nhớ quá lâu). Lỗi giữa
@@ -614,24 +625,27 @@ async fn adopt_children<A: crate::db::Access>(
     source: Uuid,
     target: Uuid,
 ) -> Result<(), Error> {
-    use crate::tenancy::admin::{below, lock_tree, path_depth, path_of};
+    use crate::tenancy::admin::{below, lock_tree, path_of};
     // Khoá cây trước khi đọc đường dẫn nào: tạo khách hay gộp khác chạy cùng lúc chờ tới khi lần gộp này xong.
     lock_tree(control).await?;
     let missing = |id: Uuid| Error::internal(format!("relocation: tenant {id} has no path"));
     let from = path_of(control, source).await?.ok_or_else(|| missing(source))?;
     let to = path_of(control, target).await?.ok_or_else(|| missing(target))?;
-    // Kiểm lại vòng dưới khoá (bước chuẩn bị đã kiểm, nhưng trước khoá): đích nằm trong nhánh của nguồn thì dừng.
+    // Không xảy ra được: lúc đóng băng đã kiểm dưới khoá cây, và lượt gộp nào làm cây đổi tới mức này phải chờ lượt này (`freeze.rs`). Chốt cuối.
     if to.starts_with(from.as_str()) {
         return Err(Error::internal(format!(
             "relocation: tenant {target} is inside the branch of {source}"
         )));
     }
-    let branch = control.find::<TenantRow>().filter(below(&from)).all().await?;
-    // Trần độ sâu, cũng kiểm lại dưới khoá: nhánh dời xuống dưới `target` không được vượt trần.
-    let deepest = branch.iter().map(|row| row.path.len()).max().unwrap_or(from.len());
-    if path_depth(&to) + (deepest - from.len()) / 32 > MAX_TENANT_DEPTH {
-        return Err(crate::tenancy::errors::tenant_too_deep(MAX_TENANT_DEPTH));
-    }
+    // Trần độ sâu đã kiểm lúc lập và ngay trước khi đóng băng. Khách con tạo sau đó có thể làm nhánh sâu quá trần: dữ liệu đã sang, từ chối ở đây là giữ
+    // hai khách đóng băng mãi. Vượt vài tầng không hỏng gì (cột và index còn chỗ), chỉ không tạo thêm được khách ở dưới đó. Khoá theo ID.
+    let branch = control
+        .find::<TenantRow>()
+        .filter(below(&from))
+        .order_asc(TenantRow::ID)
+        .for_update()
+        .all()
+        .await?;
     for row in branch {
         let Some(rest) = row.path.strip_prefix(from.as_str()) else { continue };
         let mut update = control.update::<TenantRow>().set(TenantRow::PATH, format!("{to}{rest}"));

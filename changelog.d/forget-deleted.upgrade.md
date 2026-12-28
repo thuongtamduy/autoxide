@@ -14,3 +14,5 @@
 - **Modules in your own repository** need no change. `PersonalData::people` keeps its signature; listing an id no longer leads to its
   data being erased only because no account is found. A test that deletes a row of `auth_user` by hand and expects the sweep to erase
   that person deletes the account through the API instead (`DELETE /api/v1/auth/users/{id}`).
+- **Splits and merges under way.** Let them end before the upgrade, or resume them after it. A run still `planned` that was planned more than a
+  day ago becomes `failed` when it is resumed or its job runs: start a new one.
