@@ -1,3 +1,7 @@
+- **If you ran 0.9.0 or 0.9.1 and split or erased tenants**: those releases sweep the data of everyone who has no account in any tenant,
+  this one only of people whose account deletion counts in the tenant. Upgrade before you erase a tenant that others were split off from.
+  In each tenant split off from another, `GET /api/v1/audit?action=auth.user_deleted&actor_kind=system` lists whom the sweep
+  handled there; what should have stayed comes back only from a backup.
 - **Accounts deleted before this release** have no proof of the deletion on record, so `privacy.forget_gone` leaves what modules still
   hold about these people alone. Run the upgrade after the nightly run (from 02:00 to 05:00 Vietnam time) of the release you have, so
   that it handles the deletions of the last day. To erase someone it leaves, use `POST /api/v1/privacy/subjects/{id}/erase`.

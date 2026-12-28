@@ -232,7 +232,7 @@ async fn the_proof_of_a_deletion_moves_with_its_tenant() {
         let moves = app.api::<autoxide_kernel::unstable::tenancy::TenantMoves>().unwrap();
         for (slug, to) in [("a", "west"), ("a-north", "main")] {
             quiet(&app, &[slug]).await;
-            let started = moves.start(Actor::system(), slug, to, true, false).await.unwrap();
+            let started = moves.start(Actor::system(), slug, to, false, false).await.unwrap();
             assert_eq!(moves.run(started.id, "test").await.unwrap().state, "done", "{slug}");
         }
         let (a, moved) = (tenant(&app, "a").await, tenant(&app, "a-north").await);

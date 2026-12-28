@@ -170,7 +170,8 @@ async fn nguoi_khong_co_tai_khoan_o_day_xin_xoa() {
         assert_eq!(erase(absent, json!({})).await.0, StatusCode::NO_CONTENT);
         while app.run_jobs().await.unwrap() > 0 || app.deliver_events().await.unwrap() > 0 {}
         assert_eq!(told(&app).await, [format!("auth.user:{absent}")]);
-        assert_eq!((shelf.items.lock().unwrap()[&absent], shelf.items.lock().unwrap()[&here]), (0, 1));
+        let left = shelf.items.lock().unwrap().clone();
+        assert_eq!((left[&absent], left[&here]), (0, 1));
         let path = format!("/requests/{}", asked["data"]["id"].as_str().unwrap());
         let (_, closed) = rest(&app, "GET", &path, "dpo", None).await;
         assert_eq!(closed["data"]["status"], "completed", "{closed}");
