@@ -50,7 +50,9 @@ pub(crate) const HOME_TENANT: CrossTenant = CrossTenant::new(
     "auth.home_tenant",
     "A person working in another tenant through a delegation or a support grant keeps their account in their home \
      tenant: their own account, sessions and the tenants they can enter are read there. A module that keeps data about \
-     such a person asks whether they still have an account in any tenant, and only the id is looked up.",
+     such a person asks whether they still have an account in any tenant: only the id is looked up, with the records \
+     that an account was deleted in the home tenants and the platform. A record found to be out of date (the account is there again) \
+     stops counting there.",
 );
 
 /// Uỷ quyền theo cây khách: khách cha trao role ở khách con.

@@ -4050,8 +4050,9 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   khách với nhân sự nền tảng), trừ khi dữ liệu hai khách từng ở chung một chỗ (khách này tách từ khách kia, hay cả hai có phần của một khách thứ
   ba, vd. khách cũ tách ra khách này rồi gộp vào khách nhà bây giờ) và tài khoản có từ trước lượt đó: hỏi sổ `kernel_relocations`
   (`TenantDirectory::tenant_sources`, `TenantSources::shared_with`). Lượt gộp làm lần xoá cũ hết tính ở khách nhận: bỏ mọi dấu ở khách nhận trong transaction chép
-  (`after_merge`), và so giờ với sổ (`last_merge`) cho lúc `auth` tắt khi gộp. Khách nhận còn tự giữ lúc nó nhận (`auth_merge_received`): database chính khôi phục từ bản cũ hơn thì
-  sổ không có lượt gộp đó, và không biết dữ liệu từng ở đâu nên coi như hai bên từng chung dữ liệu.
+  (`after_merge`), và so giờ với sổ (`last_merge`) cho lúc `auth` tắt khi gộp. Khách nhận còn tự giữ một dòng cho mỗi khách đã gộp vào (`auth_merge_received`, đi theo dữ liệu qua
+  mọi lượt tách / gộp sau): database chính khôi phục từ bản cũ hơn thì sổ không có khách đó trong các nguồn, và không biết dữ liệu từng ở đâu nên coi như hai bên từng
+  chung dữ liệu. So từng khách, không so giờ của lượt gần nhất: lượt gộp sau sẽ che mất lượt mà sổ thiếu.
   **Dấu đọc ở khách nhà** (khách cha các cấp, khách gốc của sandbox, nền tảng) chỉ tính khi, từ lần xoá đó tới nay, khách này và mọi khách nhà của nó không tách, không gộp
   (`last_relocation`, lúc dữ liệu tới nơi chứ không phải lúc đóng băng; thêm 5 phút cho lệch giờ giữa hai máy): ai vào được khách nào và dữ liệu nằm ở đâu chỉ đổi bằng
   lượt tách / gộp, nên khi đó cây lúc xoá đúng là cây bây giờ. Không suy xem lượt nào thật sự liên quan: từng làm vậy, và mỗi hình cây mới lại là một đường xoá nhầm.
@@ -4064,7 +4065,7 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   tính, dù về sau họ bỏ nốt cái kia: từng cho tính khi suy ra được họ không còn đường vào, và khách nhà đang xoá hẳn dở dang hay sổ khách đọc trễ là
   suy sai. Đổi lại, dòng ghi muộn ở khách của lần bỏ trước ở lại tới khi có người xin. Có nhiều dấu thì dấu muộn nhất, trong các nơi mà một tài khoản vào
   được khách này (chính nó, khách cha, khách gốc của sandbox, nền tảng), quyết. Cây khách đọc bản vừa commit (`tenant_ancestors`).
-  Người có dấu mà lại thấy còn tài khoản (database của khách giữ nó khôi phục từ bản cũ) thì dấu bị huỷ ngay lần hỏi đó (`disprove`): để lại thì khách ấy bị xoá hẳn về sau sẽ kéo theo
+  Người có dấu mà lại thấy còn tài khoản (database của khách giữ nó khôi phục từ bản cũ) thì đúng dấu vừa đọc bị huỷ ngay lần hỏi đó (`disprove`; lần xoá mới đang chạy có dấu khác, không bị đụng): để lại thì khách ấy bị xoá hẳn về sau sẽ kéo theo
   dữ liệu họ làm từ lúc trở lại.
   Không sửa dấu ở khách khác lúc xoá hẳn một khách: phải ghi vào mọi database đúng lúc đó, sót một cái là xoá nhầm.
   **Quét trước khi tách / gộp** (`RelocationCheck::before_freeze`, `privacy` cài): sau lượt đó dấu không còn tính cho dữ liệu đã đi hay vừa tới, nên thứ đang

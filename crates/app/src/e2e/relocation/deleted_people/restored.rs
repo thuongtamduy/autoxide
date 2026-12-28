@@ -5,7 +5,8 @@ use super::waiting::{child_of, delete_own};
 use super::*;
 
 /// Nhân sự `boss` của `p` có ghi chú ở nhánh North của `a`; North tách ra đứng riêng, rồi `boss` nghỉ ở `p`: `a-north` giữ. `a-north` gộp vào `shop`
-/// (khách con của `p`, placement riêng). Database chính trở về bản có trước lượt gộp: `shop` vẫn không dọn ghi chú vừa sang.
+/// (khách con của `p`, placement riêng). Database chính trở về bản có trước lượt gộp: `shop` vẫn không dọn ghi chú vừa sang, kể cả của `late`, người nghỉ sau khi
+/// `shop` đã nhận thêm một khách nữa.
 #[tokio::test]
 async fn main_restored_from_before_a_merge() {
     TestDatabase::run(async |test| {
@@ -15,8 +16,12 @@ async fn main_restored_from_before_a_merge() {
         let p = independent(&app, "p").await;
         let a = put_under(&app, &p).await;
         let shop = child_of(&app, &p, "shop", Some("west")).await;
+        child_of(&app, &p, "other", Some("spare")).await;
         let boss = account(&app, "p", "boss").await;
-        written_at(&a, boss, north.as_uuid()).await;
+        let late = account(&app, "p", "late").await;
+        for who in [boss, late] {
+            written_at(&a, who, north.as_uuid()).await;
+        }
         quiet(&app, &["a"]).await;
         let split = RelocationInput::new(RelocationKind::Split, "a", "Sold.")
             .org_id(Some(north.as_uuid()))
@@ -32,13 +37,7 @@ async fn main_restored_from_before_a_merge() {
         delete_own(&app, "p", "boss").await;
         nights(&app, 2).await;
         assert_eq!(notes_of(&moved, boss).await, 1, "a separate controller");
-        // Role dựng sẵn trùng tên.
-        let rename = Query::update()
-            .table(Alias::new("auth_role"))
-            .value(Alias::new("name"), Expr::cust("name || ' of shop'"))
-            .and_where(Expr::col(Alias::new("tenant_id")).eq(shop.id().as_uuid()))
-            .to_owned();
-        shop.database().write().execute(&rename).await.unwrap();
+        roles_renamed(&shop, " of shop").await;
         let root = OrgId::from_uuid(shop.id().as_uuid());
         let shop = quiet_merge(&app, "a-north", "shop", root).await;
         nights(&app, 2).await;
@@ -58,7 +57,26 @@ async fn main_restored_from_before_a_merge() {
         app.registry().invalidate(moved.id());
         nights(&app, 2).await;
         assert_eq!(notes_of(&shop, boss).await, 1, "the only copy of what a-north held");
+
+        roles_renamed(&tenant(&app, "other").await, " of other").await;
+        let shop = quiet_merge(&app, "other", "shop", root).await;
+        nights(&app, 2).await;
+        delete_own(&app, "p", "late").await;
+        nights(&app, 2).await;
+        for who in [boss, late] {
+            assert_eq!(notes_of(&shop, who).await, 1, "a later merge hides nothing");
+        }
     })
     .await
     .unwrap();
+}
+
+/// Role dựng sẵn của hai khách trùng tên thì không gộp được.
+async fn roles_renamed(tenant: &TenantContext, tail: &str) {
+    let rename = Query::update()
+        .table(Alias::new("auth_role"))
+        .value(Alias::new("name"), Expr::cust(format!("name || '{tail}'")))
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+        .to_owned();
+    tenant.database().write().execute(&rename).await.unwrap();
 }

@@ -1145,5 +1145,6 @@
     index auth_deleted_account_user_sweep_idx (user_id)
 + table auth_merge_received
     column tenant_id uuid_text NOT NULL
+    column merged_tenant_id uuid_text NOT NULL
     column received_at timestamp_with_timezone_text NOT NULL
-    UNIQUE index (auto) (tenant_id)
+    UNIQUE index (auto) (tenant_id, merged_tenant_id)

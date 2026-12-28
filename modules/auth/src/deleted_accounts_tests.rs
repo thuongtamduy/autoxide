@@ -4,7 +4,7 @@
 use autoxide_kernel::access::Realm;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::accounts::AccountPresence;
 use autoxide_kernel::unstable::db::SqlQueries as _;
@@ -266,7 +266,7 @@ async fn gop_xong_thi_lan_xoa_cu_het_tinh_o_day() {
         let staff = person(&services, parent, "staff@parent.example").await;
         services.users.delete(parent, Actor::system(), staff).await.unwrap();
         let write = parent.db().begin_write().await.unwrap();
-        after_merge(&write, parent.id()).await.unwrap();
+        after_merge(&write, parent.id(), TenantId::from_uuid(Uuid::now_v7())).await.unwrap();
         write.commit().await.unwrap();
         for tenant in [parent, child] {
             assert!(presence.gone(tenant, &[staff]).await.unwrap().is_empty());

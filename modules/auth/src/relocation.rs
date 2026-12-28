@@ -16,8 +16,13 @@ pub(crate) fn relocation() -> Relocation {
     Relocation::new()
         .referenced("auth_user", "auth_user_role", "user_id")
         // Dấu "đã xoá tài khoản" (`deleted_accounts.rs`): khách mới nhận đúng dữ liệu mà lần xoá trước lúc tách đã nói tới. Gộp thì
-        // `deleted_accounts::after_merge` bỏ hết và ghi lúc nhận.
-        .copy_on_split(&["auth_role", "auth_oidc_provider", "auth_deleted_account"])
+        // `deleted_accounts::after_merge` bỏ hết và ghi khách nào vừa sang (`auth_merge_received`); dòng đó đi theo dữ liệu qua mọi lượt sau.
+        .copy_on_split(&[
+            "auth_role",
+            "auth_oidc_provider",
+            "auth_deleted_account",
+            "auth_merge_received",
+        ])
         .follow("auth_role_permission", "role_id", "auth_role")
         // Luật kích hoạt là cấu hình của role: đi theo role.
         .follow("auth_role_activation_rules", "role_id", "auth_role")
@@ -45,8 +50,6 @@ pub(crate) fn relocation() -> Relocation {
         // Xác thực danh tính đi theo tài khoản (Luật 91/2025/QH15 Điều 17 khoản 1 điểm c cho chuyển giao dữ liệu khi chia,
         // tách, sáp nhập). Mã tham chiếu băm bằng khoá của khách nguồn nên không đối soát được ở khách mới.
         .follow("auth_identity_verification", "user_id", "auth_user")
-        // Lúc khách nhận dữ liệu của một khách bị gộp: chỉ nói về chính khách đó.
-        .ephemeral(&["auth_merge_received"])
         // Uỷ quyền cấp cho khách con là của khách nguồn: tách thì ở lại, gộp thì không sang (`merge_access.rs`).
         .ephemeral(&["auth_delegation"])
         // Tài khoản khẩn cấp do admin của từng khách chỉ định: khách mới và khách nhận không thừa hưởng, tự chỉ định.

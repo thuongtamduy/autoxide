@@ -23,8 +23,8 @@
 //! không khách nào trên đường từ khách này lên các khách nhà tách hay gộp ([`settled_since`]): khi đó cây lúc xoá đúng là cây bây giờ. Thừa thì dữ
 //! liệu ở lại tới khi có người xin; không suy từng trường hợp xem lượt nào thật sự liên quan.
 //!
-//! Database nào cũng có thể được khôi phục từ bản cũ một mình. Database chính cũ hơn thì sổ tách / gộp thiếu lượt gộp vừa rồi: khách nhận tự giữ lúc
-//! nó nhận dữ liệu ([`ReceivedRow`]). Database giữ tài khoản cũ hơn thì tài khoản trở lại: dấu của họ hết giá trị ([`disprove`]).
+//! Database nào cũng có thể được khôi phục từ bản cũ một mình. Database chính cũ hơn thì sổ tách / gộp thiếu những lượt gộp vừa rồi: khách nhận tự giữ
+//! từng khách đã gộp vào nó, và lúc đó ([`ReceivedRow`]). Database giữ tài khoản cũ hơn thì tài khoản trở lại: dấu của họ hết giá trị ([`disprove`]).
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -54,11 +54,14 @@ pub(crate) struct DeletedAccountRow {
     pub erasure_requested_at: Option<Timestamp>,
 }
 
-/// Lần gần nhất khách này nhận dữ liệu của một khách bị gộp (`auth_merge_received`). Khoá chính `tenant_id`.
+/// Khách này giữ dữ liệu của một khách đã bị gộp (`auth_merge_received`): vào chính nó, hay vào khách mà nó tách ra từ đó, hay vào khách sau này gộp vào
+/// nó. Dòng đi theo dữ liệu, một dòng mỗi khách bị gộp: chỉ giữ lượt gần nhất thì lượt sau che mất lượt mà sổ không có. Khoá chính (`tenant_id`,
+/// `merged_tenant_id`).
 #[derive(Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "auth_merge_received", scope = tenant)]
 pub(crate) struct ReceivedRow {
     pub tenant_id: TenantKey,
+    pub merged_tenant_id: Uuid,
     pub received_at: Timestamp,
 }
 
@@ -185,47 +188,77 @@ pub(crate) async fn without_account(
     Ok(people)
 }
 
-/// `people` có tài khoản dù có dấu "đã xoá", theo lần hỏi bắt đầu lúc `asked`: một database khôi phục từ bản cũ đã đưa tài khoản trở lại. Dấu cũ không còn
-/// nói gì: họ làm tiếp, và về sau tài khoản đó mất theo khách của nó thì không phải họ xin. Bỏ ở mọi nơi mà [`counting_for`] đọc cho `tenant`. Họ xoá tài khoản lần
-/// nữa thì có dấu mới.
+/// `proofs` nói về những người vừa thấy còn tài khoản: một database khôi phục từ bản cũ đã đưa tài khoản trở lại. Dấu cũ không còn nói gì: họ làm tiếp, và về sau
+/// tài khoản đó mất theo khách của nó thì không phải họ xin. Bỏ ở mọi nơi [`counting_for`] đã đọc chúng cho `tenant`. Họ xoá tài khoản lần nữa thì có dấu mới.
+//
+// Chỉ bỏ đúng dấu đã đọc, theo giờ ghi trong nó. So với giờ bắt đầu hỏi thì không đủ: một lần xoá thật đang chạy đã ghi giờ của nó mà chưa commit, lệnh sửa ở
+// đây đợi nó xong rồi sửa luôn dấu mới.
 pub(crate) async fn disprove(
     tenants: &TenantDirectory,
     tenant: &TenantContext,
-    people: &[Uuid],
-    asked: Timestamp,
+    proofs: &[DeletedAccountRow],
 ) -> Result<(), Error> {
     for place in Homes::of(tenants, tenant).await?.open(tenants, tenant).await? {
-        let theirs = DeletedAccountRow::USER_ID.is_in(people.iter().copied());
+        let key = TenantKey::new(place.id());
+        let here: Vec<_> = proofs.iter().filter(|proof| proof.tenant_id == key).collect();
+        if here.is_empty() {
+            continue;
+        }
         let transaction = place.db().begin_write().await?;
-        transaction
-            .update::<DeletedAccountRow>()
-            .set(DeletedAccountRow::LAST_ACCOUNT, false)
-            .filter(theirs.clone())
-            .filter(DeletedAccountRow::ACCOUNT_DELETED_AT.lt(Some(asked)))
-            .exec()
-            .await?;
-        transaction
-            .update::<DeletedAccountRow>()
-            .set(DeletedAccountRow::ERASURE_REQUESTED_AT, None::<Timestamp>)
-            .filter(theirs)
-            .filter(DeletedAccountRow::ERASURE_REQUESTED_AT.lt(Some(asked)))
-            .exec()
-            .await?;
+        for proof in here {
+            let theirs = DeletedAccountRow::USER_ID.eq(proof.user_id);
+            if let Some(at) = proof.account_deleted_at {
+                transaction
+                    .update::<DeletedAccountRow>()
+                    .set(DeletedAccountRow::LAST_ACCOUNT, false)
+                    .filter(theirs.clone())
+                    .filter(DeletedAccountRow::ACCOUNT_DELETED_AT.eq(Some(at)))
+                    .exec()
+                    .await?;
+            }
+            if let Some(at) = proof.erasure_requested_at {
+                transaction
+                    .update::<DeletedAccountRow>()
+                    .set(DeletedAccountRow::ERASURE_REQUESTED_AT, None::<Timestamp>)
+                    .filter(theirs)
+                    .filter(DeletedAccountRow::ERASURE_REQUESTED_AT.eq(Some(at)))
+                    .exec()
+                    .await?;
+            }
+        }
         transaction.commit().await?;
     }
     Ok(())
 }
 
-/// Khách `tenant` vừa nhận dữ liệu của khách bị gộp, trong transaction chép `receiving`: mọi lần xoá có tới lúc này, của cả hai bên, không nói gì về dữ liệu
+/// Khách `tenant` vừa nhận dữ liệu của khách `merged`, trong transaction chép `receiving`: mọi lần xoá có tới lúc này, của cả hai bên, không nói gì về dữ liệu
 /// bên kia, và ở khách khác cũng không tính nữa ([`settled_since`]), nên bỏ hết. Lượt quét ngay trước khi hai khách đóng băng
 /// (`RelocationCheck::before_freeze` của `privacy`) đã dọn thứ chúng tính cho. Module này tắt lúc gộp thì không ai gọi hàm này: [`counting_for`] tự bỏ
 /// dấu có từ trước lượt gộp, theo sổ của kernel.
-pub(crate) async fn after_merge(receiving: &TenantTx, tenant: TenantId) -> Result<(), Error> {
+pub(crate) async fn after_merge(
+    receiving: &TenantTx,
+    tenant: TenantId,
+    merged: TenantId,
+) -> Result<(), Error> {
     receiving.delete::<DeletedAccountRow>().exec().await?;
-    let row = ReceivedRow { tenant_id: TenantKey::new(tenant), received_at: Timestamp::now() };
+    let row = ReceivedRow {
+        tenant_id: TenantKey::new(tenant),
+        merged_tenant_id: merged.as_uuid(),
+        received_at: Timestamp::now(),
+    };
+    let key = [ReceivedRow::TENANT_ID.key(), ReceivedRow::MERGED_TENANT_ID.key()];
     let at = ReceivedRow::RECEIVED_AT.updated();
-    receiving.insert(row).on_conflict_update([ReceivedRow::TENANT_ID.key()], [at]).exec().await?;
+    receiving.insert(row).on_conflict_update(key, [at]).exec().await?;
     Ok(())
+}
+
+/// Các lần xoá tính cho một khách, từ [`counting_for`].
+#[derive(Default)]
+pub(crate) struct Counting {
+    /// Ai có lần xoá, hay lời xin, tính cho khách đó.
+    pub people: BTreeSet<Uuid>,
+    /// Mọi dấu đã đọc của những người được hỏi, ở mọi khách, đúng như lúc đọc.
+    pub proofs: Vec<DeletedAccountRow>,
 }
 
 /// Ai trong `user_ids` có lần xoá, hay lời xin, tính cho dữ liệu của `tenant` (xem đầu file), chưa xét họ còn tài khoản hay không ([`without_account`]).
@@ -234,7 +267,7 @@ pub(crate) async fn counting_for(
     tenants: &TenantDirectory,
     tenant: &TenantContext,
     user_ids: &[Uuid],
-) -> Result<BTreeSet<Uuid>, Error> {
+) -> Result<Counting, Error> {
     let homes = Homes::of(tenants, tenant).await?;
     let opened = homes.open(tenants, tenant).await?;
     let asked = DeletedAccountRow::USER_ID.is_in(user_ids.iter().copied());
@@ -252,7 +285,7 @@ pub(crate) async fn counting_for(
     }
     // Hầu hết lần gọi không có dấu nào: khi đó không hỏi sổ tách / gộp.
     if here.is_empty() && visitors.is_empty() {
-        return Ok(BTreeSet::new());
+        return Ok(Counting::default());
     }
     let sources = Origins::of(tenants, tenant).await?;
     // Một lượt gộp đưa dữ liệu tới đây sau lần xoá thì lần đó không nói gì về thứ vừa sang.
@@ -290,31 +323,33 @@ pub(crate) async fn counting_for(
             }
         }
     }
-    Ok(latest.into_iter().filter(|(_, (_, counts))| *counts).map(|(id, _)| id).collect())
+    let people = latest.into_iter().filter(|(_, (_, counts))| *counts).map(|(id, _)| id).collect();
+    let mut proofs = here;
+    proofs.extend(visitors.into_iter().flat_map(|(_, found)| found));
+    Ok(Counting { people, proofs })
 }
 
 /// Dữ liệu của một khách từ đâu tới, theo sổ của kernel.
 struct Origins {
     known: TenantSources,
-    /// Khách đã nhận dữ liệu của một lượt gộp mà sổ không có: database chính khôi phục từ bản cũ hơn lượt đó.
+    /// Khách giữ dữ liệu của một khách bị gộp mà sổ không nói tới: database chính khôi phục từ bản cũ hơn lượt gộp đó.
     incomplete: bool,
 }
 
 impl Origins {
     async fn of(tenants: &TenantDirectory, tenant: &TenantContext) -> Result<Self, Error> {
         let known = tenants.tenant_sources(tenant.id()).await?;
-        // Sổ ghi lúc chuyển khách, sau lúc chép.
-        let incomplete = received_at(tenant).await?.is_some_and(|received| {
-            known.last_merge.is_none_or(|merged| merged + CLOCK_SKEW < received)
-        });
+        let incomplete = received(tenant)
+            .await?
+            .iter()
+            .any(|row| !known.tenants.contains(&TenantId::from_uuid(row.merged_tenant_id)));
         Ok(Origins { known, incomplete })
     }
 }
 
-/// Lần gần nhất `tenant` nhận dữ liệu của một khách bị gộp, theo chính database của nó.
-async fn received_at(tenant: &TenantContext) -> Result<Option<Timestamp>, Error> {
-    let row = tenant.db().read_latest().find::<ReceivedRow>().one().await?;
-    Ok(row.map(|row| row.received_at))
+/// Các khách bị gộp mà `tenant` giữ dữ liệu, theo chính database của nó.
+async fn received(tenant: &TenantContext) -> Result<Vec<ReceivedRow>, Error> {
+    tenant.db().read_latest().find::<ReceivedRow>().all().await
 }
 
 /// Lúc lượt tách / gộp cuối cùng của `tenant`, hay của một khách nhà trong `homes`, đưa dữ liệu tới nơi: theo sổ của kernel, và theo chính các khách
@@ -327,7 +362,7 @@ async fn settled_since(
 ) -> Result<Option<Timestamp>, Error> {
     let mut settled = None;
     for place in opened {
-        settled = settled.max(received_at(place).await?);
+        settled = settled.max(received(place).await?.iter().map(|row| row.received_at).max());
     }
     for id in std::iter::once(&tenant).chain(homes) {
         settled = settled.max(tenants.tenant_sources(*id).await?.last_relocation);

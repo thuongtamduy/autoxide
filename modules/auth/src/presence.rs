@@ -10,7 +10,6 @@ use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::tenancy::{TenantContext, TenantDirectory};
-use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::accounts::AccountPresence;
 use uuid::Uuid;
 
@@ -34,25 +33,27 @@ pub(crate) struct Presence {
 impl AccountPresence for Presence {
     async fn gone(&self, tenant: &TenantContext, user_ids: &[Uuid]) -> Result<Vec<Uuid>, Error> {
         // Cần bằng chứng đã xoá: không thấy tài khoản có thể chỉ vì khách của nó bị xoá hẳn. Hỏi trước vì rẻ, và hầu như luôn là không ai.
-        if user_ids.is_empty() || counting_for(&self.tenants, tenant, user_ids).await?.is_empty() {
+        if user_ids.is_empty()
+            || counting_for(&self.tenants, tenant, user_ids).await?.people.is_empty()
+        {
             return Ok(Vec::new());
         }
         // Không đoán khách nhà theo cây khách: khách có thể đã gộp hay tách từ lúc dữ liệu được ghi. Mỗi database một lần tra theo khoá
         // chính (`auth_user.id`). Bằng chứng đọc lại sau khi mở: một lượt gộp vừa xong trước đó có thể đã làm nó hết tính.
-        let asked = Timestamp::now();
         let homes = self.tenants.tenant_homes(&HOME_TENANT).await?;
         let counting = counting_for(&self.tenants, tenant, user_ids).await?;
-        if counting.is_empty() {
+        if counting.people.is_empty() {
             return Ok(Vec::new());
         }
         let people: Vec<Uuid> =
-            user_ids.iter().copied().filter(|id| counting.contains(id)).collect();
+            user_ids.iter().copied().filter(|id| counting.people.contains(id)).collect();
         let gone = without_account(homes, people.clone()).await?;
-        let back: Vec<Uuid> = people.into_iter().filter(|id| !gone.contains(id)).collect();
+        let mut back = counting.proofs;
+        back.retain(|proof| people.contains(&proof.user_id) && !gone.contains(&proof.user_id));
         if !back.is_empty() {
-            disprove(&self.tenants, tenant, &back, asked).await?;
+            disprove(&self.tenants, tenant, &back).await?;
             tracing::info!(
-                people = back.len(),
+                proofs = back.len(),
                 "people whose account was deleted have one again: that deletion no longer counts"
             );
         }
