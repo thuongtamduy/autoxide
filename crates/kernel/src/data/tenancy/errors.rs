@@ -142,6 +142,15 @@ pub(crate) fn tenant_domain_taken(domain: &str) -> Error {
         .with_param("domain", domain)
 }
 
+pub(crate) fn tenant_domain_pending_limit(limit: i64) -> Error {
+    Error::conflict(
+        "tenant_domain_pending_limit",
+        "The tenant already has {limit} domains waiting for their DNS record. Verify or remove one of them, then \
+         add this domain again.",
+    )
+    .with_param("limit", limit)
+}
+
 pub(crate) fn tenant_domain_not_found() -> Error {
     Error::not_found(
         "tenant_domain_not_found",

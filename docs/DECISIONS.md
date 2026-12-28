@@ -445,6 +445,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Handle quyết khách.** `tenant.db()` tự lọc record `tenant`; `database.db()` không nhận record `tenant` (lỗi biên
   dịch); quét mọi khách bằng `sweep_all_tenants(&REASON)?` với lý do khai. `Db` / `AllTenants` chỉ lấy từ `StartContext`.
 - **Đọc có trần thời gian** `within(limit)`: database tự dừng câu (cả khi future bị drop) → `503 db.query_timeout`.
+- **Sắp theo cột có `NULL`: `NULL` là giá trị lớn nhất, trên cả hai database** (28/12/2026, do AI chọn): `order_asc` để
+  cuối, `order_desc` để đầu; cần ngược lại thì gọi `order_asc_nulls_first` / `order_desc_nulls_last`.
+  Vì: hai database mặc định ngược nhau; đây là thứ tự gốc của index Postgres nên không phải sắp lại.
+  Giới hạn: hai hàm chiều ngược lại không đi theo index thường của Postgres; hàng lớn thì lọc hẹp trước.
 - **SQL viết tay là hạng thử nghiệm**: `db.sql(…)` ở trait `unstable::db::SqlQueries`, không ở `Queries` ổn định; trên
   `TenantDb` bắt buộc `:tenant`; gate `raw-statement` chặn `Statement::from_sql_and_values`; khoá theo tên dùng
   `Tx::lock_key`. Ngoài module, SQL viết tay chỉ cho lệnh bộ dựng không biểu diễn được, vd Postgres `CREATE` /
@@ -2732,6 +2736,18 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: lượt dời / gộp không đọc lease; bắt đầu ngay sau lần kiểm với khách `active` đang gieo lại thì phần gieo còn
   chạy tới lần làm mới kế (`renewing`, ≤ `PROVISION_RENEW`, 2 phút). Chấp nhận vì gieo lại khách `active` là việc tay
   hiếm, seed idempotent.
+- **Event của khách về dòng ở database điều khiển ghi cùng transaction với thay đổi** (28/12/2026, do AI chọn): khách
+  ở `main` thì vào thẳng `kernel_events`; khách ở placement khác thì transaction đó xếp job
+  `kernel.record_tenant_event` mang event đã dựng sẵn, job ghi vào database của khách (đúng một lần, chờ khi khách đang
+  dời). Vì: tạm khoá khách phải được dù placement của nó hỏng, mà nhật ký không được thiếu ai khoá và lý do.
+  Khách đã gộp thì event vào khách nhận, nơi nhật ký của nó đã sang; khách đã xoá hay bỏ dở thì bỏ event.
+  Giới hạn: event tới nhật ký trễ tới khi placement sống lại (thử 200 lần, vài ngày, rồi vào danh sách job hỏng); payload
+  (lý do, IP) nằm ở hàng đợi database điều khiển tới khi job xong; job hỏng hẳn thì tới 90 ngày, kể cả khi khách đã xoá.
+  Khách đã gộp rồi bị xoá hẳn trước khi job chạy lại thì event mất; máy chủ chết ngay sau khi ghi rồi khách bị gộp trước
+  lần chạy lại thì event giao hai lần (nhật ký không trùng vì khoá là id của event).
+- **Đổi nơi lưu file của placement và đưa khách vào placement xếp hàng trên dòng placement** (28/12/2026, do AI chọn):
+  `set_storage` khoá dòng rồi mới đếm khách, tạo khách giữ khoá chia sẻ tới khi commit. Vì: đếm ngoài transaction thì
+  khách vào đúng lúc đó có file ở nơi lưu cũ.
 - **Trạng thái cuối `deleted`, `merged`, `abandoned`**: không mở lại, không dựng lại, không gán gói, vì mở lại thì có
   khách "sống" mà dữ liệu đã mất hay thuộc khách khác. Khách dựng dở muốn xoá thành `abandoned` (không phải
   `suspended`) để chỉ còn đường xoá. Chỉ `active` / `suspended` đổi tay.
@@ -2741,6 +2757,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ### Tên miền riêng
 - **Xác minh bằng TXT qua `DnsTxtLookup`** (`hickory-resolver`; test dùng `FakeDns`); từ chối IP, `localhost`, host nền
   tảng. Nhiều khách được cùng chờ một tên miền, khách xác minh trước thắng; `verified` kiểm lại định kỳ.
+- **Hàng chờ xác minh công bằng** (28/12/2026, do AI chọn): tên chưa tra lần nào tra trước, nửa lô để dành cho tên tra lâu nhất;
+  mỗi khách chờ tối đa 50 tên (409 `tenant_domain_pending_limit`); 16 lần tra DNS cùng lúc; kiểm lại tên đang dùng là
+  job riêng (`kernel.recheck_domains`); một tên lỗi không dừng lô; gỡ rồi thêm lại giữ chỗ cũ trong hàng. Vì: một khách
+  thêm hàng loạt tên không có bản ghi thì khách khác không bao giờ được xét.
+  Giới hạn: gộp khách có thể đưa khách nhận qua 50 tên chờ; tên đã có vẫn được xét, chỉ không thêm được nữa.
+- **Chỉ lượt kiểm hằng ngày đếm số lần trượt** (28/12/2026, do AI chọn): xác minh tay chỉ đưa số đếm về 0 khi thấy bản
+  ghi, không thấy thì chỉ ghi lý do. Vì: bấm vài lần lúc DNS chưa lan không được làm mất website đang chạy.
 - **Module biết website của chi nhánh nào qua extractor `tenancy::RequestDomain`, hạng ổn định** (22/12/2026, do AI
   chọn, theo yêu cầu của module ở repo riêng): `name()` = tên miền riêng mà request tới, `org()` = nút gắn với nó.
   Vì: extractor chứ không phải hàm trên `TenantContext`, vì ngữ cảnh khách còn đi vào job, event và cache — ở đó không có

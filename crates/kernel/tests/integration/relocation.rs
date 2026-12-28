@@ -26,6 +26,7 @@ mod late_work;
 mod lifecycle;
 mod links;
 mod narrow;
+mod owed_events;
 mod provision_target;
 mod remap;
 mod row_exports;

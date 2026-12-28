@@ -289,6 +289,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="tenant_domain_dns_failed"></a>`tenant_domain_dns_failed` | [503](#status-503) | The DNS lookup failed: {error} |
 | <a id="tenant_domain_invalid"></a>`tenant_domain_invalid` | [422](#status-422) | `{domain}` is not a domain that can be used: send a name such as `shop.example` (punycode for international names), not an IP address, `localhost` or the platform's own domain. |
 | <a id="tenant_domain_not_found"></a>`tenant_domain_not_found` | [404](#status-404) | This domain is not one of the current tenant's domains. |
+| <a id="tenant_domain_pending_limit"></a>`tenant_domain_pending_limit` | [409](#status-409) | The tenant already has {limit} domains waiting for their DNS record. Verify or remove one of them, then add this domain again. |
 | <a id="tenant_domain_revoked"></a>`tenant_domain_revoked` | [409](#status-409) | This domain was removed from the tenant and cannot be changed. Add it again with `POST /api/v1/kernel/domains`. |
 | <a id="tenant_domain_taken"></a>`tenant_domain_taken` | [409](#status-409) | The domain `{domain}` belongs to another tenant. |
 | <a id="tenant_domains_unavailable"></a>`tenant_domains_unavailable` | [503](#status-503) | The tenants' domains could not be read just now. Retry in a moment. |

@@ -80,18 +80,18 @@ impl<H: Handle, R: Record, Out: FromRow> Grouped<'_, H, R, Out> {
         self
     }
 
-    /// `ORDER BY column ASC`.
+    /// `ORDER BY column ASC`; the group without a value comes last on both databases, as [`Find::order_asc`].
     #[must_use]
     pub fn order_asc<T: DbValue>(mut self, column: Col<R, T>) -> Self {
-        self.find.statement.order_by_expr(column.expr().inner, sea_query::Order::Asc);
+        self.find = self.find.order_asc(column);
         self.shaped = true;
         self
     }
 
-    /// `ORDER BY column DESC`.
+    /// `ORDER BY column DESC`; the group without a value comes first on both databases, as [`Find::order_desc`].
     #[must_use]
     pub fn order_desc<T: DbValue>(mut self, column: Col<R, T>) -> Self {
-        self.find.statement.order_by_expr(column.expr().inner, sea_query::Order::Desc);
+        self.find = self.find.order_desc(column);
         self.shaped = true;
         self
     }
@@ -112,6 +112,7 @@ impl<H: Handle, R: Record, Out: FromRow> Grouped<'_, H, R, Out> {
 
     fn order_by_agg<T>(mut self, aggregate: Agg<R, T>, direction: sea_query::Order) -> Self {
         self.find.check(&aggregate.subs);
+        // Không cần nói chỗ của NULL: nhóm nào cũng có dòng, và không phép tổng nào ở đây ra NULL khi có dòng.
         self.find.statement.order_by_expr(aggregate.inner, direction);
         self.shaped = true;
         self

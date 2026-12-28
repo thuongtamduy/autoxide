@@ -4228,7 +4228,10 @@ export type Data_TenantDomain = {
      */
     failed_checks: number;
     id: string;
-    /** Last time the DNS record was looked up. */
+    /**
+     * Last time the DNS record was looked up; for a `verified` domain, the last daily check or the last lookup
+     * that found the record. Kept when a removed or failed domain is added again.
+     */
     last_checked_at?: string | null;
     /**
      * Node of the tenant's organization tree the domain belongs to (e.g. one store's own
@@ -10003,7 +10006,10 @@ export type Page_TenantDomain = {
      */
     failed_checks: number;
     id: string;
-    /** Last time the DNS record was looked up. */
+    /**
+     * Last time the DNS record was looked up; for a `verified` domain, the last daily check or the last lookup
+     * that found the record. Kept when a removed or failed domain is added again.
+     */
     last_checked_at?: string | null;
     /**
      * Node of the tenant's organization tree the domain belongs to (e.g. one store's own
@@ -12370,7 +12376,10 @@ export type TenantDomain = {
    */
   failed_checks: number;
   id: string;
-  /** Last time the DNS record was looked up. */
+  /**
+   * Last time the DNS record was looked up; for a `verified` domain, the last daily check or the last lookup
+   * that found the record. Kept when a removed or failed domain is added again.
+   */
   last_checked_at?: string | null;
   /**
    * Node of the tenant's organization tree the domain belongs to (e.g. one store's own

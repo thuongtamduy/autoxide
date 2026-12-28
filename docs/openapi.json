@@ -11286,7 +11286,7 @@
                 "type": "string"
               },
               "last_checked_at": {
-                "description": "Last time the DNS record was looked up.",
+                "description": "Last time the DNS record was looked up; for a `verified` domain, the last daily check or the last lookup\nthat found the record. Kept when a removed or failed domain is added again.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -27806,7 +27806,7 @@
                   "type": "string"
                 },
                 "last_checked_at": {
-                  "description": "Last time the DNS record was looked up.",
+                  "description": "Last time the DNS record was looked up; for a `verified` domain, the last daily check or the last lookup\nthat found the record. Kept when a removed or failed domain is added again.",
                   "format": "date-time",
                   "type": [
                     "string",
@@ -33951,7 +33951,7 @@
             "type": "string"
           },
           "last_checked_at": {
-            "description": "Last time the DNS record was looked up.",
+            "description": "Last time the DNS record was looked up; for a `verified` domain, the last daily check or the last lookup\nthat found the record. Kept when a removed or failed domain is added again.",
             "format": "date-time",
             "type": [
               "string",
@@ -65307,7 +65307,7 @@
         ]
       },
       "post": {
-        "description": "Requires `kernel.domains.manage`. The domain starts `pending`: set the returned DNS `record`\n(TXT `_autoxide-challenge.<domain>`) at your DNS provider, then call\n`POST /domains/{id}/verify` (pending domains are also checked every 10 minutes for 7 days).\nPoint the domain itself (A/AAAA or CNAME) at the platform's server. Adding a domain the tenant\nalready has returns it unchanged; retry safely with an `Idempotency-Key` header. Other tenants\nwaiting on the same domain do not block it: the first tenant to verify gets the domain, and the\nothers' claims turn `failed` when they verify.",
+        "description": "Requires `kernel.domains.manage`. The domain starts `pending`: set the returned DNS `record`\n(TXT `_autoxide-challenge.<domain>`) at your DNS provider, then call\n`POST /domains/{id}/verify` (pending domains are also checked every 10 minutes for 7 days).\nPoint the domain itself (A/AAAA or CNAME) at the platform's server. Adding a domain the tenant\nalready has returns it unchanged; retry safely with an `Idempotency-Key` header. Other tenants\nwaiting on the same domain do not block it: the first tenant to verify gets the domain, and the\nothers' claims turn `failed` when they verify. A tenant has at most 50 domains `pending` at once: verify or remove\none to add another.",
         "operationId": "kernel_add_tenant_domain",
         "parameters": [
           {
@@ -65393,7 +65393,7 @@
                 }
               }
             },
-            "description": "Another tenant has verified the domain (`tenant_domain_taken`), or the installation runs one tenant (`tenant_single_mode`)."
+            "description": "Another tenant has verified the domain (`tenant_domain_taken`), 50 domains of this tenant are pending already (`tenant_domain_pending_limit`), or the installation runs one tenant (`tenant_single_mode`)."
           },
           "422": {
             "content": {
@@ -65795,7 +65795,7 @@
     },
     "/api/v1/kernel/domains/{id}/verify": {
       "post": {
-        "description": "Requires `kernel.domains.manage`. Looks up the domain's TXT record right away and returns the\nnew status: `verified` when the record holds the expected value, otherwise still `pending`\nwith the reason in `check_error`. A `failed` domain can be verified again this way. When another\ntenant has verified the same domain, the answer is `failed` with that reason in `check_error` at\nonce, whether or not your record is set.",
+        "description": "Requires `kernel.domains.manage`. Looks up the domain's TXT record right away and returns the\nnew status: `verified` when the record holds the expected value, otherwise still `pending`\nwith the reason in `check_error`. A `failed` domain can be verified again this way: it goes back to `pending`, or\nstays `failed` when 50 domains of the tenant are pending already. A `verified` domain stays so whatever the lookup\nfinds: only the daily checks can turn it `failed`. When another\ntenant has verified the same domain, the answer is `failed` with that reason in `check_error` at\nonce, whether or not your record is set.",
         "operationId": "kernel_verify_tenant_domain",
         "parameters": [
           {

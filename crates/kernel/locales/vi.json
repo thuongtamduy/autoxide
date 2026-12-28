@@ -358,6 +358,7 @@
   "tenant_domain_dns_failed": "Tra DNS không được: {error}",
   "tenant_domain_invalid": "`{domain}` không phải tên miền dùng được: gửi tên dạng `shop.example` (tên quốc tế viết dạng punycode), không phải địa chỉ IP, `localhost` hay tên miền của chính nền tảng.",
   "tenant_domain_not_found": "Không có tên miền này trong khách hàng hiện tại.",
+  "tenant_domain_pending_limit": "Khách hàng đã có {limit} tên miền đang chờ bản ghi DNS. Xác minh hoặc gỡ bớt một tên miền, rồi thêm lại tên miền này.",
   "tenant_domain_revoked": "Tên miền này đã bị gỡ khỏi khách hàng nên không đổi được nữa. Thêm lại bằng `POST /api/v1/kernel/domains`.",
   "tenant_domain_taken": "Tên miền `{domain}` đã thuộc một khách hàng khác.",
   "tenant_erase_copy_unreachable": "Placement `{placement}` còn giữ một bản dữ liệu của khách và không kết nối được: {error}. Chưa xoá gì, khách vẫn đang tạm khoá; sửa placement rồi xoá khách lần nữa.",

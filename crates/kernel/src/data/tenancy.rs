@@ -23,6 +23,7 @@
 pub(crate) mod admin;
 mod caller_scope;
 pub(crate) mod config;
+pub(crate) mod control_events;
 pub(crate) mod country;
 mod current;
 pub(crate) mod directory;

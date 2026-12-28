@@ -97,7 +97,8 @@ async fn list_domains(
 /// Point the domain itself (A/AAAA or CNAME) at the platform's server. Adding a domain the tenant
 /// already has returns it unchanged; retry safely with an `Idempotency-Key` header. Other tenants
 /// waiting on the same domain do not block it: the first tenant to verify gets the domain, and the
-/// others' claims turn `failed` when they verify.
+/// others' claims turn `failed` when they verify. A tenant has at most 50 domains `pending` at once: verify or remove
+/// one to add another.
 #[utoipa::path(
     post,
     path = "/domains",
@@ -109,7 +110,7 @@ async fn list_domains(
         (status = 201, description = "The domain, with the DNS record to set.", body = Data<TenantDomain>),
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
         (status = 403, description = "Missing permission `kernel.domains.manage`; code `permission_denied`.", body = Problem),
-        (status = 409, description = "Another tenant has verified the domain (`tenant_domain_taken`), or the installation runs one tenant (`tenant_single_mode`).", body = Problem),
+        (status = 409, description = "Another tenant has verified the domain (`tenant_domain_taken`), 50 domains of this tenant are pending already (`tenant_domain_pending_limit`), or the installation runs one tenant (`tenant_single_mode`).", body = Problem),
         (status = 422, description = "Not a usable domain; code `tenant_domain_invalid`.", body = Problem),
     )
 )]
@@ -128,7 +129,9 @@ async fn add_domain(
 ///
 /// Requires `kernel.domains.manage`. Looks up the domain's TXT record right away and returns the
 /// new status: `verified` when the record holds the expected value, otherwise still `pending`
-/// with the reason in `check_error`. A `failed` domain can be verified again this way. When another
+/// with the reason in `check_error`. A `failed` domain can be verified again this way: it goes back to `pending`, or
+/// stays `failed` when 50 domains of the tenant are pending already. A `verified` domain stays so whatever the lookup
+/// finds: only the daily checks can turn it `failed`. When another
 /// tenant has verified the same domain, the answer is `failed` with that reason in `check_error` at
 /// once, whether or not your record is set.
 #[utoipa::path(
@@ -305,7 +308,7 @@ pub(crate) fn tools(service: Arc<TenantDomains>) -> Vec<Tool> {
             "add_domain",
             "Add a domain (e.g. `shop.example`) to the current tenant. Returns it `pending` with \
              the DNS TXT record to set; then call `kernel.verify_domain`. Adding a domain the \
-             tenant already has returns it unchanged.",
+             tenant already has returns it unchanged. At most 50 domains can be `pending` at once.",
             move |tenant: TenantContext, principal: Principal, input: NewDomain| {
                 let add = add.clone();
                 async move { add.add(Actor::from(&principal), &tenant, &input.domain).await }
@@ -315,7 +318,8 @@ pub(crate) fn tools(service: Arc<TenantDomains>) -> Vec<Tool> {
         Tool::new(
             "verify_domain",
             "Look up the DNS TXT record of one of the current tenant's domains now and return its \
-             new status: `verified`, or still `pending` with the reason in `check_error`.",
+             new status: `verified`, or still `pending` with the reason in `check_error` (a `failed` \
+             domain stays `failed` when 50 others are pending already).",
             move |tenant: TenantContext, principal: Principal, input: DomainRef| {
                 let verify = verify.clone();
                 async move { verify.verify(Actor::from(&principal), &tenant, input.id).await }

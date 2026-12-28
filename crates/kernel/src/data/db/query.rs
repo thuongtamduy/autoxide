@@ -44,6 +44,7 @@ pub trait Queries: Handle + Sized {
             split: None,
             tenant,
             narrowed: false,
+            present: Vec::new(),
             _marker: PhantomData,
         }
     }
@@ -121,6 +122,8 @@ pub struct Find<'h, H, R> {
     pub(super) tenant: Option<Uuid>,
     // FROM đã bị thay bởi đường chỉ mục chữ (`start_from`): trang không chạy hai nhánh (nhánh khoá thay FROM).
     pub(super) narrowed: bool,
+    // Cột mà các điều kiện đã thêm loại hết `NULL` (`Cond::present`): sắp theo chúng không cần `NULLS …`.
+    pub(super) present: Vec<&'static str>,
     _marker: PhantomData<fn() -> R>,
 }
 
@@ -171,6 +174,7 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
     #[must_use]
     pub fn filter(mut self, mut condition: Cond<R>) -> Self {
         self.check(&condition.subs);
+        self.present.append(&mut condition.present);
         let backend = self.backend();
         // Điều kiện tìm chữ mang sẵn dòng khớp của chỉ mục (`TextSearch::matches`): câu đi từ đó. Hai điều kiện như vậy
         // thì cái đầu; cái sau vẫn lọc bằng `LIKE` của nó.
@@ -290,18 +294,42 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
         Ok(self)
     }
 
-    /// `ORDER BY column ASC`.
+    /// `ORDER BY column ASC`. `NULL` is the greatest value on both databases: rows without a value come **last**.
+    /// To take them first ("never done yet" before "done long ago"), use
+    /// [`order_asc_nulls_first`](Self::order_asc_nulls_first).
     #[must_use]
-    pub fn order_asc<T: DbValue>(mut self, column: Col<R, T>) -> Self {
-        self.statement.order_by_expr(column.sq(), sea_query::Order::Asc);
-        self.shaped = true;
-        self
+    pub fn order_asc<T: DbValue>(self, column: Col<R, T>) -> Self {
+        self.ordered(column, sea_query::Order::Asc, sea_query::NullOrdering::Last)
     }
 
-    /// `ORDER BY column DESC`.
+    /// `ORDER BY column DESC`, the exact reverse of [`order_asc`](Self::order_asc): rows without a value come
+    /// **first** on both databases. To take them last, use [`order_desc_nulls_last`](Self::order_desc_nulls_last).
     #[must_use]
-    pub fn order_desc<T: DbValue>(mut self, column: Col<R, T>) -> Self {
-        self.statement.order_by_expr(column.sq(), sea_query::Order::Desc);
+    pub fn order_desc<T: DbValue>(self, column: Col<R, T>) -> Self {
+        self.ordered(column, sea_query::Order::Desc, sea_query::NullOrdering::First)
+    }
+
+    /// `ORDER BY column ASC NULLS FIRST`: rows without a value first, then the smallest. A plain Postgres index does
+    /// not store this order, so Postgres sorts the rows the filters keep: filter down to a bounded set.
+    #[must_use]
+    pub fn order_asc_nulls_first<T: DbValue>(self, column: Col<R, T>) -> Self {
+        self.ordered(column, sea_query::Order::Asc, sea_query::NullOrdering::First)
+    }
+
+    /// `ORDER BY column DESC NULLS LAST`: the greatest first, rows without a value last. Same cost note as
+    /// [`order_asc_nulls_first`](Self::order_asc_nulls_first).
+    #[must_use]
+    pub fn order_desc_nulls_last<T: DbValue>(self, column: Col<R, T>) -> Self {
+        self.ordered(column, sea_query::Order::Desc, sea_query::NullOrdering::Last)
+    }
+
+    fn ordered<T: DbValue>(
+        mut self,
+        column: Col<R, T>,
+        direction: sea_query::Order,
+        nulls: sea_query::NullOrdering,
+    ) -> Self {
+        super::order::by_column(&mut self.statement, column, direction, nulls, &self.present);
         self.shaped = true;
         self
     }
@@ -456,7 +484,7 @@ impl<A: Access, R: Record> Locked<'_, A, R> {
         self
     }
 
-    /// `ORDER BY column ASC` (lock in a fixed order).
+    /// `ORDER BY column ASC` (lock in a fixed order); `NULL` last, as [`Find::order_asc`].
     #[must_use]
     pub fn order_asc<T: DbValue>(mut self, column: Col<R, T>) -> Self {
         self.find = self.find.order_asc(column);
@@ -495,7 +523,7 @@ pub struct With<'h, H, R, Out> {
 }
 
 impl<H: Handle, R: Record, Out: FromRow> With<'_, H, R, Out> {
-    /// `ORDER BY column ASC` (a column of `R`).
+    /// `ORDER BY column ASC` (a column of `R`); `NULL` last, as [`Find::order_asc`].
     #[must_use]
     pub fn order_asc<T: DbValue>(mut self, column: Col<R, T>) -> Self {
         self.find = self.find.order_asc(column);

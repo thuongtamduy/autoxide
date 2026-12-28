@@ -183,18 +183,6 @@ impl Placements {
             )]));
         }
         let id = PlacementId::from_uuid(row.id);
-        if !force {
-            let tenants = plane
-                .read()
-                .find::<TenantRow>()
-                .filter(TenantRow::PLACEMENT_ID.eq(row.id))
-                .count()
-                .await?;
-            if tenants > 0 {
-                let tenants = u64::try_from(tenants).unwrap_or_default();
-                return Err(errors::tenant_placement_storage_in_use(name, tenants));
-            }
-        }
         let sealed = match &location {
             Some(location) => {
                 let json =
@@ -205,6 +193,22 @@ impl Placements {
             None => None,
         };
         let tx = plane.begin_write().await?;
+        // Khoá dòng placement rồi mới đếm khách, trong cùng transaction với lần ghi: bên đưa khách vào placement cũng khoá
+        // dòng này (`admin::hold_placement`), nên không khách nào vào giữa lúc đếm và lúc đổi.
+        tx.find::<PlacementRow>()
+            .for_update()
+            .filter(PlacementRow::ID.eq(row.id))
+            .one()
+            .await?
+            .ok_or_else(|| errors::tenant_placement_not_found(name))?;
+        if !force {
+            let tenants =
+                tx.find::<TenantRow>().filter(TenantRow::PLACEMENT_ID.eq(row.id)).count().await?;
+            if tenants > 0 {
+                let tenants = u64::try_from(tenants).unwrap_or_default();
+                return Err(errors::tenant_placement_storage_in_use(name, tenants));
+            }
+        }
         tx.update::<PlacementRow>()
             .set(PlacementRow::STORAGE_SEALED, sealed)
             .set(PlacementRow::UPDATED_AT, Timestamp::now())
