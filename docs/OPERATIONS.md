@@ -777,8 +777,9 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
   another error (a database out of reach) leaves it to be resumed, and the job of the API goes on by itself once it can.
   When the steps keep failing for an hour while the tenants are out of service, the run ends the same way at the next
   try, by the job or `--resume`. It also ends when the job is out of tries because the server stopped or the time ran out
-  in each of them. Exceptions, where the data is already at the other tenant: a merge that copied its rows, and any run past
-  the switch. Those only go on; repair what `error` names, then wait for the next try (at most an hour) or use `--resume`.
+  in each of them. Exceptions, where the data is or may be at the other tenant: a merge that copied its rows (or stopped
+  while it did, until the target database answers), and any run past the switch. Those only go on: repair what `error`
+  names, then wait for the next try (at most an hour) or use `--resume`.
 - A job looks at every run a day after it was planned: one started with the command and left there goes on, or becomes
   `failed` if it never froze its tenants.
 - A version before this one left the new tenant of a failed split behind (`provisioning`, or `abandoned`), and the branch

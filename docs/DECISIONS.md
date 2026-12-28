@@ -2567,6 +2567,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Job hết lượt thử mà lượt chưa xong (kể cả lượt đã chuyển, chỉ còn dọn nguồn) thì xếp job kế sau 5 phút; bên khác đang
   giữ lượt thì job hoãn 5 phút, không mất lượt thử. Mỗi lượt có thêm một job xem lại sau 24 giờ 5 phút, cho lượt lập bằng
   lệnh rồi bị bỏ.
+  Database của một khách hỏng hẳn không giữ khách kia lại: nguồn không trả lời thì vẫn kết thúc (lỗi nêu việc của module
+  tắt còn bị đánh dấu hỏng ở đó); lượt gộp chắc chắn chưa ghi gì sang đích (`options.copying` = false) thì không hỏi
+  đích. Có thể đã ghi thì phải hỏi được đích rồi mới lùi: lùi mà dòng đã sang thì dữ liệu có hai bản.
   Vì một giờ: đủ cho một lần khởi động lại hay sửa database; ngắn hơn thì lượt của khách lớn bị bỏ oan.
   Giới hạn: lần thử bị cắt vì chạy quá 24 giờ không ghi mốc hỏng, nên phải hết 10 lượt thử mới kết thúc; người vận hành
   huỷ được sớm hơn. Lượt gộp đã commit phần chép thì chỉ chạy tiếp: dòng đã lẫn vào

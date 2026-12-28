@@ -187,6 +187,10 @@ impl TenantRelocations {
                     return self.fail(row, runner, &error).await;
                 }
                 if drain == Drain::Yields && looked.elapsed() > DRAIN_LOOK {
+                    // Bước đã qua chỗ từng hỏng: lần hỏng sau tính lại từ đầu, không cộng thời gian chờ hàng đợi.
+                    if options.failing.take().is_some() {
+                        self.save_options(self.control().write(), row, runner, &options).await?;
+                    }
                     let until = Deferred::by(DRAIN_PAUSE);
                     return Err(Error::internal(Draining { waiting, until }));
                 }
@@ -268,6 +272,9 @@ impl TenantRelocations {
                     return self.fail(row, runner, &error).await;
                 }
                 options.occupied = Some(super::super::combine::occupied_in(&resolved));
+            }
+            if merge {
+                options.copying = Some(false);
             }
             if policies.has_remaps(spec.kind) {
                 options.remaps = Some(context.remaps().answers());

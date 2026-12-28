@@ -62,9 +62,18 @@ async fn app_with(test: &TestDatabase, shop: Shop) -> TestApp {
 }
 
 async fn app_built(builder: autoxide_testkit::TestAppBuilder<'_>, shop: Shop) -> TestApp {
+    app_draining(builder, shop, "5").await
+}
+
+/// Như [`app_built`], chờ hàng đợi cạn tối đa `seconds` giây.
+async fn app_draining(
+    builder: autoxide_testkit::TestAppBuilder<'_>,
+    shop: Shop,
+    seconds: &str,
+) -> TestApp {
     let app = builder
         .setting("AUTOXIDE_TENANCY_CACHE_SECONDS", "1")
-        .setting("AUTOXIDE_RELOCATION_DRAIN_SECONDS", "5")
+        .setting("AUTOXIDE_RELOCATION_DRAIN_SECONDS", seconds)
         .module(shop)
         .tenant("a")
         .tenant("b")

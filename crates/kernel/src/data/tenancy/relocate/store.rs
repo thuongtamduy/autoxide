@@ -133,6 +133,9 @@ pub(crate) struct Options {
     /// Later steps use this instead of looking again: the copy itself writes rows of those tables.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) occupied: Option<std::collections::BTreeSet<String>>,
+    /// Merge: whether its copy may have written to the receiving tenant. `None`: frozen by an earlier version, unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) copying: Option<bool>,
     /// Split that ended before the switch: why what it had copied could not be deleted at the target. `None`: nothing is
     /// left there.
     #[serde(default, skip_serializing_if = "Option::is_none")]

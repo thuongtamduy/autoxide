@@ -303,12 +303,19 @@ impl TenantRelocations {
         let mut copied = match committed {
             // Phần của kernel đã commit (`combine.rs`): không chép lại.
             Some(copied) => copied,
-            None => match self.copy_rows(row, &tables, &resolved, &context, &sealer).await? {
-                Ok(copied) => copied,
-                Err(refusal) => {
-                    return self.fail(row, runner, &refusal).await;
+            None => {
+                if prepared.kind == RelocationKind::Merge {
+                    // Ghi TRƯỚC khi mở transaction ở đích: từ đây muốn kết thúc lượt phải hỏi đích đã commit chưa.
+                    let options = Options { copying: Some(true), ..options.clone() };
+                    self.save_options(self.control().write(), row, runner, &options).await?;
                 }
-            },
+                match self.copy_rows(row, &tables, &resolved, &context, &sealer).await? {
+                    Ok(copied) => copied,
+                    Err(refusal) => {
+                        return self.fail(row, runner, &refusal).await;
+                    }
+                }
+            }
         };
         // Bảng `Custom`: sau khi phần của kernel đã commit, mỗi bảng tự chép theo lô, mỗi lô một transaction ngắn (bảng
         // của một khách có thể tới hàng triệu dòng: một transaction cho cả bảng giữ khoá và bộ nhớ quá lâu). Lỗi giữa

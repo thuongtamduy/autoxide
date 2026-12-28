@@ -32,6 +32,10 @@ const ENDABLE: [&str; 4] = [store::PLANNED, store::FROZEN, store::COPIED, store:
 // Dưới trần của móc `gave_up` của job (60 giây) và của một request: quá hạn thì khách vẫn được mở lại.
 const UNDO_LIMIT: Duration = Duration::from_secs(20);
 
+/// Added to the error of a run that ended while the database of its source tenant did not answer.
+const MARKED: &str = " (the database of the source tenant did not answer: queued work of its turned-off modules may \
+                      stay marked failed there; queue it again once the database works)";
+
 /// Whether the job of a run that failed will try again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tries {
@@ -231,11 +235,13 @@ impl TenantRelocations {
         let row = &row;
         let lease = self.lease(row, runner);
         let mut options = Options::parse(&row.options)?;
-        let message = crate::tenancy::moves::describe(error);
+        let mut message = crate::tenancy::moves::describe(error);
         let copying = row.state != store::PLANNED;
+        // Chắc chắn chưa ghi gì vào khách nhận thì không hỏi database của nó: nó hỏng hẳn thì khách kia vẫn được mở lại.
+        let untouched = row.state == store::FROZEN && options.copying == Some(false);
         let receiving = row.target_tenant_id.unwrap_or_default();
         let mut closed = None;
-        if copying && kind == RelocationKind::Merge {
+        if copying && kind == RelocationKind::Merge && !untouched {
             let target = self.target_database(row, kind).await?;
             if !super::combine::close(&target, receiving, row.id, &lease).await? {
                 return Err(errors::not_cancellable(&row.id.to_string(), &row.state));
@@ -244,7 +250,17 @@ impl TenantRelocations {
         }
         // Gỡ dấu TRƯỚC khi lượt thành `failed`: chết giữa chừng thì lần sau vẫn gỡ lại.
         if options.frozen_at.is_some() {
-            self.unmark_left_behind(row, &lease).await?;
+            let unmarked = tokio::time::timeout(UNDO_LIMIT, self.unmark_left_behind(row, &lease));
+            let unmarked =
+                unmarked.await.unwrap_or_else(|_| Err(Error::internal("that takes too long")));
+            // Database của khách nguồn hỏng hẳn không được giữ khách nhận lại theo; mất lượt thì vẫn dừng.
+            if let Err(kept) = unmarked {
+                if errors::is_held(&kept) {
+                    return Err(kept);
+                }
+                tracing::warn!(relocation_id = %row.id, error = %kept, "work of turned-off modules not put back in the queues of the source tenant");
+                message.push_str(MARKED);
+            }
         }
         if copying && kind == RelocationKind::Split {
             // Đích hỏng hẳn (lý do hay gặp để huỷ): khách nguồn vẫn được mở lại, lỗi nêu chỗ còn bản chép dở.
