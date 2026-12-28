@@ -90,6 +90,7 @@ mod item_limit;
 mod job;
 mod job_claim;
 mod job_defer;
+mod job_ending;
 mod job_lease;
 mod job_runs;
 mod job_sweep;

@@ -51,6 +51,8 @@ impl TenantMoves {
                 }
                 if row.status != TenantStatus::Active.as_str() {
                     blockers.push(errors::tenant_move_not_active(&row.status));
+                } else if crate::tenancy::lease::is_held(control, row.id).await? {
+                    blockers.push(errors::tenant_provisioning_busy());
                 }
                 row.placement_id
             }

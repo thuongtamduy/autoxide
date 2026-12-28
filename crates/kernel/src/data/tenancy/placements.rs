@@ -205,8 +205,11 @@ impl Placements {
         if !force {
             let tenants =
                 tx.find::<TenantRow>().filter(TenantRow::PLACEMENT_ID.eq(row.id)).count().await?;
+            // Bản sao còn giữ (`keep_source`, lượt huỷ / tách hỏng chưa dọn được): đổi nơi lưu thì file của nó không ai dọn.
+            let copies = super::moves::copies_at(&tx.transaction, row.id).await?
+                + super::relocate::left_at(&tx.transaction, row.id).await?.len();
+            let tenants = u64::try_from(tenants).unwrap_or_default() + copies as u64;
             if tenants > 0 {
-                let tenants = u64::try_from(tenants).unwrap_or_default();
                 return Err(errors::tenant_placement_storage_in_use(name, tenants));
             }
             // Lượt dời chưa xong chép file tới (hay xoá file ở) nơi lưu mà placement có lúc này. Khách mới của lượt tách đã

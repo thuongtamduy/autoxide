@@ -32,6 +32,7 @@ mod move_taken;
 mod narrow;
 mod owed_events;
 mod provision_target;
+mod purging;
 mod remap;
 mod row_exports;
 mod sealed;

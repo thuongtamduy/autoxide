@@ -3,6 +3,8 @@
 use super::files::{Held, delete_files, tenant_prefix};
 use super::*;
 use crate::tenancy::erasure::{UnfinishedRun, lock_placement_of, unfinished_run};
+use crate::tenancy::lease;
+use crate::tenancy::lease::ANY_STATUS;
 
 impl TenantMoves {
     /// Aborts a move that has not yet changed the placement of tenant `tenant`: deletes the rows already
@@ -104,20 +106,54 @@ impl TenantMoves {
     }
 
     /// Deletes the data copy of tenant `tenant` still at placement `placement` (left by `keep_source` or by
-    /// an aborted move whose target could not be deleted). Never deletes the placement the tenant is using.
-    /// Returns the number of rows deleted per table.
+    /// an aborted move whose target could not be deleted). Never deletes the placement the tenant is using; the tenant
+    /// cannot be moved until it is over (`tenant_provisioning_busy`). Returns the number of rows deleted per table.
     pub async fn purge(
         &self,
         tenant: &str,
         placement: &str,
     ) -> Result<Vec<TenantTableRows>, Error> {
-        let row = self.tenant_row(tenant).await?;
+        let id = self.tenant_row(tenant).await?.id;
+        let holder = Uuid::now_v7();
+        if !lease::take(self.control().write(), id, holder, &ANY_STATUS).await? {
+            return Err(errors::tenant_provisioning_busy());
+        }
+        let renew = || self.keep_tenant(id, holder);
+        let purged = renewing(lease::LEASE / 3, renew, self.purge_as(id, holder, placement)).await;
+        if let Err(error) = lease::release(self.control().write(), id, holder).await {
+            tracing::warn!(tenant_id = %id, error = %error, "tenant lease not released; it lapses by itself");
+        }
+        purged
+    }
+
+    /// Extends the lease `holder` has on tenant `id`; an error once another party took it. A failure is only logged: the
+    /// next one tries again.
+    async fn keep_tenant(&self, id: Uuid, holder: Uuid) -> Result<(), Error> {
+        match lease::renew(self.control().write(), id, holder, &ANY_STATUS).await {
+            Ok(true) => {}
+            Ok(false) => return Err(errors::tenant_provisioning_busy()),
+            Err(error) => {
+                tracing::warn!(tenant_id = %id, error = %error, "cannot extend the tenant lease");
+            }
+        }
+        Ok(())
+    }
+
+    async fn purge_as(
+        &self,
+        id: Uuid,
+        holder: Uuid,
+        placement: &str,
+    ) -> Result<Vec<TenantTableRows>, Error> {
+        // Đọc SAU khi giữ lease: từ đây khách không được dời đi, nên nơi nó đang ở còn đúng tới lúc xong.
+        let row = self.tenant_row(&id.to_string()).await?;
         let placements = self.placements().await?;
         let copy = placements
             .iter()
             .find(|found| found.name == placement)
             .ok_or_else(|| errors::tenant_placement_not_found(placement))?;
-        let held = Copy { moves: self, tenant: row.id, placement: copy };
+        let held =
+            Copy { moves: self, tenant: id, holder, placement: copy, home: row.placement_id };
         held.check(self.control().write()).await?;
         let current = placements
             .iter()
@@ -129,30 +165,30 @@ impl TenantMoves {
             return Err(errors::tenant_move_same_database(placement));
         }
         let tables = self.tables(&live, &database).await?;
-        let tenant_id = TenantId::from_uuid(row.id);
+        let tenant_id = TenantId::from_uuid(id);
         let at_control = same_database(self.control(), &database).await.map_err(transfer)?;
         let transaction = database.begin_write().await?;
         // Báo cáo từ số dòng mỗi câu xoá thật sự xoá, không từ một lần đếm trước.
         let deleted = tables.delete(&transaction, tenant_id, |_| true).await.map_err(transfer)?;
-        // Khách có thể vừa được dời tới chính nơi này: kiểm lại khi đã khoá dòng của khách, giữ khoá tới khi commit xong.
+        // Bị treo quá hạn lease thì khách có thể đã được dời: kiểm lại khi đã khoá dòng của khách, giữ khoá tới khi commit.
         let fence = Fence::open(self.control(), transaction, at_control).await?;
         held.check(fence.at_control()).await?;
         fence.commit().await?;
         let mut files = 0;
         if let Some((copy_store, live_store)) = self.file_stores(copy, current).await? {
-            files = delete_files(&*copy_store, &*live_store, &tenant_prefix(row.id), &held)
+            files = delete_files(&*copy_store, &*live_store, &tenant_prefix(id), &held)
                 .await
                 .map_err(|error| match error.kind() {
-                // Lời từ chối của `held`, không phải lỗi của nơi lưu.
-                crate::error::ErrorKind::Conflict => error,
-                _ => errors::tenant_move_storage_unavailable(placement, &error.to_string()),
-            })?;
+                    // Lời từ chối của `held`, không phải lỗi của nơi lưu.
+                    crate::error::ErrorKind::Conflict => error,
+                    _ => errors::tenant_move_storage_unavailable(placement, &error.to_string()),
+                })?;
         }
         let control = self.begin_control().await?;
         held.check(&control.transaction).await?;
-        copy_gone(&control.transaction, row.id, copy.id).await?;
+        copy_gone(&control.transaction, id, copy.id).await?;
         control.commit().await?;
-        tracing::info!(tenant_id = %row.id, placement, files, "copy of the tenant's data deleted");
+        tracing::info!(tenant_id = %id, placement, files, "copy of the tenant's data deleted");
         Ok(deleted.into_iter().map(TenantTableRows::from).filter(|table| table.rows > 0).collect())
     }
 
@@ -195,23 +231,33 @@ impl TenantMoves {
     }
 }
 
-/// Data of a tenant at a placement other than its own.
+/// Data of a tenant at a placement other than its own, being deleted by the party `holder` of the tenant's lease.
 struct Copy<'a> {
     moves: &'a TenantMoves,
     tenant: Uuid,
+    holder: Uuid,
     placement: &'a PlacementRow,
+    /// The placement the tenant used when the deletion began.
+    home: Uuid,
 }
 
 impl Copy<'_> {
-    /// Refused once the tenant uses the placement, or may be about to (a move of it is not finished). Its row stays locked
-    /// until the end of the transaction of `control`: a move starts by writing that row.
+    /// Refused once the lease went to another party, or the tenant left the placement it was on: the new one may keep its
+    /// data or files in the same place as this copy. The row of the tenant stays locked until the end of the transaction of
+    /// `control`: a move starts by writing that row.
+    //
+    // Hỏi cả hai: lease hết hạn mà chưa ai nhận thì vẫn gia hạn được, trong khi khách có thể đã được dời lúc đó.
     async fn check<C: ConnectionTrait>(&self, control: &C) -> Result<(), Error> {
+        if !lease::renew(control, self.tenant, self.holder, &ANY_STATUS).await? {
+            return Err(errors::tenant_provisioning_busy());
+        }
         let current = lock_placement_of(control, self.tenant).await?;
         if current == Some(self.placement.id) {
             return Err(errors::tenant_purge_current(&self.placement.name));
         }
         match unfinished_run(control, self.tenant).await? {
             Some(UnfinishedRun::Move(_)) => Err(errors::tenant_moving()),
+            _ if current != Some(self.home) => Err(errors::tenant_moving()),
             // Tách / gộp chỉ ghi ở nơi khách đang dùng.
             Some(UnfinishedRun::Relocation(_)) | None => Ok(()),
         }
@@ -222,11 +268,6 @@ impl Copy<'_> {
 impl Holder for Copy<'_> {
     async fn still_held(&self) -> Result<(), Error> {
         self.check(self.moves.control().write()).await
-    }
-
-    // Không có lease nào giữ khách ở yên: hỏi lại trước mỗi file.
-    fn stands(&self) -> jiff::SignedDuration {
-        jiff::SignedDuration::ZERO
     }
 }
 

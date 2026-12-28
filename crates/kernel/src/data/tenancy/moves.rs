@@ -458,6 +458,25 @@ pub(super) async fn unfinished_at<C: ConnectionTrait>(
     Ok(found.map(|moving| moving.id))
 }
 
+/// How many tenants still have a copy of their data at `placement` that a finished or aborted move left there.
+pub(super) async fn copies_at<C: ConnectionTrait>(
+    control: &C,
+    placement: Uuid,
+) -> Result<usize, Error> {
+    let kept = Condition::all()
+        .add(Column::State.eq(DONE))
+        .add(Column::KeepSource.eq(true))
+        .add(Column::FromPlacementId.eq(placement));
+    let stuck = Condition::all()
+        .add(Column::State.eq(ABORTED))
+        .add(Column::Error.is_not_null())
+        .add(Column::ToPlacementId.eq(placement));
+    let left = Condition::any().add(kept).add(stuck);
+    let tenants: std::collections::BTreeSet<Uuid> =
+        Entity::find().filter(left).all(control).await?.iter().map(|run| run.tenant_id).collect();
+    Ok(tenants.len())
+}
+
 /// Result of checking a move, before running it.
 struct Checked {
     tenant: TenantRow,

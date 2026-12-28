@@ -59,15 +59,15 @@ impl TenantRelocations {
     /// once the tenants switched, and once a merge has written its rows into the receiving tenant; refused
     /// (`tenancy.relocation_in_progress`) while a step of the run works.
     pub async fn cancel(&self, actor: Actor, id: Uuid) -> Result<TenantRelocation, Error> {
+        let runner = format!("cancel-{}", Uuid::now_v7());
         let found = self.find(id).await?;
         if found.state == store::FAILED {
-            self.delete_leftovers(&found).await?;
+            self.delete_leftovers(&found, &runner).await?;
             return self.get(id).await;
         }
         if !ENDABLE.contains(&found.state.as_str()) {
             return Err(errors::not_cancellable(&id.to_string(), &found.state));
         }
-        let runner = format!("cancel-{}", Uuid::now_v7());
         let Some(row) = self.acquire(id, &runner).await? else {
             return self.get(id).await;
         };
@@ -176,11 +176,20 @@ impl TenantRelocations {
     ) -> Result<(), Error> {
         // Chỉ bên còn giữ lease được làm: bên chạy cũ đã mất lease mà gỡ dấu hay xoá dòng ở đích thì phá việc của bên
         // đang chạy tiếp.
-        let lease = self.lease(row, runner);
-        lease.hold().await?;
+        self.lease(row, runner).hold().await?;
         // `row` đọc lúc bắt đầu bước; lúc đóng băng ghi vào `options` sau đó.
-        let row = &self.find(row.id).await?;
-        let kind = Self::kind_of(row)?;
+        let mut row = self.find(row.id).await?;
+        let kind = Self::kind_of(&row)?;
+        // Lùi trạng thái TRƯỚC khi xoá dòng ở đích, và commit: chết giữa chừng thì bên chạy tiếp chép lại từ đầu, không
+        // chuyển khách sang một đích đã trống rồi dọn nguồn.
+        if kind == RelocationKind::Split
+            && [store::COPIED, store::VERIFIED].contains(&row.state.as_str())
+        {
+            self.set_state(self.control().write(), &row, runner, store::FROZEN, Ok).await?;
+            row = self.find(row.id).await?;
+        }
+        let row = &row;
+        let lease = self.lease(row, runner);
         let mut options = Options::parse(&row.options)?;
         let message = crate::tenancy::moves::describe(error);
         let copying = row.state != store::PLANNED;

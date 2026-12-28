@@ -128,9 +128,10 @@ pub(crate) fn tenant_placement_not_found(placement: &str) -> Error {
 pub(crate) fn tenant_placement_storage_in_use(placement: &str, tenants: u64) -> Error {
     Error::conflict(
         "tenant_placement_storage_in_use",
-        "{tenants} tenant(s) keep their data on the placement `{placement}`; changing its file \
-         storage would hide their files. Move them to another placement first, or pass \
-         `--force` when the new storage already holds the same files (e.g. a new access key).",
+        "{tenants} tenant(s) keep their data, or a copy of it, on the placement `{placement}`; changing its file \
+         storage would hide their files. Move them to another placement first and delete the copies \
+         (`{program} tenant purge-copy`), or pass `--force` when the new storage already holds the same files (e.g. a new \
+         access key).",
     )
     .with_param("placement", placement)
     .with_param("tenants", tenants)
@@ -191,12 +192,12 @@ pub(crate) fn tenant_moving() -> Error {
     )
 }
 
-/// Another provisioning (or reseeding) of the tenant holds it now.
+/// A provisioning (or reseeding) of the tenant, or the deletion of a copy of its data, holds it now.
 pub(crate) fn tenant_provisioning_busy() -> Error {
     Error::conflict(
         "tenant_provisioning_busy",
-        "Another provisioning of this tenant is running. Try again once it is over; one that \
-         stopped half-way gives the tenant up 10 minutes after it last made progress.",
+        "A provisioning of this tenant, or the deletion of a copy of its data, is running. Try again once it is over; \
+         one that stopped half-way gives the tenant up 10 minutes after it last made progress.",
     )
 }
 

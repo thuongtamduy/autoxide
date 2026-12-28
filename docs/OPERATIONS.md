@@ -647,8 +647,9 @@ autoxide tenant move acme --to acme-db               # in a maintenance window
 - Files (`tenants/<id>/`) stay when storage is shared; with a placement's own storage they are copied first and deleted
   from the old at the end.
 - `--keep-source` keeps the old copy (jobs and events removed); delete it later with `autoxide tenant purge-copy acme
-  --placement main`. Refused while the tenant is moving (`tenant_moving`) or lives there (`tenant_purge_current`), also
-  when that became so while it ran.
+  --placement main`. Refused while the tenant is moving (`tenant_moving`) or lives there (`tenant_purge_current`). While it
+  runs the tenant works, but cannot be moved, seeded again or erased (`tenant_provisioning_busy`, `tenant_erase_provisioning`);
+  a command that died frees it 10 minutes later.
 - API: `POST /api/v1/kernel/tenants/{id}/move` `{"to": "acme-db"}` is a dry run; `"dry_run": false` starts a job
   (`kernel.tenants.move`; follow the `Location`; MCP `kernel.move_tenant`). One try of the job runs 24 hours at most.
 - Ids are unique in a database: a placement where another tenant holds the id of a row of this one (a copy left by a
@@ -659,7 +660,8 @@ autoxide tenant move acme --to acme-db               # in a maintenance window
 - **Stopped half-way**: nothing is lost. Rerun the same command (resumes), or before the switch `autoxide tenant move
   acme --abort`. `GET /api/v1/kernel/tenants/{id}/moves/{move_id}` shows `state` and `error`.
 
-**A placement's own file storage** (set while it has no tenants; stored encrypted, keys never shown):
+**A placement's own file storage** (set while it has no tenants and no copy left by a move or split; stored encrypted, keys
+never shown):
 
 ```bash
 printf '%s' "$SECRET_ACCESS_KEY" | autoxide placement storage acme-db \

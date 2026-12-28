@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 mod ending;
 
-use ending::{ENDING_HOLD, ended, failed_for_good, finished};
+use ending::{ENDING_HOLD, failed_for_good, succeeded};
 pub(super) use ending::{Ending, KEEP_COMPLETED, cleanup_table, dead_letter_stranded, to_end};
 
 use super::each_tenant::{is_over, runner_key};
@@ -274,10 +274,9 @@ pub(super) async fn run_job(
     }
     let ending = Ending { registry, handlers, sweeps };
     match &outcome {
-        Ok(()) => finished(database, registry, &job, None).await?,
+        Ok(()) => succeeded(database, registry, &job).await?,
         Err(error) if failed => {
-            failed_for_good(placement, database, ending, &job, error).await;
-            ended(database, table, worker, job.id).await?;
+            failed_for_good(placement, database, ending, table, worker, &job, error).await?;
         }
         Err(_) => {}
     }

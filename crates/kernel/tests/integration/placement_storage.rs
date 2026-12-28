@@ -393,6 +393,25 @@ async fn doi_noi_luu_khi_luot_doi_chua_xong() {
     .unwrap();
 }
 
+/// Placement còn giữ bản sao của khách đã dời đi: đổi nơi lưu thì file của bản sao không ai dọn nữa, nên phải dọn trước.
+#[tokio::test]
+async fn doi_noi_luu_khi_con_ban_sao() {
+    TestDatabase::run(async |test| {
+        let world = world(test).await;
+        let placements = world.placements();
+        placements.set_storage("spare", local("x"), false).await.unwrap();
+        world.move_to("spare", false).await;
+        world.move_to("main", true).await;
+        let refused = placements.set_storage("spare", local("y"), false).await.unwrap_err();
+        assert_eq!(refused.code(), "tenant_placement_storage_in_use");
+        assert!(refused.message().contains("purge-copy"), "{refused:?}");
+        world.moves().purge("a", "spare").await.unwrap();
+        placements.set_storage("spare", local("y"), false).await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
 /// Đích của lượt dời tụt lại sau schema giữa chừng: bước chuyển chờ lần ghi đang mở, rồi từ chối thay vì chuyển khách vào.
 #[tokio::test]
 async fn doi_khach_sang_placement_vua_tut_lai() {

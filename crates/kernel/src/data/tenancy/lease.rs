@@ -1,5 +1,5 @@
-//! The tenant lease: at most one process provisions or reseeds a tenant at a time, and an erasure waits until no one
-//! holds it. Kept on the tenant's row of `kernel_tenants`: `lease_holder` (the id of one provisioning run) and
+//! The tenant lease: at most one process provisions or reseeds a tenant, or deletes a copy of its data, at a time; an
+//! erasure and a move wait until no one holds it. Kept on the tenant's row of `kernel_tenants`: `lease_holder` (the id of one provisioning run) and
 //! `lease_until` (milliseconds since the Unix epoch, by the clock of the control database).
 //!
 //! Every time is taken and compared by the database inside the statement that writes or checks the lease, never by
@@ -11,11 +11,24 @@ use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, Query};
 use sea_orm::{ConnectionTrait, DbBackend};
 use uuid::Uuid;
 
+use super::TenantStatus;
 use crate::error::Error;
 
 /// How long a lease lasts after it is taken or renewed: longer than several renewals, so a live holder never loses
 /// it; a holder that stopped (crashed, cut off) leaves it to expire.
 pub(crate) const LEASE: Duration = Duration::from_secs(600);
+
+/// For work that does not depend on the status of the tenant (deleting a copy it does not use).
+pub(crate) const ANY_STATUS: [&str; 8] = [
+    TenantStatus::Provisioning.as_str(),
+    TenantStatus::Active.as_str(),
+    TenantStatus::Suspended.as_str(),
+    TenantStatus::Maintenance.as_str(),
+    TenantStatus::Moving.as_str(),
+    TenantStatus::Deleted.as_str(),
+    TenantStatus::Merged.as_str(),
+    TenantStatus::Abandoned.as_str(),
+];
 
 const TABLE: &str = "kernel_tenants";
 const HOLDER: &str = "lease_holder";

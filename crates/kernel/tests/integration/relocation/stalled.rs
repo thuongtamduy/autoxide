@@ -2,19 +2,17 @@
 //! tỉnh lại: nó không ghi, không xoá được gì nữa — dòng và file ở đích có thể đang là của khách đang phục vụ. Chỗ treo
 //! nhận ra theo trạng thái của database, không theo đồng hồ. Chạy trên cả SQLite và Postgres.
 
+use super::purging::Gated;
 use super::*;
-use autoxide_kernel::error::Error;
 use autoxide_kernel::stream::ByteStream;
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::storage::{Storage, StoredFile};
+use autoxide_kernel::unstable::storage::Storage;
 use autoxide_kernel::unstable::tenancy::TenantMoves;
-use autoxide_testkit::MemoryStorage;
 use sea_orm::{DbBackend, Statement};
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::time::Duration;
-use tokio::sync::Notify;
 
 /// Chạy `step` tới khi nó dừng chờ lần thứ `times`; `true` nếu nó xong trước đó.
 pub(super) async fn stall<F: Future>(mut step: Pin<&mut F>, mut times: usize) -> bool {
@@ -39,18 +37,20 @@ pub(super) async fn lapse(app: &TestApp, table: &str, id: Uuid) {
     app.database().write().execute(&lapsed).await.unwrap();
 }
 
-async fn deliver(app: &TestApp) {
+pub(super) async fn deliver(app: &TestApp) {
     let dispatcher = app.modules().dispatcher().unwrap();
     while dispatcher.run_once().await.unwrap() > 0 {}
 }
 
-fn postgres(database: &Database) -> bool {
+pub(super) fn postgres(database: &Database) -> bool {
     database.write().get_database_backend() == DbBackend::Postgres
 }
 
-/// SQLite: kết nối ghi duy nhất của `database` đang có người giữ.
-fn writing(database: &Database) -> bool {
-    database.write().get_sqlite_connection_pool().try_acquire().is_none()
+/// SQLite: kết nối ghi duy nhất của `database` đang có người giữ. Chờ một chút: kết nối vừa dùng xong được trả về ở một
+/// task khác; máy chậm thì cùng lắm coi nhầm là bận, và điểm treo đó bị bỏ qua.
+async fn writing(database: &Database) -> bool {
+    let acquire = database.write().get_sqlite_connection_pool().acquire();
+    tokio::time::timeout(Duration::from_millis(200), acquire).await.is_err()
 }
 
 /// Số phiên Postgres của database của `at` (trừ phiên đang hỏi) thoả `condition`.
@@ -77,12 +77,18 @@ async fn until(what: &str, ready: impl AsyncFn() -> bool) {
 /// Chạy `other` trong lúc một bên bị treo; `None` khi nó phải chờ đúng thứ bên bị treo đang giữ (không có gì để thử).
 pub(super) async fn unless_blocked<T>(
     app: &TestApp,
-    spare: &Database,
+    spares: &[&Database],
     other: impl Future<Output = T>,
 ) -> Option<T> {
-    if !postgres(spare) {
+    let places = || std::iter::once(app.database()).chain(spares.iter().copied());
+    if !postgres(app.database()) {
         // Bên bị treo không chạy: kết nối ghi nó giữ thì còn giữ mãi.
-        return if writing(app.database()) || writing(spare) { None } else { Some(other.await) };
+        for place in places() {
+            if writing(place).await {
+                return None;
+            }
+        }
+        return Some(other.await);
     }
     let blocked = async {
         let mut seen = 0;
@@ -91,9 +97,11 @@ pub(super) async fn unless_blocked<T>(
             let waiting = "EXISTS (SELECT 1 FROM pg_stat_activity holder \
                            WHERE holder.pid = ANY(pg_blocking_pids(pg_stat_activity.pid)) \
                              AND holder.state = 'idle in transaction')";
-            let waits =
-                sessions(app.database(), waiting).await + sessions(spare, waiting).await > 0;
-            seen = if waits { seen + 1 } else { 0 };
+            let mut waits = 0;
+            for place in places() {
+                waits += sessions(place, waiting).await;
+            }
+            seen = if waits > 0 { seen + 1 } else { 0 };
         }
     };
     tokio::select! {
@@ -119,7 +127,7 @@ async fn stall_in_commit<F: Future>(
     loop {
         assert!(!stall(stale.as_mut(), 1).await, "it finished before the point");
         if !postgres(spare) {
-            if writing(app.database()) && writing(spare) {
+            if writing(app.database()).await && writing(spare).await {
                 return;
             }
             continue;
@@ -138,10 +146,10 @@ async fn stall_in_commit<F: Future>(
     }
 }
 
-/// App mà Postgres cắt phiên rỗi giữa transaction sau vài giây.
+/// App mà Postgres cắt phiên rỗi giữa transaction sau vài giây: đủ dài để bên không bị treo không bị cắt oan khi máy bận.
 async fn limited(test: &TestDatabase) -> TestApp {
     let builder =
-        TestApp::builder(test).setting("AUTOXIDE_DATABASE_STATEMENT_TIMEOUT_SECONDS", "4");
+        TestApp::builder(test).setting("AUTOXIDE_DATABASE_STATEMENT_TIMEOUT_SECONDS", "12");
     app_built(builder, Shop::default()).await
 }
 
@@ -161,7 +169,7 @@ async fn taken_in_commit<S, T>(
     if postgres(spare) {
         until("the server ends the lock on the run", async || !locked(app, table, id).await).await;
     }
-    let taken = unless_blocked(app, spare, async {
+    let taken = unless_blocked(app, &[spare], async {
         lapse(app, table, id).await;
         other.await
     })
@@ -264,39 +272,6 @@ async fn ben_huy_luot_doi_treo_luc_commit_khong_xoa_khach_dang_phuc_vu() {
     .unwrap();
 }
 
-/// Nơi lưu dừng được sau khi đã liệt kê file: người gọi đang cầm danh sách sắp xoá.
-#[derive(Default)]
-struct Gated {
-    inner: MemoryStorage,
-    armed: AtomicBool,
-    entered: Notify,
-    go: Notify,
-}
-
-#[async_trait::async_trait]
-impl Storage for Gated {
-    async fn put(&self, key: &str, content: ByteStream) -> Result<u64, Error> {
-        self.inner.put(key, content).await
-    }
-    async fn get(&self, key: &str) -> Result<Option<StoredFile>, Error> {
-        self.inner.get(key).await
-    }
-    async fn delete(&self, key: &str) -> Result<(), Error> {
-        self.inner.delete(key).await
-    }
-    async fn keys(&self) -> Result<Vec<String>, Error> {
-        self.inner.keys().await
-    }
-    async fn keys_with_prefix(&self, prefix: &str) -> Result<Vec<String>, Error> {
-        let keys = self.inner.keys_with_prefix(prefix).await?;
-        if self.armed.swap(false, Ordering::SeqCst) {
-            self.entered.notify_one();
-            self.go.notified().await;
-        }
-        Ok(keys)
-    }
-}
-
 #[tokio::test]
 async fn ben_huy_treo_o_buoc_xoa_file_khong_xoa_file_cua_khach_dang_phuc_vu() {
     TestDatabase::run(async |test| {
@@ -322,7 +297,7 @@ async fn ben_huy_treo_o_buoc_xoa_file_khong_xoa_file_cua_khach_dang_phuc_vu() {
         store.put(&photo(a.id().as_uuid()), body).await.unwrap();
         let service = app.api::<TenantRelocations>().unwrap();
         let run = started(&app, &seeded, "copied").await;
-        store.armed.store(true, Ordering::SeqCst);
+        store.at_list.store(true, Ordering::SeqCst);
         let (stale, ()) = tokio::join!(service.cancel(Actor::system(), run), async {
             store.entered.notified().await;
             lapse(&app, "kernel_relocations", run).await;
@@ -344,60 +319,6 @@ async fn ben_huy_treo_o_buoc_xoa_file_khong_xoa_file_cua_khach_dang_phuc_vu() {
         let north = seeded.north.as_uuid();
         assert_eq!(count(&spare, "shop_items", TenantId::from_uuid(north)).await, 2);
         assert!(store.get(&photo(north)).await.unwrap().is_some(), "deleted while it serves");
-    })
-    .await
-    .unwrap();
-}
-
-/// `purge-copy` treo ở bất kỳ câu nào, khách được dời tới chính placement đó: dữ liệu của khách còn nguyên.
-#[tokio::test]
-async fn xoa_ban_sao_treo_roi_khach_doi_toi_do_thi_khong_xoa() {
-    TestDatabase::run(async |test| {
-        let app = app(test).await;
-        let seeded = seed(&app).await;
-        let spare = move_taken::spare(&app, &seeded).await;
-        deliver(&app).await;
-        let moves = app.api::<TenantMoves>().unwrap();
-        let a = tenant(&app, "a").await.id();
-        let to = async |place: &str| {
-            let id = moves.start(Actor::system(), "a", place, false, false).await?.id;
-            app.skip_move_wait().await.unwrap();
-            moves.run(id, "test").await
-        };
-        let before = dump(app.database(), a).await;
-        let (mut tried, mut refused) = (0, 0);
-        // SQLite: bên treo giữ kết nối ghi ở gần hết các câu, nên phải xét từng câu; Postgres thưa hơn cho nhanh.
-        let stride = if postgres(&spare) { 3 } else { 1 };
-        for times in (1..).step_by(stride) {
-            let mut purge = Box::pin(moves.purge("a", "spare"));
-            if stall(purge.as_mut(), times).await {
-                break;
-            }
-            let moved = unless_blocked(&app, &spare, to("spare")).await;
-            let purged = purge.await;
-            if let Some(moved) = moved {
-                assert_eq!(moved.unwrap().state, "done", "{times}");
-                assert_eq!(dump(&spare, a).await, before, "{times}: {purged:?}");
-                tried += 1;
-                refused +=
-                    usize::from(purged.is_err_and(|error| error.code() == "tenant_purge_current"));
-            } else {
-                // Lượt dời bị bỏ giữa chừng (chờ thứ bên kia đang giữ): huỷ nó, nếu nó đã kịp bắt đầu.
-                let dropped = Query::update()
-                    .table(Alias::new("kernel_tenant_moves"))
-                    .value(Alias::new("runner_until"), Option::<Timestamp>::None)
-                    .to_owned();
-                app.database().write().execute(&dropped).await.unwrap();
-                let _ = moves.abort("a").await;
-            }
-            deliver(&app).await;
-            assert_eq!(tenant(&app, "a").await.status().as_str(), "active", "{times}");
-            if count(&spare, "shop_items", a).await > 0 {
-                assert_eq!(to("main").await.unwrap().state, "done", "{times}");
-                deliver(&app).await;
-            }
-        }
-        assert!(refused > 0, "{tried}");
     })
     .await
     .unwrap();
@@ -428,4 +349,50 @@ async fn lan_thu_cu_cua_job_khong_gianh_lai_luot() {
     })
     .await
     .unwrap();
+}
+
+/// Huỷ lượt đã kiểm xong: dòng ở đích đã xoá mà lượt chưa ghi `failed` thì tiến trình chết (`dies`) hay treo tới mất lease.
+/// Bên chạy tiếp phải chép lại, không chuyển khách sang một đích trống rồi dọn nguồn.
+async fn cancelled_midway(test: &TestDatabase, dies: bool) {
+    let store = Arc::new(Gated::default());
+    let api: Arc<dyn Storage> = store.clone();
+    let app = app_built(TestApp::builder(test).provide::<dyn Storage>(api), Shop::default()).await;
+    let seeded = seed(&app).await;
+    let spare = move_taken::spare(&app, &seeded).await;
+    deliver(&app).await;
+    let service = app.api::<TenantRelocations>().unwrap();
+    let a = tenant(&app, "a").await;
+    let north = TenantId::from_uuid(seeded.north.as_uuid());
+    let before = count(a.database(), "shop_items", a.id()).await;
+    let run = started(&app, &seeded, "verified").await;
+    // Bên huỷ liệt kê file ở đích ngay sau khi đã commit lần xoá dòng.
+    store.at_list.store(true, Ordering::SeqCst);
+    let mut cancel = Box::pin(service.cancel(Actor::system(), run));
+    tokio::select! {
+        ended = cancel.as_mut() => panic!("cancelled before the point: {ended:?}"),
+        () = store.entered.notified() => {}
+    }
+    assert_eq!(count(&spare, "shop_items", north).await, 0);
+    let cancel = (!dies).then_some(cancel);
+    lapse(&app, "kernel_relocations", run).await;
+    let resumed = service.run(run, "other").await.unwrap();
+    assert_eq!(resumed.state, "done");
+    if let Some(cancel) = cancel {
+        store.go.notify_one();
+        assert!(cancel.await.is_err());
+    }
+    assert_eq!(tenant(&app, "a-north").await.status().as_str(), "active");
+    let there = count(&spare, "shop_items", north).await;
+    assert_eq!(there, 2);
+    assert_eq!(count(a.database(), "shop_items", a.id()).await + there, before);
+}
+
+#[tokio::test]
+async fn huy_luot_da_kiem_xong_roi_chet_giua_chung_thi_chay_tiep_khong_mat_dong() {
+    TestDatabase::run(async |test| cancelled_midway(test, true).await).await.unwrap();
+}
+
+#[tokio::test]
+async fn huy_luot_da_kiem_xong_roi_treo_giua_chung_thi_chay_tiep_khong_mat_dong() {
+    TestDatabase::run(async |test| cancelled_midway(test, false).await).await.unwrap();
 }

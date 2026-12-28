@@ -31,7 +31,7 @@ use super::{
 };
 use crate::database::Database;
 use crate::error::Error;
-use crate::tenancy::{DatabaseRegistry, PlacementId, TenantId};
+use crate::tenancy::{DatabaseRegistry, NO_TENANT, PlacementId, TenantId};
 
 /// Default maximum number of runs of a job.
 pub const DEFAULT_MAX_ATTEMPTS: i32 = 10;
@@ -612,6 +612,14 @@ impl Worker {
             // luồng event của khách sẽ lộ có job đó) — chỉ log vận hành.
             let hidden =
                 hides && row.try_get::<Option<bool>>("", super::migration::HIDDEN)? == Some(true);
+            // Job của cả database (dời khách, tách / gộp…) không thuộc khách nào: không có outbox của khách để ghi event.
+            if tenant_id == NO_TENANT {
+                if !super::queue::retry(database.write(), module, id, Some(NO_TENANT)).await? {
+                    continue;
+                }
+                tracing::info!(module, job_id = %id, "failed job queued again");
+                return Ok(());
+            }
             let tenant = self.databases.tenant(tenant_id).await?;
             let transaction = tenant.db().begin_write().await?;
             if !super::runs::requeue(&transaction, &tenant, module, id).await? {

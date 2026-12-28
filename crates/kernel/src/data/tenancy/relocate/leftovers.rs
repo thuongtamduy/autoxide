@@ -2,15 +2,20 @@
 //! as a mark on the failed run, deleted by cancelling that run again.
 
 use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, Condition, ConnectionTrait, EntityTrait, QueryFilter};
+use sea_orm::{
+    ColumnTrait, Condition, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect,
+};
 use uuid::Uuid;
 
-use super::errors;
 use super::run::TenantRelocations;
 use super::store::{Column, Entity, FAILED, Model, Options};
+use super::{errors, lease};
+use crate::db::Queries as _;
 use crate::error::Error;
-use crate::tenancy::erasure::{lock_placement_of, unfinished_run};
-use crate::tenancy::moves::{Fence, Holder};
+use crate::tenancy::admin::TenantRow;
+use crate::tenancy::erasure::unfinished_run;
+use crate::tenancy::moves::free_for;
+use crate::time::Timestamp;
 
 /// Rows and files under the id of a tenant that never opened, at one placement.
 #[derive(Debug, Clone, Copy)]
@@ -80,76 +85,93 @@ pub(crate) async fn leftovers_gone<C: ConnectionTrait>(
     Ok(())
 }
 
-/// Files of a tenant that never opened, while nobody has started to split it off again.
-struct Nobody<'a>(&'a TenantRelocations, Leftover);
-
-#[async_trait::async_trait]
-impl Holder for Nobody<'_> {
-    async fn still_held(&self) -> Result<(), Error> {
-        let Nobody(service, left) = self;
-        match service.owner(service.control().write(), left).await? {
-            None => Ok(()),
-            Some(_) => Err(errors::in_progress(&left.run.to_string())),
-        }
-    }
-
-    // Không có lease nào giữ chỗ này: hỏi lại trước mỗi file.
-    fn stands(&self) -> jiff::SignedDuration {
-        jiff::SignedDuration::ZERO
+/// Refused (`tenancy.relocation_in_progress`) while a party deletes what a failed split left of `tenant`. The failed runs
+/// stay locked until the end of the transaction of `control`: that party takes one of them before it looks for a tenant.
+pub(super) async fn none_deleting<C: ConnectionTrait>(
+    control: &C,
+    tenant: Uuid,
+) -> Result<(), Error> {
+    let failed = Entity::find()
+        .filter(Column::State.eq(FAILED))
+        .filter(Column::TargetTenantId.eq(tenant))
+        .order_by_asc(Column::Id)
+        .lock_exclusive()
+        .all(control)
+        .await?;
+    let now = Timestamp::now();
+    match failed.iter().find(|run| run.runner_until.is_some_and(|until| until > now)) {
+        Some(run) => Err(errors::in_progress(&run.id.to_string())),
+        None => Ok(()),
     }
 }
 
 impl TenantRelocations {
-    /// The placement of the tenant that has the id of `left` now, if any (its row stays locked until the end of the
-    /// transaction of `control`); an error while a run of it goes on.
-    async fn owner<C: ConnectionTrait>(
-        &self,
-        control: &C,
-        left: &Leftover,
-    ) -> Result<Option<Uuid>, Error> {
-        let placement = lock_placement_of(control, left.tenant).await?;
-        match unfinished_run(control, left.tenant).await? {
-            Some(run) => Err(errors::in_progress(&run.id().to_string())),
-            None => Ok(placement),
-        }
-    }
-
-    /// Deletes what the failed run `row` left at its target placement; nothing to do for a run that left nothing.
-    pub(super) async fn delete_leftovers(&self, row: &Model) -> Result<(), Error> {
+    /// Deletes what the failed run `row` left at its target placement; nothing to do for a run that left nothing. Holds the
+    /// run meanwhile, like a step: the branch cannot be split off again until it is over ([`none_deleting`]).
+    pub(super) async fn delete_leftovers(&self, row: &Model, runner: &str) -> Result<(), Error> {
         let options = Options::parse(&row.options)?;
         let (Some(_), Some(tenant), Some(placement)) =
             (options.left, row.target_tenant_id, row.placement_id)
         else {
             return Ok(());
         };
-        let left = Leftover { run: row.id, tenant, placement };
-        let (transaction, at_control) = self.delete_copied(row).await?;
-        // Kiểm SAU khi xoá, ngay trước commit: dòng vừa xoá có từ trước lần kiểm. Lượt tách mới của cùng nhánh bắt đầu sau
-        // đó phải đợi khoá của các dòng này, rồi ghi dòng của chính nó.
-        let fence = Fence::open(self.control(), transaction, at_control).await?;
-        match self.owner(fence.at_control(), &left).await? {
+        let at = Timestamp::now();
+        let taken = Entity::update_many()
+            .col_expr(Column::Runner, Expr::value(runner))
+            .col_expr(Column::RunnerUntil, Expr::value(at + lease::TERM))
+            .filter(Column::Id.eq(row.id))
+            .filter(Column::State.eq(FAILED))
+            .filter(free_for(runner, at, Column::Runner, Column::RunnerUntil))
+            .exec(self.control().write())
+            .await?;
+        if taken.rows_affected != 1 {
+            return Err(errors::in_progress(&row.id.to_string()));
+        }
+        let work = self.delete_left(row, runner, tenant, placement);
+        let deleted = self.holding(row.id, runner, work).await;
+        let released = self.release(row.id, runner).await;
+        deleted?;
+        released
+    }
+
+    async fn delete_left(
+        &self,
+        row: &Model,
+        runner: &str,
+        tenant: Uuid,
+        placement: Uuid,
+    ) -> Result<(), Error> {
+        // Hỏi SAU khi đã giữ lượt: từ đây không ai tách lại nhánh này được, nên "chưa có khách" còn đúng tới lúc xong.
+        let control = self.control().fresh_connection();
+        if let Some(run) = unfinished_run(control, tenant).await? {
+            return Err(errors::in_progress(&run.id().to_string()));
+        }
+        let plane = crate::tenancy::admin::plane(self.control());
+        let latest = plane.read_latest();
+        let owner = latest.find::<TenantRow>().filter(TenantRow::ID.eq(tenant)).one().await?;
+        match owner {
             None => {
-                fence.commit().await?;
+                let lease = self.lease(row, runner);
+                let (transaction, at_control) = self.delete_copied(row).await?;
+                lease.commit(transaction, at_control).await?;
                 crate::tenancy::erasure::delete_tenant_files(
                     &self.registry,
                     tenant,
                     placement,
                     &Default::default(),
-                    Some(&Nobody(self, left)),
+                    Some(&lease),
                 )
                 .await?;
             }
             // Nhánh đã tách lại vào đúng chỗ này (bước chép xoá phần sót trước khi ghi): dòng ở đây là của khách đó.
-            Some(there) if there == placement => drop(fence),
-            Some(_) => {
-                drop(fence);
+            Some(owner) if owner.placement_id == placement => {}
+            Some(owner) => {
                 let at = self.placement_row(placement).await?.name;
-                let owner = self.tenant_row(&tenant.to_string()).await?.slug;
-                return Err(errors::left_copy(&row.id.to_string(), &owner, &at));
+                return Err(errors::left_copy(&row.id.to_string(), &owner.slug, &at));
             }
         }
         let control = self.begin_control().await?;
-        self.owner(&control.transaction, &left).await?;
+        self.lease(row, runner).hold_in(&control.transaction).await?;
         leftovers_gone(&control.transaction, tenant, placement).await?;
         control.commit().await?;
         tracing::info!(relocation_id = %row.id, tenant_id = %tenant, "what a failed split left at its target deleted");

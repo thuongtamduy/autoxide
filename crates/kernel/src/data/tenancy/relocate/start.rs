@@ -193,6 +193,7 @@ async fn claim(control: &GlobalTx, new: &NewRun<'_>) -> Result<(), Error> {
         }
     }
     if split {
+        super::leftovers::none_deleting(&control.transaction, prepared.target_id).await?;
         insert_target(control, prepared, &new.spec.options).await?;
     }
     Ok(())

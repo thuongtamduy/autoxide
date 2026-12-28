@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::tenancy::erasure::unfinished_run;
+use crate::tenancy::lease;
 use crate::time::Timestamp;
 use jiff::SignedDuration;
 
@@ -76,9 +77,14 @@ impl TenantMoves {
             .filter(TenantRow::ID.eq(row.id))
             .filter(TenantRow::STATUS.eq(TenantStatus::Active.as_str().to_owned()))
             .filter(TenantRow::PLACEMENT_ID.eq(row.placement_id))
+            // Trong cùng câu ghi: bên đang gieo lại khách hay dọn bản sao của nó phải xong trước.
+            .filter(crate::db::Cond::wrap(lease::free(transaction.get_database_backend())?))
             .exec()
             .await?;
         if updated != 1 {
+            if lease::is_held(transaction, row.id).await? {
+                return Err(errors::tenant_provisioning_busy());
+            }
             return Err(errors::tenant_move_not_active(TenantStatus::Moving.as_str()));
         }
         // Câu ghi trên giữ dòng của khách: lượt tách / gộp vừa được lập (nó khoá cùng dòng) đã thấy được ở đây.

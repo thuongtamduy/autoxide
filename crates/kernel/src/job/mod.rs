@@ -252,7 +252,8 @@ pub trait JobHandler: Send + Sync {
     /// returned an error, timed out or panicked, or the worker stopped during it (found by the worker's frequent pass, after the hold ended).
     /// The place to mark the work the job stands for as failed, so nobody waits for it forever. `error` is what
     /// the queue recorded. It runs again when the process stopped before it was over (from a worker, about two minutes
-    /// later), so it must be safe to repeat, and to run after someone else took the work on. The job has already failed, so this cannot
+    /// later), so it must be safe to repeat, and to run after someone else took the work on. While the job's tenant is
+    /// being moved it waits for the end of the move. The job has already failed, so this cannot
     /// fail: log errors (it is not run again for them: keep a slower way to end work left behind, e.g. a cleanup
     /// schedule). It has a minute. A job re-run from the dead-letter
     /// queue (`autoxide jobs retry`) runs [`run`](Self::run) again. Does nothing by default.

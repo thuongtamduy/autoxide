@@ -831,6 +831,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   chết trước đó thì worker khác chạy lại móc, khoảng hai phút sau, nên móc phải lặp lại được. Vì: móc là chỗ mở lại khách
   của lượt tách / gộp; mất nó thì khách không phục vụ cho tới khi có người vào sửa. Lượt dời khách thì `gave_up` chỉ đánh
   dấu, khách vẫn `moving` chờ người vận hành chạy tiếp hay huỷ.
+  Khách đang được dời thì để lại, kết thúc ở nơi mới sau khi dời xong. Dòng theo dõi và event chỉ ghi khi job còn hỏng và
+  còn do bên này giữ, cùng transaction với lần nhả: người vận hành chạy lại job lúc móc đang chạy thì kết quả lần sau thắng.
   Giới hạn: móc chạy xong mà bên trong nó gặp lỗi thì không chạy lại (chỉ ghi log).
 - **Dead-letter theo khách:** `GET /kernel/dead-letter/jobs` và lần giao event hỏng, quyền `kernel.jobs.read` /
   `kernel.jobs.manage`; nhân sự nền tảng dùng header `Autoxide-Tenant`; ops toàn database dùng CLI `autoxide jobs`.
@@ -2565,10 +2567,17 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   trước lúc khoá; đích SQLite không cắt được nên khoá không có trần. Mỗi lần thử của một job là một bên riêng, tên xếp
   theo số lần thử; lần sau nhận lượt của lần trước ngay, không có chiều ngược lại.
   Vì: server cắt phiên của một bên bị treo, khoá mất, bên khác làm xong, rồi bên bị treo tỉnh lại và commit.
-  Giới hạn: file không có transaction, vòng chép / xoá file hỏi lại lượt mỗi 10 giây, nên file đang ghi dở vẫn có thể tới
-  đích; phần gieo dữ liệu đầu của một module (gieo lại vô hại) chỉ được hỏi trước khi bắt đầu.
-- **`purge-copy` và lệnh dọn phần sót kiểm lại khách ngay trước commit**, khi đang khoá dòng của khách ở database điều
-  khiển, và hỏi lại trước mỗi file: hai việc này không có lượt nào giữ khách ở yên.
+  Giới hạn: file không có transaction, vòng chép / xoá file hỏi lại lượt mỗi 10 giây. Bên bị treo lâu hơn cả hạn lease,
+  đúng giữa lúc hỏi và lúc ghi / xoá một file, thì khi tỉnh lại vẫn ghi / xoá nốt file đó: file chép sang một khách chưa
+  từng mở thành file thừa không ai dọn; file xoá có thể là của khách vừa được dời tới. Phần gieo dữ liệu đầu của một
+  module (gieo lại vô hại) chỉ được hỏi trước khi bắt đầu.
+- **Kết thúc một lượt tách đã chép thì lùi nó về `frozen` trước khi xoá dòng ở đích** (28/12/2026, do AI chọn), commit
+  riêng. Vì: tiến trình chết giữa lần xoá và lần ghi `failed` thì bên chạy tiếp phải chép lại, không chuyển khách sang một
+  đích đã trống.
+- **`purge-copy` giữ lease của khách** (28/12/2026, do AI chọn; cùng lease với dựng / gieo lại, hạn 10 phút): lượt dời chỉ
+  bắt đầu khi không ai giữ, nên khách ở yên trong lúc bản sao bị xoá. Trước commit và trong vòng xoá file còn kiểm khách
+  vẫn ở nơi đã thấy lúc đầu: nơi mới có thể chung database hay chung nơi lưu với bản sao. Lệnh huỷ lại để dọn phần sót
+  thì giữ chính lượt hỏng, và lượt tách mới của cùng nhánh hỏi các lượt hỏng đó.
 - **Dòng sót của lượt tách hỏng dọn bằng cách huỷ lượt đó lần nữa** (28/12/2026, do AI chọn): đích bận hay hỏng lúc kết
   thúc lượt thì khách vẫn phục vụ lại ngay, lượt `failed` mang dấu `left` trong `options`. Không thêm lệnh, endpoint hay
   permission: CLI, REST, MCP dùng chung `cancel`. Nhánh đã tách lại đúng chỗ đó thì dòng là của khách, chỉ gỡ dấu; đã
@@ -2771,7 +2780,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   ai giữ; một lúc một lượt gieo một khách.
 - **Khách mới của lượt tách do chính lượt tách gieo và kích hoạt**: `provision` khách trong lượt dời / tách / gộp dở bị
   từ chối, kiểm trong transaction lấy / làm mới lease và kích hoạt.
-  Giới hạn: lượt dời / gộp không đọc lease; bắt đầu ngay sau lần kiểm với khách `active` đang gieo lại thì phần gieo còn
+  Lượt dời chỉ bắt đầu khi không ai giữ lease.
+  Giới hạn: lượt tách / gộp không đọc lease; bắt đầu ngay sau lần kiểm với khách `active` đang gieo lại thì phần gieo còn
   chạy tới lần làm mới kế (`renewing`, ≤ `PROVISION_RENEW`, 2 phút). Chấp nhận vì gieo lại khách `active` là việc tay
   hiếm, seed idempotent.
 - **Event của khách về dòng ở database điều khiển ghi cùng transaction với thay đổi** (28/12/2026, do AI chọn): khách

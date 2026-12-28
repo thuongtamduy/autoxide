@@ -162,26 +162,30 @@ pub(in crate::job) async fn dead_letter_stranded(
     }
     // Từng job một, mỗi job giữ riêng: móc của job trước chậm tới đâu cũng không ăn vào hạn giữ của job sau.
     let holder = Uuid::now_v7().to_string();
+    // Việc của khách đang dời được trả lại ngay: mỗi lượt chỉ xét một job một lần, không quay lại đúng nó mãi.
+    let mut seen = Vec::new();
     for _ in 0..DEAD_PER_CLEANUP {
-        let Some(job) = take_unended(database, &table, &holder).await? else { break };
+        let Some(job) = take_unended(database, &table, &holder, &seen).await? else { break };
+        seen.push(job.id);
         let error = job.last_error.as_deref().unwrap_or(STOPPED_MID_RUN);
-        failed_for_good(placement, database, ending, &job, error).await;
-        ended(database, &table, &holder, job.id).await?;
+        failed_for_good(placement, database, ending, &table, &holder, &job, error).await?;
     }
     Ok(())
 }
 
-/// Takes one [`unended`] job for `holder`, for [`ENDING_HOLD`]; `None` when there is none (or another worker just took it).
+/// Takes one [`unended`] job not in `seen` for `holder`, for [`ENDING_HOLD`]; `None` when there is none (or another worker just took it).
 async fn take_unended(
     database: &Database,
     table: &str,
     holder: &str,
+    seen: &[Uuid],
 ) -> Result<Option<ClaimedJob>, Error> {
     let now = Timestamp::now();
     let one = Query::select()
         .column(Alias::new("id"))
         .from(Alias::new(table))
         .cond_where(unended(now))
+        .and_where(Expr::col(Alias::new("id")).is_not_in(seen.iter().copied()))
         .limit(1)
         .to_owned();
     let take = Query::update()
@@ -196,38 +200,43 @@ async fn take_unended(
     Ok(crate::job::claim::run(database, take).await?.pop())
 }
 
-/// The ending of job `id` is over: `holder` gives up its hold. A job queued again meanwhile is left alone.
-pub(super) async fn ended(
-    database: &Database,
+/// The hold of `holder` on job `id`, whose ending is over, becomes `until` (`None`: given up). `false`: it is no longer
+/// theirs, or the job was queued again meanwhile.
+async fn let_go<C: ConnectionTrait>(
+    connection: &C,
     table: &str,
     holder: &str,
     id: Uuid,
-) -> Result<(), Error> {
-    let release = Query::update()
+    until: Option<Timestamp>,
+) -> Result<bool, Error> {
+    let mut release = Query::update();
+    release
         .table(Alias::new(table))
-        .value(Alias::new("claimed_by"), Option::<String>::None)
-        .value(Alias::new("claimed_until"), Option::<Timestamp>::None)
+        .value(Alias::new("claimed_until"), until)
         .and_where(Expr::col(Alias::new("id")).eq(id))
         .and_where(Expr::col(Alias::new("claimed_by")).eq(holder))
-        .and_where(Expr::col(Alias::new("failed_at")).is_not_null())
-        .to_owned();
-    database.write().execute(&release).await?;
-    Ok(())
+        .and_where(Expr::col(Alias::new("failed_at")).is_not_null());
+    if until.is_none() {
+        release.value(Alias::new("claimed_by"), Option::<String>::None);
+    }
+    Ok(connection.execute(&release).await?.rows_affected() == 1)
 }
 
-/// What happens once job `job` (held on `database`, placement `placement`) is in the dead-letter queue: the runner's
-/// [`JobHandler::gave_up`] marks the work as failed, then its tracking row is finished as failed and the
-/// requester is told. Errors are only logged. The caller holds the job until this is over, so when the process stops
-/// midway another worker does all of it again. A left-over copy of a job of a tenant
-/// now on another placement ends quietly (the real job lives there); while the tenant is being moved only the hook
-/// runs (the tracking row and the event would land at the old placement).
+/// What happens once job `job` of `table` (held by `holder` on `database`, placement `placement`) is in the dead-letter
+/// queue: the runner's [`JobHandler::gave_up`] marks the work as failed, then its tracking row is finished as failed, the
+/// requester is told and the hold given up, in one transaction. When the process stops midway another worker does all of it
+/// again, and so it does later when the tenant is being moved (what is written now could stay at the old placement) or
+/// cannot be looked up. A left-over copy of a job of a tenant now on another placement ends quietly (the real job lives
+/// there), like a job whose tenant is gone.
 pub(super) async fn failed_for_good(
     placement: PlacementId,
     database: &Database,
     ending: Ending<'_>,
+    table: &str,
+    holder: &str,
     job: &ClaimedJob,
     error: &str,
-) {
+) -> Result<(), Error> {
     let tenant = if job.tenant == NO_TENANT {
         None
     } else {
@@ -235,16 +244,26 @@ pub(super) async fn failed_for_good(
             Ok(tenant)
                 if tenant.placement() != placement || tenant.status() == TenantStatus::Merged =>
             {
-                return;
+                let_go(database.write(), table, holder, job.id, None).await?;
+                return Ok(());
+            }
+            // Trả hạn giữ ngay (lượt dời chờ mọi job đang được giữ) nhưng còn tên người giữ: vẫn là việc chưa kết thúc.
+            Ok(tenant) if tenant.status() == TenantStatus::Moving => {
+                let_go(database.write(), table, holder, job.id, Some(Timestamp::now())).await?;
+                return Ok(());
             }
             Ok(tenant) => Some(tenant),
-            Err(error) => {
-                tracing::warn!(job_id = %job.id, error = %error, "failed job not ended: its tenant is gone");
-                return;
+            Err(gone) if gone.kind() == crate::error::ErrorKind::NotFound => {
+                tracing::warn!(job_id = %job.id, error = %gone, "failed job not ended: its tenant is gone");
+                let_go(database.write(), table, holder, job.id, None).await?;
+                return Ok(());
+            }
+            Err(unknown) => {
+                tracing::warn!(job_id = %job.id, error = %unknown, "failed job not ended yet: its tenant cannot be looked up");
+                return Ok(());
             }
         }
     };
-    let moving = tenant.as_ref().is_some_and(|tenant| tenant.status() == TenantStatus::Moving);
     if let Some((kind, handler)) = ending.handlers.get_key_value(runner_key(job))
         && let Ok(payload) = serde_json::from_str(&job.payload)
     {
@@ -253,7 +272,7 @@ pub(super) async fn failed_for_good(
             job.kind.clone(),
             payload,
             job.attempts,
-            tenant,
+            tenant.clone(),
             database.clone(),
             Sweeps::of_kind(kind, ending.sweeps),
         );
@@ -265,24 +284,36 @@ pub(super) async fn failed_for_good(
             Err(_) => tracing::error!(job_id = %job.id, kind = %job.kind, "gave_up timed out"),
         }
     }
-    if !moving && let Err(failure) = finished(database, ending.registry, job, Some(error)).await {
-        tracing::warn!(job_id = %job.id, error = %failure, "failed job's tracking row not finished");
+    let transaction = database.begin_write().await?;
+    // Người vận hành có thể đã đưa job lại hàng đợi lúc móc chạy: kết quả của lần chạy đó mới là kết quả của job.
+    if !let_go(&transaction, table, holder, job.id, None).await? {
+        return Ok(transaction.rollback().await?);
     }
+    crate::job::runs::finish(&transaction, job.id, Some(error)).await?;
+    if let Some(tenant) = &tenant {
+        crate::job::runs::announce(&transaction, tenant, job.id, true).await?;
+    }
+    Ok(transaction.commit().await?)
 }
 
-/// Finishes the tracking row of job `job`, if any, and tells the requester: `error` is `None` when it
-/// succeeded. A failure to record the event does not run the job again: the job is over.
-pub(super) async fn finished(
+/// Finishes the tracking row of job `job`, which succeeded, if any, and tells the requester. A failure to record the event
+/// does not run the job again: the job is over.
+pub(super) async fn succeeded(
     database: &Database,
     registry: &DatabaseRegistry,
     job: &ClaimedJob,
-    error: Option<&str>,
 ) -> Result<(), Error> {
-    crate::job::runs::finish(database.write(), job.id, error).await?;
-    if job.tenant != NO_TENANT
-        && let Ok(tenant) = registry.tenant(job.tenant).await
-        && let Err(error) = crate::job::runs::announce(&tenant, job.id, error.is_some()).await
-    {
+    crate::job::runs::finish(database.write(), job.id, None).await?;
+    if job.tenant == NO_TENANT {
+        return Ok(());
+    }
+    let told = async {
+        let tenant = registry.tenant(job.tenant).await?;
+        let transaction = tenant.database().begin_write().await?;
+        crate::job::runs::announce(&transaction, &tenant, job.id, false).await?;
+        Ok::<_, Error>(transaction.commit().await?)
+    };
+    if let Err(error) = told.await {
         tracing::warn!(job_id = %job.id, error = %error, "job_finished event not recorded");
     }
     Ok(())
