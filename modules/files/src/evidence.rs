@@ -30,7 +30,9 @@ use uuid::Uuid;
 use crate::api::{
     Evidence, EvidenceStore, FileInfo, Held, OpenedFile, RecordFiles, RecordKey, Which,
 };
-use crate::entity::{AttachmentRow, EvidenceRow, FileRow, SCAN_INFECTED, SCAN_PENDING};
+use crate::entity::{
+    AttachmentRow, EvidenceRow, FileRow, SCAN_FAILED, SCAN_INFECTED, SCAN_PENDING,
+};
 use crate::events;
 use crate::scan::merge::Known;
 use crate::service::{FileService, STORAGE_LIMIT, file_not_found};
@@ -458,14 +460,25 @@ impl FileService {
             true
         } else if let Some(mut row) = copy {
             row.held_until = until;
-            // File vừa bị xoá hẳn trong lúc ta chép: không còn biết kết quả quét mới nhất của nó, nên quét bản này.
-            let alone =
-                current.is_none() && self.scanning.is_some() && row.scan_status != SCAN_INFECTED;
-            if let Some(current) = current {
-                (row.scan_status, row.scan_id) = (current.scan_status, current.scan_id);
-            } else if alone {
-                row.scan_status = SCAN_PENDING.to_owned();
+            if let Some(current) = &current {
+                row.scan_status.clone_from(&current.scan_status);
+                row.scan_id = current.scan_id;
+            } else {
+                // File vừa bị xoá hẳn trong lúc ta chép: không còn biết kết quả quét mới nhất của nó. Bản giữ khác của cùng file nhớ nó nhiễm thì bản
+                // này cũng vậy; không thì quét bản này. Máy chủ không có máy quét chỉ đóng khi có bản khác chưa rõ: file chưa ai quét vẫn mở được.
+                let others =
+                    transaction.find::<EvidenceRow>().filter(EvidenceRow::FILE_ID.eq(file));
+                let others = others.select((EvidenceRow::SCAN_STATUS,)).all().await?;
+                let says = |status: &str| others.iter().any(|(other,)| other == status);
+                if says(SCAN_INFECTED) {
+                    row.scan_status = SCAN_INFECTED.to_owned();
+                } else if row.scan_status != SCAN_INFECTED
+                    && (self.scanning.is_some() || says(SCAN_PENDING) || says(SCAN_FAILED))
+                {
+                    row.scan_status = SCAN_PENDING.to_owned();
+                }
             }
+            let alone = current.is_none() && row.scan_status == SCAN_PENDING;
             transaction.insert(row.clone()).exec().await?;
             if alone {
                 let this = Cond::all().with(EvidenceRow::ID.eq(row.id));

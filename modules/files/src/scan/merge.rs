@@ -5,6 +5,7 @@
 //! - có bên báo nhiễm: file vào khu cách ly, mọi bản giữ bị chặn;
 //! - không ai báo nhiễm, nhưng có bên chưa rõ (chờ quét, quét hỏng) mà bản khác đang mở: đóng hết và quét lại. Bên chưa rõ có thể đã từng
 //!   báo nhiễm rồi được yêu cầu quét lại: dòng không còn nhớ, nên không để kết quả sạch của bên kia thắng;
+//! - mỗi bên chờ một lần quét khác nhau: không biết lần nào được xin sau, nên bỏ cả hai và quét lại;
 //! - một bên quét hỏng, bên kia còn chờ quét: cũng quét lại, vì có bên đang chờ kết quả. Mọi bản đều quét hỏng thì để yên: người quản lý quyết.
 //!
 //! Lượt quét lại do job của khách bị gộp vừa sang hay lượt dọn mỗi giờ xếp (`FileService::settle_waiting`): bước gộp của kernel không có
@@ -12,7 +13,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use autoxide_kernel::db::{Queries as _, TenantTx};
+use autoxide_kernel::db::{Cond, Queries as _, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
@@ -25,6 +26,8 @@ use crate::entity::{
 pub(crate) struct Known {
     pub file: Uuid,
     pub status: String,
+    /// Lần quét mà dòng này chờ.
+    pub scan: Option<Uuid>,
     /// Lý do và lúc quét, chỉ dùng khi dòng này bị báo nhiễm: không thì là của một lần quét sạch hay hỏng.
     pub threat: Option<String>,
     pub scanned_at: Option<Timestamp>,
@@ -35,6 +38,7 @@ impl Known {
         Known {
             file: file.id,
             status: file.scan_status.clone(),
+            scan: file.scan_id,
             threat: file.scan_threat.clone(),
             scanned_at: file.scanned_at,
         }
@@ -42,7 +46,13 @@ impl Known {
 
     /// Bản giữ không nhớ tên virus hay lúc quét.
     pub(crate) fn of_evidence(row: &EvidenceRow) -> Self {
-        Known { file: row.file_id, status: row.scan_status.clone(), threat: None, scanned_at: None }
+        Known {
+            file: row.file_id,
+            status: row.scan_status.clone(),
+            scan: row.scan_id,
+            threat: None,
+            scanned_at: None,
+        }
     }
 }
 
@@ -69,6 +79,10 @@ pub(crate) async fn agree(receiving: &TenantTx, known: Vec<Known>) -> Result<(),
                 .chain(held.iter().filter(|(of, _)| *of == id).map(|(_, status)| status.as_str()))
                 .any(|status| wanted.contains(&status))
         };
+        let two_scans = file.is_some_and(|file| {
+            let waits = |one: &Known| one.status == SCAN_PENDING && one.scan != file.scan_id;
+            file.scan_status == SCAN_PENDING && known.iter().any(waits)
+        });
         if any(&[SCAN_INFECTED]) {
             let infected = known.into_iter().filter(|one| one.status == SCAN_INFECTED);
             // Dòng file biết tên virus, bản giữ thì không.
@@ -77,16 +91,20 @@ pub(crate) async fn agree(receiving: &TenantTx, known: Vec<Known>) -> Result<(),
             super::quarantine(receiving, id, threat, at).await?;
         } else if any(&[SCAN_PENDING, SCAN_FAILED]) && any(&[SCAN_CLEAN, SCAN_UNSCANNED])
             || any(&[SCAN_PENDING]) && any(&[SCAN_FAILED])
+            || two_scans
         {
-            close_until_scanned(receiving, id).await?;
+            close_until_scanned(receiving, id, two_scans).await?;
         }
     }
     Ok(())
 }
 
-/// File `id` (nếu còn dòng) và mọi bản giữ của nó về chờ quét. File chưa chờ sẵn một lần quét của mình thì không có mã lần quét: chưa ai xếp
-/// job cho nó (`FileService::settle_waiting`).
-async fn close_until_scanned(receiving: &TenantTx, id: Uuid) -> Result<(), Error> {
+/// File `id` (nếu còn dòng) và mọi bản giữ của nó về chờ quét. File không có mã lần quét, vì chưa ai xếp job cho nó
+/// (`FileService::settle_waiting`), trừ khi nó chờ sẵn một lần quét và không phải `anew`.
+async fn close_until_scanned(receiving: &TenantTx, id: Uuid, anew: bool) -> Result<(), Error> {
+    let file = Cond::all().with(FileRow::ID.eq(id));
+    let file =
+        if anew { file } else { file.with(FileRow::SCAN_STATUS.ne(SCAN_PENDING.to_owned())) };
     receiving
         .update::<FileRow>()
         .with_deleted()
@@ -95,8 +113,7 @@ async fn close_until_scanned(receiving: &TenantTx, id: Uuid) -> Result<(), Error
         .set(FileRow::SCANNED_AT, None::<Timestamp>)
         .set(FileRow::SCAN_ID, None::<Uuid>)
         .set(FileRow::UPDATED_AT, Timestamp::now())
-        .filter(FileRow::ID.eq(id))
-        .filter(FileRow::SCAN_STATUS.ne(SCAN_PENDING.to_owned()))
+        .filter(file)
         .exec()
         .await?;
     receiving

@@ -63,8 +63,13 @@ impl Rig {
     /// Gộp vào khách này một khách biết `status` về file.
     async fn merge_known(&self, status: &str) {
         let write = self.fx.tenant.db().begin_write().await.unwrap();
-        let known =
-            Known { file: self.file, status: status.to_owned(), threat: None, scanned_at: None };
+        let known = Known {
+            file: self.file,
+            status: status.to_owned(),
+            scan: Some(Uuid::now_v7()),
+            threat: None,
+            scanned_at: None,
+        };
         agree(&write, vec![known]).await.unwrap();
         crate::evidence::await_new_scans(&write).await.unwrap();
         write.commit().await.unwrap();
@@ -372,4 +377,108 @@ async fn moi_to_hop_luc_gop() {
         .await
         .unwrap();
     }
+}
+
+/// File bị báo nhiễm rồi xoá hẳn trong lúc `hold` đang chép nó: bản mới cũng bị chặn như bản cũ, kể cả khi máy chủ ghi nó không có máy quét.
+#[tokio::test]
+async fn ban_moi_cua_file_da_mat_theo_ban_da_giu() {
+    for (known, answer) in [(SCAN_INFECTED, "files.infected"), (SCAN_PENDING, WAITS)] {
+        TestDatabase::run(async |test| {
+            let rig = Rig::new(test, Some(ScanVerdict::Clean)).await;
+            rig.hold("old").await;
+            rig.run_last().await;
+            let tenant = &rig.fx.tenant;
+            let read = tenant.db().read_latest();
+            let row = read.find::<FileRow>().filter(FileRow::ID.eq(rig.file)).one().await;
+            let row = row.unwrap().unwrap();
+            let bare = rig.without_scanner(test).await;
+            let mut copies = Vec::new();
+            for case in ["new", "bare"] {
+                let case = RecordKey::new("blog.case", case).unwrap();
+                let copy = rig.fx.files.copy_content(tenant, &row, &case).await.unwrap();
+                copies.push((case, copy));
+            }
+            rig.set(known, known).await;
+            rig.lose().await;
+            for ((case, copy), files) in copies.into_iter().zip([&rig.fx.files, &bare]) {
+                assert_eq!(copy.as_ref().unwrap().scan_status, SCAN_CLEAN);
+                let save =
+                    files.save_evidence(tenant, Actor::system(), (rig.file, &case), copy, None);
+                assert!(save.await.unwrap());
+            }
+            assert_eq!([rig.open("new").await, rig.open("bare").await], [answer, answer]);
+        })
+        .await
+        .unwrap();
+    }
+}
+
+/// Quét lại hàng loạt trong lúc bỏ giữ cùng hồ sơ: không lệnh nào hỏng, và không còn bản nào.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn quet_lai_hang_loat_dua_voi_bo_giu() {
+    TestDatabase::run(async |test| {
+        let rig = Rig::new(test, Some(ScanVerdict::Clean)).await;
+        rig.hold("x").await;
+        rig.lose().await;
+        let read = rig.fx.tenant.db().read_latest();
+        let model = read.find::<EvidenceRow>().one().await.unwrap().unwrap();
+        let case = RecordKey::new("blog.case", "big").unwrap();
+        for _ in 0..20 {
+            // ID của bản giữ và của file ngược thứ tự nhau.
+            let files: Vec<Uuid> = (0..60).map(|_| Uuid::now_v7()).collect();
+            let ids: Vec<Uuid> = files.iter().rev().copied().collect();
+            let rows = ids.into_iter().zip(files).map(|(id, file_id)| EvidenceRow {
+                id,
+                file_id,
+                record: case.as_str().to_owned(),
+                scan_status: SCAN_INFECTED.to_owned(),
+                scan_id: None,
+                ..model.clone()
+            });
+            let write = rig.fx.tenant.db().begin_write().await.unwrap();
+            write.insert_many(rows).exec().await.unwrap();
+            write.commit().await.unwrap();
+            let (files, blog) = (rig.fx.files.clone(), rig.fx.blog.clone());
+            let (one, two, held) = (rig.fx.tenant.clone(), rig.fx.tenant.clone(), case.clone());
+            let status = SCAN_INFECTED.to_owned();
+            let job = crate::scan::bulk::RescanFilesJob { status, after: None, evidence: true };
+            let bulk = tokio::spawn(async move { files.rescan_batch(&one, &job).await });
+            let release = tokio::spawn(async move {
+                blog.release_evidence(&two, Actor::system(), &held, Which::All).await
+            });
+            bulk.await.unwrap().unwrap();
+            release.await.unwrap().unwrap();
+            let held = read.find::<EvidenceRow>();
+            assert_eq!(
+                held.filter(EvidenceRow::RECORD.eq("blog.case:big".to_owned()))
+                    .count()
+                    .await
+                    .unwrap(),
+                0
+            );
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Hai bên cùng chờ quét, mỗi bên một lần khác nhau: kết quả sạch của lần nào đang chờ cũng không mở file, vì bên kia có thể đã báo nhiễm rồi mới
+/// xin quét lại. Job của lần cũ xếp một lần quét mới, và lần đó mới tính.
+#[tokio::test]
+async fn hai_ben_cho_hai_lan_quet_thi_quet_lai() {
+    TestDatabase::run(async |test| {
+        let rig = Rig::new(test, Some(ScanVerdict::Clean)).await;
+        rig.hold("old").await;
+        let first = rig.queued().await[0];
+        rig.merge_known(SCAN_PENDING).await;
+        rig.run(first).await.unwrap();
+        assert_eq!(rig.open("old").await, WAITS);
+        assert_eq!(rig.file_status().await.as_deref(), Some(SCAN_PENDING));
+        assert!(*rig.queued().await.last().unwrap() > first);
+        rig.run_last().await;
+        assert_eq!(rig.open("old").await, "open");
+        assert_eq!(rig.file_status().await.as_deref(), Some(SCAN_CLEAN));
+    })
+    .await
+    .unwrap();
 }

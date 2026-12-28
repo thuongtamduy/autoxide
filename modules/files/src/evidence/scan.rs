@@ -58,9 +58,11 @@ impl FileService {
             .filter(EvidenceRow::ID.gt(after.unwrap_or_default()))
             .order_asc(EvidenceRow::ID)
             .limit(limit)
-            .select((EvidenceRow::ID, EvidenceRow::FILE_ID))
+            // Khoá cả lô theo ID, như lệnh bỏ giữ (`end_evidence`), trước khi sửa theo từng file: hai lệnh không khoá chéo nhau trên Postgres.
+            .for_update()
             .all()
             .await?;
+        let rows: Vec<(Uuid, Uuid)> = rows.into_iter().map(|row| (row.id, row.file_id)).collect();
         let lone = without_file(transaction, rows.iter().map(|(_, file)| *file)).await?;
         for file in lone {
             let mine = rows.iter().filter(|(_, of)| *of == file).map(|(id, _)| *id);

@@ -14,7 +14,7 @@ use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::entity::{FileRow, SCAN_CLEAN, SCAN_FAILED, SCAN_INFECTED, SCAN_UNSCANNED};
+use crate::entity::{EvidenceRow, FileRow, SCAN_CLEAN, SCAN_FAILED, SCAN_INFECTED, SCAN_UNSCANNED};
 use crate::permissions::FILES_MANAGE;
 use crate::service::FileService;
 
@@ -43,7 +43,7 @@ impl Job for RescanFilesJob {
 
 impl FileService {
     /// Xếp việc quét lại mọi file của khách mang một trong `statuses` (`files.manage`); trả các trạng thái đã nhận
-    /// (sắp, bỏ trùng). Lệnh lặp lại khi lượt trước của cùng trạng thái chưa bắt đầu thì không xếp thêm.
+    /// (sắp, bỏ trùng). Lệnh lặp lại khi lô đầu của lượt trước cùng trạng thái chưa xong thì không xếp thêm.
     pub(crate) async fn rescan_files(
         &self,
         tenant: &TenantContext,
@@ -111,10 +111,14 @@ impl FileService {
             select = select.filter(FileRow::ID.gt(after));
         }
         // Index `files_file_scan_idx` (`tenant_id`, `scan_status`, `id`).
-        let ids: Vec<(Uuid,)> =
-            select.order_asc(FileRow::ID).select((FileRow::ID,)).limit(BATCH).all().await?;
+        let files = select.order_asc(FileRow::ID).limit(BATCH).for_update().all().await?;
+        let ids: Vec<Uuid> = files.into_iter().map(|file| file.id).collect();
+        // Rồi khoá chứng cứ của chúng theo ID, như lệnh bỏ giữ: bên dưới sửa theo từng file, thứ tự khác.
+        let held =
+            transaction.find::<EvidenceRow>().filter(EvidenceRow::FILE_ID.is_in(ids.clone()));
+        held.order_asc(EvidenceRow::ID).for_update().all().await?;
         let mut last = None;
-        for (id,) in &ids {
+        for id in &ids {
             last = Some(*id);
             // Điều kiện trạng thái lặp lại trong `UPDATE`: lần quét lại từng file chen giữa thì không đè.
             let which = Cond::all().with(FileRow::SCAN_STATUS.eq(job.status.clone()));
