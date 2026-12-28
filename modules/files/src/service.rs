@@ -23,10 +23,12 @@ use autoxide_kernel::db::trash::{Purge, Trash};
 use autoxide_kernel::db::{Queries as _, sum};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Delivered, EventHandler, Outbox};
+use autoxide_kernel::module::Later;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::privacy::{PersonalData, deleted_user};
 use autoxide_kernel::search::word_key;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::accounts::AccountPresence;
 use autoxide_kernel::unstable::storage::{Storage, TenantStorage};
 use serde_json::json;
 use uuid::Uuid;
@@ -66,6 +68,9 @@ pub(crate) struct FileService {
     pub(crate) thumbnails: crate::config::Thumbnails,
     /// Cài đặt theo khách (giới hạn tải lên hẹp hơn, `tenant_limits`); `None`: chỉ giới hạn của máy chủ.
     pub(crate) settings: Option<Arc<dyn autoxide_kernel::tenancy::TenantSettings>>,
+    /// Module tài khoản: người tải lên mà module nêu có thật không (`stored.rs`). `None`, hay ô trống (app không có module tài
+    /// khoản): không hỏi được, và khi đó cũng không ai dọn dữ liệu của người đã mất tài khoản.
+    pub(crate) accounts: Option<Later<dyn AccountPresence>>,
 }
 
 /// Hạn mức dung lượng lưu file của một khách, theo byte.
@@ -96,6 +101,7 @@ impl FileService {
             link_limits: crate::config::LinkLimits::default(),
             thumbnails: crate::config::Thumbnails::default(),
             settings: None,
+            accounts: None,
         }
     }
 
@@ -302,7 +308,11 @@ impl FileService {
             }
         };
         // File không còn chủ (tài khoản người tải đã xoá) chỉ sống khi một bản ghi giữ nó: khôi phục khi không bản ghi
-        // nào giữ sẽ để lại file sống không ai dọn.
+        // nào giữ sẽ để lại file sống không ai dọn. File đang bị xoá hẳn cùng tài khoản thì nội dung có thể đã mất.
+        if crate::stored::is_erased(&file) {
+            transaction.rollback().await?;
+            return Err(file_unowned(id));
+        }
         if file.owner_id == NO_OWNER {
             let held = transaction
                 .find::<AttachmentRow>()
@@ -357,8 +367,7 @@ impl FileService {
         }
         let variants = crate::variants::drop_dependents(&transaction, &[id]).await?;
         crate::attachments::drop_links(&transaction, &[id]).await?;
-        let event = events::FilePurged(Change::deleted(details(&file)));
-        self.outbox.record(&transaction, tenant, actor, events::file_subject(id), &event).await?;
+        self.record_purged(&transaction, tenant, actor, &file).await?;
         transaction.commit().await?;
         self.forget_variants(tenant, &variants).await;
         self.forget_content(tenant, &file).await
@@ -646,9 +655,7 @@ impl Purge for FileService {
         let variants = crate::variants::drop_dependents(&transaction, &purged).await?;
         crate::attachments::drop_links(&transaction, &purged).await?;
         for file in &files {
-            let event = events::FilePurged(Change::deleted(details(file)));
-            let subject = events::file_subject(file.id);
-            self.outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
+            self.record_purged(&transaction, tenant, Actor::system(), file).await?;
         }
         transaction.commit().await?;
         self.forget_variants(tenant, &variants).await;

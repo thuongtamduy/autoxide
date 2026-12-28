@@ -246,7 +246,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="tenancy.relocation_conflict_after_plan"></a>`tenancy.relocation_conflict_after_plan` | [409](#status-409) | The merge stopped before copying anything: {count} conflicts appeared after the plan (rows either tenant wrote since). Ask for a dry run to see them, resolve them, then start the merge again. |
 | <a id="tenancy.relocation_count_mismatch"></a>`tenancy.relocation_count_mismatch` | [409](#status-409) | Table `{table}`: {source} rows should be in the target, {target} are. Run the split or merge again to copy again. |
 | <a id="tenancy.relocation_cycle"></a>`tenancy.relocation_cycle` | [409](#status-409) | Tenant `{tenant}` is below the tenant being merged; merge in the other direction. |
-| <a id="tenancy.relocation_drain_timeout"></a>`tenancy.relocation_drain_timeout` | [409](#status-409) | {rows} queued events or due jobs of the tenant did not run in time; the tenant works again. Try later, or raise AUTOXIDE_RELOCATION_DRAIN_SECONDS. |
+| <a id="tenancy.relocation_drain_timeout"></a>`tenancy.relocation_drain_timeout` | [409](#status-409) | {rows} queued events or due jobs of the tenants of this run did not run in time; the tenants work again. Try later, or raise AUTOXIDE_RELOCATION_DRAIN_SECONDS. |
 | <a id="tenancy.relocation_files_missing"></a>`tenancy.relocation_files_missing` | [409](#status-409) | {files} file(s) that go are not in the target's file storage. Run the split or merge again to copy again. |
 | <a id="tenancy.relocation_in_progress"></a>`tenancy.relocation_in_progress` | [409](#status-409) | This tenant has a split or merge that is not finished (`{id}`). Resume it with `--resume` or wait until it is done. |
 | <a id="tenancy.relocation_not_active"></a>`tenancy.relocation_not_active` | [409](#status-409) | Tenant `{tenant}` is `{status}`; only an active tenant can be split or merged. |
@@ -487,7 +487,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.session_expired"></a>`auth.session_expired` | [401](#status-401) | This session has reached its maximum lifetime. Sign in again to continue. |
 | <a id="auth.session_not_found"></a>`auth.session_not_found` | [404](#status-404) | You have no active session `{id}`. |
 | <a id="auth.session_required"></a>`auth.session_required` | [403](#status-403) | This action needs you to be signed in with your password; an API key cannot do it. |
-| <a id="auth.sms_unavailable"></a>`auth.sms_unavailable` | [503](#status-503) | This server cannot send SMS (no SMS provider module is installed), so a phone number cannot be verified. Ask the server operator to install one. |
+| <a id="auth.sms_unavailable"></a>`auth.sms_unavailable` | [503](#status-503) | SMS cannot be sent for this tenant (no SMS provider module is installed, or the plan does not include it), so a phone number cannot be verified. Ask the server operator. |
 | <a id="auth.sso_required"></a>`auth.sso_required` | [403](#status-403) | This organization signs its staff in only through its sign-in provider. Use the "sign in with" button of your organization (`GET /api/v1/auth/oidc/providers`). |
 | <a id="auth.support_access_disabled"></a>`auth.support_access_disabled` | [403](#status-403) | This tenant turned support access off; only a request of a competent authority can be granted. |
 | <a id="auth.support_duration_exceeded"></a>`auth.support_duration_exceeded` | [422](#status-422) | Support access lasts at most {max} hours. |
@@ -551,6 +551,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="files.upload_mismatch"></a>`files.upload_mismatch` | [422](#status-422) | The uploaded content does not match what was declared: {detail}. The upload failed and its content was removed; start a new upload with the right file. |
 | <a id="files.upload_not_found"></a>`files.upload_not_found` | [404](#status-404) | There is no upload `{id}` of yours. |
 | <a id="files.upload_too_large_for_tool"></a>`files.upload_too_large_for_tool` | [413](#status-413) | The content is larger than {max} bytes, the most a tool takes. Upload it with `files.start_upload`. |
+| <a id="files.uploader_unknown"></a>`files.uploader_unknown` | [422](#status-422) | User `{user}` has no account that belongs to this tenant, so the file cannot be stored as theirs. Store it without an uploader. |
 | <a id="files.variant_not_found"></a>`files.variant_not_found` | [404](#status-404) | File `{id}` has no thumbnail of size {size}. See `GET /api/v1/files/{id}/variants` for the sizes it has. |
 
 ## Module `idempotency`

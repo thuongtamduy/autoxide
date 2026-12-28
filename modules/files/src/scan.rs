@@ -15,6 +15,8 @@
 //!   `DELETE /api/v1/files/{id}` như mọi file. Quét lại (`POST /api/v1/files/{id}/scan`) cho file quét hỏng, file tải
 //!   lên trước khi bật máy quét, hay khi mẫu virus mới ra; cả loạt theo trạng thái (`POST /api/v1/files/scan`,
 //!   `bulk`). Quét lại khi lần trước còn đang chờ (kể cả chờ thử lại theo backoff) không tạo job thứ hai; mỗi kết quả chỉ ghi cho đúng mã quét của nó (`scan_id`), không đè lần khác.
+//! - Gộp khách đóng một file mà hai bên biết khác nhau (`merge.rs`): `pending_scan` chưa có `scan_id`; job cũ của nó hay job dọn mỗi giờ xếp
+//!   lần quét.
 //! - Không bao giờ kẹt `pending_scan`: tiến trình chết đúng trước khi job kịp đánh dấu `scan_failed` thì file chờ quá
 //!   [`scan_deadline`](FileService::scan_deadline) (mọi lượt thử cộng backoff, ít nhất một ngày) bị job dọn mỗi giờ
 //!   đánh dấu `scan_failed` với lý do rõ, và quét lại được ngay cả khi còn `pending_scan` quá hạn.
@@ -23,6 +25,7 @@
 pub(crate) mod bulk;
 mod clamd;
 pub(crate) mod http;
+pub(crate) mod merge;
 
 use std::sync::Arc;
 
@@ -48,6 +51,7 @@ use crate::entity::{
 use crate::events;
 use crate::permissions::FILES_MANAGE;
 use crate::service::{FileRecord, FileService, details, file_not_found};
+use crate::uploads::cleanup::{Swept, open_to_sweep};
 
 /// Job quét một file.
 pub(crate) const SCAN_FILE: &str = "files.scan_file";
@@ -124,7 +128,22 @@ impl FileService {
         self.jobs.enqueue(transaction, tenant, &job, options).await.map(drop)
     }
 
-    /// Thân job [`SCAN_FILE`]: quét file `id` nếu nó còn chờ đúng lần quét `scan_id`. `Err`: thử lại sau.
+    /// Đẩy job quét chứng cứ giữ từ file `file` mà dòng file đã mất trước khi quét xong (`evidence.rs`).
+    pub(crate) async fn queue_evidence_scan(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        file: Uuid,
+    ) -> Result<(), Error> {
+        let options = EnqueueOptions::default()
+            .unique_while_pending(format!("evidence:{file}"))
+            .max_attempts(SCAN_ATTEMPTS);
+        let job = ScanFileJob { file_id: file, scan_id: Uuid::now_v7() };
+        self.jobs.enqueue(transaction, tenant, &job, options).await.map(drop)
+    }
+
+    /// Thân job [`SCAN_FILE`]: quét file `id` nếu nó còn chờ đúng lần quét `scan_id`; file đã bị xoá hẳn thì quét bản giữ làm chứng cứ,
+    /// nếu có. `Err`: thử lại sau.
     pub(crate) async fn scan_file(
         &self,
         tenant: &TenantContext,
@@ -149,12 +168,21 @@ impl FileService {
             .await?;
         let current =
             |file: &FileRow| file.scan_status == SCAN_PENDING && file.scan_id == Some(scan_id);
-        let Some(file) = file.filter(current) else {
-            return Ok(());
+        let stored = match &file {
+            // Job quét chứng cứ xếp khi file chưa có ở khách này, nay file đã sang; hay chỉ là job cũ của file (không còn gì chờ).
+            Some(file) if !current(file) => return self.settle_waiting(tenant, id).await.map(drop),
+            Some(file) if !crate::stored::is_erased(file) => {
+                let stored = self.store(tenant).get(&file.storage_key()).await?;
+                stored.ok_or_else(|| {
+                    Error::internal(format!("the content of file {id} is missing from storage"))
+                })?
+            }
+            // Đã mất, hay đang bị xoá hẳn (nội dung có thể đã mất trước dòng).
+            _ => match self.held_content(tenant, id).await? {
+                Some(stored) => stored,
+                None => return Ok(()),
+            },
         };
-        let stored = self.store(tenant).get(&file.storage_key()).await?.ok_or_else(|| {
-            Error::internal(format!("the content of file {id} is missing from storage"))
-        })?;
         let started = std::time::Instant::now();
         let outcome =
             tokio::time::timeout(scanning.timeout, scanning.scanner.scan(stored.content)).await;
@@ -178,15 +206,15 @@ impl FileService {
             Ok(Ok(verdict)) => verdict,
         };
         metrics::histogram!("files_scan_seconds").record(started.elapsed().as_secs_f64());
-        self.record_verdict(tenant, &file, scan_id, verdict).await
+        self.record_verdict(tenant, id, scan_id, verdict).await
     }
 
-    /// Ghi kết quả lần quét `scan_id` của `file`, chỉ khi file còn chờ đúng lần quét đó; file nhiễm kèm event
-    /// `files.file_infected`.
+    /// Ghi kết quả lần quét `scan_id` của file `id`, chỉ khi file còn chờ đúng lần quét đó; file nhiễm kèm event
+    /// `files.file_infected`. File đã bị xoá hẳn thì kết quả là của bản giữ làm chứng cứ.
     async fn record_verdict(
         &self,
         tenant: &TenantContext,
-        file: &FileRow,
+        id: Uuid,
         scan_id: Uuid,
         verdict: Verdict,
     ) -> Result<(), Error> {
@@ -195,41 +223,44 @@ impl FileService {
             Verdict::Infected(name) => (SCAN_INFECTED, Some(threat_name(name))),
         };
         let transaction = tenant.db().begin_write().await?;
-        let updated = transaction
+        // Dòng sau khi ghi, không phải bản đọc trước lúc quét: trong lúc quét file có thể vừa được đánh dấu xoá hẳn theo tài khoản.
+        let mut updated = transaction
             .update::<FileRow>()
             .with_deleted()
             .set(FileRow::SCAN_STATUS, status.to_owned())
             .set(FileRow::SCAN_THREAT, threat.clone())
             .set(FileRow::SCANNED_AT, Some(Timestamp::now()))
             .set(FileRow::UPDATED_AT, Timestamp::now())
-            .filter(FileRow::ID.eq(file.id))
+            .filter(FileRow::ID.eq(id))
             .filter(FileRow::SCAN_STATUS.eq(SCAN_PENDING.to_owned()))
             .filter(FileRow::SCAN_ID.eq(Some(scan_id)))
-            .exec()
+            .returning()
             .await?;
-        if updated == 0 {
-            // Quét lại, hay file đã bị xoá hẳn, chen giữa: kết quả này cũ.
-            transaction.rollback().await?;
-            return Ok(());
-        }
+        let Some(file) = updated.pop() else {
+            // Quét lại chen giữa thì kết quả này cũ; file đã bị xoá hẳn thì không.
+            crate::evidence::scanned_alone(&transaction, id, status).await?;
+            return transaction.commit().await;
+        };
         crate::evidence::record_scan(&transaction, file.id, status).await?;
         if let Some(threat) = threat {
             // Cách ly: link chia sẻ của file chết cùng lúc.
             self.close_public_access_of(&transaction, file.id).await?;
-            let event = events::FileInfected {
-                file_id: file.id,
-                file: details(file),
-                threat: threat.clone(),
-            };
-            let subject = events::file_subject(file.id);
-            record(&self.outbox, &transaction, tenant, subject, &event).await?;
+            if !crate::stored::is_erased(&file) {
+                let event = events::FileInfected {
+                    file_id: file.id,
+                    file: details(&file),
+                    threat: threat.clone(),
+                };
+                let subject = events::file_subject(file.id);
+                record(&self.outbox, &transaction, tenant, subject, &event).await?;
+            }
             transaction.commit().await?;
             tracing::warn!(file_id = %file.id, threat, "virus found; file quarantined");
             metrics::counter!("files_scans_total", "result" => "infected").increment(1);
             return Ok(());
         }
         // Sạch: tải được từ giờ, dựng ảnh thu nhỏ (cùng transaction: có kết quả thì có job).
-        self.queue_variants(&transaction, tenant, file).await?;
+        self.queue_variants(&transaction, tenant, &file).await?;
         transaction.commit().await?;
         tracing::info!(file_id = %file.id, "virus scan clean");
         metrics::counter!("files_scans_total", "result" => "clean").increment(1);
@@ -259,8 +290,9 @@ impl FileService {
             .exec()
             .await?;
         if failed == 0 {
-            // Quét lại, hay file đã bị xoá hẳn, chen giữa: kết quả này cũ, không báo gì.
-            return transaction.rollback().await;
+            // Quét lại chen giữa thì kết quả này cũ, không báo gì; file đã bị xoá hẳn thì chỉ còn chứng cứ nhận nó.
+            crate::evidence::scanned_alone(&transaction, id, SCAN_FAILED).await?;
+            return transaction.commit().await;
         }
         crate::evidence::record_scan(&transaction, id, SCAN_FAILED).await?;
         let event = events::ScanFailed { file_id: id };
@@ -295,8 +327,25 @@ impl FileService {
             transaction.rollback().await?;
             return Ok(locked);
         }
+        let Some(file) = self.scan_again(&transaction, tenant, id).await? else {
+            transaction.rollback().await?;
+            return Err(file_not_found(id));
+        };
+        transaction.commit().await?;
+        tracing::info!(file_id = %id, "virus scan requested again");
+        Ok(file)
+    }
+
+    /// Trong `transaction`: file `id` (kể cả trong thùng rác) về `pending_scan` với một lần quét mới, và job của nó. `None`: không có file.
+    pub(crate) async fn scan_again(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        id: Uuid,
+    ) -> Result<Option<FileRow>, Error> {
         let updated = transaction
             .update::<FileRow>()
+            .with_deleted()
             .set(FileRow::SCAN_STATUS, SCAN_PENDING.to_owned())
             .set(FileRow::SCAN_THREAT, None::<String>)
             .set(FileRow::SCANNED_AT, None::<Timestamp>)
@@ -305,19 +354,14 @@ impl FileService {
             .filter(FileRow::ID.eq(id))
             .returning()
             .await?;
-        let Some(file) = updated.into_iter().next() else {
-            transaction.rollback().await?;
-            return Err(file_not_found(id));
-        };
-        self.queue_scan(&transaction, tenant, &file).await?;
-        transaction.commit().await?;
-        tracing::info!(file_id = %id, "virus scan requested again");
-        Ok(file)
+        let Some(file) = updated.into_iter().next() else { return Ok(None) };
+        self.queue_scan(transaction, tenant, &file).await?;
+        Ok(Some(file))
     }
 
     /// Lâu nhất một lần quét chờ được, tính từ lúc xin quét: mọi lượt thử của job (mỗi lượt tới hạn quét cộng một phút
     /// ghi kết quả) cộng thời gian chờ thử lại, và không dưới một ngày (máy chủ dừng vài giờ không làm file nào hỏng).
-    fn scan_deadline(&self) -> Duration {
+    pub(crate) fn scan_deadline(&self) -> Duration {
         let per_attempt = self
             .scanning
             .as_ref()
@@ -341,9 +385,9 @@ impl FileService {
         tenants: &TenantDirectory,
         sweep: &AllTenants<'_>,
         now: Timestamp,
-    ) -> Result<u64, Error> {
+    ) -> Result<Swept, Error> {
         let bound = v7_bound(now - self.scan_deadline());
-        let mut marked = 0;
+        let mut swept = Swept::default();
         let mut after: Option<Uuid> = None;
         let read = sweep.read_latest();
         loop {
@@ -367,25 +411,21 @@ impl FileService {
                 let Some(scan_id) = scan_id else { continue };
                 after = Some(scan_id);
                 let tenant_id = TenantId::from_uuid(tenant_id.as_uuid());
-                let opened =
-                    tenants.open_other_tenant(tenant_id, &crate::SWEEP_UPLOADS_REASON).await;
-                let Ok(tenant) = opened else {
-                    // Khách không còn trong sổ (hay chưa mở được database của nó): để lần sau.
-                    continue;
-                };
                 // Một file lỗi (database của khách bận) không chặn file khác: lần chạy sau thử lại.
-                match self.mark_scan_failed(&tenant, id, scan_id, STALE_REASON).await {
-                    Ok(()) => {
-                        tracing::warn!(file_id = %id, "virus scan did not finish in time; marked scan_failed");
-                        marked += 1;
-                    }
-                    Err(error) => {
-                        tracing::warn!(file_id = %id, error = %error, "cannot mark a stuck virus scan as failed");
-                    }
+                let failed = async {
+                    let Some(tenant) = open_to_sweep(tenants, tenant_id).await? else {
+                        return Ok(false);
+                    };
+                    self.mark_scan_failed(&tenant, id, scan_id, STALE_REASON).await?;
+                    tracing::warn!(file_id = %id, "virus scan did not finish in time; marked scan_failed");
+                    Ok(true)
+                };
+                if let Err(error) = swept.count(failed.await) {
+                    tracing::warn!(file_id = %id, error = %error, "cannot mark a stuck virus scan as failed");
                 }
             }
             if !full {
-                return Ok(marked);
+                return Ok(swept);
             }
         }
     }
@@ -441,6 +481,34 @@ async fn record<E: autoxide_kernel::event::Event>(
 ) -> Result<(), Error> {
     outbox.record(transaction, tenant, Actor::system(), subject, event).await
 }
+
+/// Gộp khách (`merge.rs`): một bản của file `id` đã bị báo nhiễm, nên file ở đây (nếu còn dòng) vào khu cách ly, thôi công khai, và mọi bản
+/// giữ làm chứng cứ bị chặn. Không event: đây không phải một lần quét; người quản lý thấy file ở khu cách ly. File đã bị báo nhiễm sẵn thì giữ
+/// kết quả của nó, chỉ thu hồi link vừa sang.
+async fn quarantine(
+    transaction: &TenantTx,
+    id: Uuid,
+    threat: Option<String>,
+    scanned_at: Option<Timestamp>,
+) -> Result<(), Error> {
+    transaction
+        .update::<FileRow>()
+        .with_deleted()
+        .set(FileRow::SCAN_STATUS, SCAN_INFECTED.to_owned())
+        .set(FileRow::SCAN_THREAT, Some(threat.unwrap_or_else(|| FOUND_IN_COPY.to_owned())))
+        .set(FileRow::SCANNED_AT, scanned_at)
+        .set(FileRow::SCAN_ID, None)
+        .set(FileRow::UPDATED_AT, Timestamp::now())
+        .filter(FileRow::ID.eq(id))
+        .filter(FileRow::SCAN_STATUS.ne(SCAN_INFECTED.to_owned()))
+        .exec()
+        .await?;
+    crate::share::close_public_access(transaction, id).await?;
+    crate::evidence::record_scan(transaction, id, SCAN_INFECTED).await
+}
+
+/// `scan_threat` của file bị cách ly vì một bản giữ của nó: bản giữ không nhớ tên virus.
+const FOUND_IN_COPY: &str = "found in a copy of this file held as evidence";
 
 /// Tên mẫu / lý do, cắt cho vừa cột.
 fn threat_name(name: &str) -> String {

@@ -17,7 +17,7 @@ production; data is gone when the container stops. A release is a git tag: there
 the first build takes 20 minutes to over an hour ([requirements](docs/DEPLOY.md#building-from-source)).
 
 ```bash
-TAG=v0.9.0   # the newest release: https://github.com/thuongtamduy/autoxide/releases/latest
+TAG=v0.9.1   # the newest release: https://github.com/thuongtamduy/autoxide/releases/latest
 docker build -t autoxide:local "https://github.com/thuongtamduy/autoxide.git#$TAG"
 docker run --rm -it -p 127.0.0.1:8080:8080 autoxide:local demo
 ```
@@ -30,7 +30,7 @@ API reference at <http://127.0.0.1:8080/api/docs>. Without Docker, keeping the d
 A single-server install with Docker Compose (SQLite in a volume). Needs Docker with Compose, `git` and `openssl`.
 
 ```bash
-TAG=v0.9.0   # the newest release: https://github.com/thuongtamduy/autoxide/releases/latest
+TAG=v0.9.1   # the newest release: https://github.com/thuongtamduy/autoxide/releases/latest
 git clone --depth 1 --branch "$TAG" https://github.com/thuongtamduy/autoxide.git autoxide && cd autoxide
 docker build -t autoxide:local .
 # Two secrets in deploy/.env (never commit it)

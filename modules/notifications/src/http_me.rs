@@ -576,7 +576,8 @@ async fn web_push_key(
 
 /// Khoá công khai web push (REST và tool `notifications.get_web_push_key` cùng gọi).
 pub(crate) fn web_push_key_of(service: &NotificationsService) -> Result<WebPushKey, Error> {
+    // Không theo gói: khoá là của máy chủ, đọc không cần đăng nhập nên chưa biết khách nào; chỉ việc gửi mới theo gói.
     let sender =
-        service.web_push.as_ref().ok_or_else(autoxide_kernel::unstable::push::web_push_disabled)?;
+        service.web_push.get()?.ok_or_else(autoxide_kernel::unstable::push::web_push_disabled)?;
     Ok(WebPushKey { public_key: sender.public_key() })
 }

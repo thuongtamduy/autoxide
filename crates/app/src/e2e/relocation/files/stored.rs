@@ -108,3 +108,26 @@ async fn nothing_is_stored_or_swept_during_a_split() {
     .await
     .unwrap();
 }
+
+/// Với module tài khoản thật: người tải lên phải thuộc khách này. ID gõ tay, và tài khoản của khách khác không có quyền vào đây,
+/// bị từ chối: lưu dưới ID đó thì lượt quét người mất tài khoản sẽ xoá mọi thứ mang nó.
+#[tokio::test]
+async fn an_uploader_has_an_account_in_the_tenant() {
+    TestDatabase::run(async |test| {
+        let site = Site::new(test).await;
+        let lan = super::super::access::account(&site.app, "a", "lan").await;
+        let a = site.tenant("a").await;
+        for (user, accepted) in [(lan, true), (OWNER, false), (Uuid::now_v7(), false)] {
+            let file = printed(&user.to_string(), "x").uploaded_by(user);
+            let stored = site.blog.files().store(&a, Actor::system(), &site.staying, file).await;
+            match stored {
+                Ok(_) => assert!(accepted, "{user}"),
+                Err(error) => {
+                    assert_eq!((error.code(), accepted), ("files.uploader_unknown", false));
+                }
+            }
+        }
+    })
+    .await
+    .unwrap();
+}

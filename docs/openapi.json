@@ -6367,7 +6367,7 @@
                 "type": "string"
               },
               "expires_at": {
-                "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export. `null`: it stays until someone deletes it.",
+                "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export; in the past on a file in the trash that is being erased with an account. `null`: it stays until someone deletes it.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -14807,7 +14807,7 @@
             "type": "string"
           },
           "expires_at": {
-            "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export. `null`: it stays until someone deletes it.",
+            "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export; in the past on a file in the trash that is being erased with an account. `null`: it stays until someone deletes it.",
             "format": "date-time",
             "type": [
               "string",
@@ -22942,7 +22942,7 @@
                   "type": "string"
                 },
                 "expires_at": {
-                  "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export. `null`: it stays until someone deletes it.",
+                  "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export; in the past on a file in the trash that is being erased with an account. `null`: it stays until someone deletes it.",
                   "format": "date-time",
                   "type": [
                     "string",
@@ -36805,7 +36805,7 @@
       "name": "MIT OR Apache-2.0"
     },
     "title": "Autoxide API",
-    "version": "0.9.0"
+    "version": "0.9.1"
   },
   "openapi": "3.2.0",
   "paths": {
@@ -45878,7 +45878,7 @@
                 }
               }
             },
-            "description": "The server cannot send SMS (no SMS provider installed; code `auth.sms_unavailable`), or the SMS provider failed (its own code): nothing was kept, try again later."
+            "description": "SMS cannot be sent for this tenant (no SMS provider installed, or not in its plan; code `auth.sms_unavailable`), or the SMS provider failed (its own code): nothing was kept, try again later."
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -60591,7 +60591,7 @@
     },
     "/api/v1/files/scan": {
       "post": {
-        "description": "In the background, every file of the tenant (also in the trash) in one of `scan_status` goes back to\n`pending_scan` (not downloadable meanwhile) and is scanned again, a batch at a time: for the files uploaded before\nthe scanner was set up, after failed scans, or to check `clean` files with newer virus signatures. Follow the\nfiles with `GET /api/v1/files?scan_status=pending_scan`. Asking again while the same state still waits for its\nturn adds nothing. Requires `files.manage`.",
+        "description": "In the background, every file of the tenant (also in the trash) in one of `scan_status` goes back to\n`pending_scan` (not downloadable meanwhile) and is scanned again, a batch at a time: for the files uploaded before\nthe scanner was set up, after failed scans, or to check `clean` files with newer virus signatures. Copies held\nas evidence whose file was deleted for good are scanned again too. Follow the\nfiles with `GET /api/v1/files?scan_status=pending_scan`. Asking again while the same state still waits for its\nturn adds nothing. Requires `files.manage`.",
         "operationId": "files_rescan_files",
         "parameters": [
           {

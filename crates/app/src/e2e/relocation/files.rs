@@ -18,6 +18,7 @@ use super::*;
 
 mod again;
 mod held;
+mod scans;
 mod stored;
 
 #[derive(Clone, Default)]
@@ -78,6 +79,8 @@ impl Module for Blog {
 }
 
 struct Site {
+    /// Thư mục dữ liệu của app: nội dung file nằm ở `files/tenants/<khách>/files/<file>`.
+    dir: std::path::PathBuf,
     app: TestApp,
     blog: Blog,
     north: Uuid,
@@ -90,9 +93,17 @@ const OWNER: Uuid = Uuid::from_u128(2);
 
 impl Site {
     async fn new(test: &TestDatabase) -> Self {
+        Self::with(test, Vec::new()).await
+    }
+
+    /// Như [`new`](Self::new), thêm `modules`.
+    async fn with(test: &TestDatabase, modules: Vec<Box<dyn Module>>) -> Self {
         let dir = std::env::temp_dir().join(format!("autoxide-relocate-{}", Uuid::now_v7()));
         let blog = Blog::default();
-        let builder = with_modules(builder_at(test, &dir, &["spare", "third"]));
+        let mut builder = with_modules(builder_at(test, &dir, &["spare", "third"]));
+        for module in modules {
+            builder = builder.boxed_module(module);
+        }
         let app = builder.boxed_module(Box::new(blog.clone())).build().await.unwrap();
         app.skip_relocation_wait().unwrap();
         let a = tenant(&app, "a").await;
@@ -128,7 +139,7 @@ impl Site {
             ("kind", "person".into()),
         ];
         one_row::insert(platform.database(), "auth_user", row).await;
-        Site { app, blog, north, going, staying }
+        Site { dir, app, blog, north, going, staying }
     }
 
     async fn tenant(&self, slug: &str) -> TenantContext {

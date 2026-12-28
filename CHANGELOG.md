@@ -8,6 +8,51 @@ release may contain breaking changes, which are always listed under **Changed** 
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-27
+
+### Upgrade notes
+
+- **Tenants on a plan that lists its modules** (`modules` is not `["*"]`): **before** upgrading, add the module that sends SMS,
+  web push or mobile push to the plan (`PATCH /api/v1/kernel/plans/{plan}`; `modules` replaces the whole list). Until now these
+  channels worked without it. After the upgrade, a tenant whose plan leaves the module out gets `503 auth.sms_unavailable` when it
+  verifies a phone number, and its SMS and push notifications are skipped with `channel_disabled`: no error, and no retry once the
+  plan is fixed. A tenant with no plan is not affected, unless a default plan (`is_default`) lists its modules.
+- **Modules that call `NewFile::uploaded_by`**: pass a user who has an account in that tenant, in tests too (create one with
+  `autoxide_auth::api::Accounts`), or leave it out for a file nobody uploaded. Anything else is refused with
+  `422 files.uploader_unknown`.
+- **If your modules hold evidence (`hold_evidence`) and a virus scanner is on**: in each tenant, scan again once after the upgrade:
+  `POST /api/v1/files/scan` with `"scan_status": ["clean", "scan_failed", "infected"]`. Files cannot be downloaded until their new
+  result is in, so choose a quiet hour.
+
+### Added
+
+- `autoxide_kernel::inbound::InboundRequest::issued_by` (stable): the tenant whose webhook address was called. After a merge, a
+  module tells by it which of two accounts at the same provider sent a notification. `at_address_of` sets it in tests.
+
+### Changed
+
+- `autoxide_files::api::NewFile::uploaded_by` takes a user with an account that belongs to the tenant; `RecordFiles::store`
+  answers `422 files.uploader_unknown` otherwise. `files` lists the owners of files among the people it holds data about, and
+  what every module holds under an id without an account is erased.
+
+### Fixed
+
+- `files`: a file without an owner that only a record about a person still holds (`hr.employee:<user id>`) is deleted for good
+  with that person's account, content included, instead of waiting in the trash. A file another record holds stays.
+- `files`: while a file is being erased with an account (the storage failed half way), nobody can restore it and no event names
+  it any more, whatever deletes or scans it meanwhile.
+- `files`: evidence whose original is deleted for good is still scanned for viruses, and `POST /api/v1/files/scan` scans it again
+  too. What a scan finds in one copy of a file counts for the file and every copy of it, also when tenants are merged. When
+  one of the two tenants has no result for it yet (`pending_scan`, `scan_failed`) and the other shows it as clean, the merge closes the
+  file and every copy at once: they answer `409 files.scan_pending` until the file has been scanned again, within about an hour.
+- `files`: the hourly cleanup leaves a tenant alone while it is split, merged or moved. Before, it could change the number of rows
+  between the copy and the check, and the run had to copy again.
+- `auth`, `notifications`: a tenant whose plan does not include the module that sends SMS or push no longer sends through it:
+  verifying a phone number answers `503 auth.sms_unavailable`, and notifications skip the channel (`channel_disabled`).
+- Merging tenants waits for the queued events and due jobs of the receiving tenant too, not only of the merged one. Before,
+  an account deleted in the receiving tenant whose data was still being erased took with it the files of the same person's
+  account in the other tenant. Not done in time: the run fails before anything is copied and both tenants serve again.
+
 ## [0.9.0] - 2026-12-27
 
 ### Upgrade notes
@@ -3067,7 +3112,8 @@ Not published: the release workflow failed at signing during an outage of the pu
 - Module `files`: `HEAD` on a file's content and on a download address answers with the headers only, without
   reading the content from storage.
 
-[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.9.1...HEAD
+[0.9.1]: https://github.com/thuongtamduy/autoxide/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/thuongtamduy/autoxide/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/thuongtamduy/autoxide/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/thuongtamduy/autoxide/compare/v0.6.0...v0.7.0

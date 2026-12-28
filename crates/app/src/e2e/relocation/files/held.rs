@@ -1,6 +1,9 @@
 //! File phải giữ, file chỉ mượn và chứng cứ khi tách / gộp: dấu đi cùng bản ghi, người tải lên không mất file vì bản ghi của
 //! nhánh đã mượn nó, chứng cứ (dòng và nội dung) đi cùng hồ sơ mà không kéo theo hay làm mất file gốc.
 
+use autoxide_files::api::NewFile;
+use autoxide_kernel::time::Duration;
+
 use super::*;
 
 /// Người viết bài, không có quyền gì ở `files`: gắn được file đang công khai, chỉ là mượn.
@@ -10,7 +13,12 @@ async fn borrow(site: &Site, id: Uuid, record: &RecordKey) {
     site.attachments().attach(&tenant, &writer, record, id).await.unwrap();
 }
 
-async fn evidence(site: &Site, slug: &str, case: &RecordKey, id: Uuid) -> Result<String, String> {
+pub(super) async fn evidence(
+    site: &Site,
+    slug: &str,
+    case: &RecordKey,
+    id: Uuid,
+) -> Result<String, String> {
     let tenant = site.tenant(slug).await;
     match site.blog.files().open_evidence(&tenant, case, id).await {
         Ok(opened) => {
@@ -184,6 +192,67 @@ async fn a_withdrawn_copy_gives_way_to_the_uploaders_file() {
     .unwrap();
 }
 
+/// Giao lại các event đang chờ của database vào lúc `at`.
+async fn redeliver(tenant: &TenantContext, at: Timestamp) {
+    let update = Query::update()
+        .table(Alias::new("kernel_event_deliveries"))
+        .value(Alias::new("next_attempt_at"), at)
+        .and_where(Expr::col(Alias::new("delivered_at")).is_null())
+        .to_owned();
+    tenant.database().write().execute(&update).await.unwrap();
+}
+
+/// Khách nhận còn đang xoá dữ liệu của một tài khoản vừa xoá (nơi lưu hỏng giữa chừng): lượt gộp không bắt đầu, các khách phục vụ lại.
+/// Gộp lúc đó thì việc xoá áp lên dữ liệu vừa sang: bài của nhánh mất bản chép nó được giao. Xoá xong thì gộp được, bài còn file.
+#[tokio::test]
+async fn a_merge_waits_until_the_receiving_tenant_has_erased_an_account() {
+    TestDatabase::run(async |test| {
+        let site = Site::new(test).await;
+        let lan = super::super::access::account(&site.app, "a", "lan").await;
+        let a = site.tenant("a").await;
+        let boss = Principal::with_all_permissions(OWNER).in_tenant(a.id());
+        let mut stored = Vec::new();
+        for name in ["lent", "loose"] {
+            let new = NewFile::new(name, "l.txt", "text/plain", name.to_owned()).uploaded_by(lan);
+            let files = site.blog.files();
+            let file = files.store(&a, Actor::system(), &site.staying, new).await.unwrap();
+            stored.push(file.id);
+        }
+        let (lent, loose) = (stored[0], stored[1]);
+        site.publish(lent).await;
+        borrow(&site, lent, &site.going).await;
+        for id in [lent, loose] {
+            site.attachments().detach(&a, &boss, &site.staying, id).await.unwrap();
+        }
+        site.split().await;
+        assert_eq!(site.held("a-north", &site.going).await, contents(&["lent"]));
+
+        // Ở chỗ nội dung là một thư mục: nơi lưu không xoá được nó.
+        let root = a.id().as_uuid();
+        let folder = format!("files/tenants/{root}/files/{loose}");
+        let blocked = site.dir.join(folder);
+        std::fs::remove_file(&blocked).unwrap();
+        std::fs::create_dir(&blocked).unwrap();
+        let request = site.app.delete(&format!("/api/v1/auth/users/{lan}"));
+        assert_eq!(site.send(request).await.status_code(), 204);
+        settle(&site.app).await;
+        std::fs::remove_dir(&blocked).unwrap();
+        redeliver(&a, Timestamp::now() + Duration::from_hours(1)).await;
+        let merging = async || site.app.merge_tenant("a-north", "a", OrgId::from_uuid(root)).await;
+        let refused = merging().await.map(drop).unwrap_err().to_string();
+        assert!(refused.contains("tenancy.relocation_drain_timeout"), "{refused}");
+        assert_eq!(site.held("a-north", &site.going).await, contents(&["lent"]));
+
+        redeliver(&a, Timestamp::now()).await;
+        settle(&site.app).await;
+        assert!(!site.stored(root).await.iter().any(|key| key.contains(&loose.to_string())));
+        site.merge().await;
+        assert_eq!(site.held("a", &site.going).await, contents(&["lent"]));
+    })
+    .await
+    .unwrap();
+}
+
 /// Tách hai lần: ảnh bài mượn thành của bài ở khách mới, nên lần sau nó đi hẳn cùng bài và địa chỉ khách ở giữa cấp vẫn mở.
 #[tokio::test]
 async fn a_borrowed_file_moves_on_with_its_record() {
@@ -250,7 +319,7 @@ async fn attaching_the_copy_again_gives_no_right_on_the_original() {
 }
 
 /// Tách `North` thành khách đứng riêng: gộp chiều nào cũng được.
-async fn split_apart(site: &Site) {
+pub(super) async fn split_apart(site: &Site) {
     settle(&site.app).await;
     let service = site.app.api::<TenantRelocations>().unwrap();
     let apart = site.splitting().keep_parent(false);
@@ -261,7 +330,7 @@ async fn split_apart(site: &Site) {
 }
 
 /// Gộp khách cũ `a` vào khách mới `a-north`; trả khách nhận.
-async fn merge_into_north(site: &Site) -> TenantContext {
+pub(super) async fn merge_into_north(site: &Site) -> TenantContext {
     settle(&site.app).await;
     let root = site.tenant("a").await.id();
     quiet_merge(&site.app, "a", "a-north", OrgId::from_uuid(site.north)).await;

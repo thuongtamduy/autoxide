@@ -13,7 +13,7 @@
 //! - Người tải lên không sang khách mới: file ở đó không còn chủ ([`NO_OWNER`]), như khi tài khoản người tải bị xoá — bản
 //!   ghi giữ nó, và không ID người dùng lạ nào nằm lại ở khách mới.
 //! - **Gộp.** Mọi file sang. File hai bên cùng có (bản chép lúc tách) giữ dòng của khách nhận; [`complete_merge`] đưa nó về
-//!   đúng luật khi liên kết của khách bị gộp tới: lệnh ẩn đích danh, kết quả quét nhiễm của bản kia vẫn có hiệu lực; file
+//!   đúng luật khi liên kết của khách bị gộp tới: lệnh ẩn đích danh, kết quả quét của bản kia (`scan/merge.rs`) vẫn có hiệu lực; file
 //!   khách nhận đã bỏ vào thùng rác được lấy lại khi bản ghi vừa sang còn dùng nó. Bản ở khách nhận không còn chủ mà bản kia
 //!   còn thì về lại với người tải lên ([`take_back`]). Không bao giờ thành công khai.
 //!
@@ -33,7 +33,7 @@ use autoxide_kernel::unstable::tenancy::{
 use uuid::Uuid;
 
 use crate::api::RecordKey;
-use crate::entity::{AttachmentRow, EvidenceRow, FileRow, NO_OWNER, SCAN_INFECTED, ShareLinkRow};
+use crate::entity::{AttachmentRow, EvidenceRow, FileRow, NO_OWNER, ShareLinkRow};
 use crate::takedown::{After, acting, after_loss, by_name, hold_from, set_withheld};
 
 /// Bảng và job của `files` đi theo thế nào.
@@ -344,22 +344,6 @@ impl RelocationCheck for FilesFollowRecords {
                 let theirs = theirs.get(&file.id).map(Vec::as_slice).unwrap_or_default();
                 let file = &take_back(receiving, file, (came, theirs), own).await?;
                 let links = links.get(&file.id).map(Vec::as_slice).unwrap_or_default();
-                // Nội dung như nhau: máy quét của khách bị gộp đã thấy virus thì bản ở đây cũng vậy.
-                if came.scan_status == SCAN_INFECTED && file.scan_status != SCAN_INFECTED {
-                    crate::share::close_public_access(receiving, file.id).await?;
-                    receiving
-                        .update::<FileRow>()
-                        .with_deleted()
-                        .set(FileRow::SCAN_STATUS, SCAN_INFECTED.to_owned())
-                        .set(FileRow::SCAN_THREAT, came.scan_threat.clone())
-                        .set(FileRow::SCANNED_AT, came.scanned_at)
-                        .set(FileRow::SCAN_ID, None)
-                        .set(FileRow::UPDATED_AT, Timestamp::now())
-                        .filter(FileRow::ID.eq(file.id))
-                        .exec()
-                        .await?;
-                    crate::evidence::record_scan(receiving, file.id, SCAN_INFECTED).await?;
-                }
                 // Nội dung như nhau: bên kia đã biết kích thước ảnh thì bên này cũng biết.
                 if file.width.is_none() && came.width.is_some() {
                     receiving
@@ -388,6 +372,8 @@ impl RelocationCheck for FilesFollowRecords {
             if !withheld.is_empty() {
                 set_withheld(receiving, &withheld, Some(hold_from(&links))).await?;
             }
+            let known = merged.iter().map(crate::scan::merge::Known::of_file).collect();
+            crate::scan::merge::agree(receiving, known).await?;
         }
     }
 }

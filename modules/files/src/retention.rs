@@ -29,7 +29,8 @@ pub(crate) fn policies(config: Option<&FilesConfig>) -> [RetentionPolicy; 4] {
             "files.files",
             "Uploaded files: name, type, size, owner id and the content itself. Kept until the owner or an \
              administrator deletes them, or the account is deleted (then its files are deleted too, unless \
-             another record still holds them). A file a record must keep cannot be deleted meanwhile. A file \
+             another record still holds them). A file without an owner held only by a record about that person is deleted for good \
+             at the same time. A file a record must keep cannot be deleted meanwhile. A file \
              stored with an end date is deleted, content included, by an hourly job once it has passed. A deleted file stays in the trash, restorable, for \
              `AUTOXIDE_TRASH_RETENTION_DAYS` days (30 by default) before a daily job deletes it and its content \
              for good; a daily job also deletes stored content that no row points to.",

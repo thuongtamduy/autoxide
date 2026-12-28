@@ -18,7 +18,7 @@ use crate::http::raw_body::RawBody;
 use crate::http::{ClientInfo, Headers, Routes};
 use crate::http::{CountedRequest, Exemption};
 use crate::response::Problem;
-use crate::tenancy::{TenantContext, TenantId};
+use crate::tenancy::TenantContext;
 use crate::throttle::{Outcome, Throttle, address_key};
 
 /// Outcomes of `kernel_inbound_webhooks_total`, beside `received`, `repeated` and `answered`.
@@ -163,13 +163,13 @@ async fn handle(
     uri: Uri,
     body: RawBody,
 ) -> Result<Response, Error> {
-    let request = InboundRequest {
-        method: method.as_str().to_owned(),
-        query: uri.query().unwrap_or_default().to_owned(),
+    let request = InboundRequest::new(
+        method.as_str(),
+        uri.query().unwrap_or_default(),
         headers,
-        body: body.into_bytes(),
-    };
-    let result = hook.take(&token, &sender, &request).await;
+        body.into_bytes(),
+    );
+    let result = hook.take(&token, &sender, request).await;
     // Chỉ tên webhook và kết cục: không địa chỉ, thân, header hay ID của nhà cung cấp.
     let outcome = match &result {
         Ok((outcome, _)) => outcome,
@@ -194,10 +194,11 @@ impl Hook {
         &self,
         token: &str,
         (client, counted): &Sender,
-        request: &InboundRequest,
+        request: InboundRequest,
     ) -> Result<(&'static str, InboundAnswer), Error> {
+        // Token đã qua kiểm HMAC ở đây: từ đây khách cấp địa chỉ là thật.
         let mut link = self.webhooks.tenants_of(self.webhook.path, token).await?;
-        let issuer = link.issued_by();
+        let request = &request.at_address_of(link.issued_by());
         // Token thật: từ đây trần của chính webhook áp dụng, không phải trần chung theo địa chỉ gọi. Một nhà cung cấp gửi cho
         // mọi khách từ vài địa chỉ: tính chung thì khách này làm nghẽn thông báo của khách kia. Request mà trần của webhook không
         // nhận đếm (vượt trần, khách đang bảo trì, không còn khách nào để hỏi) thì trần chung lại đếm: không thì ai có một địa
@@ -241,7 +242,7 @@ impl Hook {
                     if !self.webhook.while_read_only {
                         self.webhooks.directory().ensure_writable(&tenant).await?;
                     }
-                    return self.store(&tenant, issuer, &id, request).await;
+                    return self.store(&tenant, &id, request).await;
                 }
             }
         }
@@ -270,7 +271,6 @@ impl Hook {
     async fn store(
         &self,
         tenant: &TenantContext,
-        issuer: TenantId,
         id: &str,
         request: &InboundRequest,
     ) -> Result<(&'static str, InboundAnswer), Error> {
@@ -281,7 +281,7 @@ impl Hook {
                 self.webhook.connection
             )));
         }
-        let key = store::delivery_key(issuer, self.webhook.path, id);
+        let key = store::delivery_key(request.issued_by(), self.webhook.path, id);
         let transaction = tenant.db().begin_write().await?;
         if !store::claim(&transaction, tenant, key).await? {
             transaction.rollback().await?;

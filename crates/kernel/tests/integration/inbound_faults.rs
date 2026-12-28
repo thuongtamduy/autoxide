@@ -147,6 +147,23 @@ impl InboundReceiver for Polite {
     }
 }
 
+/// Trần chung theo địa chỉ gọi hồi một lượt mỗi phút thay vì mười lượt mỗi giây: nó đếm theo giờ thật, nên với mức mặc định câu trả lời
+/// của một request tuỳ máy chạy nhanh hay chậm. Mức dồn vẫn là mặc định (60).
+fn steady(builder: TestAppBuilder<'_>) -> TestAppBuilder<'_> {
+    builder.setting("AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE", "1")
+}
+
+/// 150 request từ `ip` tới `path` có bị trần chung chặn khi hết mức dồn không. Đếm số request bị chặn, không nhìn riêng request cuối: nó có
+/// thể đúng là lượt vừa hồi.
+async fn held_back(app: &TestApp, ip: &str, path: &str) -> bool {
+    let mut stopped = 0;
+    for _ in 0..150 {
+        let answer = send_from(app, ip, path, "wrong", json!({}), &[]).await;
+        stopped += usize::from(code(&answer).1 == "rate_limited");
+    }
+    stopped >= 75
+}
+
 async fn orders(tenant: &TenantContext) -> Vec<String> {
     let read = tenant.db().read_latest();
     let sql = "SELECT event FROM mart_orders WHERE tenant_id = :tenant ORDER BY id";
@@ -331,7 +348,7 @@ async fn khach_giu_du_lieu_khong_mo_duoc_thi_bao_gui_lai() {
 async fn dia_chi_that_khong_phai_duong_vuot_tran() {
     TestDatabase::run(async |test| {
         let mart = Mart::default();
-        let app = builder(test, &mart).build().await.unwrap();
+        let app = steady(builder(test, &mart)).build().await.unwrap();
         let a = app.tenant("a").await.unwrap();
         mart.sign_for(&a, "s");
         let (sales, polite) = (path_of(&app, &a, &SALES).await, path_of(&app, &a, &POLITE).await);
@@ -339,15 +356,7 @@ async fn dia_chi_that_khong_phai_duong_vuot_tran() {
         for answer in futures_util::future::join_all(sent).await {
             assert_eq!(answer, received());
         }
-        let flood = async |ip: &str| {
-            let mut last = String::new();
-            for _ in 0..150 {
-                let answer = send_from(&app, ip, &polite, "wrong", json!({}), &[]).await;
-                last = code(&answer).1;
-            }
-            last
-        };
-        assert_eq!(flood("198.51.100.1").await, "rate_limited");
+        assert!(held_back(&app, "198.51.100.1", &polite).await);
         // Bên nhận tự trả 429: trần của webhook đã đếm, trần chung không đếm thêm.
         for index in 0..100 {
             let body = json!({"id": format!("busy-{index}"), "busy": true});
@@ -357,7 +366,7 @@ async fn dia_chi_that_khong_phai_duong_vuot_tran() {
         // Không khách nào nhận được lúc này: đang bảo trì, đã xoá.
         for (state, ip) in [("maintenance", "198.51.100.2"), ("deleted", "198.51.100.3")] {
             status(&app, &a, state).await;
-            assert_eq!(flood(ip).await, "rate_limited", "{state}");
+            assert!(held_back(&app, ip, &polite).await, "{state}");
         }
     })
     .await
@@ -448,7 +457,7 @@ async fn hong_giua_chung_khong_de_lai_gi() {
 async fn khach_nay_khong_lam_nghen_khach_kia_va_header_la() {
     TestDatabase::run(async |test| {
         let mart = Mart::default();
-        let app = builder(test, &mart).tenant("b").build().await.unwrap();
+        let app = steady(builder(test, &mart).tenant("b")).build().await.unwrap();
         let (a, b) = (app.tenant("a").await.unwrap(), app.tenant("b").await.unwrap());
         mart.sign_for(&a, "a");
         mart.sign_for(&b, "b");
@@ -460,12 +469,7 @@ async fn khach_nay_khong_lam_nghen_khach_kia_va_header_la() {
         assert_eq!(send(&app, &to_b, "b", json!({"id": "first"})).await, received());
 
         let forged = format!("{}/t{}.nope", SALES.path(), Uuid::now_v7().simple());
-        let mut last = String::new();
-        for _ in 0..80 {
-            let answer = send_from(&app, "198.51.100.9", &forged, "a", json!({}), &[]).await;
-            last = code(&answer).1;
-        }
-        assert_eq!(last, "rate_limited");
+        assert!(held_back(&app, "198.51.100.9", &forged).await);
 
         for (index, header) in [
             ("authorization", "Bearer provider-secret"),

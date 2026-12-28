@@ -47,7 +47,7 @@ kinds cannot require consent; plain transactional kinds never ask.
    unit](#sending-to-a-group) or at [any of several](#one-message-about-several-units)), text values, optional link and a **required**
    `dedupe_key`.
 2. Channels = the kind's, minus those the person turned off (security ignores preferences), minus those without an
-   address (account email, phone, push subscriptions), minus those with no provider on the server. Each recipient gets
+   address (account email, phone, push subscriptions), minus those with no provider on the server or in the tenant's plan. Each recipient gets
    at most `AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR` (20) transactional notifications per hour.
 3. One message per channel goes to the send log with a delivery job, in one transaction. The same kind, recipient and `dedupe_key`
    returns the same messages and sends nothing new: retry safely. The same key to another recipient is a new
@@ -78,7 +78,7 @@ Skipped channels appear in the result (`skipped`) and the send log with a reason
 | `in_app` | built in | the user's inbox (`GET /me/inbox`) |
 
 - SMS and push providers are your own modules implementing the trait with the provider's keys (FCM / APNs connectors
-  are not in the core; tests use fakes). **No provider → channel off**: its message is `skipped` with
+  are not in the core; tests use fakes). **No provider, or not in the tenant's plan → channel off**: its message is `skipped` with
   `channel_disabled`, not an error, never retried; other channels go as usual.
 - Push secrets (browser `auth` key, device tokens) are stored encrypted; tokens are never returned. A subscription or
   token the push service reports gone is removed at once; a device token the provider rejects, or failing 10 times in a

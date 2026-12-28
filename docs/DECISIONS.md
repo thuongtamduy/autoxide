@@ -137,6 +137,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   xử lý một nhánh `None` vốn đã có. Bắt từng bên cung cấp tự hỏi "tôi có bật không" thì quên một hàm là lộ.
   `TenantDirectory::module_enabled` (hỏi về chính module mình) chỉ cho endpoint công khai lấy khách từ token của link: route, tool, job, event,
   webhook nhận vào đã do kernel chặn.
+  Trong 11 module nền: bên gửi SMS, web push, đẩy di động (`auth`, `notifications`) theo gói. Không theo gói, có chủ ý: sổ đồng ý, link và người nhận
+  của yêu cầu dữ liệu cá nhân (`notifications` hỏi `privacy`), kiểm lại trước khi gửi thư (`MailRecheck`), máy quét virus và neo audit (của cả bản
+  cài), khoá công khai web push (đọc không cần đăng nhập), chặn đăng nhập vào tài khoản người lạ có thể đang giữ (`AccountLockOut`, `auth` hỏi `privacy`); còn lại là trait của module `always_enabled`.
   Giới hạn: `require` / `optional` không theo gói; hỏi rồi mà gói đổi ngay sau đó thì việc đang làm vẫn chạy nốt.
 - **Dịch vụ "có thì dùng":** module cung cấp khai `Manifest::provides::<dyn T>()` (start mà không `provide` là lỗi);
   module dùng khai `Manifest::optional::<dyn T>()` rồi đọc bằng `StartContext::optional` (`None` = chạy không có). Kernel
@@ -389,6 +392,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   - Mọi khách từ chối mà địa chỉ từng qua một lượt tách / gộp thì 503 `inbound.not_accepted`, không 401 và không dùng câu `refusal` của module: khách
     nhận có thể chưa đặt secret, câu 2xx sẽ làm mất thông báo thật. Kế hoạch tách / gộp nêu tên các kết nối phải đặt lại.
     Đổi lại: chữ ký sai ở một địa chỉ từng tách / gộp nhận 503 mãi, nên ai có địa chỉ đó biết khách từng tách / gộp và đẩy được tỉ lệ 5xx lên.
+  - `InboundRequest::issued_by()` nêu khách đã cấp địa chỉ đang được gọi, để module phân biệt hai tài khoản ở cùng nhà cung cấp sau khi gộp khách.
+    Trả thẳng `TenantId` như `LinkTenants::issued_by()` đã làm, không trả mã che: module cần lưu và so được với khách của chính nó, và ID này đã nằm
+    trong địa chỉ (`t<id>.…`). Chỉ code của module thấy; hợp đồng cấm hiện cho người dùng hay dùng để mở khách đó (mở khách khác vẫn phải khai lý do).
   - Địa chỉ thật không tính vào trần chung theo IP của máy chủ (`CountedRequest::uncount`): một nhà cung cấp gửi cho mọi khách từ vài IP. Request mà
     trần của webhook không đếm (vượt trần, khách đang bảo trì hay đã xoá) thì trần chung lại đếm, không thì ai có một địa chỉ thật gửi được không giới
     hạn. Hệ quả: nhà cung cấp gửi dồn hơn 60 request cho một khách đang bảo trì thì thông báo của khách khác từ cùng IP nhận 429 (tối đa một phút
@@ -2644,6 +2650,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   khách nhận là xung đột `unique` của kế hoạch, không phải dòng bị bỏ im lặng. Hook hỏi ở kế hoạch và cuối bước đóng
   băng (như `RelocationCheck`); câu trả lời lúc đó lưu vào lượt (`options.remaps`), bước chép và kiểm dùng bản đã lưu
   (cùng một bản đồ dù hook không tất định); bước dọn của lượt gộp xoá hết dòng của khách bị gộp, không cần bản đồ.
+  Lượt gộp rút hàng đợi của CẢ khách nhận (event chưa giao, job tới hạn) như của khách bị gộp; hết giờ thì lượt `failed`, chưa chép gì.
+  Vì: việc chờ ở khách nhận nói về dữ liệu của riêng nó lúc ghi. Giao sau khi gộp thì nó áp lên dữ liệu vừa sang: tài khoản đã xoá ở khách
+  nhận mà người đó còn tài khoản ở khách bị gộp thì file riêng của họ bị xoá theo.
   Cuối bước đóng băng của MỌI lượt gộp tính lại xung đột unique / tham chiếu (khách nhận ghi được tới lúc đó): có thì
   dừng lượt. Dòng mà khách KHÁC của database đích giữ khoá chính (`taken`, bản sao giữ lại khi tách; tra theo lô bằng
   cột UUID đầu của khoá) hay giá trị unique toàn cục: kế hoạch báo; bước chép (tách lẫn gộp) kiểm lại trước khi ghi gì,
@@ -3199,6 +3208,18 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   ngay từ đầu, nên không có tham số đơn vị tổ chức: bản ghi đã có đơn vị, module kiểm quyền trên bản ghi, file đi theo bản ghi khi tách / gộp.
   Một cột đơn vị trên `files_file` là câu trả lời thứ hai cho cùng câu hỏi, và sai ngay khi bản ghi đổi đơn vị.
   - Cùng đường kiểm với tải lên (tên, cỡ, loại thật, hạn mức, quét, event). Khoá do module đặt trên bản ghi chống lưu hai lần khi job chạy lại.
+  - `uploaded_by` phải là tài khoản thuộc khách (`AccountPresence::belongs`), không thì `files.uploader_unknown`: `files` nêu chủ file cho lượt quét
+    người mất tài khoản, nên một ID gõ sai làm mọi module xoá thứ mang ID đó.
+  - File không chủ (module tự lưu, hay người tải lên đã xoá tài khoản) mà bản ghi cuối cùng giữ nó mang ID một người thì xoá hẳn cùng tài khoản
+    người đó, không chờ hạn thùng rác, dù bản ghi ấy "phải giữ"; bản ghi KHÁC còn giữ thì ở lại (nghĩa vụ lưu giữ đặt trên bản ghi có ID riêng).
+    Không event, vì tên file là dữ liệu của họ. File người khác tải lên vẫn là của họ.
+    File đang chờ xoá hẳn (cả file chính họ tải lên) mang hạn tự xoá năm 1970: không khôi phục được, không event nào nêu tên, nơi lưu lỗi thì lượt
+    dọn mỗi giờ xoá nốt.
+    Vì: xét bản ghi đang giữ, không xét ai lưu: file lưu trên hợp đồng rồi gắn vào hồ sơ một người cũng là dữ liệu của người đó.
+    Giới hạn: bản ghi bị xoá TRƯỚC tài khoản thì file của nó vào thùng rác như thường và mất khi hết hạn; `files` không còn biết nó về ai.
+    Người chỉ có tài khoản ở khách khác và chưa để lại gì ở đây thì không lượt quét nào thấy họ mất tài khoản. Tài khoản bị xoá đúng lúc
+    `store` đang ghi file nêu họ là người tải lên thì lượt quét đêm `privacy.forget_gone` dọn.
+    Căn cứ: như mục "File phải giữ và chứng cứ là hai cơ chế" dưới.
   - Hạn tự xoá (`files_file.expires_at`) xoá hẳn, bỏ qua thùng rác; file một bản ghi phải giữ thì chờ tới khi thôi giữ. Tới hạn là thôi công khai
     ngay; người có quyền khác còn mở được tới khi job dọn mỗi giờ chạy.
 - **Module chủ bản ghi làm file thôi công khai qua `api::RecordFiles`** (23/12/2026, do AI chọn, theo yêu cầu của
@@ -3287,8 +3308,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   chính đáng thì phải báo chủ thể); Điều 3 khoản 3 (chỉ lưu trong thời gian phù hợp với mục đích). Nên core chỉ cho công cụ:
   căn cứ, hạn và việc báo chủ thể do module giữ chịu trách nhiệm (ghi trong hợp đồng Rust và `docs/MODULE_GUIDE.md`), core
   không đặt hạn thay. Hạn lưu khai ở `files.evidence` (`Manifest::retention`).
-  Giới hạn: xoá hẳn khách xoá cả file phải giữ và chứng cứ. Chứng cứ chép lúc file chờ quét virus mà file bị xoá hẳn, hay
-  khi tách hai bên về hai khách, trước khi quét xong thì không mở được (đóng khi nghi ngờ). Bản xuất dữ liệu của người tải lên không nêu chứng cứ (không lưu ai tải
+  Giới hạn: xoá hẳn khách xoá cả file phải giữ và chứng cứ. File gốc mất rồi thì job quét virus quét
+  chính bản giữ, kết quả nhiễm áp cho mọi bản của file đó, và `POST /files/scan` quét lại được chúng. Tách / gộp khách mà file gốc không đi
+  cùng thì chứng cứ chờ quét mất job; lượt dọn mỗi giờ xếp lại sau khoảng một ngày, trong lúc đó không mở được (đóng khi nghi ngờ). Gộp khách
+  (`scan/merge.rs`): mọi điều hai bên biết về một nội dung, ở dòng file hay bản giữ, được gom lại. Có bên báo nhiễm thì cách ly mọi bản, kể cả
+  file nhiễm vừa được yêu cầu quét lại mà còn bản giữ mang kết quả nhiễm. Không thì bên nào chưa rõ (chờ quét, quét hỏng) thắng kết quả
+  sạch của bên kia, vì nó có thể đã báo nhiễm rồi được yêu cầu quét lại: mọi bản đóng ngay trong lượt gộp và chờ một lần quét mới, job cũ
+  hay lượt dọn mỗi giờ xếp. Đánh đổi: file sạch bị đóng tới khoảng một giờ; máy chủ đã gỡ máy quét thì đóng tới khi có lại. Bản giữ
+  không nhớ mã lần quét: file gốc đã mất mà hai lần quét chồng nhau thì kết quả sạch cũ về muộn có thể mở bản đang chờ quét lại. Bản xuất dữ liệu của người tải lên không nêu chứng cứ (không lưu ai tải
   lên): module nêu ở phần của mình.
 - **Ảnh thu nhỏ**: crate `image` chỉ bật `gif`, `jpeg`, `png`, `webp` (không `rayon`); ảnh là dữ liệu không tin cậy
   (giới hạn pixel / bộ nhớ trước khi giải mã, `spawn_blocking` có timeout). Ảnh thu nhỏ TÍNH vào hạn mức

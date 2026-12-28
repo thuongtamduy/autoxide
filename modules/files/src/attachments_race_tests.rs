@@ -10,7 +10,7 @@ use autoxide_testkit::TestDatabase;
 use crate::testing::{no_limits, service, upload};
 
 /// File của V chỉ gắn vào bản ghi mang ID Ada: xoá V thì giữ (không chủ); xoá Ada thì liên kết mất và file không còn
-/// ai giữ — vào thùng rác, không sống mãi không chủ.
+/// ai giữ — mất hẳn, không sống mãi không chủ, không nằm chờ trong thùng rác.
 #[tokio::test]
 async fn khong_con_file_mo_coi_sau_khi_go_ban_ghi_cua_nguoi_bi_xoa() {
     TestDatabase::run(async |test| {
@@ -31,7 +31,8 @@ async fn khong_con_file_mo_coi_sau_khi_go_ban_ghi_cua_nguoi_bi_xoa() {
             "no live file without owner or record"
         );
         let trash = files.list_trash(&tenant, &boss, &first_page()).await.unwrap();
-        assert!(trash.data.iter().any(|file| file.id == paper.id));
+        assert!(trash.data.is_empty());
+        assert!(files.storage().keys().await.unwrap().is_empty());
     })
     .await
     .unwrap();

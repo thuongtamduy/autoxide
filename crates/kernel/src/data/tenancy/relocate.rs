@@ -109,11 +109,11 @@ pub(crate) const STRAY_UNITS_ATTACHED: EventInfo = EventInfo::of::<stray::StrayU
     "An operator attached the rows of one table that named a unit outside the organization tree to a unit of it.",
 );
 
-/// Waits until the tenant's due outbox / jobs are empty before copying.
+/// Waits until the due outbox / jobs of the tenants of the run are empty before copying.
 pub(crate) const DRAIN_SECONDS: Setting = Setting::new(
     "AUTOXIDE_RELOCATION_DRAIN_SECONDS",
-    "Seconds a split or merge of tenants waits for the tenant's queued events and due jobs to run \
-     before it gives up (1 to 86400).",
+    "Seconds a split or merge of tenants waits for the queued events and due jobs of the tenant (a merge: of both \
+     tenants) to run before it gives up (1 to 86400).",
 )
 .with_default("300");
 
@@ -502,7 +502,7 @@ pub(crate) mod errors {
     pub fn drain_timeout(rows: u64) -> Error {
         Error::conflict(
             "tenancy.relocation_drain_timeout",
-            "{rows} queued events or due jobs of the tenant did not run in time; the tenant works \
+            "{rows} queued events or due jobs of the tenants of this run did not run in time; the tenants work \
              again. Try later, or raise AUTOXIDE_RELOCATION_DRAIN_SECONDS.",
         )
         .with_param("rows", rows)

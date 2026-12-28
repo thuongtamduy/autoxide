@@ -1460,7 +1460,7 @@
     },
     {
       "default": "300",
-      "description": "Seconds a split or merge of tenants waits for the tenant's queued events and due jobs to run before it gives up (1 to 86400).",
+      "description": "Seconds a split or merge of tenants waits for the queued events and due jobs of the tenant (a merge: of both tenants) to run before it gives up (1 to 86400).",
       "name": "AUTOXIDE_RELOCATION_DRAIN_SECONDS",
       "old_names": [],
       "required": false,

@@ -156,7 +156,7 @@ async fn giu_toi_mot_ngay_roi_tu_xoa() {
         let sweep = async |now| {
             let tenants = crate::testing::tenants(&fx.database);
             let all = autoxide_testkit::all_tenants(&fx.database);
-            fx.files.sweep_evidence(&tenants, &all, now).await.unwrap()
+            fx.files.sweep_evidence(&tenants, &all, now).await.unwrap().done
         };
         assert_eq!(sweep(soon + Duration::from_hours(1)).await, 0);
         assert_eq!(read(&fx, file).await.unwrap(), b"x");
