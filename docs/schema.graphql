@@ -20000,7 +20000,8 @@ type TenantDomain {
 	failed_checks: Int
 	id: ID
 	"""
-	Last time the DNS record was looked up.
+	Last time the DNS record was looked up; for a `verified` domain, the last daily check or the last lookup
+	that found the record.
 	"""
 	last_checked_at: String
 	"""

@@ -248,6 +248,30 @@ pub(crate) async fn lock_tree<A: crate::db::Access>(
     Ok(())
 }
 
+/// Holds placement `id` as it is until the end of `transaction`, for a transaction that puts a tenant on it: whoever
+/// changes the placement only while it has no tenant (`Placements::set_storage`) locks the same row, counts, then
+/// writes, so the two run one after the other. Several tenants may be put on one placement at the same time (a
+/// shared lock). Refused like at the first check when the placement went away or fell behind meanwhile.
+//
+// Đếm rồi ghi mà không khoá: lệnh đổi nơi lưu file thấy "chưa có khách", khách vào ngay sau đó, và file của khách nằm ở
+// nơi lưu cũ không ai đọc nữa.
+pub(crate) async fn hold_placement<A: crate::db::Access>(
+    transaction: &crate::db::Tx<A>,
+    id: Uuid,
+) -> Result<(), Error> {
+    let row = transaction
+        .find::<PlacementRow>()
+        .for_share()
+        .filter(PlacementRow::ID.eq(id))
+        .one()
+        .await?
+        .ok_or_else(|| errors::tenant_placement_not_found(&id.to_string()))?;
+    if row.schema_state != SchemaState::Ready.as_str() {
+        return Err(errors::tenant_placement_behind(&row.name));
+    }
+    Ok(())
+}
+
 /// A row of `kernel_placements` (control plane): where tenants' data is kept.
 #[derive(crate::db::Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "kernel_placements", scope = global)]
@@ -313,6 +337,8 @@ pub struct TenantAdmin {
     registry: DatabaseRegistry,
     seeds: Seeds,
     outbox: Outbox,
+    /// Events of a tenant recorded in the transaction that changes its row.
+    events: super::control_events::ControlEvents,
     /// Plans and limits (the entitlements provider): filters `subscription_status`, `near_limit`.
     entitlements: crate::entitlement::EntitlementsHandle,
     /// Tables of the modules (for deleting a tenant for good); `None` when not attached.
@@ -339,6 +365,7 @@ pub(super) fn is_slug(slug: &str) -> bool {
 impl TenantAdmin {
     pub(crate) fn new(registry: DatabaseRegistry, seeds: Seeds, outbox: Outbox) -> Self {
         TenantAdmin {
+            events: super::control_events::ControlEvents::new(registry.clone(), outbox.clone()),
             registry,
             seeds,
             outbox,
@@ -498,6 +525,9 @@ impl TenantAdmin {
         let id = Uuid::now_v7();
         // Hai yêu cầu cùng slug cùng lúc: khoá unique của bảng chặn bên sau.
         let tx = plane.begin_write().await?;
+        if placement != MAIN_PLACEMENT.as_uuid() {
+            hold_placement(&tx, placement).await?;
+        }
         // Đường dẫn của cha đọc sau khoá cây, trong cùng transaction ghi: không lệch với lần dời cây (gộp khách) xen giữa.
         let parent_path = match input.parent_id {
             None => None,
@@ -606,8 +636,11 @@ impl TenantAdmin {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        let before = self.describe(row.clone()).await?;
-        let tx = plane(self.control()).begin_write().await?;
+        // Tên placement đọc TRƯỚC transaction ghi: `before` và `after` của event dùng chung.
+        let placements = self.placement_names().await?;
+        let before = describe(row.clone(), &placements);
+        let plane = plane(self.control());
+        let tx = plane.begin_write().await?;
         let mut update = tx.update::<TenantRow>().set(TenantRow::UPDATED_AT, Timestamp::now());
         if let Some(name) = name {
             update = update.set(TenantRow::NAME, name);
@@ -632,8 +665,8 @@ impl TenantAdmin {
             update = update.filter(TenantRow::UPDATED_AT.eq(row.updated_at));
         }
         let updated = update.exec().await?;
-        tx.commit().await?;
         if updated == 0 {
+            tx.rollback().await?;
             // Thua cuộc đua: khách vừa thành trạng thái cuối (gộp, xoá hẳn, bỏ dở) thì nói rõ, không chỉ "đã đổi".
             let now = self.latest(id).await?;
             if TenantStatus::parse(&now.status).is_some_and(TenantStatus::is_final) {
@@ -641,25 +674,25 @@ impl TenantAdmin {
             }
             return Err(crate::version::changed());
         }
+        // Đọc qua chính transaction: kết quả và `after` của event là đúng bản vừa ghi.
+        let after = tx
+            .find::<TenantRow>()
+            .filter(TenantRow::ID.eq(id))
+            .one()
+            .await?
+            .ok_or_else(|| errors::tenant_not_found(&id.to_string()))?;
+        let after = describe(after, &placements);
         let tenant_id = TenantId::from_uuid(id);
-        self.registry.invalidate(tenant_id);
-        // Bản vừa commit (không phải bản sao có thể trễ): kết quả và `after` của event là bản vừa ghi.
-        let after = self.describe(self.latest(id).await?).await?;
-        let context = self.registry.tenant(tenant_id).await?;
         let event = TenantUpdated(TenantChanged {
             before: Some(before),
             after: Some(after.clone()),
             reason,
         });
-        self.outbox
-            .record(
-                &crate::db::Raw::of(context.database().write()),
-                &context,
-                actor,
-                Some(subject(id)),
-                &event,
-            )
-            .await?;
+        // Event cùng transaction với thay đổi: ai khoá khách, vì sao, luôn có trong nhật ký — kể cả khi database riêng của
+        // khách đang hỏng, đúng lúc người vận hành hay phải khoá khách nhất.
+        self.events.record(&tx, tenant_id, actor, subject(id), &event).await?;
+        tx.commit().await?;
+        self.registry.invalidate(tenant_id);
         tracing::info!(
             tenant_id = %id,
             status = %after.status,

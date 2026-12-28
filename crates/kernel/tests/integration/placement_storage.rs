@@ -9,16 +9,19 @@
 
 use std::sync::Arc;
 
+use autoxide_kernel::config::DatabaseBackend;
+use autoxide_kernel::db::AllTenantsTx;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::host::tenancy::Placements;
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::stream::ByteStream;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_kernel::unstable::storage::{
     S3Location, Storage, StorageLocation, StorageOpener, TenantStorage,
 };
-use autoxide_kernel::unstable::tenancy::TenantMoves;
-use autoxide_testkit::{MemoryStorage, MemoryStorageOpener, TestApp, TestDatabase};
+use autoxide_kernel::unstable::tenancy::{NewTenant, TenantAdmin, TenantMoves};
+use autoxide_testkit::{MemoryStorage, MemoryStorageOpener, TestApp, TestDatabase, all_tenants};
 use futures_util::{StreamExt as _, TryStreamExt as _};
 use sea_orm::ConnectionTrait as _;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
@@ -221,6 +224,113 @@ async fn noi_luu_rieng_trung_noi_luu_chung_thi_khong_xoa() {
         // Không còn file đánh dấu nào.
         let left = world.shared.keys_with_prefix(&format!("tenants/{}/", a.id())).await.unwrap();
         assert_eq!(left, [key]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Ghi dòng khách `slug` ở placement `spare` trong `tx`, sau khi khoá dòng placement như `TenantAdmin::create`.
+async fn put_tenant_on_spare(test: &TestDatabase, tx: &AllTenantsTx, slug: &str) {
+    if test.backend() == DatabaseBackend::Postgres {
+        let lock = "SELECT name FROM kernel_placements WHERE name = 'spare' FOR SHARE";
+        tx.sql(lock).all::<(String,)>().await.unwrap();
+    }
+    tx.sql(
+        "INSERT INTO kernel_tenants (id, slug, name, status, placement_id, created_at, updated_at) \
+         SELECT :id, :slug, :slug, 'active', id, :now, :now FROM kernel_placements WHERE name = 'spare'",
+    )
+    .bind("id", uuid::Uuid::now_v7())
+    .bind("slug", slug.to_owned())
+    .bind("now", autoxide_kernel::time::Timestamp::now())
+    .execute()
+    .await
+    .unwrap();
+}
+
+/// Khách vừa vào placement mà bản đọc chưa kịp thấy: vẫn từ chối đổi nơi lưu.
+#[tokio::test]
+async fn doi_noi_luu_khong_tin_ban_doc_tre() {
+    TestDatabase::run(async |test| {
+        let world = world(test).await;
+        test.freeze_reads(world.app.database()).await.unwrap();
+        let tx = all_tenants(world.app.database()).begin_write().await.unwrap();
+        put_tenant_on_spare(test, &tx, "late").await;
+        tx.commit().await.unwrap();
+        let error = world.placements().set_storage("spare", local("x"), false).await.unwrap_err();
+        assert_eq!(error.code(), "tenant_placement_storage_in_use");
+        world.placements().set_storage("spare", local("x"), true).await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Đổi nơi lưu trong lúc một khách đang được đưa vào (chưa commit): lệnh đổi chờ, rồi thấy khách và từ chối.
+#[tokio::test]
+async fn doi_noi_luu_cho_khach_dang_vao() {
+    TestDatabase::run(async |test| {
+        let world = world(test).await;
+        let placements = world.placements();
+        let tx = all_tenants(world.app.database()).begin_write().await.unwrap();
+        put_tenant_on_spare(test, &tx, "late").await;
+        let change = placements.set_storage("spare", local("x"), false);
+        tokio::pin!(change);
+        // Chạy lệnh đổi tới chỗ nó phải chờ transaction kia: hết 500 ms mà chưa xong là đang chờ.
+        let early = tokio::time::timeout(std::time::Duration::from_millis(500), &mut change).await;
+        assert!(early.is_err(), "must wait for the tenant being placed: {early:?}");
+        tx.commit().await.unwrap();
+        assert_eq!(change.await.unwrap_err().code(), "tenant_placement_storage_in_use");
+    })
+    .await
+    .unwrap();
+}
+
+/// Chiều ngược lại: tạo khách trong lúc placement đang bị đổi (dòng bị khoá) thì chờ, rồi xét lại placement như nó
+/// vừa được ghi.
+#[tokio::test]
+async fn tao_khach_cho_placement_dang_doi() {
+    TestDatabase::run(async |test| {
+        let world = world(test).await;
+        let admin = world.app.api::<TenantAdmin>().unwrap();
+        let tx = all_tenants(world.app.database()).begin_write().await.unwrap();
+        tx.sql("UPDATE kernel_placements SET schema_state = 'behind' WHERE name = 'spare'")
+            .execute()
+            .await
+            .unwrap();
+        let new = NewTenant::new("late", "Late").placement(Some("spare".to_owned()));
+        let create = admin.create(Actor::system(), new);
+        tokio::pin!(create);
+        let early = tokio::time::timeout(std::time::Duration::from_millis(500), &mut create).await;
+        assert!(early.is_err(), "must wait for the placement being changed: {early:?}");
+        tx.commit().await.unwrap();
+        assert_eq!(create.await.unwrap_err().code(), "tenant_placement_behind");
+        assert!(world.app.registry().tenant_by_slug("late").await.is_err(), "no half-made tenant");
+    })
+    .await
+    .unwrap();
+}
+
+/// Nhiều lượt tạo khách và đổi nơi lưu cùng lúc: mọi khách đều vào được, và lệnh đổi nơi lưu hoặc xong trước mọi khách
+/// hoặc bị từ chối — đúng một trong hai, không treo.
+#[tokio::test]
+async fn tao_khach_va_doi_noi_luu_cung_luc() {
+    TestDatabase::run(async |test| {
+        let world = world(test).await;
+        let admin = world.app.api::<TenantAdmin>().unwrap();
+        let placements = world.placements();
+        let creates = futures_util::future::join_all((0..4).map(|n| {
+            let new = NewTenant::new(format!("t{n}"), "T").placement(Some("spare".to_owned()));
+            admin.create(Actor::system(), new)
+        }));
+        let (created, changed) =
+            tokio::join!(creates, placements.set_storage("spare", local("x"), false));
+        for tenant in created {
+            assert_eq!(tenant.unwrap().status, "active");
+        }
+        if let Err(error) = changed {
+            assert_eq!(error.code(), "tenant_placement_storage_in_use");
+        }
+        let again = placements.set_storage("spare", local("y"), false).await.unwrap_err();
+        assert_eq!(again.code(), "tenant_placement_storage_in_use");
     })
     .await
     .unwrap();

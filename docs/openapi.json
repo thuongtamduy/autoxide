@@ -11286,7 +11286,7 @@
                 "type": "string"
               },
               "last_checked_at": {
-                "description": "Last time the DNS record was looked up.",
+                "description": "Last time the DNS record was looked up; for a `verified` domain, the last daily check or the last lookup\nthat found the record.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -27806,7 +27806,7 @@
                   "type": "string"
                 },
                 "last_checked_at": {
-                  "description": "Last time the DNS record was looked up.",
+                  "description": "Last time the DNS record was looked up; for a `verified` domain, the last daily check or the last lookup\nthat found the record.",
                   "format": "date-time",
                   "type": [
                     "string",
@@ -33951,7 +33951,7 @@
             "type": "string"
           },
           "last_checked_at": {
-            "description": "Last time the DNS record was looked up.",
+            "description": "Last time the DNS record was looked up; for a `verified` domain, the last daily check or the last lookup\nthat found the record.",
             "format": "date-time",
             "type": [
               "string",

@@ -1,7 +1,10 @@
-//! Background checks of tenant domains: the job `kernel.verify_domains` rechecks `pending` domains and
-//! verified ones past their daily recheck, and looks up the TXT record.
-//! Moved out of `domains.rs` unchanged.
+//! Checks of tenant domains against DNS: the job `kernel.verify_domains` looks up the `pending` ones, the job
+//! `kernel.recheck_domains` the `verified` ones past their daily check, and `POST /domains/{id}/verify` one domain
+//! by hand. Two jobs, so that many slow waiting domains never delay the daily check of the ones in use.
 
+use futures_util::StreamExt as _;
+
+use super::service::{has_room, written};
 use super::*;
 
 /// Why the domain check jobs read the domains of every tenant on the control database.
@@ -11,8 +14,10 @@ const CHECK_DOMAINS: crate::tenancy::CrossTenant = crate::tenancy::CrossTenant::
 );
 
 impl TenantDomains {
-    /// Rechecks the `pending` domains on `database` (job `kernel.verify_domains`): the right record
-    /// → `verified`; waiting more than 7 days → `failed`. Returns the number of domains examined.
+    /// Checks the `pending` domains on `database` (job `kernel.verify_domains`): the right record
+    /// → `verified`; waiting more than 7 days → `failed`. A domain never checked comes first, then the one checked
+    /// longest ago, so each gets its turn however many wait. An error on one domain is logged and leaves the others
+    /// alone. Returns the number of domains examined.
     pub async fn check_pending(&self, database: &Database) -> Result<usize, Error> {
         // tenant-scope: job của cả database điều khiển xét tên miền của mọi khách.
         let rows = plane(database)
@@ -20,22 +25,20 @@ impl TenantDomains {
             .read()
             .find::<DomainRow>()
             .filter(DomainRow::STATUS.eq(PENDING.to_owned()))
-            .order_asc(DomainRow::LAST_CHECKED_AT)
+            .order_asc_nulls_first(DomainRow::LAST_CHECKED_AT)
             .order_asc(DomainRow::ID)
             .limit(SWEEP_BATCH)
             .all()
             .await?;
         let deadline = Timestamp::now() - SignedDuration::from_hours(24 * PENDING_DAYS);
-        let count = rows.len();
-        for row in rows {
-            let checked = if row.updated_at <= deadline {
+        each(rows, |row| async move {
+            if row.updated_at <= deadline {
                 self.expire(database, row).await
             } else {
                 self.check_on(database, Actor::system(), row).await.map(|_| ())
-            };
-            skip_gone(checked)?;
-        }
-        Ok(count)
+            }
+        })
+        .await
     }
 
     /// `pending` past its deadline → `failed`.
@@ -53,25 +56,25 @@ impl TenantDomains {
             .set(DomainRow::UPDATED_AT, now)
             .filter(DomainRow::ID.eq(row.id))
             .filter(DomainRow::STATUS.eq(PENDING.to_owned()))
+            // Khách vừa bỏ rồi nhận lại tên miền này giữa lúc quét: hạn 7 ngày tính lại từ đầu.
+            .filter(DomainRow::UPDATED_AT.eq(row.updated_at))
             .exec()
             .await?;
+        if updated > 0 {
+            let after = written(&tx, row.id).await?;
+            self.record(&tx, Actor::system(), &after, &DomainFailed(changed(&after))).await?;
+        }
         tx.commit().await?;
         if updated > 0 {
-            let after = DomainRow {
-                status: FAILED.to_owned(),
-                check_error: Some(reason),
-                updated_at: now,
-                ..row
-            };
-            self.record_failed(&after).await?;
-            tracing::info!(domain = %after.domain, "tenant domain not verified in time; marked failed");
+            tracing::info!(domain = %row.domain, "tenant domain not verified in time; marked failed");
         }
         Ok(())
     }
 
     /// Rechecks the `verified` domains on `database` more than `RECHECK_HOURS` hours past their previous
-    /// check (job `kernel.verify_domains`): record found → count restarts from 0; not found for the
-    /// `MAX_CHECK_FAILURES`-th consecutive time → `failed`. Returns the number of domains examined.
+    /// check (job `kernel.recheck_domains`): record found → count restarts from 0; not found for the
+    /// `MAX_CHECK_FAILURES`-th consecutive time → `failed`. An error on one domain leaves the others alone. Returns
+    /// the number of domains examined.
     pub async fn recheck_verified(&self, database: &Database) -> Result<usize, Error> {
         let due = Timestamp::now() - SignedDuration::from_hours(RECHECK_HOURS);
         // tenant-scope: job của cả database điều khiển xét tên miền của mọi khách.
@@ -85,25 +88,24 @@ impl TenantDomains {
                     .with(DomainRow::LAST_CHECKED_AT.is_null())
                     .with(DomainRow::LAST_CHECKED_AT.lt(Some(due))),
             )
-            .order_asc(DomainRow::LAST_CHECKED_AT)
+            .order_asc_nulls_first(DomainRow::LAST_CHECKED_AT)
             .order_asc(DomainRow::ID)
             .limit(SWEEP_BATCH)
             .all()
             .await?;
-        let count = rows.len();
-        for row in rows {
-            skip_gone(self.recheck(database, row).await.map(|_| ()))?;
-        }
-        Ok(count)
+        each(rows, |row| async move { self.recheck(database, row, Asked::Daily).await.map(|_| ()) })
+            .await
     }
 
     /// Looks up DNS for the `verified` domain `row` then writes the result; returns the row after writing.
     /// Every write only writes while the failure count has not been changed by another party: two
-    /// concurrent checks count only once and only one writes the event.
+    /// concurrent checks count only once and only one writes the event. Asked by hand, a record not found is not
+    /// counted and does not put off the daily check: only the reason shown changes.
     pub(super) async fn recheck(
         &self,
         database: &Database,
         row: DomainRow,
+        asked: Asked,
     ) -> Result<DomainRow, Error> {
         // Tra DNS NGOÀI mọi transaction: gọi mạng có thể chậm.
         let probe = self.probe(&row.domain, &row.verification_token).await;
@@ -124,6 +126,13 @@ impl TenantDomains {
                     .set(DomainRow::CHECK_ERROR, None)
                     .exec()
                     .await?;
+                tx.commit().await?;
+            }
+            Probe::Missing(reason) | Probe::Unreachable(reason) if asked == Asked::ByHand => {
+                // Người bấm "xác minh" nhiều lần lúc bản ghi mới chưa lan hết không được làm mất tên miền: chỉ lượt kiểm
+                // hằng ngày đếm số lần trượt. Cũng không đẩy `last_checked_at`: bấm mỗi ngày không né được lượt đó.
+                let reason: String = reason.chars().take(CHECK_ERROR_MAX).collect();
+                unchanged.set(DomainRow::CHECK_ERROR, Some(reason)).exec().await?;
                 tx.commit().await?;
             }
             Probe::Unreachable(reason) => {
@@ -150,11 +159,12 @@ impl TenantDomains {
                         .set(DomainRow::UPDATED_AT, now);
                 }
                 let updated = update.exec().await?;
-                tx.commit().await?;
                 if failed && updated > 0 {
+                    let after = written(&tx, row.id).await?;
+                    let event = DomainFailed(changed(&after));
+                    self.record(&tx, Actor::system(), &after, &event).await?;
+                    tx.commit().await?;
                     self.registry.invalidate_domain(&row.domain);
-                    let after = self.find_in(database, &row).await?;
-                    self.record_failed(&after).await?;
                     tracing::warn!(
                         tenant_id = %after.tenant_id.as_uuid(),
                         domain = %after.domain,
@@ -163,22 +173,10 @@ impl TenantDomains {
                     );
                     return Ok(after);
                 }
+                tx.commit().await?;
             }
         }
         self.find_in(database, &row).await
-    }
-
-    /// Writes `kernel.domain_failed` for a domain that has just become `failed` (skipped if the tenant no
-    /// longer exists).
-    async fn record_failed(&self, row: &DomainRow) -> Result<(), Error> {
-        match self.registry.tenant(TenantId::from_uuid(row.tenant_id.as_uuid())).await {
-            Ok(tenant) => {
-                let event = DomainFailed(changed(row));
-                self.record(&tenant, Actor::system(), row, &event).await
-            }
-            Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(error),
-        }
     }
 
     /// Looks up DNS for `row` (on the control database) and writes the result.
@@ -222,6 +220,11 @@ impl TenantDomains {
                     .await;
                 let updated = match verified {
                     Ok(updated) => {
+                        if updated > 0 {
+                            let after = written(&tx, row.id).await?;
+                            let event = DomainVerified(changed(&after));
+                            self.record(&tx, actor, &after, &event).await?;
+                        }
                         tx.commit().await?;
                         updated
                     }
@@ -236,14 +239,8 @@ impl TenantDomains {
                 self.registry.invalidate_domain(&row.domain);
                 let after = self.find_in(database, &row).await?;
                 if updated > 0 {
-                    let tenant = self
-                        .registry
-                        .tenant(TenantId::from_uuid(after.tenant_id.as_uuid()))
-                        .await?;
-                    let event = DomainVerified(changed(&after));
-                    self.record(&tenant, actor, &after, &event).await?;
                     tracing::info!(
-                        tenant_id = %tenant.id(),
+                        tenant_id = %after.tenant_id.as_uuid(),
                         domain = %after.domain,
                         "tenant domain verified"
                     );
@@ -254,11 +251,15 @@ impl TenantDomains {
                 let reason: String = reason.chars().take(CHECK_ERROR_MAX).collect();
                 let plane = plane(database);
                 let tx = owner(&plane, &row).begin_write().await?;
+                // Tên miền hỏng chỉ chờ lại được khi khách còn chỗ chờ; hết chỗ thì vẫn `failed`, kèm lý do vừa tra
+                // được — có bản ghi rồi thì xác minh thẳng, không cần chỗ chờ.
+                let waits_again = row.status == FAILED
+                    && has_room(&tx, TenantId::from_uuid(row.tenant_id.as_uuid())).await?;
                 let mut update = tx
                     .update::<DomainRow>()
                     .set(DomainRow::LAST_CHECKED_AT, Some(now))
                     .set(DomainRow::CHECK_ERROR, Some(reason));
-                if row.status == FAILED {
+                if waits_again {
                     // Xác minh lại tên miền đã hỏng: chờ thêm 7 ngày từ bây giờ.
                     update = update
                         .set(DomainRow::STATUS, PENDING.to_owned())
@@ -300,25 +301,64 @@ impl TenantDomains {
     }
 }
 
-// Dòng biến mất khỏi khách đã đọc nó giữa lúc quét (dời sang khách khác khi tách / gộp, hay bị xoá): bỏ qua, lần quét
-// sau xét lại dưới khách mới — không bỏ dở cả lô.
-fn skip_gone(checked: Result<(), Error>) -> Result<(), Error> {
-    match checked {
-        Err(error) if error.kind() == ErrorKind::NotFound => {
-            tracing::info!(
-                code = error.code(),
-                "tenant domain moved or removed during the check; skipped"
-            );
-            Ok(())
-        }
-        other => other,
+/// Who asked for a check of a `verified` domain.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Asked {
+    /// The daily job: a record not found counts towards `failed`.
+    Daily,
+    /// A person: only a record found changes the count (back to 0).
+    ByHand,
+}
+
+/// Runs `check` on every row, [`SWEEP_PARALLEL`] at a time (most of the time is DNS). An error on one row is logged
+/// and the others go on; only when no row at all could be checked is it returned (the control database is failing),
+/// so the job is retried. Returns the number of rows.
+async fn each<F>(rows: Vec<DomainRow>, check: impl Fn(DomainRow) -> F) -> Result<usize, Error>
+where
+    F: Future<Output = Result<(), Error>>,
+{
+    let count = rows.len();
+    let errors: Vec<Error> = futures_util::stream::iter(rows)
+        .map(|row| {
+            let (id, domain) = (row.id, row.domain.clone());
+            let checked = check(row);
+            async move {
+                match checked.await {
+                    Ok(()) => None,
+                    // Dòng biến mất khỏi khách đã đọc nó giữa lúc quét (dời sang khách khác khi tách / gộp, hay bị xoá):
+                    // lần quét sau xét lại dưới khách mới.
+                    Err(error) if error.kind() == ErrorKind::NotFound => {
+                        tracing::info!(domain_id = %id, code = error.code(), "tenant domain moved or removed during the check; skipped");
+                        None
+                    }
+                    Err(error) => {
+                        tracing::warn!(domain_id = %id, domain, error = %error, "checking a tenant domain failed; the others go on");
+                        Some(error)
+                    }
+                }
+            }
+        })
+        .buffer_unordered(SWEEP_PARALLEL)
+        .filter_map(std::future::ready)
+        .collect()
+        .await;
+    if errors.len() == count
+        && let Some(error) = errors.into_iter().next()
+    {
+        return Err(error);
     }
+    Ok(count)
 }
 
 /// Schedule of the job `kernel.verify_domains`: every 10 minutes, only on the control database (the only place
 /// that has domains).
 pub(crate) fn schedule() -> Schedule {
-    Schedule::new(VERIFY_DOMAINS, VERIFY_DOMAINS, Duration::from_secs(600)).on_control_only()
+    Schedule::new(VERIFY_DOMAINS, VERIFY_DOMAINS, SWEEP_EVERY).on_control_only()
+}
+
+/// Schedule of the job `kernel.recheck_domains`, like [`schedule`].
+pub(crate) fn recheck_schedule() -> Schedule {
+    Schedule::new(RECHECK_DOMAINS, RECHECK_DOMAINS, SWEEP_EVERY).on_control_only()
 }
 
 /// Runner of the job `kernel.verify_domains` (a job of the whole control database).
@@ -331,6 +371,16 @@ impl JobHandler for VerifyDomains {
         if checked > 0 {
             tracing::info!(checked, "pending tenant domains checked");
         }
+        Ok(())
+    }
+}
+
+/// Runner of the job `kernel.recheck_domains` (a job of the whole control database).
+pub(crate) struct RecheckDomains(pub(crate) Arc<TenantDomains>);
+
+#[async_trait::async_trait]
+impl JobHandler for RecheckDomains {
+    async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let rechecked = self.0.recheck_verified(&job.database).await?;
         if rechecked > 0 {
             tracing::info!(rechecked, "verified tenant domains checked again");

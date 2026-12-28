@@ -27,6 +27,9 @@ pub struct Cond<R> {
     // `TextSearch::matches`): `Find::filter` đi từ đó thay vì quét. Chỉ là gợi ý — bỏ đi thì kết quả y nguyên — nên chỉ
     // đi theo trong nhóm AND, mọi chỗ khác (`any`, `!`, câu con, UPDATE / DELETE) lặng lẽ bỏ.
     pub(crate) matching_rows: Option<Box<sea_query::SelectStatement>>,
+    // Cột chắc chắn không `NULL` ở mọi dòng khớp (`is_not_null`, `>`, `<`…): sắp theo chúng không cần `NULLS …`
+    // (`super::super::order`). Như `matching_rows`, chỉ là gợi ý và chỉ đi theo trong nhóm AND.
+    pub(crate) present: Vec<&'static str>,
     // Nhóm AND chưa phủ định (`Cond::all()`): thêm một điều kiện vào nhóm là AND, nên gợi ý tách đi theo được.
     conjunction: bool,
     _marker: PhantomData<fn() -> R>,
@@ -102,6 +105,7 @@ impl<R> Clone for Cond<R> {
             subs: self.subs.clone(),
             split: self.split.clone(),
             matching_rows: self.matching_rows.clone(),
+            present: self.present.clone(),
             conjunction: self.conjunction,
             _marker: PhantomData,
         }
@@ -120,9 +124,16 @@ impl<R> Cond<R> {
             subs: Vec::new(),
             split: None,
             matching_rows: None,
+            present: Vec::new(),
             conjunction: false,
             _marker: PhantomData,
         }
+    }
+
+    // Điều kiện này không khớp dòng nào có `column` là `NULL`.
+    pub(super) fn without_null(mut self, column: &'static str) -> Self {
+        self.present.push(column);
+        self
     }
 
     /// Every condition added must hold; with none added, every row matches.
@@ -195,6 +206,13 @@ impl<R> Cond<R> {
         if self.conjunction && self.matching_rows.is_none() {
             self.matching_rows = matches;
         }
+        // `x OR y` có thể khớp nhờ `y`, dòng mà `x` nói "không NULL" vẫn NULL: chỉ nhóm AND giữ gợi ý.
+        let mut present = std::mem::take(&mut other.present);
+        if self.conjunction {
+            self.present.append(&mut present);
+        } else {
+            self.present.clear();
+        }
         // Gợi ý tách của `other` chỉ đi theo vào nhóm AND chưa có gợi ý: `x AND (a OR b)` vẫn là "x, rồi a hoặc b".
         // Vào nhóm OR, hay khi nhóm đã có một gợi ý, nó thành `(a OR b)` thường.
         if other.split.is_some() && self.conjunction && self.split.is_none() {
@@ -256,7 +274,13 @@ impl<R> std::ops::Not for Cond<R> {
         // Phủ định cả `a OR b` của gợi ý tách; nhóm đã phủ định không còn là nhóm AND (thêm vào là thêm trong NOT).
         let flat = self.flatten();
         if flat.later.is_empty() {
-            return Cond { base: flat.base.not(), matching_rows: None, conjunction: false, ..flat };
+            return Cond {
+                base: flat.base.not(),
+                matching_rows: None,
+                present: Vec::new(),
+                conjunction: false,
+                ..flat
+            };
         }
         // Phủ định cả nhóm, kể cả phần chờ: một nhóm rỗng bị phủ định, thành viên duy nhất là nhóm cũ.
         Cond {
@@ -265,6 +289,7 @@ impl<R> std::ops::Not for Cond<R> {
             subs: flat.subs,
             split: None,
             matching_rows: None,
+            present: Vec::new(),
             conjunction: false,
             _marker: PhantomData,
         }

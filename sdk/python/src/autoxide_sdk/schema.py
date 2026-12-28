@@ -8968,7 +8968,8 @@ class TenantDomain(TypedDict):
 
     id: str
 
-    #: Last time the DNS record was looked up.
+    #: Last time the DNS record was looked up; for a `verified` domain, the last daily check or the last lookup
+    #: that found the record.
     last_checked_at: NotRequired[str | None]
 
     #: Node of the tenant's organization tree the domain belongs to (e.g. one store's own
