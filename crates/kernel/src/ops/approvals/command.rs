@@ -191,7 +191,7 @@ async fn pending_of(
 
 /// Uses approval `id` for the command with hash `hash` of `user_id` through `credential`: once, within the
 /// deadline, and only while the person who approved it could still approve it ([`approver_still_decides`]; 409
-/// `kernel.approval_approver_revoked` otherwise, and the approval stays unused). The agent's reach kept when it asked
+/// `kernel.approval_approver_revoked` otherwise, and the approval expires for good). The agent's reach kept when it asked
 /// (`requester`, empty for an older request) and who approved it, when it could be used (a conditional update: of two
 /// simultaneous sends only one gets through).
 pub(super) async fn consume(
@@ -225,7 +225,7 @@ pub(super) async fn consume(
     let approved_by = request
         .decided_by
         .ok_or_else(|| Error::internal("an approved command names nobody who approved it"))?;
-    // Hỏi TRƯỚC khi dùng, ngoài transaction: người duyệt mất quyền thì lượt duyệt không bị tiêu.
+    // Hỏi TRƯỚC khi dùng: hỏi lỗi (database của module tài khoản) thì lượt duyệt còn nguyên, agent gửi lại được.
     if !approver_still_decides(
         authenticator,
         catalog,
@@ -236,6 +236,14 @@ pub(super) async fn consume(
     )
     .await?
     {
+        // Hết hiệu lực hẳn, không chờ người đó có lại quyền: agent được bảo xin lượt khác, hai lượt cho một ý định thì
+        // lệnh chạy hai lần.
+        let expire = SqlQuery::update()
+            .table(Alias::new(TABLE))
+            .value(Alias::new("status"), "expired")
+            .cond_where(usable())
+            .to_owned();
+        tenant.database().write().execute(&expire).await?;
         return Err(Error::conflict(
             "kernel.approval_approver_revoked",
             "Nothing was done: the person who approved this command can no longer approve it (their account is \

@@ -99,7 +99,8 @@ Create / use / revoke / rate limits: [`guides/api-keys.md`](guides/api-keys.md).
   approval request ([flow](guides/mcp.md#commands-that-wait-for-a-person)). One approval = one run, valid 24 hours,
   that credential only (409 `kernel.approval_invalid`), never reaching further than the agent did when it asked, and,
   where the endpoint takes `If-Match`, for that version of the record, or for "no record yet" with `If-None-Match: *`
-  where it takes that (412 `kernel.approval_outdated`). MCP
+  where it takes that (412 `kernel.approval_outdated`). The approver must still be able to approve when the agent
+  resends (409 `kernel.approval_approver_revoked`, the approval expires). MCP
   tools marked so answer 403 `approval_required`: call REST.
 
 ### AI agents and MCP

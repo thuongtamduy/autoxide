@@ -1276,16 +1276,19 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   grant của agent (`access::covered`, `ops/approvals/who.rs`); thiếu → 403 `kernel.approval_out_of_scope`.
   Vì: agent chạy với mọi permission và cả phạm vi của nó; "có permission ở đâu đó" là chưa đủ.
   Yêu cầu và phạm vi của agent đọc cùng một câu, lúc quyết thì qua kết nối ghi: thiếu phạm vi nghĩa là "yêu cầu cũ, không so",
-  nên đọc riêng trên bản sao trễ sẽ nới quyền người duyệt. Cây tổ chức lúc quyết và lúc dùng lượt duyệt cũng đọc bản vừa commit.
+  nên đọc riêng trên bản sao trễ sẽ nới quyền người duyệt. Cây tổ chức lúc quyết, lúc dùng lượt duyệt và lúc
+  cắt quyền của agent theo phạm vi lúc xin cũng đọc bản vừa commit.
 - **Lúc agent dùng lượt duyệt, người duyệt phải vẫn còn duyệt được lệnh đó** (điều phối, 28/12/2026): tài khoản còn hoạt động,
   còn đủ permission và phạm vi như lúc duyệt, hỏi qua `Authenticator::principal_of` (quyền thường trực: ngoài giờ làm việc
-  thì lần duyệt vẫn đứng); không còn → 409 `kernel.approval_approver_revoked`, lượt duyệt chưa bị tiêu, agent xin lại.
+  thì lần duyệt vẫn đứng); không còn → 409 `kernel.approval_approver_revoked`, lượt duyệt thành
+  `expired` hẳn, agent xin lại. Không để dành cho lúc người đó có lại quyền: agent đã xin lượt khác, lệnh sẽ chạy hai lần.
   Bộ xác thực không trả lời được thì coi là không còn. Vì: lệnh chạy tới 24 giờ sau lúc duyệt; người bị khoá hay hạ quyền
   trong lúc đó không để lại lệnh chạy bằng thẩm quyền đã mất.
   Lệnh không đòi permission thì không hỏi: người duyệt là chính chủ agent, credential của họ vừa xác thực.
   Giới hạn (giữ có chủ ý): người duyệt vào từ khách khác (nhân sự nền tảng, hỗ trợ, uỷ quyền) không bị hỏi lại; quyền của họ
   chỉ có qua lối vào của một request (`Authenticator::enter`, xét cả địa chỉ máy khách), không hỏi được khi không có request
-  của họ. Lối vào của họ ghi ở `decider` lúc quyết.
+  của họ. Lối vào của họ ghi ở `decider` lúc quyết. Hỏi xong mới đánh `used`, không chung transaction (dữ liệu tài khoản thuộc
+  module khác): quyền mất đúng khe đó thì lệnh vẫn chạy, như khi mất ngay sau lúc lệnh bắt đầu.
 - **Lệnh của agent đã duyệt mà quá hạn đọc là `expired`** (một yêu cầu, danh sách, bộ lọc): không dùng được nữa thì không hiện
   `approved`. Yêu cầu do module tạo giữ `approved`: quyết định đã có hiệu lực, hạn chỉ là hạn chờ quyết.
 - **Thu hồi chia sẻ (`kernel.revoke_share`) không chờ duyệt,** như REST: chỉ thu hẹp quyền, và agent chỉ có MCP phải gỡ được chia

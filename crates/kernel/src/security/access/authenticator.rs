@@ -62,7 +62,9 @@ pub trait Authenticator: Send + Sync {
     /// Current permissions of the user `user_id` in tenant `tenant`, without a request: to
     /// check that the person assigned a task has the source's permission, and to list people who can be
     /// granted a permission. `None`: there is no such active user (or the authenticator does not know).
-    /// Default: `None`.
+    /// Default: `None`. The kernel also asks it when an AI agent uses an approval: an authenticator that keeps the
+    /// default has every command that needs a permission, approved by one of the tenant's own people, refused with 409
+    /// `kernel.approval_approver_revoked`.
     async fn principal_of(
         &self,
         tenant: &TenantContext,

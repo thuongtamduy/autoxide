@@ -315,7 +315,9 @@ pub(crate) fn rules(module: &str, openapi: &mut OpenApi) -> Rules {
                 problem(
                     "The `Autoxide-Approval` header names no approved request for exactly this \
                      command by this credential (`kernel.approval_invalid`): it may be pending, \
-                     rejected, expired, already used, or for another command.",
+                     rejected, expired, already used, or for another command. Or the person who \
+                     approved it can no longer approve it (`kernel.approval_approver_revoked`): ask \
+                     again without the header.",
                 )
                 .into()
             });
@@ -559,5 +561,6 @@ async fn within_requested(
         }
     }
     let limit = Principal::with_grants(principal.user_id(), limit).in_tenant(principal.tenant_id());
-    principal.bounded_by(tenant, &limit, catalog).await
+    // Lệnh sắp chạy trong phần chung này: cây tổ chức đọc bản vừa commit (đơn vị vừa chuyển nhánh).
+    principal.bounded_by(&tenant.reading_latest(), &limit, catalog).await
 }

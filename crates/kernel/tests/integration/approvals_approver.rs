@@ -1,5 +1,5 @@
 //! Lệnh của agent đã duyệt chỉ chạy khi người duyệt vẫn còn duyệt được nó: tài khoản còn hoạt động, còn đủ quyền, đủ rộng.
-//! Mất rồi thì 409 `kernel.approval_approver_revoked`, lượt duyệt không bị tiêu, agent xin lại được.
+//! Mất rồi thì 409 `kernel.approval_approver_revoked`, lượt duyệt hết hiệu lực, agent xin lại được.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -119,11 +119,22 @@ async fn nguoi_duyet_mat_quyen_thi_lenh_khong_chay() {
             let again = app.post(PULL).token("robot").send().await.unwrap();
             assert_eq!(again.status_code(), StatusCode::ACCEPTED, "{}", again.text());
             assert_ne!(again.json()["data"]["id"], id.as_str());
-            // Chưa bị tiêu: người duyệt có lại quyền thì lượt duyệt dùng được, đúng một lần.
+            // Lượt duyệt đó hết hiệu lực hẳn: người duyệt có lại quyền cũng không sống lại (agent đã được bảo xin lượt khác,
+            // hai lượt cho một ý định thì lệnh chạy hai lần).
             app.users().set("boss", person(1));
-            let ran = send(&app, PULL, &id).await;
+            let dead = send(&app, PULL, &id).await;
+            assert_eq!(dead.json()["code"], "kernel.approval_invalid", "{}", dead.text());
+            let read = app.get(&format!("/api/v1/kernel/approvals/{id}")).token("boss");
+            assert_eq!(read.send().await.unwrap().json()["data"]["status"], "expired");
+            let expired = app.get("/api/v1/kernel/approvals?status=expired").token("boss");
+            let expired = expired.send().await.unwrap().json();
+            assert!(expired["data"].as_array().unwrap().iter().any(|item| item["id"] == id));
+            // Lượt mới thì chạy, đúng một lần.
+            let fresh = approved(&app, PULL, "boss").await;
+            assert_eq!(fresh, again.json()["data"]["id"].as_str().unwrap());
+            let ran = send(&app, PULL, &fresh).await;
             assert_eq!(ran.status_code(), StatusCode::OK, "{}", ran.text());
-            let twice = send(&app, PULL, &id).await;
+            let twice = send(&app, PULL, &fresh).await;
             assert_eq!(twice.json()["code"], "kernel.approval_invalid", "{}", twice.text());
         }
     })
@@ -178,8 +189,33 @@ async fn dung_ban_duyet_ngay_du_ban_sao_tre() {
             refused.text()
         );
         app.users().set("boss", person(1));
+        let id = approved(&app, PULL, "boss").await;
         let ran = send(&app, PULL, &id).await;
         assert_eq!(ran.status_code(), StatusCode::OK, "{}", ran.text());
+    })
+    .await
+    .unwrap();
+}
+
+// Gửi song song bằng một lượt mà người duyệt đã mất quyền: không lần nào chạy, và không lần nào làm lượt đó dùng lại được.
+#[tokio::test]
+async fn gui_song_song_khi_nguoi_duyet_mat_quyen_khong_lan_nao_chay() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let id = approved(&app, PULL, "boss").await;
+        app.users().remove("boss");
+        let sent = futures_util::future::join_all((0..8).map(|_| send(&app, PULL, &id))).await;
+        let codes: Vec<String> = sent
+            .iter()
+            .map(|sent| {
+                assert_eq!(sent.status_code(), StatusCode::CONFLICT, "{}", sent.text());
+                sent.json()["code"].as_str().unwrap().to_owned()
+            })
+            .collect();
+        assert!(codes.iter().any(|code| code == "kernel.approval_approver_revoked"), "{codes:?}");
+        app.users().set("boss", person(1));
+        let dead = send(&app, PULL, &id).await;
+        assert_eq!(dead.json()["code"], "kernel.approval_invalid", "{}", dead.text());
     })
     .await
     .unwrap();

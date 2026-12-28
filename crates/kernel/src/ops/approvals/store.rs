@@ -26,7 +26,8 @@ pub(crate) struct ApprovalView {
     pub requested_by: Uuid,
     pub api_key_id: Option<Uuid>,
     /// `pending`, `approved`, `rejected`, `expired` (nobody decided in time, or an AI agent's command was approved but
-    /// not sent again in time) or `used` (approved, then sent again: it ran, or was refused when it did).
+    /// not sent again in time, or not before the person who approved it lost the right to) or `used` (approved, then sent
+    /// again: it ran, or was refused when it did).
     #[schema(example = "pending")]
     pub status: String,
     /// Any of these permissions may approve it.
@@ -210,8 +211,8 @@ pub(crate) async fn page_for(
         .from(Alias::new(TABLE))
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
         .to_owned();
-    // `expired`: `pending`, hay lệnh agent đã duyệt, mà quá hạn (cùng luật với `brief`), hay yêu cầu module đã rút (`withdraw`
-    // lưu `expired`).
+    // `expired`: `pending`, hay lệnh agent đã duyệt, mà quá hạn (cùng luật với `brief`), hay dòng lưu sẵn `expired` (yêu cầu
+    // module đã rút, lượt duyệt mà người duyệt đã mất quyền…).
     let of_agent = || Expr::col(Alias::new("kind")).is_null();
     match status {
         Some("pending") => {
