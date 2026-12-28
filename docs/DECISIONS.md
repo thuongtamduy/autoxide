@@ -980,7 +980,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   đọc, như tool MCP `read_only` cùng việc. (Kiểm địa chỉ là endpoint công khai nên vốn đã chạy; khai để nói rõ.) Dấu gắn theo từng route + method; route không khai thì mọi `POST` / `PUT` /
   `PATCH` / `DELETE` của người chỉ đọc vẫn nhận `read_only_access`. Chỉ cho handler không lưu, không gửi, không xếp job.
 - **Endpoint chỉ người đăng nhập mới gọi được khai `x-session-only: true`** (`extensions(…)`): tài liệu OpenAPI chỉ nêu
-  `bearer`, không nêu `apiKey`. Endpoint chưa khai vẫn được nhận ra qua mã lỗi trong lời mô tả (`http/openapi.rs`).
+  `bearer`, không nêu `apiKey`. Service từ chối API key trước khi tra khách hay bản ghi: câu trả lời cho key không cho
+  biết bản ghi nào tồn tại. Endpoint chưa khai vẫn được nhận ra qua mã lỗi trong lời mô tả (`http/openapi.rs`).
 - **Endpoint cho end user mà nhân sự cũng gọi** khai thêm `x-end-users: true`.
 - **Cache số việc chờ (`/kernel/work/count`) khoá theo dấu vân tay quyền của người gọi** (SHA-256 của `PrincipalSnapshot`),
   không chỉ `user_id`: hai người cùng id nhưng khác quyền / phạm vi (vd key hẹp hơn, vào từ khách khác) không dùng chung số
@@ -2748,6 +2749,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Đổi nơi lưu file của placement và đưa khách vào placement xếp hàng trên dòng placement** (28/12/2026, do AI chọn):
   `set_storage` khoá dòng rồi mới đếm khách; tạo khách, tạo sandbox giữ khoá chia sẻ tới khi commit. Vì: đếm ngoài
   transaction thì khách vào đúng lúc đó có file ở nơi lưu cũ.
+  Giới hạn: dời khách và tách khách chưa giữ khoá này; đừng đổi nơi lưu của placement đang là đích của một lượt dời.
 - **Trạng thái cuối `deleted`, `merged`, `abandoned`**: không mở lại, không dựng lại, không gán gói, vì mở lại thì có
   khách "sống" mà dữ liệu đã mất hay thuộc khách khác. Khách dựng dở muốn xoá thành `abandoned` (không phải
   `suspended`) để chỉ còn đường xoá. Chỉ `active` / `suspended` đổi tay.
