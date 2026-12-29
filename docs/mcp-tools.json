@@ -2760,7 +2760,7 @@
             "type": "string"
           },
           "org_id": {
-            "description": "Bind the key to an organization unit you work in: it then acts only on data of that unit\nand the units below it. Omit for the whole tenant.",
+            "description": "Bind the key to an organization unit you work in: it then acts only on data of that unit\nand the units below it, and manages only accounts whose roles are all there (an account without a role belongs to\nthe whole tenant). Omit for the whole tenant.",
             "format": "uuid",
             "type": [
               "string",

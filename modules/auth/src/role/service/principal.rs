@@ -330,7 +330,8 @@ impl RoleService {
     /// `Ok` nếu `actor` có mọi permission người dùng `target` có, đủ rộng (nút + độ sâu). Dùng trước khi một
     /// quản trị viên tác động lên tài khoản người khác (gỡ MFA, khoá, đặt mật khẩu đầu):
     /// người chỉ có `auth.users.manage` không được làm yếu tài khoản của người quyền cao
-    /// hơn mình, rồi chiếm nó.
+    /// hơn mình, rồi chiếm nó. API key gắn đơn vị: mọi membership của họ còn phải nằm trong nhánh của key
+    /// ([`belongs_to_branch`]).
     pub(crate) async fn require_covers(
         &self,
         tenant: &TenantContext,
@@ -350,9 +351,14 @@ impl RoleService {
         if !staff {
             return Err(crate::user::user_not_found(target));
         }
-        let target = self.principal(tenant, target).await?;
+        let held = self.principal(tenant, target).await?;
         let covers = async |who: &Principal| {
-            super::grants::covers_all(&read, tenant, &self.catalog, who, &target).await
+            if let Some(fence) = who.fence()
+                && !belongs_to_branch(&read, tenant, target, fence).await?
+            {
+                return Ok(false);
+            }
+            super::grants::covers_all(&read, tenant, &self.catalog, who, &held).await
         };
         if covers(actor).await? {
             return Ok(());
@@ -364,12 +370,39 @@ impl RoleService {
     }
 }
 
-/// Lỗi khi người làm không bao trùm mọi quyền của người bị tác động.
+/// Tài khoản `user` chỉ thuộc nhánh `branch`: có membership, và MỌI membership (kể cả role không có permission, chỉ cấm, đủ
+/// điều kiện hay có điều kiện) ở đơn vị trong nhánh. Xét riêng với quyền: role không có permission nào thì không có gì để
+/// so. Người chưa ở đơn vị nào là của cả khách, như membership ở gốc.
+async fn belongs_to_branch<H: Handle<Access = InTenant> + autoxide_kernel::db::Executor>(
+    connection: &H,
+    tenant: &TenantContext,
+    user: Uuid,
+    branch: OrgId,
+) -> Result<bool, Error> {
+    let rows = connection.find::<UserRoleRow>().filter(UserRoleRow::USER_ID.eq(user)).all().await?;
+    let root = root_of(tenant.id());
+    let units: std::collections::HashSet<OrgId> =
+        rows.iter().map(|row| row.org_id.map_or(root, OrgId::from_uuid)).collect();
+    if units.is_empty() {
+        return Ok(false);
+    }
+    let units: Vec<OrgId> = units.into_iter().collect();
+    let inside: std::collections::HashSet<OrgId> =
+        OrgTree::ancestors_of(connection, tenant.id(), &units)
+            .await?
+            .into_iter()
+            .filter_map(|(unit, above)| (above == branch).then_some(unit))
+            .collect();
+    Ok(units.iter().all(|unit| inside.contains(unit)))
+}
+
+/// Lỗi khi người làm không bao trùm mọi quyền của người bị tác động, hay người đó không thuộc nhánh của API key.
 pub(crate) fn target_has_more_permissions() -> Error {
     Error::forbidden(
         "auth.target_has_more_permissions",
-        "This user has permissions that you do not have, so you cannot change their \
-         account this way. Ask someone who has all of their permissions.",
+        "This user has permissions that you do not have, or does not work only inside the unit \
+         your API key is bound to, so you cannot change their account this way. Ask someone who \
+         has all of their permissions and is not bound to a unit.",
     )
 }
 

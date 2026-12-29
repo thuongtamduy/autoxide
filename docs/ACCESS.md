@@ -48,7 +48,8 @@ Under `/api/v1/auth`: `GET /permissions`, `GET /roles[/{id}]` (`auth.roles.read`
 - A role has `permissions`, `grants` (permission + scope) and `denies`, each permission in one of them. Name:
   lowercase letters, digits, `_`, `-`, starting with a letter.
 - You give only roles whose permissions you hold at least as widely (403 `auth.role_beyond_you`); acting on an account
-  (lock, reset MFA, revoke keys) needs covering all its permissions (403 `auth.target_has_more_permissions`); removing
+  (lock, reset MFA, revoke keys) needs covering all its permissions, and with a key bound to a unit (`org_id`) an account that has
+  a role and holds all its roles in that unit or below it (403 `auth.target_has_more_permissions`); removing
   a deny needs that permission at `tenant`; moving a unit must not widen the mover's access there or below (403
   `organizations.move_widens_access`).
 

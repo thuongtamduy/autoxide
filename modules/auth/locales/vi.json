@@ -134,7 +134,7 @@
   "auth.support_request_not_found": "Không có yêu cầu vào hỗ trợ `{id}`.",
   "auth.support_request_closed": "Yêu cầu vào hỗ trợ đang ở trạng thái `{status}`; chỉ huỷ được yêu cầu còn chờ.",
   "auth.support_owner_only": "Chỉ người của chính khách hàng này, tự đăng nhập, mới đổi được cách nhân sự nền tảng vào dữ liệu.",
-  "auth.target_has_more_permissions": "Người dùng này có permission mà bạn không có, nên bạn không thay đổi tài khoản của họ theo cách này được. Hãy nhờ người có đủ mọi permission của họ.",
+  "auth.target_has_more_permissions": "Người dùng này có permission mà bạn không có, hoặc không chỉ làm việc trong đơn vị mà API key của bạn gắn vào, nên bạn không thay đổi tài khoản của họ theo cách này được. Hãy nhờ người có đủ mọi permission của họ và không bị giới hạn ở một đơn vị.",
   "auth.token_expired": "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.",
   "auth.passkey_required": "Tài khoản này phải đăng nhập bằng passkey: một role của nó bắt buộc xác thực hai bước, và passkey là bước thứ hai duy nhất của nó.",
   "auth.user_disabled": "Tài khoản này đã bị khoá. Hãy nhờ quản trị viên mở khoá.",
