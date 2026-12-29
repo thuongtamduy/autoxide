@@ -131,6 +131,23 @@ impl TenantRelocations {
         Ok(updated)
     }
 
+    /// [`set_status`](Self::set_status) of one tenant, which must be in `from`.
+    async fn switch_status<A: crate::db::Access>(
+        &self,
+        control: &crate::db::Tx<A>,
+        id: Uuid,
+        from: TenantStatus,
+        to: TenantStatus,
+    ) -> Result<(), Error> {
+        if self.set_status(control, &[id], &[from], to).await? == 1 {
+            return Ok(());
+        }
+        Err(Error::internal(format!(
+            "tenant {id} is no longer `{}`: nothing was switched",
+            from.as_str()
+        )))
+    }
+
     /// Writes `options` of run `row`, only while it is in that state and `runner` holds it.
     // Bên chạy cũ, treo quá hạn lease rồi mới xong việc, không được ghi đè điều bên đang chạy đã lưu.
     pub(super) async fn save_options<C: sea_orm::ConnectionTrait>(
@@ -161,27 +178,6 @@ impl TenantRelocations {
             ids.extend(row.target_tenant_id);
         }
         ids
-    }
-
-    /// Records the event `event` for tenant `tenant` in its own database (outside other transactions).
-    pub(super) async fn record<E: Event>(
-        &self,
-        tenant: Uuid,
-        actor: Actor,
-        relocation: Uuid,
-        event: &E,
-    ) -> Result<(), Error> {
-        let context = self.registry.tenant(TenantId::from_uuid(tenant)).await?;
-        let subject = Some(format!("kernel.relocation:{relocation}"));
-        self.outbox
-            .record(
-                &crate::db::Raw::of(context.database().write()),
-                &context,
-                actor,
-                subject,
-                event,
-            )
-            .await
     }
 
     /// Runs `also` and records `event` for tenant `tenant`, in one transaction on its own database that commits only
@@ -452,13 +448,8 @@ impl TenantRelocations {
                 domains = self.move_domains(&control, source, target, branch.as_deref()).await?;
                 // Phần sót của lượt hỏng trước đó ở chỗ này đã được bước chép xoá và ghi đè.
                 super::leftovers_gone(transaction, target, prepared.placement.id).await?;
-                self.set_status(
-                    &control,
-                    &[target],
-                    &[TenantStatus::Provisioning],
-                    TenantStatus::Active,
-                )
-                .await?;
+                let (from, to) = (TenantStatus::Provisioning, TenantStatus::Active);
+                self.switch_status(&control, target, from, to).await?;
                 // Khách nguồn còn `moving` tới khi bước `clean` xoá phần đã đi và ghi mốc đồng bộ (`sync::relocation`):
                 // mở sớm hơn thì một lần ghi chưa commit có ID nhỏ hơn mốc lọt qua mọi thiết bị vừa tải lại.
             }
@@ -467,10 +458,9 @@ impl TenantRelocations {
                 options.to_root = Some(self.root(target).await?);
                 domains = self.move_domains(&control, source, target, None).await?;
                 adopt_children(&control, source, target).await?;
-                self.set_status(&control, &[source], &[TenantStatus::Moving], TenantStatus::Merged)
-                    .await?;
-                self.set_status(&control, &[target], &[TenantStatus::Moving], TenantStatus::Active)
-                    .await?;
+                let moving = TenantStatus::Moving;
+                self.switch_status(&control, source, moving, TenantStatus::Merged).await?;
+                self.switch_status(&control, target, moving, TenantStatus::Active).await?;
             }
         }
         options.switched_at = Some(Timestamp::now());

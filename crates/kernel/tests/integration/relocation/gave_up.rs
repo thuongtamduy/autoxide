@@ -3,6 +3,7 @@
 
 use super::*;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::tenancy::NewTenant;
 
 /// Bắt đầu lượt `input` kèm job nền; trả ID của lượt và của job.
 async fn started(app: &TestApp, input: &RelocationInput) -> (Uuid, Uuid) {
@@ -108,6 +109,71 @@ async fn job_bo_cuoc_khong_dung_luot_ben_khac_dang_giu() {
         drain(&app).await;
         assert_eq!(service.get(id).await.unwrap().state, "copied");
         assert_eq!(service.run(id, "someone-else").await.unwrap().state, "done");
+    })
+    .await
+    .unwrap();
+}
+
+/// Số job còn sống (chưa xong, chưa hỏng hẳn) của các lượt.
+async fn live_jobs(app: &TestApp) -> i64 {
+    let select = Query::select()
+        .expr_as(Expr::cust("COUNT(*)"), Alias::new("jobs"))
+        .from(Alias::new("kernel_jobs"))
+        .and_where(Expr::col(Alias::new("kind")).eq("kernel.relocate"))
+        .and_where(Expr::col(Alias::new("completed_at")).is_null())
+        .and_where(Expr::col(Alias::new("failed_at")).is_null())
+        .to_owned();
+    let row = app.database().write().query_one(&select).await.unwrap().unwrap();
+    row.try_get("", "jobs").unwrap()
+}
+
+/// Database đích nhận kết nối mà không trả lời lúc job bỏ cuộc: job kế vẫn được xếp, và lượt tới kết cục khi đích sống lại.
+#[tokio::test]
+async fn a_job_follows_though_the_target_never_answers() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        seed(&app).await;
+        let new = NewTenant::new("far", "F").placement(Some("spare".to_owned()));
+        let far = super::overtaken::create(&app, new).await;
+        super::planned::settle(&app).await;
+        let service = app.api::<TenantRelocations>().unwrap();
+        let input = RelocationInput::new(RelocationKind::Merge, "a", "A test.")
+            .into(Some("far".to_owned()))
+            .under_org(Some(far));
+        let id = service.start(Actor::system(), &input, None, true).await.unwrap().id;
+        assert_eq!(service.step(id, "test").await.unwrap().state, "frozen");
+        let control = app.database().write();
+        // Có thể đã chép (tiến trình chết lúc chép); job xem lại sau một ngày cũng đã dùng hết.
+        let copying = "UPDATE kernel_relocations SET options = \
+                       replace(options, '\"copying\":false', '\"copying\":true')";
+        control.execute_unprepared(copying).await.unwrap();
+        let later = "DELETE FROM kernel_jobs WHERE kind = 'kernel.relocate' AND run_at > \
+                     (SELECT MIN(run_at) FROM kernel_jobs WHERE kind = 'kernel.relocate' \
+                      AND completed_at IS NULL)";
+        control.execute_unprepared(later).await.unwrap();
+        let select = Query::select()
+            .column(Alias::new("id"))
+            .from(Alias::new("kernel_jobs"))
+            .and_where(Expr::col(Alias::new("kind")).eq("kernel.relocate"))
+            .and_where(Expr::col(Alias::new("completed_at")).is_null())
+            .to_owned();
+        let job = control.query_one(&select).await.unwrap().unwrap();
+        crash(&app, id, job.try_get("", "id").unwrap()).await;
+        let far = tenant(&app, "far").await;
+        // Postgres: khoá bảng dấu; SQLite: kết nối ghi duy nhất đang bận.
+        let hold = autoxide_testkit::all_tenants(far.database()).begin_write().await.unwrap();
+        if super::stalled::postgres(app.database()) {
+            let lock = "LOCK TABLE kernel_relocation_merges IN ACCESS EXCLUSIVE MODE";
+            hold.sql(lock).execute().await.unwrap();
+        }
+        drain(&app).await;
+        assert_eq!(service.get(id).await.unwrap().state, "frozen");
+        assert_eq!(live_jobs(&app).await, 1);
+        hold.rollback().await.unwrap();
+        test.clock().advance(autoxide_kernel::time::Duration::from_mins(6));
+        drain(&app).await;
+        assert!(["done", "failed"].contains(&service.get(id).await.unwrap().state.as_str()));
+        assert_ne!(tenant(&app, "far").await.status().as_str(), "moving");
     })
     .await
     .unwrap();

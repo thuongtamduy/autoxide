@@ -262,3 +262,59 @@ async fn a_suspended_tenant_with_a_waiting_run_can_be_erased() {
     .await
     .unwrap();
 }
+
+/// Lệnh bị đóng ngay sau lúc đóng băng, không ai xếp job: một job tự đi tiếp trong vài phút.
+#[tokio::test]
+async fn a_command_closed_after_the_freeze_is_carried_on() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let seeded = seed(&app).await;
+        settle(&app).await;
+        let service = app.api::<TenantRelocations>().unwrap();
+        let input = split(seeded.north, "a-north");
+        let run = service.start(Actor::system(), &input, None, false).await.unwrap().id;
+        assert_eq!(service.step(run, "test").await.unwrap().state, "frozen");
+        test.clock().advance(autoxide_kernel::time::Duration::from_mins(6));
+        settle(&app).await;
+        assert_eq!(service.get(run).await.unwrap().state, "done");
+        assert_eq!(status(&app, "a").await, "active");
+    })
+    .await
+    .unwrap();
+}
+
+/// Bước chép hỏng một lần rồi qua; hơn một giờ sau bước kiểm hỏng lần đầu: chưa phải đã hỏng một giờ. Bước kiểm cứ hỏng như
+/// vậy, dù mỗi lần chép lại đều xong, thì hết giờ là dừng.
+#[tokio::test]
+async fn each_step_has_its_own_hour_to_fail() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let seeded = seed(&app).await;
+        settle(&app).await;
+        let service = app.api::<TenantRelocations>().unwrap();
+        let input = split(seeded.north, "a-north");
+        let run = service.start(Actor::system(), &input, None, false).await.unwrap().id;
+        assert_eq!(service.step(run, "test").await.unwrap().state, "frozen");
+        let main = app.database().write();
+        let plain = "UPDATE shop_items SET secret = 'plain' WHERE name = 'teapot'";
+        main.execute_unprepared(plain).await.unwrap();
+        service.step(run, "test").await.unwrap_err();
+        let sealed = "UPDATE shop_items SET secret = NULL WHERE name = 'teapot'";
+        main.execute_unprepared(sealed).await.unwrap();
+        let target = tenant(&app, "a-north").await.database().clone();
+        for state in ["frozen", "failed"] {
+            assert_eq!(service.step(run, "test").await.unwrap().state, "copied");
+            test.clock().advance(autoxide_kernel::time::Duration::from_mins(61));
+            let gone = Query::delete()
+                .from_table(Alias::new("shop_lines"))
+                .and_where(Expr::col(Alias::new("tenant_id")).eq(seeded.north.as_uuid()))
+                .to_owned();
+            target.write().execute(&gone).await.unwrap();
+            let _ = service.step(run, "test").await;
+            assert_eq!(service.get(run).await.unwrap().state, state);
+        }
+        assert_eq!(status(&app, "a").await, "active");
+    })
+    .await
+    .unwrap();
+}

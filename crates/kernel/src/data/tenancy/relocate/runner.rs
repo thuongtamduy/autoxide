@@ -65,8 +65,14 @@ impl JobHandler for RelocateRunner {
     async fn gave_up(&self, job: &JobContext, error: &str) {
         let Ok(payload) = serde_json::from_value::<Relocate>(job.payload.clone()) else { return };
         let id = payload.relocation_id;
+        // Xếp job kế TRƯỚC: móc này có trần thời gian, đích không trả lời thì nó bị cắt giữa chừng. Lượt kết thúc rồi thì job
+        // đó không làm gì.
+        let mut followed = self.0.look_again(id).await;
         self.0.give_up(id, &job_runner(job), error).await;
-        if let Err(error) = self.0.look_again(id).await {
+        if followed.is_err() {
+            followed = self.0.look_again(id).await;
+        }
+        if let Err(error) = followed {
             tracing::error!(relocation_id = %id, error = %error, "no job follows a tenant relocation that is not over: resume or cancel it");
         }
     }
@@ -96,10 +102,20 @@ impl TenantRelocations {
         if !store::UNFINISHED.contains(&self.find(id).await?.state.as_str()) {
             return Ok(());
         }
-        let options = EnqueueOptions::default().run_at(Timestamp::now() + AGAIN_IN);
         let transaction = self.control().begin_write().await?;
-        let connection = crate::db::Raw::of(&transaction);
-        self.jobs.enqueue_database(&connection, &Relocate { relocation_id: id }, options).await?;
+        self.enqueue_look(&transaction, id).await?;
         Ok(transaction.commit().await?)
+    }
+
+    /// A job that carries run `id` on in a few minutes, in `transaction`.
+    pub(super) async fn enqueue_look(
+        &self,
+        transaction: &sea_orm::DatabaseTransaction,
+        id: Uuid,
+    ) -> Result<(), Error> {
+        let options = EnqueueOptions::default().run_at(Timestamp::now() + AGAIN_IN);
+        let connection = crate::db::Raw::of(transaction);
+        self.jobs.enqueue_database(&connection, &Relocate { relocation_id: id }, options).await?;
+        Ok(())
     }
 }

@@ -33,6 +33,11 @@ fn job_name(runner: &str) -> Option<&str> {
     runner.get(..JOB_NAME).filter(|name| name.starts_with(JOB_RUNNER))
 }
 
+/// Whether `runner` is a job, which the queue tries again by itself, not a command.
+pub(in crate::data::tenancy) fn is_job(runner: &str) -> bool {
+    job_name(runner).is_some()
+}
+
 /// Whether another party than the job of `runner` took the run last and let it go in order (`holder`, `until`: the columns
 /// of the lease): it goes on with the run between two steps, or leaves it to its operator.
 pub(in crate::data::tenancy) fn left_to_another(

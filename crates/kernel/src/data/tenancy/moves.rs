@@ -71,7 +71,7 @@ pub(super) use fence::Fence;
 pub(crate) use finish::copy_gone;
 pub(crate) use http::{routes, tools};
 pub(super) use renewal::{
-    Holder, Paced, commit_held, free_for, job_runner, left_to_another, renewing,
+    Holder, Paced, commit_held, free_for, is_job, job_runner, left_to_another, renewing,
 };
 
 mod fence;

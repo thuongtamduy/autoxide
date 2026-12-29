@@ -21,6 +21,8 @@ use crate::event::Actor;
 use crate::job::defer::Deferred;
 use crate::security::keys::schema::KEY_TABLES;
 use crate::tenancy::admin::TenantRow;
+use crate::tenancy::erasure::{lock_placement_of, status_of};
+use crate::tenancy::moves::Fence;
 use crate::tenancy::{TenantId, TenantStatus};
 use crate::transfer::{TenantTables, TransferError, same_database};
 
@@ -36,18 +38,20 @@ const UNDO_LIMIT: Duration = Duration::from_secs(20);
 const MARKED: &str = " (the database of the source tenant did not answer: queued work of its turned-off modules may \
                       stay marked failed there; queue it again once the database works)";
 
-/// Whether the job of a run that failed will try again.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Tries {
-    Left,
-    Used,
+/// What failed.
+#[derive(Debug, Clone, Copy)]
+enum Tried<'a> {
+    /// The step that starts in this state.
+    Step(&'a str),
+    /// The job of the run: it is out of tries.
+    Out,
 }
 
 fn transfer(error: TransferError) -> Error {
     Error::internal(error.to_string())
 }
 
-/// How long the steps of a run may keep failing in one state while its tenants are out of service, before the run ends.
+/// How long the steps of a run may keep failing while its tenants are out of service, before the run ends.
 const FAILS_FOR: jiff::SignedDuration = jiff::SignedDuration::from_hours(1);
 
 impl TenantRelocations {
@@ -108,9 +112,8 @@ impl TenantRelocations {
         let error =
             Error::internal(format!("the background job of the run is out of tries: {error}"));
         self.note(id, runner, &error).await;
-        if let Err(error) =
-            self.holding(id, runner, self.ended_by(id, runner, error, Tries::Used)).await
-        {
+        let ended = self.ended_by(id, runner, error, Tried::Out);
+        if let Err(error) = self.holding(id, runner, ended).await {
             tracing::error!(relocation_id = %id, error = %error, "a tenant relocation is not over and its job is out of tries; another job follows");
         }
         if let Err(error) = self.release(id, runner).await {
@@ -127,11 +130,11 @@ impl TenantRelocations {
         drain: Drain,
     ) -> Result<(), Error> {
         let Err(error) = self.advance(row, runner, drain).await else { return Ok(()) };
-        self.ended_by(row.id, runner, error, Tries::Left).await
+        self.ended_by(row.id, runner, error, Tried::Step(&row.state)).await
     }
 
     /// What failure `error` means for run `id`, held by `runner`: `Ok` once it ended the run, otherwise `error` again and
-    /// the run stays where it is. It ends the run when no later try can clear it, when the steps of the run have failed for
+    /// the run stays where it is. It ends the run when no later try can clear it, when one step of the run has failed for
     /// [`FAILS_FOR`] with its tenants out of service, or when the job is out of tries and none of them told what failed
     /// (each was cut off). Never once the tenants switched or a merge wrote its rows: then the run can only go on.
     //
@@ -141,7 +144,7 @@ impl TenantRelocations {
         id: Uuid,
         runner: &str,
         error: Error,
-        tries: Tries,
+        tried: Tried<'_>,
     ) -> Result<(), Error> {
         // Hoãn không phải lỗi; mất lượt vào tay bên khác thì lượt là việc của bên đó.
         if errors::is_held(&error) || Deferred::of(&error).is_some() {
@@ -149,7 +152,7 @@ impl TenantRelocations {
         }
         let row = self.find(id).await?;
         if !ENDABLE.contains(&row.state.as_str())
-            || !(errors::is_lasting(&error) || self.failed_enough(&row, runner, tries).await?)
+            || !(errors::is_lasting(&error) || self.failed_enough(&row, runner, tried).await?)
         {
             return Err(error);
         }
@@ -159,23 +162,32 @@ impl TenantRelocations {
         }
     }
 
-    /// Records that run `row` failed in its state, unless it did before; whether it has for too long.
-    async fn failed_enough(&self, row: &Model, runner: &str, tries: Tries) -> Result<bool, Error> {
+    /// Records since when the step `tried` of run `row` fails, unless it did before; whether it has for too long.
+    //
+    // Theo BƯỚC hỏng, không theo trạng thái sau khi hỏng: bước kiểm hỏng thì lượt về `frozen` để chép lại, và lần hỏng của
+    // bước chép đã qua không được tính cho nó.
+    async fn failed_enough(
+        &self,
+        row: &Model,
+        runner: &str,
+        tried: Tried<'_>,
+    ) -> Result<bool, Error> {
         // Khách còn phục vụ: lượt chờ được (tới hạn của bước đóng băng).
         if !store::holds_tenants(&row.state, &row.options)? {
             return Ok(false);
         }
         let mut options = Options::parse(&row.options)?;
         let now = Timestamp::now();
-        if let Some(failing) = options.failing.take().filter(|failing| failing.state == row.state) {
-            return Ok(failing.since + FAILS_FOR <= now);
+        let long = |failing: &Failing| failing.since + FAILS_FOR <= now;
+        match (tried, &options.failing) {
+            (Tried::Out, failing) => Ok(failing.as_ref().is_none_or(long)),
+            (Tried::Step(step), Some(failing)) if failing.step == step => Ok(long(failing)),
+            (Tried::Step(step), _) => {
+                options.failing = Some(Failing { step: step.to_owned(), since: now });
+                self.save_options(self.control().write(), row, runner, &options).await?;
+                Ok(false)
+            }
         }
-        if tries == Tries::Used {
-            return Ok(true);
-        }
-        options.failing = Some(Failing { state: row.state.clone(), since: now });
-        self.save_options(self.control().write(), row, runner, &options).await?;
-        Ok(false)
     }
 
     /// Writes `error` to run `id` while `runner` is the last party that took it. A failure is only logged.
@@ -220,16 +232,7 @@ impl TenantRelocations {
         if kind == RelocationKind::Split
             && [store::COPIED, store::VERIFIED].contains(&row.state.as_str())
         {
-            // Giữ mốc bắt đầu hỏng: lần kết thúc này không xong thì lần kế vẫn kết thúc, không chờ thêm một giờ.
-            let mut options = Options::parse(&row.options)?;
-            if let Some(failing) = &mut options.failing {
-                store::FROZEN.clone_into(&mut failing.state);
-            }
-            let json = options.json()?;
-            self.set_state(self.control().write(), &row, runner, store::FROZEN, |query| {
-                Ok(query.col_expr(Column::Options, Expr::value(json)))
-            })
-            .await?;
+            self.set_state(self.control().write(), &row, runner, store::FROZEN, Ok).await?;
             row = self.find(row.id).await?;
         }
         let row = &row;
@@ -242,8 +245,17 @@ impl TenantRelocations {
         let receiving = row.target_tenant_id.unwrap_or_default();
         let mut closed = None;
         if copying && kind == RelocationKind::Merge && !untouched {
-            let target = self.target_database(row, kind).await?;
-            if !super::combine::close(&target, receiving, row.id, &lease).await? {
+            let close = async {
+                let target = self.target_database(row, kind).await?;
+                let closed = super::combine::close(&target, receiving, row.id, &lease).await?;
+                Ok::<_, Error>((target, closed))
+            };
+            // Đích nhận kết nối mà không trả lời: thôi trước khi móc `gave_up` hay request bị cắt.
+            let answer = tokio::time::timeout(UNDO_LIMIT, close).await;
+            let (target, first) = answer.unwrap_or_else(|_| {
+                Err(Error::internal("the database of the receiving tenant does not answer"))
+            })?;
+            if !first {
                 return Err(errors::not_cancellable(&row.id.to_string(), &row.state));
             }
             closed = Some(target);
@@ -326,17 +338,38 @@ impl TenantRelocations {
             self.registry.invalidate(TenantId::from_uuid(id));
         }
         tracing::warn!(relocation_id = %row.id, error = %message, "tenant relocation ended before the switch; the tenants work again");
-        // Khách nguồn đã bị xoá hẳn khi lượt còn chờ: không ghi gì vào chỗ đã dọn.
-        let source = TenantId::from_uuid(row.source_tenant_id);
-        if self.registry.erased_tenants(&[source]).await?.contains(&source) {
-            return Ok(());
-        }
         // Lượt đã kết thúc: event không ghi được thì chỉ báo, không coi việc kết thúc là hỏng.
         let event = Failed::of(RelocationEvent::of(row, kind, &options));
-        if let Err(error) = self.record(row.source_tenant_id, actor, row.id, &event).await {
+        if let Err(error) = self.record_end(row, actor, &event).await {
             tracing::warn!(relocation_id = %row.id, error = %error, "kernel.relocation_failed not recorded");
         }
         Ok(())
+    }
+
+    /// Records `event`, the end of run `row`, at its source tenant, unless that tenant is erased or being erased: nothing is
+    /// written where an erasure has deleted everything.
+    async fn record_end(&self, row: &Model, actor: Actor, event: &Failed) -> Result<(), Error> {
+        let source = row.source_tenant_id;
+        let context = self.registry.tenant(TenantId::from_uuid(source)).await?;
+        let at_control =
+            same_database(self.control(), context.database()).await.map_err(transfer)?;
+        let transaction = context.database().begin_write().await?;
+        let subject = Some(format!("kernel.relocation:{}", row.id));
+        let connection = crate::db::Raw::of(&transaction);
+        self.outbox.record(&connection, &context, actor, subject, event).await?;
+        // Khoá dòng khách tới khi event commit xong: lần xoá hẳn nhận lease bằng cách ghi dòng đó, nên nó hoặc đã giữ lease
+        // (thấy ở đây), hoặc xoá sau và xoá cả event này.
+        let fence = Fence::open(self.control(), transaction, at_control).await?;
+        let control = fence.at_control();
+        let at = lock_placement_of(control, source).await?;
+        let status = status_of(control, source).await?.unwrap_or_default();
+        let erased = status == TenantStatus::Deleted.as_str()
+            || status != TenantStatus::Active.as_str()
+                && crate::tenancy::lease::is_held(control, source).await?;
+        if erased || at != Some(context.placement().as_uuid()) {
+            return Err(Error::internal("the source tenant is being erased, or moved elsewhere"));
+        }
+        fence.commit().await
     }
 
     fn kind_of(row: &Model) -> Result<RelocationKind, Error> {

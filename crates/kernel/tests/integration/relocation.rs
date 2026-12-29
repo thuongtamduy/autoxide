@@ -24,6 +24,7 @@ mod before_freeze;
 mod cancel;
 mod depth;
 mod docs;
+mod erased_meanwhile;
 mod gave_up;
 mod late_work;
 mod leftovers;

@@ -107,7 +107,7 @@ async fn sql(app: &TestApp, text: &'static str) {
 }
 
 /// Khách mới, có nút gốc trong cây tổ chức (nhận gộp được).
-async fn create(app: &TestApp, new: NewTenant) -> Uuid {
+pub(super) async fn create(app: &TestApp, new: NewTenant) -> Uuid {
     let slug = new.slug.clone();
     let id = app.api::<TenantAdmin>().unwrap().create(Actor::system(), new).await.unwrap().id;
     let tenant = tenant(app, &slug).await;

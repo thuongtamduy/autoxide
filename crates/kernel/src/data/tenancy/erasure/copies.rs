@@ -12,6 +12,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::delete_files;
+use super::held::Erasing;
 use crate::database::Database;
 use crate::error::{Error, ErrorKind};
 use crate::tenancy::TenantStatus;
@@ -44,14 +45,15 @@ pub(crate) fn tenant_erase_moving(run: Uuid) -> Error {
     .with_param("run", run.to_string())
 }
 
-/// The tenant is still being set up (`by`: the sandbox setup job, or a provisioning that stamped it recently).
+/// The tenant is still being set up (`by`: the sandbox setup job, or a provisioning that stamped it recently), or another
+/// party deletes it or a copy of its data.
 pub(crate) fn tenant_erase_provisioning(by: &str) -> Error {
     Error::new(
         ErrorKind::Conflict,
         "tenant_erase_provisioning",
-        "The tenant is still being set up ({by}). Delete it again once that is over: a sandbox setup \
-         job stops as soon as it sees the tenant set aside; a provisioning that stopped half-way counts \
-         as over 10 minutes after it last made progress.",
+        "The tenant is still being set up, or its data is being deleted already ({by}). Delete it again once \
+         that is over: a sandbox setup job stops as soon as it sees the tenant set aside; a provisioning or a \
+         deletion that stopped half-way counts as over 10 minutes after it last made progress.",
     )
     .with_param("by", by)
 }
@@ -118,6 +120,20 @@ pub(crate) async fn lock_placement_of<C: ConnectionTrait>(
     Ok(row.map(|row| row.try_get("", "placement_id")).transpose()?)
 }
 
+/// The status of `tenant`, read through `control`; `None` when there is no such tenant.
+pub(crate) async fn status_of<C: ConnectionTrait>(
+    control: &C,
+    tenant: Uuid,
+) -> Result<Option<String>, Error> {
+    let select = Query::select()
+        .column(Alias::new("status"))
+        .from(Alias::new("kernel_tenants"))
+        .and_where(Expr::col(Alias::new("id")).eq(tenant))
+        .to_owned();
+    let row = control.query_one(&select).await?;
+    Ok(row.map(|row| row.try_get("", "status")).transpose()?)
+}
+
 /// The unfinished move, or split / merge (as source or target), of `tenant`, read through `connection` on the control
 /// database: a connection that sees every committed row, or the write transaction that is about to act on the tenant
 /// (erasing, provisioning), so the check and the write are one.
@@ -166,8 +182,8 @@ pub(crate) async fn unfinished_run<C: ConnectionTrait>(
 
 impl TenantAdmin {
     /// Tenant `row` (still `provisioning`) becomes `abandoned`, only if nobody changed its status meanwhile (and, with
-    /// `wait_lease`, no provisioning holds its lease); returns
-    /// the row as it is now. Provisioning activates a tenant only from `provisioning`, so it can never activate it
+    /// `wait_lease`, no provisioning holds its lease) and no run works on it; returns `row` with that status.
+    /// Provisioning activates a tenant only from `provisioning`, so it can never activate it
     /// again; `abandoned` cannot be reopened by hand either (an erasure that stops midway leaves it erasable only).
     pub(super) async fn set_aside(
         &self,
@@ -187,14 +203,18 @@ impl TenantAdmin {
             let backend = tx.transaction.get_database_backend();
             update = update.filter(crate::db::Cond::wrap(crate::tenancy::lease::free(backend)?));
         }
-        let changed = update.exec().await?;
-        tx.commit().await?;
-        self.registry().invalidate(TenantId::from_uuid(row.id));
-        if changed == 0 {
+        if update.exec().await? == 0 {
             // Một lượt dựng đang giữ lease (hay trạng thái vừa đổi): chưa bỏ dở được.
             return Err(tenant_erase_provisioning("provisioning"));
         }
-        self.row(&row.id.to_string()).await
+        // Hỏi lại khi đã khoá dòng: từ lúc `row` được đọc, một lượt tách có thể đã lấy lại ID này cho khách mới của nó.
+        if let Some(run) = unfinished_run(&tx.transaction, row.id, Waiting::Ignored).await? {
+            return Err(tenant_erase_moving(run.id()));
+        }
+        tx.commit().await?;
+        self.registry().invalidate(TenantId::from_uuid(row.id));
+        // Không đọc lại dòng: dòng bây giờ có thể đã là của khách mới đó, đang phục vụ.
+        Ok(TenantRow { status: TenantStatus::Abandoned.as_str().to_owned(), ..row.clone() })
     }
 
     /// The tenant sandbox `tenant` copies; `None` when it is not a sandbox.
@@ -328,8 +348,10 @@ impl TenantAdmin {
         &self,
         copy: &CopyAt,
         tenant: TenantId,
+        held: &Erasing<'_>,
     ) -> Result<TenantErasedCopy, Error> {
         let unreachable = |error: String| tenant_erase_copy_unreachable(&copy.name, &error);
+        let at_control = self.at_control(&copy.database).await?;
         let transaction = copy.database.begin_write().await?;
         let rows = copy
             .tables
@@ -339,17 +361,21 @@ impl TenantAdmin {
             .iter()
             .map(|table| table.rows)
             .sum::<u64>();
-        transaction.commit().await?;
+        held.commit(transaction, at_control).await?;
         let mut files = 0;
         if let Some(store) = &copy.store {
             files = delete_files(
                 &**store,
                 &format!("tenants/{}/", tenant.as_uuid()),
                 &Default::default(),
-                None,
+                Some(held),
             )
             .await
-            .map_err(|error| unreachable(error.message()))?;
+            .map_err(|error| match error.kind() {
+                // Lời từ chối của `held`, không phải lỗi của nơi lưu.
+                ErrorKind::Conflict => error,
+                _ => unreachable(error.message()),
+            })?;
         }
         // Bản sao đã mất: lượt dời cũ thôi đánh dấu nơi đó — xoá hẳn hỏng ở bước sau thì gọi lại không đòi nơi đó nữa.
         crate::tenancy::moves::copy_gone(

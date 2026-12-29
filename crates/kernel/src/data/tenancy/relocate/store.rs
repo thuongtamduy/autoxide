@@ -142,10 +142,11 @@ pub(crate) struct Options {
     pub(crate) left: Option<String>,
 }
 
-/// Since when the steps of a run fail in one state.
+/// Since when one step of a run fails.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Failing {
-    pub(crate) state: String,
+    /// The state the step starts in.
+    pub(crate) step: String,
     pub(crate) since: Timestamp,
 }
 

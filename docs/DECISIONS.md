@@ -2561,11 +2561,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   đó. Lệnh tay thì đứng chờ.
 - **Lượt tách / gộp nào cũng tới một kết cục, không khách nào nằm lại ngoài phục vụ** (28/12/2026, do AI chọn). Một chỗ
   quyết cho cả lệnh tay lẫn job (`relocate/ending.rs`, `ended_by`): sau một bước hỏng, lượt kết thúc khi (1) lời từ chối
-  chạy lại cũng không qua; (2) khách đã ngừng phục vụ và các bước ở cùng một trạng thái hỏng quá một giờ; (3) job hết
+  chạy lại cũng không qua; (2) khách đã ngừng phục vụ và cùng một bước hỏng quá một giờ; (3) job hết
   lượt thử mà không lần nào kịp báo lỗi (bị giết hay hết giờ). Còn lại thì giữ lượt để chạy tiếp. Lệnh huỷ đi cùng một
   đường kết thúc: xoá dòng đã chép, mở lại khách, trả ID và slug của khách mới, `failed` kèm lý do.
-  Job hết lượt thử mà lượt chưa xong (kể cả lượt đã chuyển, chỉ còn dọn nguồn) thì xếp job kế sau 5 phút; bên khác đang
-  giữ lượt thì job hoãn 5 phút, không mất lượt thử. Mỗi lượt có thêm một job xem lại sau 24 giờ 5 phút, cho lượt lập bằng
+  Job hết lượt thử mà lượt chưa xong (kể cả lượt đã chuyển, chỉ còn dọn nguồn) thì xếp job kế sau 5 phút, xếp TRƯỚC khi
+  thử kết thúc lượt (móc `gave_up` có trần 60 giây, bị cắt thì vẫn có job kế); bên khác đang giữ lượt thì job hoãn 5
+  phút, không mất lượt thử. Lệnh tay đóng băng khách thì xếp job đó ngay trong transaction đóng băng: lệnh bị đóng thì
+  job chạy tiếp. Mỗi lượt có thêm một job xem lại sau 24 giờ 5 phút, cho lượt lập bằng
   lệnh rồi bị bỏ.
   Database của một khách hỏng hẳn không giữ khách kia lại: nguồn không trả lời thì vẫn kết thúc (lỗi nêu việc của module
   tắt còn bị đánh dấu hỏng ở đó); lượt gộp chắc chắn chưa ghi gì sang đích (`options.copying` = false) thì không hỏi
@@ -2796,7 +2798,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Xoá hẳn**: chỉ khách không phục vụ (`suspended`, `merged`, `provisioning`, `abandoned`); xoá mọi dòng cấp khách +
   file trừ `retained_tables` ở placement của khách; bản sao ở placement khác xoá hết, cả `retained_tables` (mở hết
   trước khi xoá gì); giữ bia mộ `deleted`, slug không
-  dùng lại. Lượt dời / tách / gộp còn dở hay lease dựng còn giữ → 409.
+  dùng lại. Lượt dời / tách / gộp còn dở hay lease của khách còn bên giữ → 409. Lần xoá giữ chính lease đó tới khi xong
+  (28/12/2026, do AI chọn) và kiểm lại nó cùng trạng thái, nơi ở của khách trước mỗi commit xoá dòng và theo nhịp khi xoá
+  file. Vì: ID của khách dở dang được lượt tách sau dùng lại, lần xoá chạy muộn sẽ xoá dữ liệu của khách mới.
+  Giới hạn: lần xoá chết giữa chừng thì 10 phút sau mới xoá lại được.
   Căn cứ: chứng từ kế toán giữ theo Luật Kế toán 88/2015 Điều 41; nhật ký hệ thống (audit) ít nhất 12 tháng theo NĐ
   333/2026/NĐ-CP Điều 16 khoản 6 điểm c (`retained_tables`; module tự xoá khi hết hạn — mục "Thời hạn giữ audit").
 - **Lease dựng / gieo lại khách theo đồng hồ database điều khiển**, so trong câu lệnh, để máy lệch giờ vẫn thống nhất

@@ -1,0 +1,173 @@
+//! Xoá hẳn khách dở dang của một lượt tách cũ, đúng lúc nhánh đó được tách lại (khách mới mang cùng ID): bên xoá không bao
+//! giờ xoá dữ liệu của khách mới. Chạy trên cả SQLite và Postgres.
+
+use super::planned::{set, settle, split, status};
+use super::stalled::{stall, unless_blocked};
+use super::*;
+use autoxide_kernel::error::Error;
+use autoxide_kernel::module::{Manifest, Module, StartContext};
+use autoxide_kernel::unstable::tenancy::{BeforeTenantErased, TenantAdmin};
+use std::sync::Arc;
+use tokio::sync::Notify;
+
+/// Giữ lần xoá lại ở việc của module: sau mọi lần kiểm, trước khi xoá dòng nào.
+#[derive(Default)]
+struct Pause {
+    entered: Notify,
+    go: Notify,
+}
+
+struct Pausing(Arc<Pause>);
+
+#[autoxide_kernel::async_trait]
+impl BeforeTenantErased for Pausing {
+    async fn before_erase(&self, _tenant: &TenantContext) -> Result<(), Error> {
+        self.0.entered.notify_one();
+        self.0.go.notified().await;
+        Ok(())
+    }
+}
+
+struct Slow(Arc<Pause>);
+
+impl Module for Slow {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("slow", "")
+    }
+
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        context.contribute::<dyn BeforeTenantErased>(Arc::new(Pausing(self.0.clone())))
+    }
+}
+
+async fn sql(app: &TestApp, text: &'static str) {
+    let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+    write.sql(text).execute().await.unwrap();
+    write.commit().await.unwrap();
+}
+
+/// Lần xoá còn sống thì nhánh chưa tách lại được; lần xoá bị treo quá hạn giữ khách thì tách lại được, và khi tỉnh lại nó
+/// không xoá gì.
+#[tokio::test]
+async fn an_erasure_never_deletes_the_tenant_of_a_later_split() {
+    for (stalled, until) in [(false, "done"), (true, "planned"), (true, "verified"), (true, "done")]
+    {
+        TestDatabase::run(async |test| {
+            let pause = Arc::new(Pause::default());
+            let builder = TestApp::builder(test).module(Slow(pause.clone()));
+            let app = app_built(builder, Shop::default()).await;
+            let seeded = seed(&app).await;
+            let service = app.api::<TenantRelocations>().unwrap();
+            let input = split(seeded.north, "a-north");
+            // Khách dở dang mà bản cũ để lại: lượt hỏng, khách mới còn đó.
+            service.start(Actor::system(), &input, None, false).await.unwrap();
+            sql(&app, "UPDATE kernel_relocations SET state = 'failed'").await;
+            settle(&app).await;
+            let admin = app.api::<TenantAdmin>().unwrap();
+            let erase = admin.erase(Actor::system(), "a-north", "Left over.");
+            let meanwhile = async {
+                pause.entered.notified().await;
+                if stalled {
+                    sql(&app, "UPDATE kernel_tenants SET lease_until = 0").await;
+                }
+                let run = match service.start(Actor::system(), &input, None, false).await {
+                    Ok(run) => {
+                        while service.get(run.id).await.unwrap().state != until {
+                            service.step(run.id, "test").await.unwrap();
+                        }
+                        Some(run.id)
+                    }
+                    Err(error) => {
+                        assert_eq!(error.code(), "tenancy.relocation_tenant_exists");
+                        None
+                    }
+                };
+                pause.go.notify_one();
+                run
+            };
+            let (erased, run) = tokio::join!(erase, meanwhile);
+            assert_eq!(run.is_some(), stalled, "{erased:?}");
+            let Some(run) = run else {
+                erased.unwrap();
+                return;
+            };
+            erased.unwrap_err();
+            let done = service.run(run, "test").await.unwrap();
+            assert_eq!(done.state, "done", "{:?}", done.error);
+            assert_eq!(status(&app, "a-north").await, "active");
+            let north = tenant(&app, "a-north").await;
+            assert_eq!(count(north.database(), "shop_items", north.id()).await, 2);
+        })
+        .await
+        .unwrap();
+    }
+}
+
+/// Lượt đang chờ bị huỷ khi khách nguồn của nó đang bị xoá hẳn (dòng có thể đã xoá xong): không ghi event vào đó nữa.
+#[tokio::test]
+async fn a_run_that_ends_during_the_erasure_of_its_source_writes_nothing_there() {
+    for erasing in [false, true] {
+        TestDatabase::run(async |test| {
+            let app = app(test).await;
+            let seeded = seed(&app).await;
+            settle(&app).await;
+            let service = app.api::<TenantRelocations>().unwrap();
+            let input = split(seeded.north, "a-north");
+            let run = service.start(Actor::system(), &input, None, false).await.unwrap().id;
+            set(&app, "a", "suspended").await;
+            settle(&app).await;
+            let a = tenant(&app, "a").await;
+            let events = count(a.database(), "kernel_events", a.id()).await;
+            if erasing {
+                // Năm 2100, mili giây.
+                let holds = Query::update()
+                    .table(Alias::new("kernel_tenants"))
+                    .value(Alias::new("lease_holder"), Uuid::now_v7())
+                    .value(Alias::new("lease_until"), 4_102_444_800_000_i64)
+                    .and_where(Expr::col(Alias::new("slug")).eq("a"))
+                    .to_owned();
+                app.database().write().execute(&holds).await.unwrap();
+            }
+            let ended = service.cancel(Actor::system(), run).await.unwrap();
+            assert_eq!(ended.state, "failed");
+            let now = count(a.database(), "kernel_events", a.id()).await;
+            assert_eq!(now - events, i64::from(!erasing));
+        })
+        .await
+        .unwrap();
+    }
+}
+
+/// Lần xoá treo ở từng câu đầu tiên (đọc khách, bỏ dở khách, nhận giữ khách), nhánh tách lại tới xong, rồi nó tỉnh lại.
+#[tokio::test]
+async fn an_erasure_that_stalls_as_it_begins_leaves_the_later_tenant_alone() {
+    for at in 1..=16 {
+        TestDatabase::run(async |test| {
+            let app = app(test).await;
+            let seeded = seed(&app).await;
+            let service = app.api::<TenantRelocations>().unwrap();
+            let input = split(seeded.north, "a-north");
+            service.start(Actor::system(), &input, None, false).await.unwrap();
+            sql(&app, "UPDATE kernel_relocations SET state = 'failed'").await;
+            settle(&app).await;
+            let spare = tenant(&app, "a-north").await.database().clone();
+            let admin = app.api::<TenantAdmin>().unwrap();
+            let mut erase = Box::pin(admin.erase(Actor::system(), "a-north", "Left over."));
+            if stall(erase.as_mut(), at).await {
+                return;
+            }
+            let again = async {
+                let run = service.start(Actor::system(), &input, None, false).await.ok()?.id;
+                Some(service.run(run, "test").await.unwrap())
+            };
+            let Some(Some(done)) = unless_blocked(&app, &[&spare], again).await else { return };
+            assert_eq!(done.state, "done", "{:?}", done.error);
+            erase.await.unwrap_err();
+            assert_eq!(status(&app, "a-north").await, "active");
+            let north = tenant(&app, "a-north").await;
+            assert_eq!(count(&spare, "shop_items", north.id()).await, 2);
+        })
+        .await
+        .unwrap();
+    }
+}

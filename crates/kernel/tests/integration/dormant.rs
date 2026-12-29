@@ -676,10 +676,10 @@ async fn xoa_khach_chay_hook_cua_module_nghi_truoc() {
     .unwrap();
 }
 
-/// Một lượt gieo lại nhận lease của khách giữa lúc xoá hẳn (sau lần kiểm lease đầu): lần ghi bia mộ kiểm lại, chưa ghi
-/// (409 `tenant_erase_provisioning`, khách vẫn `suspended`); lease trả thì xoá tiếp được.
+/// Một lượt gieo lại nhận lease của khách giữa lúc xoá hẳn: lần xoá kiểm lại, chưa xoá dòng nào (409
+/// `tenant_erase_provisioning`, khách vẫn `suspended`); lease trả thì xoá được.
 #[tokio::test]
-async fn xoa_han_kiem_lai_lease_khi_ghi_bia_mo() {
+async fn xoa_han_kiem_lai_lease_truoc_khi_xoa_dong() {
     TestDatabase::run(async |test| {
         let (app, _) = app(test).await;
         install_legacy(&app).await;
@@ -694,7 +694,13 @@ async fn xoa_han_kiem_lai_lease_khi_ghi_bia_mo() {
         );
         let admin = app.api::<autoxide_kernel::unstable::tenancy::TenantAdmin>().unwrap();
         assert_eq!(admin.get("a").await.unwrap().status, "suspended");
+        assert_eq!(notes(&a, LEASER).await, 1);
 
+        let note = Query::delete()
+            .from_table(Alias::new("legacy_notes"))
+            .and_where(Expr::col(Alias::new("user_id")).eq(LEASER))
+            .to_owned();
+        a.database().write().execute(&note).await.unwrap();
         let update = Query::update()
             .table(Alias::new("kernel_tenants"))
             .value(Alias::new("lease_holder"), Option::<Uuid>::None)

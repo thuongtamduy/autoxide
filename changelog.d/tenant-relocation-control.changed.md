@@ -1,8 +1,8 @@
 - Splitting, merging and moving tenants: a tenant takes part in one unfinished run at a time, also when several are started
   at once; a split takes the id and slug of its new tenant when it starts.
-- A split or merge that meets a refusal before the switch, or whose steps keep failing for an hour while its tenants are
-  out of service, ends as `failed` with the reason and its tenants serve again. Its background job goes on until the run is
-  over, and gives its place to other jobs while it waits for the queues of the tenants. Two merges that would together
+- A split or merge that meets a refusal before the switch, or one step of which keeps failing for an hour while its tenants
+  are out of service, ends as `failed` with the reason and its tenants serve again. Its background job goes on until the run is
+  over, also when the command that started it was closed after the freeze, and gives its place to other jobs while it waits for the queues of the tenants. Two merges that would together
   put a tenant below itself run one after the other. A branch whose split failed can be split again. The jobs that move, split and merge tenants and migrate placements may run 24
   hours per try.
 - Moving a tenant to a placement where another tenant holds the ids of its rows is refused with
@@ -11,6 +11,8 @@
   taken the run over, whatever `AUTOXIDE_DATABASE_STATEMENT_TIMEOUT_SECONDS` is.
 - `purge-copy` keeps the tenant from being moved, seeded again or erased while it runs, and a tenant that is being seeded
   again cannot be moved (`tenant_provisioning_busy`).
+- Erasing a tenant keeps it from being provisioned, moved or erased by another party until it is over; the second one
+  answers `tenant_erase_provisioning`.
 - A split whose cancellation stopped half-way copies again when it is resumed.
 - `placement storage` is refused with `tenant_placement_storage_moving` while an unfinished move goes to or from the
   placement, and with `tenant_placement_storage_in_use` also while a copy of a tenant's data is kept there (`--force`

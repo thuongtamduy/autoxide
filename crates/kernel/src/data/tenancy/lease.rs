@@ -1,6 +1,6 @@
-//! The tenant lease: at most one process provisions or reseeds a tenant, or deletes a copy of its data, at a time; an
-//! erasure and a move wait until no one holds it. Kept on the tenant's row of `kernel_tenants`: `lease_holder` (the id of one provisioning run) and
-//! `lease_until` (milliseconds since the Unix epoch, by the clock of the control database).
+//! The tenant lease: at most one process provisions or reseeds a tenant, erases it, or deletes a copy of its data, at a
+//! time; a move waits until no one holds it. Kept on the tenant's row of `kernel_tenants`: `lease_holder` (the id of one
+//! such run) and `lease_until` (milliseconds since the Unix epoch, by the clock of the control database).
 //!
 //! Every time is taken and compared by the database inside the statement that writes or checks the lease, never by
 //! the clock of an application server: two servers whose clocks disagree still agree on who holds a tenant.

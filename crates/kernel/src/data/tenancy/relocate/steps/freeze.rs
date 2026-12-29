@@ -141,6 +141,10 @@ impl TenantRelocations {
             }
             options.frozen_at = Some(Timestamp::now());
             self.save_options(&control.transaction, row, runner, &options).await?;
+            // Lệnh tay bị đóng thì không còn ai chạy tiếp, mà khách đã thôi phục vụ. (Job tự có lượt thử sau.)
+            if !crate::tenancy::moves::is_job(runner) {
+                self.enqueue_look(&control.transaction, row.id).await?;
+            }
             control.commit().await?;
         }
         let mut prepared = self.prepare(&spec, Stage::Frozen(row)).await?;
