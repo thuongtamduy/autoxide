@@ -1835,8 +1835,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   chặn (422) phá luồng gán đang có.
 - **Giải thích quyền** (`POST /me/can`) không nêu gói nào mở được việc: mã / tên gói là nội bộ của nền tảng.
 - **Guardrail cho khách con:** quyền thật = quyền theo role ∩ mọi rào từ gốc, áp mọi role kể cả `admin` và người vào từ
-  khách khác; chỉ tài khoản của chính khách đặt (không qua uỷ quyền / hỗ trợ). Áp cả cho thứ làm việc bằng quyền LÚC NÀY của một người (token SCIM, nhận lời mời, nhà cung cấp OIDC
-  tự liên kết, duyệt kích hoạt role), đọc rào trước transaction ghi.
+  khách khác; chỉ tài khoản của chính khách đặt (không qua uỷ quyền / hỗ trợ). Áp cả cho thứ làm việc bằng
+  quyền LÚC NÀY của một người (token SCIM, nhận lời mời, nhà cung cấp OIDC tự liên kết, duyệt kích hoạt role), đọc rào
+  trước transaction ghi.
   Giới hạn: cache 30 s — máy khác thấy rào mới trễ tới 30 s.
 - **Permission bị rào cắt khi xét "bao được"** (cấp, sửa, uỷ quyền role, bỏ cấm, tác động lên tài khoản khác —
   `role::Covering`): chỉ tính là có khi quyền LÂU DÀI (bỏ role đủ điều kiện) của chính người làm giữ nó đủ rộng. Không

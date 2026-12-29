@@ -20,5 +20,7 @@
 - **To change a tenant's placement from now on**, create a new tenant on the placement you want and carry the data over with the exports and imports of
   the modules; no command copies a whole tenant
   ([how](https://github.com/thuongtamduy/autoxide/blob/main/docs/OPERATIONS.md#a-tenant-on-its-own-database)).
+- **Roles and guardrails that list a removed permission** (`kernel.tenants.move`, `kernel.tenants.relocate`, `kernel.relocations.request`)
+  keep working; the name grants nothing. Leave it out when you next save one, or the save answers 422 `unknown`.
 - `rollback --to` brings the removed tables back empty. Merged tenants stay `abandoned`, and the server no longer knows which tenants
   were split or merged: restore the backup made before the upgrade instead if you need that.

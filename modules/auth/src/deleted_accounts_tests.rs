@@ -247,13 +247,28 @@ async fn xin_xoa_them_khong_lam_mat_dau_nhan_su() {
     .unwrap();
 }
 
-/// Xoá hẳn khách `tenant`.
+/// Xoá hẳn khách `tenant`, kể cả khi còn khách con bên dưới, như bản 0.9 từng cho: tách các khách con ra lúc xoá rồi đặt lại.
 async fn erase(app: &TestApp, tenant: &TenantContext) {
+    let set_parent = async |id: Uuid, parent: Option<Uuid>| {
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        let sql = "UPDATE kernel_tenants SET parent_id = :parent WHERE id = :id";
+        write.sql(sql).bind("parent", parent).bind("id", id).execute().await.unwrap();
+        write.commit().await.unwrap();
+    };
+    let sql = "SELECT id FROM kernel_tenants WHERE parent_id = :parent";
+    let all = autoxide_testkit::all_tenants(app.database()).read_latest();
+    let children: Vec<(Uuid,)> = all.sql(sql).bind("parent", uuid(tenant)).all().await.unwrap();
+    for (child,) in &children {
+        set_parent(*child, None).await;
+    }
     let admin = app.api::<TenantAdmin>().unwrap();
     let mut change = TenantChanges::default();
     change.status = Some("suspended".to_owned());
     admin.update(Actor::system(), uuid(tenant), change, None).await.unwrap();
     admin.erase(Actor::system(), tenant.slug(), "The company closed.").await.unwrap();
+    for (child,) in children {
+        set_parent(child, Some(uuid(tenant))).await;
+    }
 }
 
 /// Bản 0.9 tách khách giữa ra từ khách cha; người có tài khoản ở cả hai bị gỡ tài khoản ở khách cha, rồi vào làm ở khách con của khách con. Khách giữa bị

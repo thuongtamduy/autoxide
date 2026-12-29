@@ -30,8 +30,11 @@ impl Migration for DropRelocation {
                 .add_column(schema::timestamp_with_time_zone_null("data_shared_until")),
         );
         plan.data(KeepWhatFinishedRunsMean);
+        // migration-safety: bản 0.9 chạy cạnh không được mở lượt mới sau lần kiểm ở trên.
         plan.drop_table("kernel_relocation_merges");
+        // migration-safety: như trên.
         plan.drop_table("kernel_relocations");
+        // migration-safety: như trên.
         plan.drop_table("kernel_tenant_moves");
     }
 

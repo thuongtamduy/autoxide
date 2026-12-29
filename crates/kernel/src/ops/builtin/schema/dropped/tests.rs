@@ -240,10 +240,10 @@ async fn luot_da_xong_de_lai_gio_va_khach_da_gop_cho_xoa_han() {
         assert_eq!(found, expect);
         let jobs = write.sql("SELECT kind FROM kernel_jobs").all::<(String,)>().await.unwrap();
         assert_eq!(jobs, [("kernel.erase_tenant".to_owned(),)]);
+        write.commit().await.unwrap();
         for table in ["kernel_relocations", "kernel_tenant_moves", "kernel_relocation_merges"] {
             assert!(!crate::migration::has_table(old.database.write(), table).await.unwrap());
         }
-        write.commit().await.unwrap();
 
         // Lùi về bản 0.9: các bảng trở lại, trống; khách đã gộp vẫn chỉ xoá hẳn được. Nâng lên lần nữa vẫn được.
         old.back().await;
