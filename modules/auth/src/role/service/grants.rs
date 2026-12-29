@@ -341,7 +341,7 @@ async fn require_grantable_alone<H: Handle<Access = InTenant> + autoxide_kernel:
     let covering = Covering { actor: authority, unrailed: unrailed.as_ref() };
     for (pairs, giving) in [(give, true), (take, false)] {
         for (org_id, role_id) in pairs {
-            if !grantable_in(connection, tenant, catalog, covering, (*org_id, *role_id), giving)
+            if !grantable(connection, tenant, catalog, covering, (*org_id, *role_id), giving)
                 .await?
             {
                 tracing::warn!(%role_id, %org_id, giving, "role change beyond the authority refused");
@@ -357,22 +357,9 @@ async fn require_grantable_alone<H: Handle<Access = InTenant> + autoxide_kernel:
 ///
 /// Gỡ một role (khỏi một người, hay xoá hẳn role) còn bỏ các permission CẤM của nó — cấm thắng mọi role khác, nên bỏ
 /// cấm là mở thêm quyền: người gỡ phải có mọi permission role cấm (cùng luật với [`rules_within`] khi sửa role). Một
-/// luật dùng chung cho `PUT /users/{id}/roles`, membership và xoá role.
-pub(crate) async fn grantable<H: Handle<Access = InTenant> + autoxide_kernel::db::Executor>(
-    connection: &H,
-    tenant: &TenantContext,
-    catalog: &PermissionCatalog,
-    authority: &Principal,
-    (org_id, role_id): (Uuid, Uuid),
-    giving: bool,
-) -> Result<bool, Error> {
-    let unrailed = unrailed_of(connection, tenant, catalog, authority).await?;
-    let covering = Covering { actor: authority, unrailed: unrailed.as_ref() };
-    grantable_in(connection, tenant, catalog, covering, (org_id, role_id), giving).await
-}
-
-/// Thân của [`grantable`] với người làm đã nạp (`covering`): vòng lặp nạp quyền lâu dài một lần.
-async fn grantable_in<H: Handle<Access = InTenant> + autoxide_kernel::db::Executor>(
+/// luật dùng chung cho `PUT /users/{id}/roles`, membership và xoá role. Người làm đã nạp sẵn (`covering`): vòng lặp nạp
+/// quyền lâu dài một lần.
+async fn grantable<H: Handle<Access = InTenant> + autoxide_kernel::db::Executor>(
     connection: &H,
     tenant: &TenantContext,
     catalog: &PermissionCatalog,
