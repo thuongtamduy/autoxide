@@ -70,18 +70,65 @@ pub(crate) fn tenant_single_mode() -> Error {
     )
 }
 
-pub(crate) fn tenant_placement_taken(placement: &str) -> Error {
-    Error::conflict("tenant_placement_taken", "There is already a placement named `{placement}`.")
-        .with_param("placement", placement)
+pub fn tenant_slug_taken(slug: &str) -> Error {
+    Error::conflict("tenant_slug_taken", "Another tenant already uses the slug `{slug}`.")
+        .with_param("slug", slug)
 }
 
-pub(crate) fn tenant_placement_behind(placement: &str) -> Error {
-    Error::conflict(
-        "tenant_placement_behind",
-        "The placement `{placement}` has migrations to apply: run `{program} migrate up --all` \
-         first.",
+pub(crate) fn tenant_setting_unknown(name: &str) -> Error {
+    Error::new(
+        crate::error::ErrorKind::Validation,
+        "tenant_setting_unknown",
+        "No module takes the setting `{name}`. List them with `GET /api/v1/kernel/settings`.",
     )
-    .with_param("placement", placement)
+    .with_param("name", name)
+}
+
+pub(crate) fn tenant_domain_invalid(domain: &str) -> Error {
+    // Giá trị do client gửi: chỉ nhắc lại phần đầu.
+    let shown: String = domain.chars().take(100).collect();
+    Error::new(
+        crate::error::ErrorKind::Validation,
+        "tenant_domain_invalid",
+        "`{domain}` is not a domain that can be used: send a name such as `shop.example` \
+         (punycode for international names), not an IP address, `localhost` or the \
+         platform's own domain.",
+    )
+    .with_param("domain", shown)
+}
+
+pub(crate) fn tenant_domain_taken(domain: &str) -> Error {
+    Error::conflict("tenant_domain_taken", "The domain `{domain}` belongs to another tenant.")
+        .with_param("domain", domain)
+}
+
+pub(crate) fn tenant_domain_pending_limit(limit: i64) -> Error {
+    Error::conflict(
+        "tenant_domain_pending_limit",
+        "The tenant already has {limit} domains waiting for their DNS record. Verify or remove one of them, then \
+         add this domain again.",
+    )
+    .with_param("limit", limit)
+}
+
+pub(crate) fn tenant_domain_not_found() -> Error {
+    Error::not_found(
+        "tenant_domain_not_found",
+        "This domain is not one of the current tenant's domains.",
+    )
+}
+
+pub(crate) fn tenant_domain_revoked() -> Error {
+    Error::conflict(
+        "tenant_domain_revoked",
+        "This domain was removed from the tenant and cannot be changed. Add it again with \
+         `POST /api/v1/kernel/domains`.",
+    )
+}
+
+pub fn tenant_domain_dns_failed(error: &str) -> Error {
+    Error::unavailable("tenant_domain_dns_failed", "The DNS lookup failed: {error}")
+        .with_param("error", error)
 }
 
 /// A provisioning (or reseeding) of the tenant, or the deletion of its data, holds it now.

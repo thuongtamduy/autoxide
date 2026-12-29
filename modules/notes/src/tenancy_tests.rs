@@ -1,5 +1,4 @@
-//! Ghi chú theo khách: không rò rỉ giữa khách (một khách trên database chung, một khách
-//! trên database riêng), trùng tên ở hai khách được phép, dữ liệu cũ thuộc khách mặc định, event
+//! Ghi chú theo khách: không rò rỉ giữa khách, trùng tên ở hai khách được phép, dữ liệu cũ thuộc khách mặc định, event
 //! ghi và giao đúng khách. Chạy trên cả SQLite và Postgres.
 
 use autoxide_kernel::access::Principal;
@@ -20,7 +19,7 @@ async fn app(test: &TestDatabase) -> TestApp {
     let all = ["notes.read", "notes.write"];
     TestApp::builder(test)
         .tenant("shared")
-        .tenant_dedicated("own")
+        .tenant("own")
         .user_in("shared", "token-shared", ADA, &all)
         .user_in("own", "token-own", ADA, &all)
         .module(crate::module())
@@ -68,8 +67,7 @@ async fn khong_ro_ri_giua_khach() {
     .unwrap();
 }
 
-/// Con trỏ pagination lấy ở khách này gửi bằng người của khách kia (một khách database chung, một
-/// database riêng): chỉ thấy dữ liệu của khách kia, không bao giờ của khách sở hữu con trỏ
+/// Con trỏ pagination lấy ở khách này gửi bằng người của khách kia: chỉ thấy dữ liệu của khách kia, không bao giờ của khách sở hữu con trỏ
 /// (con trỏ chỉ là vị trí trong danh sách đã lọc theo khách).
 #[tokio::test]
 async fn con_tro_cua_khach_khac_khong_lo_du_lieu() {

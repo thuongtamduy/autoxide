@@ -71,37 +71,14 @@ pub fn summary(modules: &Modules) -> String {
     text
 }
 
-/// Module đang tắt mà `database` còn DỮ LIỆU của nó (bảng có dòng), cùng các placement không kết nối được (chưa xem
-/// được). Bảng trống không tính: bảng có mà chưa có dòng nào không giữ dữ liệu gì.
-async fn dormant_and_unreachable(
-    modules: &Modules,
-    database: &Database,
-) -> Result<(Vec<DormantModule>, Vec<String>), String> {
-    // Đã khởi động thì xem cả database của từng placement (khách có database riêng); chưa thì chỉ
-    // có database điều khiển để xem.
-    let (dormant, unreachable) = if modules.tenancy().is_some() {
-        modules.dormant_everywhere().await.map_err(|error| format!("database: {error}"))?
-    } else {
-        (modules.dormant(database).await.map_err(|error| format!("database: {error}"))?, Vec::new())
-    };
-    let dormant =
-        dormant.into_iter().filter(|module| !module.tables_with_data.is_empty()).collect();
-    Ok((dormant, unreachable))
-}
-
-/// Như [`dormant_and_unreachable`], placement không kết nối được chỉ ghi cảnh báo (cho `doctor`).
+/// Module đang tắt mà `database` còn DỮ LIỆU của nó (bảng có dòng). Bảng trống không tính: bảng có mà chưa có dòng nào
+/// không giữ dữ liệu gì.
 pub async fn dormant_with_data(
     modules: &Modules,
     database: &Database,
 ) -> Result<Vec<DormantModule>, String> {
-    let (dormant, unreachable) = dormant_and_unreachable(modules, database).await?;
-    if !unreachable.is_empty() {
-        tracing::warn!(
-            placements = %unreachable.join(", "),
-            "cannot reach these placements to check for data of modules that are turned off"
-        );
-    }
-    Ok(dormant)
+    let dormant = modules.dormant(database).await.map_err(|error| format!("database: {error}"))?;
+    Ok(dormant.into_iter().filter(|module| !module.tables_with_data.is_empty()).collect())
 }
 
 /// Người cài đã tắt module `name` CÓ CHỦ Ý: nêu `-name` trong `AUTOXIDE_MODULES`.
@@ -127,13 +104,7 @@ fn listed(dormant: &[DormantModule]) -> String {
     dormant
         .iter()
         .map(|module| {
-            let mut text =
-                format!("{} ({} table(s) with rows", module.name, module.tables_with_data.len());
-            if !module.placements.is_empty() {
-                text.push_str(&format!("; also in placement {}", module.placements.join(", ")));
-            }
-            text.push(')');
-            text
+            format!("{} ({} table(s) with rows)", module.name, module.tables_with_data.len())
         })
         .collect::<Vec<_>>()
         .join(", ")
@@ -196,15 +167,9 @@ fn setting_disabling(configured: Option<&str>, names: &[&str]) -> String {
 
 /// Kiểm lúc `serve` khởi động và ghi log: module nào chạy, module nào tắt. Module tắt mà database còn dữ liệu của
 /// nó: người cài nêu `-tên` thì chỉ ghi log; không nêu thì là LỖI, không khởi động — không bao giờ lặng lẽ tắt một
-/// tính năng đang có dữ liệu. Không xem được (lỗi đọc, placement không kết nối) cũng là
-/// lỗi: không biết thì không tắt. Lối thoát là khai rõ: nêu `-tên` cho mọi module không chọn thì không cần xem gì;
-/// hay nêu tên placement không kết nối được trong `unchecked_placements` (`AUTOXIDE_UNCHECKED_PLACEMENTS`) thì bỏ qua đúng
-/// placement đó (vẫn xem nếu kết nối được), ghi cảnh báo.
-pub async fn check_at_start(
-    modules: &Modules,
-    database: &Database,
-    unchecked_placements: &[String],
-) -> Result<(), String> {
+/// tính năng đang có dữ liệu. Không đọc được database cũng là lỗi: không biết thì không tắt. Lối thoát là khai rõ: nêu
+/// `-tên` cho mọi module không chọn thì không cần xem gì.
+pub async fn check_at_start(modules: &Modules, database: &Database) -> Result<(), String> {
     tracing::info!(summary = %summary(modules), "modules");
     let unchecked: Vec<&str> = modules
         .inactive()
@@ -215,42 +180,13 @@ pub async fn check_at_start(
     if unchecked.is_empty() {
         return Ok(());
     }
-    let way_out = || {
-        format!(
-            "or turn the modules that are not selected off on purpose: `{}`",
-            setting_disabling(modules.selection_text(), &unchecked)
-        )
-    };
-    let (dormant, unreachable) = dormant_and_unreachable(modules, database).await.map_err(|error| {
+    let dormant = dormant_with_data(modules, database).await.map_err(|error| {
         format!(
             "modules: cannot check whether the database holds data of modules that are not selected \
-             ({error}). Fix the database, {}.",
-            way_out()
+             ({error}). Fix the database, or turn the modules that are not selected off on purpose: `{}`.",
+            setting_disabling(modules.selection_text(), &unchecked)
         )
     })?;
-    let (skipped, blocking): (Vec<String>, Vec<String>) =
-        unreachable.into_iter().partition(|name| unchecked_placements.contains(name));
-    if !blocking.is_empty() {
-        return Err(format!(
-            "modules: cannot reach placement(s) {} to check whether they hold data of modules that \
-             are not selected. Make them reachable, start without checking them with `{}={}` \
-             (their tenants may then miss the features of modules turned off by mistake; run \
-             `{program} doctor` once they are back), {}.",
-            blocking.join(", "),
-            crate::startup::UNCHECKED_PLACEMENTS.name,
-            skipped.iter().chain(&blocking).cloned().collect::<Vec<_>>().join(","),
-            way_out(),
-            program = autoxide_kernel::program::name()
-        ));
-    }
-    if !skipped.is_empty() {
-        tracing::warn!(
-            placements = %skipped.join(", "),
-            modules = %unchecked.join(", "),
-            "starting without checking these unreachable placements for data of modules that are not \
-             selected (AUTOXIDE_UNCHECKED_PLACEMENTS); run `{program} doctor` once they are back", program = autoxide_kernel::program::name()
-        );
-    }
     let (on_purpose, silent) = split_dormant(modules, dormant);
     if !on_purpose.is_empty() {
         let (message, hint) = dormant_notice(modules, &on_purpose);

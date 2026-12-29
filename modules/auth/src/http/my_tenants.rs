@@ -87,12 +87,12 @@ async fn my_tenants(
             if data.iter().any(|known| known.id == grant.target_tenant_id) {
                 continue;
             }
-            let Ok(found) =
-                tenants.open_other_tenant(target, &crate::cross_tenant::SUPPORT).await
+            let Ok(found) = tenants.open_other_tenant(target, &crate::cross_tenant::SUPPORT).await
             else {
                 continue;
             };
-            let mfa_required = state.support.withheld_by_mfa(user_id, grant.role_id, &found).await?;
+            let mfa_required =
+                state.support.withheld_by_mfa(user_id, grant.role_id, &found).await?;
             data.push(MyTenantResponse {
                 id: found.id().as_uuid(),
                 slug: found.slug().to_owned(),

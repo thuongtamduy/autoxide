@@ -1,4 +1,4 @@
-//! `autoxide doctor` trên bản cài nhiều khách: các bước kiểm của module thấy mọi khách trên mọi database, như lúc chạy thật.
+//! `autoxide doctor` trên bản cài nhiều khách: các bước kiểm của module thấy mọi khách, như lúc chạy thật.
 
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::unstable::config::ConfigSource;
@@ -15,9 +15,10 @@ async fn settle(app: &TestApp) {
     while dispatcher.run_once().await.unwrap() + worker.run_once().await.unwrap() > 0 {}
 }
 
-/// Khách đã xoá hẳn: phần nhật ký giữ lại đã bỏ dữ liệu, không phải bị sửa. Nhật ký bị sửa ở database của một placement thì được báo.
+/// Khách đã xoá hẳn: phần nhật ký giữ lại đã bỏ dữ liệu, không phải bị sửa. Nhật ký của một khách khác bị sửa thì được
+/// báo, nêu đúng khách đó.
 #[tokio::test]
-async fn doctor_thay_moi_khach_tren_moi_database() {
+async fn doctor_thay_moi_khach() {
     TestDatabase::run(async |test| {
         let dir = std::env::temp_dir().join(format!("autoxide-doctor-{}", Uuid::now_v7()));
         let files = dir.join("files").display().to_string();
@@ -27,25 +28,23 @@ async fn doctor_thay_moi_khach_tren_moi_database() {
             .setting("AUTOXIDE_FILES_DIR", &files)
             .setting("AUTOXIDE_MAIL_FILE_DIR", &mail)
             .tenant("closing")
-            .tenant_dedicated("apart");
+            .tenant("apart");
         for module in crate::modules::all() {
             builder = builder.boxed_module(module);
         }
         let app = builder.build().await.unwrap();
         settle(&app).await;
-        let failed_on = async |jobs_of: &str| {
+        let failed = async || {
             let source = ConfigSource::from_pairs([
-                ("AUTOXIDE_WORKER_PLACEMENTS", jobs_of),
                 ("DATABASE_URL", test.url()),
                 ("AUTOXIDE_TENANCY_MODE", "multi"),
                 ("AUTOXIDE_SECRET_KEY", KEY),
                 ("AUTOXIDE_FILES_DIR", files.as_str()),
                 ("AUTOXIDE_MAIL_FILE_DIR", mail.as_str()),
             ]);
-            let settings = crate::settings::read(&source).unwrap().for_command();
+            let settings = crate::settings::read(&source).unwrap();
             crate::commands::doctor::failed_checks(settings).await
         };
-        let failed = async || failed_on("all").await;
         assert_eq!(failed().await, []);
 
         let admin = app.api::<TenantAdmin>().unwrap();
@@ -71,9 +70,7 @@ async fn doctor_thay_moi_khach_tren_moi_database() {
         let found = failed().await;
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].0, "audit.chain");
-        assert!(found[0].1.contains("placement `apart`"), "{found:?}");
-        // Máy chỉ chạy job của vài placement: `doctor` chạy ở đó vẫn kiểm mọi placement.
-        assert_eq!(failed_on("main").await, found);
+        assert!(found[0].1.contains(&apart.id().to_string()), "{found:?}");
         let _ = std::fs::remove_dir_all(dir);
     })
     .await

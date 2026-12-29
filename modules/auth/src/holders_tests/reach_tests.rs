@@ -79,8 +79,7 @@ async fn bang_hoi_tung_nut() {
                             let mut one = HolderQuery::new(permission, *unit);
                             one.inherited = inherited;
                             one.below = below;
-                            let people =
-                                all_holders(&services, &tenant, one, 50).await;
+                            let people = all_holders(&services, &tenant, one, 50).await;
                             lists.push((*unit, people.iter().map(|h| h.user_id).collect()));
                         }
                         let expected = by_person(lists);
@@ -161,7 +160,6 @@ async fn tong_so_nut_la_va_khach_khoa() {
                 "s",
                 "S",
                 TenantStatus::Suspended,
-                MAIN_PLACEMENT,
                 services.database.clone(),
             );
             assert!(provider.reach(&suspended, &query, &first).await.is_err());

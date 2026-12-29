@@ -260,13 +260,12 @@ mod tests {
     async fn con_du_pham_vi_chi_hong_khi_mat_gi_do() {
         use crate::access::{Grant, Scope};
         use crate::database::Database;
-        use crate::tenancy::{DEFAULT_TENANT, MAIN_PLACEMENT, OrgId, TenantStatus, root_of};
+        use crate::tenancy::{DEFAULT_TENANT, OrgId, TenantStatus, root_of};
         let tenant = TenantContext::new(
             DEFAULT_TENANT,
             "acme",
             "Acme",
             TenantStatus::Active,
-            MAIN_PLACEMENT,
             Database::detached(),
         );
         let recheck = Recheck::new(Later::empty(), catalog());
@@ -309,13 +308,12 @@ mod tests {
     #[tokio::test]
     async fn dang_xuat_dung_viec_bat_dau_tu_phien_do() {
         use crate::database::Database;
-        use crate::tenancy::{DEFAULT_TENANT, MAIN_PLACEMENT, TenantStatus};
+        use crate::tenancy::{DEFAULT_TENANT, TenantStatus};
         let tenant = TenantContext::new(
             DEFAULT_TENANT,
             "acme",
             "Acme",
             TenantStatus::Active,
-            MAIN_PLACEMENT,
             Database::detached(),
         );
         let user = Uuid::from_u128(7);
@@ -375,13 +373,12 @@ mod tests {
     #[tokio::test]
     async fn mac_dinh_khong_tin_key_va_phien() {
         use crate::database::Database;
-        use crate::tenancy::{DEFAULT_TENANT, MAIN_PLACEMENT, TenantStatus};
+        use crate::tenancy::{DEFAULT_TENANT, TenantStatus};
         let tenant = TenantContext::new(
             DEFAULT_TENANT,
             "acme",
             "Acme",
             TenantStatus::Active,
-            MAIN_PLACEMENT,
             Database::detached(),
         );
         let user = Uuid::from_u128(7);
@@ -407,13 +404,12 @@ mod tests {
     #[tokio::test]
     async fn kiem_lai_key_nguoi_va_permission() {
         use crate::database::Database;
-        use crate::tenancy::{DEFAULT_TENANT, MAIN_PLACEMENT, TenantStatus};
+        use crate::tenancy::{DEFAULT_TENANT, TenantStatus};
         let tenant = TenantContext::new(
             DEFAULT_TENANT,
             "acme",
             "Acme",
             TenantStatus::Active,
-            MAIN_PLACEMENT,
             Database::detached(),
         );
         let user = Uuid::from_u128(7);

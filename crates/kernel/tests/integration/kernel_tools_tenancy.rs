@@ -1,4 +1,4 @@
-//! Tool MCP quản lý khách của nhân sự nền tảng (tạo, sửa, xoá hẳn khách; cấu hình của một khách; placement; lượt
+//! Tool MCP quản lý khách của nhân sự nền tảng (tạo, sửa, xoá hẳn khách; cấu hình của một khách; lượt
 //! migration) gọi đúng service REST dùng, cùng permission, cùng chốt "tài khoản của khách nền tảng"; tool phá huỷ chờ
 //! người duyệt khi agent gọi. Chạy trên SQLite và Postgres.
 
@@ -23,12 +23,11 @@ impl Module for Demo {
     }
 }
 
-const STAFF: [&str; 5] = [
+const STAFF: [&str; 4] = [
     "kernel.tenants.read",
     "kernel.tenants.manage",
     "kernel.tenants.delete",
     "kernel.tenants.operate",
-    "kernel.placements.read",
 ];
 
 async fn call(client: &McpClient, name: &str, arguments: Value) -> Value {
@@ -103,13 +102,11 @@ async fn tool_quan_ly_khach_cung_service_va_chot_nhu_rest() {
         for (arguments, query) in [
             (json!({"status": "suspended"}), "status=suspended"),
             (json!({"read_only": true}), "read_only=true"),
-            (json!({"placement_kind": "dedicated"}), "placement_kind=dedicated"),
-            (json!({"schema_state": "behind"}), "schema_state=behind"),
             (json!({"subscription_status": "past_due"}), "subscription_status=past_due"),
             (json!({"near_limit": true}), "near_limit=true"),
             (
-                json!({"expand": "placement", "limit": 2, "count": true}),
-                "expand=placement&limit=2&count=true",
+                json!({"expand": "usage", "limit": 2, "count": true}),
+                "expand=usage&limit=2&count=true",
             ),
         ] {
             let listed = call(&staff, "kernel.list_tenants", arguments).await;
@@ -120,9 +117,12 @@ async fn tool_quan_ly_khach_cung_service_va_chot_nhu_rest() {
                 assert_eq!(listed["data"], json!([]), "{query}");
             }
         }
-        let wrong =
-            call(&staff, "kernel.list_tenants", json!({"status": "gone", "placement_kind": "x"}))
-                .await;
+        let wrong = call(
+            &staff,
+            "kernel.list_tenants",
+            json!({"status": "gone", "subscription_status": "x"}),
+        )
+        .await;
         assert_eq!(wrong["errors"].as_array().unwrap().len(), 2, "{wrong}");
 
         // Cấu hình của một khách: cùng trang với REST; secret thì từ chối (người đặt qua REST).
@@ -152,19 +152,12 @@ async fn tool_quan_ly_khach_cung_service_va_chot_nhu_rest() {
         .await;
         assert_eq!(removed["data"]["deleted"], true, "{removed}");
 
-        // Placement và lượt migration: cùng dữ liệu với REST.
-        let placements = call(&staff, "kernel.list_placements", json!({"limit": 5})).await;
-        assert_eq!(placements, rest("/api/v1/kernel/placements?limit=5").await);
-        let runs = call(&staff, "kernel.list_placement_migrations", json!({"limit": 5})).await;
-        assert_eq!(runs, rest("/api/v1/kernel/placements/migrations?limit=5").await);
-
         // Người có đủ permission nhưng ở khách thường: chốt "tài khoản của khách nền tảng" như REST.
         let owner = app.mcp("owner").await.unwrap();
         for (name, arguments) in [
             ("kernel.create_tenant", json!({"slug": "other", "name": "Other"})),
             ("kernel.update_tenant", json!({"tenant": "acme", "name": "X"})),
             ("kernel.list_settings_of_tenant", json!({"tenant": "acme"})),
-            ("kernel.list_placements", json!({})),
             ("kernel.erase_tenant", json!({"tenant": "acme", "confirm": "acme", "reason": "x"})),
         ] {
             let refused = call(&owner, name, arguments).await;

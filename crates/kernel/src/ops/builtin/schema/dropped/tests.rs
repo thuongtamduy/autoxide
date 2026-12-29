@@ -7,8 +7,9 @@ use crate::config::{Config, ConfigReader, ConfigSource};
 use crate::database::Database;
 use crate::db::{GlobalTx, SqlQueries as _};
 use crate::migration::{Migrator, ModuleMigrations};
-use crate::tenancy::MAIN_PLACEMENT;
 use crate::time::{Duration, Timestamp};
+
+use super::super::MAIN_PLACEMENT;
 
 struct Old {
     database: Database,
@@ -67,7 +68,7 @@ impl Old {
                    VALUES (:id, :slug, :slug, :status, :place, :path, :now, :now)";
         let insert = write.sql(sql).bind("id", id).bind("slug", slug.to_owned());
         let insert = insert.bind("status", status.to_owned()).bind("now", Timestamp::now());
-        let insert = insert.bind("place", MAIN_PLACEMENT.as_uuid());
+        let insert = insert.bind("place", MAIN_PLACEMENT);
         insert.bind("path", id.simple().to_string()).execute().await.unwrap();
         write.commit().await.unwrap();
         id
@@ -129,7 +130,7 @@ fn dung_ngay_sau_migration_cuoi_cua_ban_0_9() {
 async fn luot_dang_do_thi_dung_nang_cap() {
     TestDatabase::run(async |test| {
         let old = Old::new(test).await;
-        let (main, other) = (MAIN_PLACEMENT.as_uuid(), old.other);
+        let (main, other) = (MAIN_PLACEMENT, old.other);
         let acme = old.tenant("acme", "moving").await;
         let half = old.tenant("half", "active").await;
         for state in ["copying", "copied"] {
@@ -165,7 +166,7 @@ async fn luot_dang_do_thi_dung_nang_cap() {
 async fn ban_sao_hay_khach_dung_do_thi_dung_nang_cap() {
     TestDatabase::run(async |test| {
         let old = Old::new(test).await;
-        let (main, other) = (MAIN_PLACEMENT.as_uuid(), old.other);
+        let (main, other) = (MAIN_PLACEMENT, old.other);
         let acme = old.tenant("acme", "active").await;
         let purge = "`tenant purge-copy acme --placement other`";
         // Dời từ `other` về, giữ bản cũ; dời sang `other` bị huỷ mà chưa dọn được đích.
@@ -356,6 +357,82 @@ async fn khach_con_thanh_khach_doc_lap() {
         }
         write.commit().await.unwrap();
         old.migrator.up(&old.database).await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+// Dữ liệu của khách nằm ở database khác: bản này không còn biết tới database đó. Placement trống thì bỏ được.
+#[tokio::test]
+async fn khach_o_database_rieng_thi_dung_nang_cap() {
+    TestDatabase::run(async |test| {
+        let old = Old::new(test).await;
+        let acme = old.tenant("acme", "active").await;
+        old.run(
+            "UPDATE kernel_tenants SET placement_id = \
+             (SELECT id FROM kernel_placements WHERE name = 'other') WHERE slug = 'acme'",
+        )
+        .await;
+        let erase = format!("(`POST /api/v1/kernel/tenants/{acme}/erase`)");
+        let to_main = "`tenant move acme --to main`";
+        for (status, way) in [
+            ("active", to_main.to_owned()),
+            ("suspended", format!("make it active again, {to_main}, then suspend it again; or delete it for good {erase}")),
+            ("provisioning", format!("delete it for good {erase}")),
+            ("abandoned", format!("delete it for good {erase}")),
+            ("merged", format!("delete it for good {erase}")),
+        ] {
+            old.run(&format!("UPDATE kernel_tenants SET status = '{status}' WHERE slug = 'acme'"))
+                .await;
+            old.refused(&format!("tenant `acme` is in the database of placement `other`: {way}"))
+                .await;
+        }
+        // Đã xoá hẳn: dữ liệu không còn, dòng còn lại chỉ là dấu vết.
+        old.run("UPDATE kernel_tenants SET status = 'deleted' WHERE slug = 'acme'").await;
+        old.migrator.up(&old.database).await.unwrap();
+        for table in ["kernel_placements", "kernel_migration_runs"] {
+            assert!(!crate::migration::has_table(old.database.write(), table).await.unwrap());
+        }
+
+        // Lùi về bản 0.9: placement `main` trở lại với mọi khách ở đó.
+        old.back().await;
+        let write = old.write().await;
+        let places = write.sql("SELECT id, name FROM kernel_placements");
+        let places = places.all::<(Uuid, String)>().await.unwrap();
+        assert_eq!(places, [(MAIN_PLACEMENT, "main".to_owned())]);
+        let homes = write.sql("SELECT DISTINCT placement_id FROM kernel_tenants");
+        assert_eq!(homes.all::<(Uuid,)>().await.unwrap(), [(MAIN_PLACEMENT,)]);
+        write.commit().await.unwrap();
+        old.migrator.up(&old.database).await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+// Event ghi nợ cho khách ở database khác: bản này không còn ai chạy job đó, bỏ đi là mất event.
+#[tokio::test]
+async fn con_event_no_khach_thi_dung_nang_cap() {
+    TestDatabase::run(async |test| {
+        let old = Old::new(test).await;
+        let acme = old.tenant("acme", "active").await;
+        let write = old.write().await;
+        for kind in ["kernel.record_tenant_event", "kernel.migrate_placements"] {
+            let sql = "INSERT INTO kernel_jobs (id, kind, payload, tenant_id, attempts, max_attempts, run_at, created_at) \
+                       VALUES (:id, :kind, '{}', :who, 0, 3, :now, :now)";
+            let insert = write.sql(sql).bind("id", Uuid::now_v7()).bind("kind", kind.to_owned());
+            insert.bind("who", acme).bind("now", Timestamp::now()).execute().await.unwrap();
+        }
+        write.commit().await.unwrap();
+        old.refused("1 event(s) about tenants wait in the job queue").await;
+        // Đã giao xong, hay đã hỏng hẳn (nằm ở danh sách job hỏng để người vận hành xem): không chặn, không bị xoá ngầm.
+        old.run(
+            "UPDATE kernel_jobs SET failed_at = created_at WHERE kind = 'kernel.record_tenant_event'",
+        )
+        .await;
+        old.migrator.up(&old.database).await.unwrap();
+        let write = old.write().await;
+        let left = write.sql("SELECT kind FROM kernel_jobs").all::<(String,)>().await.unwrap();
+        assert_eq!(left, [("kernel.record_tenant_event".to_owned(),)]);
     })
     .await
     .unwrap();

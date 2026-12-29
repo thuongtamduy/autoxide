@@ -332,14 +332,7 @@ impl ScimService {
             .into_iter()
             .map(|row| (row.org_id.unwrap_or(root), row.role_id))
             .collect();
-        crate::role::require_grantable(
-            connection,
-            tenant,
-            &creator,
-            &held,
-            &[],
-        )
-        .await?;
+        crate::role::require_grantable(connection, tenant, &creator, &held, &[]).await?;
         Ok(())
     }
 

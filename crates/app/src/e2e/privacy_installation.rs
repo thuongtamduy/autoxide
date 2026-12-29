@@ -146,10 +146,7 @@ async fn che_do_mot_khach_tren_ban_cai_nhieu_khach() {
     TestDatabase::run(async |test| {
         let key = "a-configured-secret-that-is-long-enough-0123";
         let app = real(
-            base(test)
-                .setting("AUTOXIDE_SECRET_KEY", key)
-                .tenant("far")
-                .principal("dpo", all()),
+            base(test).setting("AUTOXIDE_SECRET_KEY", key).tenant("far").principal("dpo", all()),
         )
         .build()
         .await
@@ -180,8 +177,10 @@ async fn che_do_mot_khach_tren_ban_cai_nhieu_khach() {
 #[tokio::test]
 async fn khoi_phuc_ban_cu_khong_phai_la_xoa_tai_khoan() {
     TestDatabase::run(async |test| {
-        let app =
-            real(base(test).tenant("shop").principal_in("shop", "dpo", all())).build().await.unwrap();
+        let app = real(base(test).tenant("shop").principal_in("shop", "dpo", all()))
+            .build()
+            .await
+            .unwrap();
         let (home, shop) = (app.default_tenant(), fresh(&app, "shop").await);
         purpose(&app, "shop").await;
         let mut people = Vec::new();

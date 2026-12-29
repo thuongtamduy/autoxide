@@ -37,8 +37,9 @@ async fn bat_mfa_moi_nhan_su_ap_moi_duong() {
         // Quyền (lâu dài) của từng người.
         let read = tenant.db().read_latest();
         let can_read = async |user: Uuid, all_staff: bool| {
-            let principal =
-                crate::role::lasting_principal_on(&read, &tenant, catalog, user, all_staff);
+            let principal = crate::role::service::lasting_principal_on(
+                &read, &tenant, catalog, user, all_staff,
+            );
             principal.await.unwrap().allows("notes.read")
         };
         assert!(can_read(plain, false).await);

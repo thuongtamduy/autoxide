@@ -105,7 +105,6 @@ impl BackupConfig {
     pub fn schedule(&self) -> Option<Schedule> {
         (self.interval_hours > 0).then(|| {
             Schedule::new(BACKUP_JOB, BACKUP_JOB, Duration::from_secs(self.interval_hours * 3600))
-                .on_control_only()
         })
     }
 

@@ -10,7 +10,6 @@ use std::future::Future;
 use std::process::ExitCode;
 
 use autoxide_host::http::Shutdown;
-use autoxide_kernel::unstable::tenancy::TenancyMode;
 use tokio::net::TcpListener;
 
 use super::{report_failure, report_invalid_configuration, run_with_observability};
@@ -24,7 +23,7 @@ mod open_files;
 mod shutdown_tests;
 
 pub fn run() -> ExitCode {
-    let settings = match settings::load_for_server() {
+    let settings = match settings::load() {
         Ok(settings) => settings,
         Err(errors) => return report_invalid_configuration(&errors),
     };
@@ -102,7 +101,7 @@ impl CreatedByThisRun {
             // Tệp khoá xoá KHI CÒN GIỮ khoá: xoá sau khi nhả thì tiến trình đang chờ khoá cũ giữ inode đã mất,
             // một tiến trình thứ ba tạo tệp khoá mới và hai bên cùng migrate. (Windows không xoá được tệp đang
             // giữ: lỗi bỏ qua, thư mục ở lại, không hại dữ liệu.)
-            for lock_file in MigrationLock::lock_files(&self.config) {
+            if let Some(lock_file) = MigrationLock::lock_file(&self.config) {
                 let _ = std::fs::remove_file(lock_file);
             }
         }
@@ -155,13 +154,7 @@ async fn prepare(settings: Settings) -> Result<(Runtime, Listeners), String> {
             return Err(error);
         }
     };
-    if let Err(error) = crate::modules::check_at_start(
-        &runtime.modules,
-        &runtime.database,
-        &startup.unchecked_placements,
-    )
-    .await
-    {
+    if let Err(error) = crate::modules::check_at_start(&runtime.modules, &runtime.database).await {
         startup::release(prepared).await;
         let _ = runtime.close().await;
         return Err(error);
@@ -223,9 +216,6 @@ fn listen_error(address: &str, variable: &str, error: &std::io::Error) -> String
     };
     format!("http: cannot listen on `{address}`: {error}. {fix}")
 }
-
-/// Khoảng giữa hai lần kiểm migration của các placement.
-const PLACEMENT_CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Thời gian tối thiểu việc nền có để dừng khi tắt máy, dù request đã dùng hết `shutdown_grace`.
 const BACKGROUND_FLOOR: std::time::Duration = std::time::Duration::from_secs(5);
@@ -310,35 +300,15 @@ where
         if config.http.metrics {
             match modules.backlog_monitor() {
                 Ok(monitor) => {
-                    let monitor = monitor
-                        .every(std::time::Duration::from_secs(
-                            config.process.metrics_backlog_seconds,
-                        ))
-                        .max_database_labels(
-                            usize::try_from(config.process.metrics_max_database_labels)
-                                .unwrap_or(usize::MAX),
-                        );
+                    let monitor = monitor.every(std::time::Duration::from_secs(
+                        config.process.metrics_backlog_seconds,
+                    ));
                     let mut stopped = background_stopped.clone();
                     background.spawn(monitor.run(async move {
                         let _ = stopped.wait_for(|stop| *stop).await;
                     }));
                 }
                 Err(error) => tracing::error!(error = %error, "cannot watch the queue backlog"),
-            }
-        }
-        // Chế độ nhiều khách: kiểm migration của các placement mỗi phút.
-        if let Some(registry) = modules.tenancy()
-            && registry.mode() == TenancyMode::Multi
-        {
-            // Lỗi khai báo migration đã bị chặn lúc khởi động (`RequireApplied`); ở đây chỉ ghi log.
-            match autoxide_host::tenancy::placements(&modules, &registry) {
-                Ok(placements) => {
-                    let mut stopped = background_stopped.clone();
-                    background.spawn(placements.watch(PLACEMENT_CHECK_EVERY, async move {
-                        let _ = stopped.wait_for(|stop| *stop).await;
-                    }));
-                }
-                Err(error) => tracing::error!(error = %error, "cannot watch the placements"),
             }
         }
     }
@@ -405,7 +375,7 @@ where
         closing.await.unwrap_or_else(|_| tokio::time::Instant::now()) + config.http.shutdown_grace;
     // Máy chủ đã ngừng: request còn sót (khi hết `shutdown_grace`) không được mở lệnh mới trong lúc đóng database.
     detached.close();
-    let finished = detached::wait(&detached, deadline).await;
+    detached::wait(&detached, deadline).await;
     let _ = stop_background.send(true);
     // Việc nền (worker chờ job đang chạy xong, có job hẹn tới vài giờ) cũng có hạn: cùng hạn `shutdown_grace`, tối thiểu
     // vài giây để việc ngắn (ghi gộp lượng dùng) kịp xong. Tới hạn, worker dừng job còn chạy và trả chúng về hàng đợi
@@ -413,14 +383,14 @@ where
     // database và đẩy log/trace trước khi orchestrator SIGKILL.
     let background_deadline = deadline.max(tokio::time::Instant::now() + BACKGROUND_FLOOR);
     let _ = cut_off_background.send(Some(background_deadline));
-    let background_finished = loop {
+    loop {
         match tokio::time::timeout_at(background_deadline + PUT_BACK, background.join_next()).await
         {
             Ok(Some(Ok(()))) => {}
             Ok(Some(Err(error))) => {
                 tracing::error!(error = %error, "background work stopped abnormally");
             }
-            Ok(None) => break true,
+            Ok(None) => break,
             Err(_) => {
                 tracing::warn!(
                     grace_seconds = config.http.shutdown_grace.as_secs(),
@@ -428,22 +398,11 @@ where
                 );
                 background.abort_all();
                 while background.join_next().await.is_some() {}
-                break false;
+                break;
             }
         }
-    };
-    // Module sống tới khi máy chủ dừng hẳn: service của chúng nằm trong module. Đóng pool placement (chờ kết nối trả
-    // về) rồi mới bỏ module, như `Runtime::close` — chỉ khi máy chủ dừng êm: request bị cắt khi quá hạn vẫn chạy nền
-    // và có thể giữ kết nối placement, chờ chúng thì tiến trình không bao giờ thoát. Khi đó bỏ module là đủ (pool tự
-    // đóng khi bản sao cuối bị bỏ).
-    // Task tách ra chưa xong cũng có thể giữ kết nối placement: như request bị cắt.
-    if matches!(outcome, Ok(Shutdown::Graceful))
-        && finished
-        && background_finished
-        && let Some(registry) = modules.tenancy()
-    {
-        autoxide_host::tenancy::close_placements(&registry).await;
     }
+    // Module sống tới khi máy chủ dừng hẳn: service của chúng nằm trong module.
     drop(modules);
     let closed = database.close().await.map_err(|error| format!("database: {error}"));
     outcome.map_err(|error| format!("http: {error}"))?;

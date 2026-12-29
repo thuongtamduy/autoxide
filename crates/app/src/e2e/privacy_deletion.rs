@@ -247,7 +247,11 @@ async fn nguoi_chi_de_lai_ghi_chu_va_file() {
             assert_eq!(rows(&visit.shop, table, column, visit.agent_id).await, 0, "{table}");
         }
         hours(&visit.app, 48).await;
-        assert_eq!((visit.left().await, visit.told().await), ([1, 1], vec![]), "tài khoản của họ còn");
+        assert_eq!(
+            (visit.left().await, visit.told().await),
+            ([1, 1], vec![]),
+            "tài khoản của họ còn"
+        );
         visit.delete_account("second").await;
         hours(&visit.app, 48).await;
         assert_eq!(visit.left().await, [0, 0]);

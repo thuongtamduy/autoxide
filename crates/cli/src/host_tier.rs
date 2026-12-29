@@ -1,11 +1,10 @@
 //! Luật `host-tier`: hạng nội bộ của kernel (`autoxide_kernel::host::…`, feature `host`) chỉ `autoxide-host` dùng.
 //!
-//! Phần đó (backup, transfer, migration: khoá và rollback, phần đa khách chỉ binary dùng: placement, migration và nâng
-//! cấp của chúng, dựng / đóng registry) không thuộc hợp đồng và đổi được ở bất kỳ bản nào. Trong workspace
+//! Phần đó (backup, transfer, migration: khoá và rollback, phần đa khách chỉ binary dùng: dựng registry) không thuộc hợp đồng và đổi được ở bất kỳ bản nào. Trong workspace
 //! cargo gộp feature (binary kéo `autoxide-host`, crate này bật `host`) nên module viết `autoxide_kernel::host::…` vẫn
 //! biên dịch được — chỉ đọc chữ mới bắt được. Vì thế mọi thứ của hạng này là item gọi bằng đường (hàm tự do, kiểu),
 //! không phải phương thức gắn vào kiểu ổn định. Binary đi qua `autoxide_host::…`. Testkit (feature `testing` của kernel
-//! kéo theo `host`) dựng app có placement và mở cho test của module vài hàm bọc (`TestApp::set_placement_storage`…);
+//! kéo theo `host`) dựng app và mở cho test của module vài hàm bọc (`TestApp::tenant_directory`…);
 //! test của kernel dùng thẳng. `cargo autoxide check` áp luật này cho module ngoài repo.
 
 use std::fs;
@@ -21,7 +20,7 @@ const TESTKIT_BRIDGE: &str = "src/host_bridge.rs";
 
 /// Mọi crate trừ kernel (nơi khai), `autoxide-host` (bên dùng duy nhất) và công cụ: không nhắc `autoxide_kernel::host`
 /// trong mã (cả test), không bật feature `host` (hay `testing`) của kernel trong `Cargo.toml`. Testkit (bật `testing`
-/// để dựng app có placement) chỉ nhắc ở [`TESTKIT_BRIDGE`], file đó không có mục `pub` ra ngoài crate và không được
+/// để dựng app) chỉ nhắc ở [`TESTKIT_BRIDGE`], file đó không có mục `pub` ra ngoài crate và không được
 /// khai `pub mod`.
 pub fn check(workspace: &Workspace) -> Result<Vec<Violation>, String> {
     let mut violations = Vec::new();
@@ -457,8 +456,8 @@ mod tests {
         fs::create_dir_all(dir.join("src")).unwrap();
         fs::write(
             dir.join(TESTKIT_BRIDGE),
-            "// pub chú thích\npub(crate) use autoxide_kernel::host::tenancy::Placements;\n\
-             pub use autoxide_kernel::host::tenancy::NewPlacement;\n",
+            "// pub chú thích\npub(crate) use autoxide_kernel::host::tenancy::registry;\n\
+             pub use autoxide_kernel::host::tenancy::RegistryWatch;\n",
         )
         .unwrap();
         fs::write(dir.join("src/lib.rs"), "mod app;\npub mod host_bridge;\n").unwrap();

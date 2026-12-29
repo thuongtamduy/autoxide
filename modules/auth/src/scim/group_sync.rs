@@ -217,15 +217,7 @@ async fn pending_members(
     let mut candidates = Vec::new();
     for rule in rules {
         let pair = (rule.org_id, rule.role_id);
-        if !crate::role::grantable(
-            &transaction,
-            tenant,
-            authority,
-            pair,
-            true,
-        )
-        .await?
-        {
+        if !crate::role::grantable(&transaction, tenant, authority, pair, true).await? {
             continue;
         }
         // `org_id` NULL nghĩa là nút gốc.

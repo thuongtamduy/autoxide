@@ -6,8 +6,7 @@
 //! Reads from the `<module>_events` tables (transactional outbox) - correct with multiple servers: an event
 //! written on server A is still received by a client connected to server B. One [`StreamHub`] per process: a
 //! single shared polling loop for all connections (N connections do not become N queries per second),
-//! querying only the databases of tenants that have listeners, then broadcasting to connections through
-//! `tokio::sync::broadcast`.
+//! querying only while someone listens, then broadcasting to connections through `tokio::sync::broadcast`.
 //!
 //! Why each poll looks back by a [`GRACE`] interval: the event ID (UUIDv7) and `occurred_at` are assigned at
 //! WRITE time, while an event only becomes visible at COMMIT time. A transaction opened earlier and committed
@@ -32,7 +31,7 @@ use super::table_name;
 use crate::access::{Permission, Principal, Realm, Scope};
 use crate::database::Database;
 use crate::error::{Error, ErrorKind, FieldError};
-use crate::tenancy::{OrgTree, PlacementId, TenantContext, TenantId};
+use crate::tenancy::{OrgTree, TenantContext, TenantId};
 
 mod config;
 mod connection;
@@ -59,10 +58,10 @@ const BACKFILL_MAX: usize = 10_000;
 const LAG_BACKFILL_MAX: usize = 1_000;
 /// Each query fetches at most this many rows of a table (repeating until exhausted).
 const PAGE: u64 = 500;
-/// The shared poll stops reading one database in a round after the batch that reaches this many new events (so at most
+/// The shared poll stops reading in a round after the batch that reaches this many new events (so at most
 /// this plus one batch); a larger burst is read over the next rounds (run at once, without waiting for the poll interval), so memory does not grow with the burst.
 const POLL_MAX: usize = 10_000;
-/// Most event IDs the shared poll keeps per database after a round to skip events broadcast already (those it may read
+/// Most event IDs the shared poll keeps after a round to skip events broadcast already (those it may read
 /// again: IDs from [`GRACE`] before the previous round's start). Only when more events than this have IDs in that span
 /// (`GRACE` plus a poll interval and a round) are the oldest forgotten; those are broadcast again by each round that
 /// reads them until the span moves past them (delivery is at least once).
@@ -122,13 +121,14 @@ struct Hub {
     /// Streamable events: name -> (emitting module, who may receive it).
     events: BTreeMap<&'static str, (&'static str, Access)>,
     sender: broadcast::Sender<Arc<StreamedEvent>>,
-    sources: Mutex<HashMap<PlacementId, Source>>,
+    /// `None`: nobody listens, so nothing is polled.
+    source: Mutex<Option<Source>>,
     counts: Mutex<Counts>,
     closed: watch::Sender<bool>,
     poller_started: std::sync::atomic::AtomicBool,
 }
 
-/// A database that has listeners.
+/// What the shared poll reads, while there are listeners.
 struct Source {
     database: Database,
     listeners: usize,
@@ -137,7 +137,7 @@ struct Source {
     seen: BTreeSet<Uuid>,
 }
 
-/// Where the shared poll of one database is.
+/// Where the shared poll is.
 #[derive(Debug, Clone, Copy, Default)]
 struct Position {
     /// Start time of the previous round (`None`: never polled); a new round reads again from it minus `GRACE` (or
@@ -277,7 +277,7 @@ impl StreamHub {
             config,
             events,
             sender,
-            sources: Mutex::new(HashMap::new()),
+            source: Mutex::new(None),
             counts: Mutex::new(Counts::default()),
             closed,
             poller_started: std::sync::atomic::AtomicBool::new(false),
@@ -518,18 +518,17 @@ impl StreamHub {
         Ok(Ticket { hub: self.clone(), tenant, holder })
     }
 
-    /// Adds a listener for the database of tenant `tenant`.
+    /// Adds a listener, on the database of `tenant`.
     fn attach(&self, tenant: &TenantContext) -> Attachment {
-        let placement = tenant.placement();
-        let mut sources = lock(&self.0.sources);
-        let source = sources.entry(placement).or_insert_with(|| Source {
+        let mut source = lock(&self.0.source);
+        let source = source.get_or_insert_with(|| Source {
             database: tenant.database().clone(),
             listeners: 0,
             position: Position::default(),
             seen: BTreeSet::new(),
         });
         source.listeners += 1;
-        Attachment { hub: self.clone(), placement }
+        Attachment { hub: self.clone() }
     }
 
     /// Runs the shared polling loop (once per process, starting from the first connection).
@@ -581,15 +580,14 @@ impl Drop for Ticket {
     }
 }
 
-/// A listener of a database; dropping it removes it.
+/// A listener; dropping it removes it.
 struct Attachment {
     hub: StreamHub,
-    placement: PlacementId,
 }
 
 impl Drop for Attachment {
     fn drop(&mut self) {
-        if let Some(source) = lock(&self.hub.0.sources).get_mut(&self.placement) {
+        if let Some(source) = lock(&self.hub.0.source).as_mut() {
             source.listeners = source.listeners.saturating_sub(1);
         }
     }

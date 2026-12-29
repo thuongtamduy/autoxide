@@ -180,7 +180,7 @@ async fn event_khach_a_khong_gui_toi_endpoint_khach_b() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test)
             .tenant("a")
-            .tenant_dedicated("b")
+            .tenant("b")
             .user_in("a", "admin-a", 1, &["webhooks.manage"])
             .user_in("b", "admin-b", 2, &["webhooks.manage"])
             .module(Demo)

@@ -645,14 +645,7 @@ impl ScimService {
         }
         let authority = self.authority(caller).await?;
         let (given, taken) = if give { (pairs, Vec::new()) } else { (Vec::new(), pairs) };
-        crate::role::require_grantable(
-            transaction,
-            tenant,
-            &authority,
-            &given,
-            &taken,
-        )
-        .await?;
+        crate::role::require_grantable(transaction, tenant, &authority, &given, &taken).await?;
         Ok(())
     }
 }

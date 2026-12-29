@@ -234,7 +234,6 @@ async fn bench(test: &TestDatabase) -> Bench {
         .provide::<dyn Storage>(store.clone())
         .tenant("acme")
         .tenant("beta")
-        .placement("spare")
         .user_in("acme", "ada", ADA, &["lab.read", "lab.write", "lab.cost"])
         .user_in("acme", "bob", 3, &["lab.read", "lab.cost"])
         .user_in("acme", "boss", 4, &["lab.read", "lab.cost", "kernel.exports.manage"])

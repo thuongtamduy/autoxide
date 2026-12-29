@@ -1,7 +1,7 @@
 //! Hạn mức gửi mã số điện thoại khi có lỗi và khi nhiều request cùng lúc, cả SQLite và Postgres:
 //! - lỗi giữa lúc đếm lượt và lúc gửi SMS (database hỏng khi lưu số chờ, tài khoản vừa bị xoá): chưa tin nào đi, mọi
 //!   bậc được hoàn, số chờ không còn;
-//! - bộ đếm của một bậc lỗi (database của khách nền tảng hỏng): các bậc đã đếm trước đó được hoàn;
+//! - bộ đếm của một bậc lỗi (không ghi được dòng đếm của khách nền tảng): các bậc đã đếm trước đó được hoàn;
 //! - nhiều request song song tới các số / tài khoản khác nhau: đúng trần của khách, không hơn.
 
 use std::sync::Arc;
@@ -151,14 +151,14 @@ async fn tai_khoan_vua_xoa_hoan_moi_bac() {
     .unwrap();
 }
 
-/// Bậc toàn máy chủ đếm ở khách nền tảng (database chính); khách `b` ở database riêng. Bảng đếm của database chính
-/// tạm mất: bậc cuối lỗi sau khi các bậc của `b` đã đếm — các bậc đó phải được hoàn.
+/// Bậc toàn máy chủ đếm ở khách nền tảng, các bậc trước đếm ở khách `b`. Không ghi được dòng đếm mới của khách nền tảng:
+/// bậc cuối lỗi sau khi các bậc của `b` đã đếm — các bậc đó phải được hoàn.
 #[tokio::test]
 async fn bo_dem_loi_thi_hoan_cac_bac_da_dem() {
     TestDatabase::run(async |test| {
         let sms = Arc::new(FakeSmsSender::new());
         let app = TestApp::builder(test)
-            .tenant_dedicated("b")
+            .tenant("b")
             .provide::<dyn SmsSender>(sms.clone())
             .provide::<dyn autoxide_kernel::mail::Mailer>(Arc::new(
                 autoxide_testkit::FakeMailer::default(),
@@ -168,7 +168,6 @@ async fn bo_dem_loi_thi_hoan_cac_bac_da_dem() {
             .await
             .unwrap();
         let b = app.tenant("b").await.unwrap();
-        assert_ne!(b.placement(), autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT);
         let outbox = Outbox::standalone("auth", crate::events::all());
         let users = Arc::new(UserService::new(crate::password::Passwords::new(), outbox.clone()));
         let sender: Arc<dyn SmsSender> = sms.clone();
@@ -186,19 +185,30 @@ async fn bo_dem_loi_thi_hoan_cac_bac_da_dem() {
             tenants: app.tenant_directory(&crate::testing::manifest()),
             server_per_number: 10,
             // Một lượt không được hoàn ở bậc khách là lần gửi thật bị từ chối.
-            tenant_per_hour: 1,
+            tenant_per_hour: 2,
         };
         let ada = person(&users, &b, "ada@b.example").await;
 
-        run_sql(app.database(), &["ALTER TABLE auth_throttle RENAME TO auth_throttle_off"]).await;
+        // Một lần gửi tới số khác để khách nền tảng có một dòng đếm; index tạm cho nó đúng một dòng, nên dòng của `NUMBER`
+        // không ghi được (chạy trên cả hai database).
+        phones.start(&b, ada, "+84987654321", Language::En).await.unwrap();
+        let platform = app.default_tenant().id().as_uuid();
+        let platform = match test.backend() {
+            DatabaseBackend::Sqlite => format!("x'{}'", platform.simple()),
+            DatabaseBackend::Postgres => format!("'{platform}'"),
+        };
+        let one_row = format!(
+            "CREATE UNIQUE INDEX auth_test_fault ON auth_throttle (tenant_id) WHERE tenant_id = {platform}"
+        );
+        run_sql(app.database(), &[one_row.as_str()]).await;
         for round in 0..=crate::phone::SENDS_PER_HOUR {
             let refused = phones.start(&b, ada, NUMBER, Language::En).await.unwrap_err();
             // Lỗi database (không phải hạn mức); vòng lặp vượt trần khách và phần gửi lại bên dưới mới chứng minh các bậc đã
             // đếm được hoàn.
             assert_eq!(refused.kind(), ErrorKind::Internal, "lần {round}: {refused:?}");
         }
-        run_sql(app.database(), &["ALTER TABLE auth_throttle_off RENAME TO auth_throttle"]).await;
-        assert!(sms.sent.lock().unwrap().is_empty());
+        run_sql(app.database(), &["DROP INDEX auth_test_fault"]).await;
+        assert_eq!(sms.sent.lock().unwrap().len(), 1);
 
         phones.start(&b, ada, NUMBER, Language::En).await.unwrap();
         let refused = phones.start(&b, ada, NUMBER, Language::En).await.unwrap_err();

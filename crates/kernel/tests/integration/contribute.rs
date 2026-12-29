@@ -116,7 +116,6 @@ async fn started(
     modules.migrator().unwrap().up(&database).await.unwrap();
     let registry = autoxide_kernel::host::tenancy::registry(
         database,
-        config.database,
         TenancyConfig::with_mode(TenancyMode::Multi),
     );
     let result = modules.start_in(&registry).map(|()| modules).map_err(|error| error.to_string());

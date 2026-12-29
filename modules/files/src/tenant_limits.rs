@@ -165,7 +165,6 @@ mod per_tenant_tests {
                 "b",
                 "B",
                 autoxide_kernel::unstable::tenancy::TenantStatus::Active,
-                autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT,
                 database.clone(),
             );
             settings.set(a.id(), "files.allowed_types", "image/*");

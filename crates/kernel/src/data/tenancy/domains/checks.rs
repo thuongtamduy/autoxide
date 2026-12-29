@@ -372,12 +372,12 @@ where
 /// Schedule of the job `kernel.verify_domains`: every 10 minutes, only on the control database (the only place
 /// that has domains).
 pub(crate) fn schedule() -> Schedule {
-    Schedule::new(VERIFY_DOMAINS, VERIFY_DOMAINS, SWEEP_EVERY).on_control_only()
+    Schedule::new(VERIFY_DOMAINS, VERIFY_DOMAINS, SWEEP_EVERY)
 }
 
 /// Schedule of the job `kernel.recheck_domains`, like [`schedule`].
 pub(crate) fn recheck_schedule() -> Schedule {
-    Schedule::new(RECHECK_DOMAINS, RECHECK_DOMAINS, SWEEP_EVERY).on_control_only()
+    Schedule::new(RECHECK_DOMAINS, RECHECK_DOMAINS, SWEEP_EVERY)
 }
 
 /// Runner of the job `kernel.verify_domains` (a job of the whole control database).

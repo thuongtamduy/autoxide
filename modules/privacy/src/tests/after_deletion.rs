@@ -401,8 +401,8 @@ async fn bang_chung_xoa_neu_event_da_dong_yeu_cau() {
 #[tokio::test]
 async fn nguoi_cua_khach_khac_tu_ghi_khong_bi_don() {
     TestDatabase::run(async |test| {
-        let other = Principal::new(ada(), [])
-            .with_access(AccessPath::Support(Uuid::from_u128(0xde1)));
+        let other =
+            Principal::new(ada(), []).with_access(AccessPath::Support(Uuid::from_u128(0xde1)));
         let supported = Principal::new(Uuid::from_u128(BOB), [])
             .with_access(AccessPath::Support(Uuid::from_u128(0x5a1)));
         let gate = Arc::new(Gate::default());

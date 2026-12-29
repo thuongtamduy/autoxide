@@ -102,8 +102,6 @@ mod permissions;
 mod personal_fields_tests;
 mod phone;
 #[cfg(test)]
-mod phone_placement_tests;
-#[cfg(test)]
 mod phone_refund_tests;
 #[cfg(test)]
 mod phone_tests;
@@ -554,7 +552,6 @@ impl Module for AuthModule {
             providers: oidc::ProviderService {
                 secrets: secrets.as_ref().clone(),
                 outbox: outbox.clone(),
-                catalog: context.permissions().clone(),
             },
             client: oidc::OidcClient::new(config.oidc_allow_private_networks)?,
             users: users.clone(),

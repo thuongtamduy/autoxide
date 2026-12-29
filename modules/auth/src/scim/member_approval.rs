@@ -84,14 +84,8 @@ impl ScimService {
             .into_iter()
             .map(|rule| (rule.org_id, rule.role_id))
             .collect();
-        if let Err(error) = crate::role::require_grantable(
-            &transaction,
-            tenant,
-            principal,
-            &pairs,
-            &[],
-        )
-        .await
+        if let Err(error) =
+            crate::role::require_grantable(&transaction, tenant, principal, &pairs, &[]).await
         {
             transaction.rollback().await?;
             return Err(error);
@@ -105,8 +99,7 @@ impl ScimService {
         // Người bảo lãnh tài khoản (và email của nó) cũ không cấp được role của nhóm: người duyệt nhận bảo lãnh, và mọi
         // cửa vào cũ — kể cả do email người cũ đặt — bị thu hồi trong CÙNG transaction, dưới khoá dòng người dùng (đổi
         // email qua SCIM cũng khoá dòng này).
-        let vouched =
-            self.take_vouch(&transaction, tenant, principal, user_id, &pairs).await?;
+        let vouched = self.take_vouch(&transaction, tenant, principal, user_id, &pairs).await?;
         let event = events::ScimGroupUpdated::MemberApproved(events::ScimMemberApproved {
             before: events::WaitingScimMember { member: user_id, added_by: row.added_by },
             after: events::ApprovedScimMember {
@@ -156,15 +149,7 @@ impl ScimService {
         let voucher = self.authority_at(tenant, link.created_by, None).await?;
         let mut covered = true;
         for pair in pairs {
-            if !crate::role::grantable(
-                transaction,
-                tenant,
-                &voucher,
-                *pair,
-                true,
-            )
-            .await?
-            {
+            if !crate::role::grantable(transaction, tenant, &voucher, *pair, true).await? {
                 covered = false;
                 break;
             }

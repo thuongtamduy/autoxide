@@ -350,7 +350,6 @@ async fn tool_quan_tri_khong_tac_dong_len_nguoi_quyen_cao_hon_hay_khach_khac() {
             "shop-b",
             "Shop B",
             autoxide_kernel::unstable::tenancy::TenantStatus::Active,
-            autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT,
             services.database.clone(),
         );
         let theirs = NewUser { email: "x@example.com".into(), name: "X".into(), password: None };

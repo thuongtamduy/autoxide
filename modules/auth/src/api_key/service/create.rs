@@ -519,9 +519,7 @@ impl ApiKeyService {
         }
         let lasting = self.roles.lasting_principal_on(transaction, tenant, creator).await?;
         let target = self.roles.principal_on(transaction, tenant, account).await?;
-        if !crate::role::covers_all(transaction, tenant, &lasting, &target)
-            .await?
-        {
+        if !crate::role::covers_all(transaction, tenant, &lasting, &target).await? {
             return Err(crate::role::target_has_more_permissions());
         }
         let problems: Vec<FieldError> = permissions

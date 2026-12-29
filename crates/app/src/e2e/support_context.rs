@@ -150,8 +150,7 @@ async fn nhan_su_nen_tang_lam_viec_o_mot_khach() {
 
         // Thu hồi có hiệu lực ngay request kế.
         let path = format!("/support-grants/{grant}");
-        let (status, body) =
-            call(&app, Method::DELETE, &path, Some(&boss), "default", None).await;
+        let (status, body) = call(&app, Method::DELETE, &path, Some(&boss), "default", None).await;
         assert!(status.is_success(), "{body}");
         let (status, _) =
             call(&app, Method::POST, "/roles", Some(&agent), "shop", Some(new_role("late"))).await;

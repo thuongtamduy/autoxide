@@ -23,7 +23,7 @@ use super::{ClaimedJob, JobContext, JobHandler, Schedule, Sweeps};
 use crate::config::DatabaseBackend;
 use crate::database::{Database, is_transient};
 use crate::error::Error;
-use crate::tenancy::{DatabaseRegistry, NO_TENANT, PlacementId, TenantStatus};
+use crate::tenancy::{DatabaseRegistry, NO_TENANT, TenantStatus};
 
 /// Maximum length of a stored error.
 const MAX_ERROR_LENGTH: usize = 2000;
@@ -31,8 +31,7 @@ const MAX_ERROR_LENGTH: usize = 2000;
 /// Runs a claimed job and records the result.
 ///
 /// A tenant being provisioned: the job is returned to the queue, the run is not counted; it runs once the tenant
-/// serves. A job row of a tenant whose data is on another placement (a database copied by hand) is not run: it is
-/// marked permanently failed. Everything a job needs to run: the database registry (to find the tenant), the per-kind
+/// serves. Everything a job needs to run: the database registry (to find the tenant), the per-kind
 /// runner, the plan condition.
 pub(super) struct JobEnv<'a> {
     pub(super) bounces: &'a Bounces,
@@ -49,7 +48,6 @@ pub(super) struct JobEnv<'a> {
 }
 
 pub(super) async fn run_job(
-    placement: PlacementId,
     database: &Database,
     env: &JobEnv<'_>,
     table: &str,
@@ -86,13 +84,6 @@ pub(super) async fn run_job(
             return put_back_after(database, table, worker, &job, delay).await;
         }
         bounces.forget(job.id);
-        if tenant.placement() != placement {
-            let message = format!(
-                "the tenant's data is on placement {}, not here; this copy of the job is not run",
-                tenant.placement()
-            );
-            return left_over(database, table, worker, &job, message).await;
-        }
         if is_over(schedules, &job, Timestamp::now()) {
             return pass_over(database, table, worker, &job).await;
         }
@@ -255,7 +246,7 @@ pub(super) async fn run_job(
     match &outcome {
         Ok(()) => succeeded(database, registry, &job).await?,
         Err(error) if failed => {
-            failed_for_good(placement, database, ending, table, worker, &job, error).await?;
+            failed_for_good(database, ending, table, worker, &job, error).await?;
         }
         Err(_) => {}
     }
@@ -485,28 +476,6 @@ async fn pass_over(
         .and_where(Expr::col(Alias::new("claimed_by")).eq(worker));
     database.write().execute(&update).await?;
     tracing::debug!(job_id = %job.id, tenant_id = %job.tenant, kind = %job.kind, "job of an earlier turn not run");
-    Ok(())
-}
-
-/// A job row of a tenant whose data is on another placement: not run.
-async fn left_over(
-    database: &Database,
-    table: &str,
-    worker: &str,
-    job: &ClaimedJob,
-    message: String,
-) -> Result<(), Error> {
-    let mut update = Query::update();
-    update
-        .table(Alias::new(table))
-        .value(Alias::new("claimed_by"), Option::<String>::None)
-        .value(Alias::new("claimed_until"), Option::<Timestamp>::None)
-        .value(Alias::new("failed_at"), Timestamp::now())
-        .value(Alias::new("last_error"), message)
-        .and_where(Expr::col(Alias::new("id")).eq(job.id))
-        .and_where(Expr::col(Alias::new("claimed_by")).eq(worker));
-    database.write().execute(&update).await?;
-    tracing::warn!(job_id = %job.id, tenant_id = %job.tenant, "job of a tenant kept elsewhere not run");
     Ok(())
 }
 

@@ -6,14 +6,11 @@ use uuid::Uuid;
 
 use super::pending::{status_of, tenant_erase_provisioning};
 use super::tenant_not_suspended;
-use crate::database::Database;
 use crate::error::Error;
 use crate::tenancy::admin::{TenantAdmin, TenantRow};
-use crate::tenancy::fence::Fence;
 use crate::tenancy::hold::Holder;
 use crate::tenancy::lease;
 use crate::time::Timestamp;
-use crate::transfer::same_database;
 
 /// How old an answer of [`Erasing::check`] may be when it is acted on: half of what the check extends the lease by.
 const FRESH: SignedDuration = SignedDuration::from_secs(lease::LEASE.as_secs() as i64 / 2);
@@ -62,17 +59,10 @@ impl Erasing<'_> {
         Ok(())
     }
 
-    /// Commits `transaction`, which deletes rows of the tenant, only while [`check`](Self::check) passes. `at_control`: it is
-    /// on the control database ([`TenantAdmin::at_control`]).
-    pub(super) async fn commit(
-        &self,
-        transaction: DatabaseTransaction,
-        at_control: bool,
-    ) -> Result<(), Error> {
-        let control = self.admin.registry().control();
-        let fence = Fence::open(control, transaction, at_control).await?;
-        self.check(fence.at_control()).await?;
-        fence.commit().await
+    /// Commits `transaction`, which deletes rows of the tenant, only while [`check`](Self::check) passes in it.
+    pub(super) async fn commit(&self, transaction: DatabaseTransaction) -> Result<(), Error> {
+        self.check(&transaction).await?;
+        Ok(transaction.commit().await?)
     }
 }
 
@@ -89,15 +79,5 @@ impl Holder for Erasing<'_> {
         } else {
             Err(tenant_erase_provisioning("provisioning"))
         }
-    }
-}
-
-impl TenantAdmin {
-    /// Whether `database` is the control database; asked before a write transaction opens there (SQLite has one write
-    /// connection).
-    pub(super) async fn at_control(&self, database: &Database) -> Result<bool, Error> {
-        same_database(self.registry().control(), database)
-            .await
-            .map_err(|error| Error::internal(error.to_string()))
     }
 }

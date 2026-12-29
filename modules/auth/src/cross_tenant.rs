@@ -62,13 +62,5 @@ pub(crate) const BENCH_SEED: CrossTenant = CrossTenant::new(
 
 /// Mọi lý do, cho `Manifest::cross_tenant`.
 pub(crate) fn all() -> [CrossTenant; 7] {
-    [
-        CLEANUP,
-        ROLE_ACTIVATIONS,
-        CREDENTIAL_TENANT,
-        PLATFORM,
-        HOME_TENANT,
-        SUPPORT,
-        BENCH_SEED,
-    ]
+    [CLEANUP, ROLE_ACTIVATIONS, CREDENTIAL_TENANT, PLATFORM, HOME_TENANT, SUPPORT, BENCH_SEED]
 }

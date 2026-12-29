@@ -161,7 +161,6 @@ async fn thanh_vien_hai_khach_tach_biet_nut_la_va_khach_tam_khoa() {
             "default",
             "Default",
             TenantStatus::Suspended,
-            MAIN_PLACEMENT,
             services.database.clone(),
         );
         let error = crate::holders::members(&suspended, &MemberQuery::new(root_a), &page)

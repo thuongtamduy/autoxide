@@ -438,26 +438,12 @@ async fn write_batch(
     }
 }
 
-/// Deletes the rows expired before `before` (`None`: every row) of every database. Errors are logged: the next pass
-/// tries again.
+/// Deletes the rows expired before `before` (`None`: every row). Errors are logged: the next pass tries again.
 async fn prune_all(registry: &DatabaseRegistry, before: Option<Timestamp>) {
-    let databases = match registry.databases().await {
-        Ok(databases) => databases,
-        Err(error) => {
-            tracing::warn!(error = %error, "request log not pruned: databases unknown");
-            return;
-        }
-    };
-    for (placement, _, database) in databases {
-        match prune(&database, before).await {
-            Ok(deleted) if deleted > 0 => {
-                tracing::info!(placement = %placement, deleted, "request log rows deleted");
-            }
-            Ok(_) => {}
-            Err(error) => {
-                tracing::warn!(placement = %placement, error = %error, "request log not pruned");
-            }
-        }
+    match prune(registry.control(), before).await {
+        Ok(0) => {}
+        Ok(deleted) => tracing::info!(deleted, "request log rows deleted"),
+        Err(error) => tracing::warn!(error = %error, "request log not pruned"),
     }
 }
 

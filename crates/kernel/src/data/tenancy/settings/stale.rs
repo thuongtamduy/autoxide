@@ -31,7 +31,7 @@ pub struct StaleSetting {
 pub struct StaleReport {
     /// The stale settings, by tenant then name.
     pub settings: Vec<StaleSetting>,
-    /// Tenants that could not be opened (a placement out of reach…) and were NOT looked at: run again once they
+    /// Tenants that could not be opened and were NOT looked at: run again once they
     /// can be.
     pub skipped_tenants: u64,
 }

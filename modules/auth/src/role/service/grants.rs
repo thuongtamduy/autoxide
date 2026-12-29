@@ -78,15 +78,17 @@ pub(crate) async fn grant_problems<H: Handle<Access = InTenant> + autoxide_kerne
                 "the `admin` role can only be given at the root unit",
             ));
         }
-        let covers =
-            if row.all_permissions {
-                // Role `admin` phủ mọi thứ cho cả khách: chỉ người toàn quyền, không bị rào nút, cấp được.
-                covers_everything(actor)
-            } else {
-                grants.remove(&row.id).unwrap_or_default().grants.iter().all(
-                    |(permission, scope)| actor_covers(actor, org, &chain, permission, *scope),
-                )
-            };
+        let covers = if row.all_permissions {
+            // Role `admin` phủ mọi thứ cho cả khách: chỉ người toàn quyền, không bị rào nút, cấp được.
+            covers_everything(actor)
+        } else {
+            grants
+                .remove(&row.id)
+                .unwrap_or_default()
+                .grants
+                .iter()
+                .all(|(permission, scope)| actor_covers(actor, org, &chain, permission, *scope))
+        };
         if !covers {
             problems.push(
                 FieldError::new(
@@ -251,23 +253,14 @@ impl RoleService {
     {
         let root = root_of(tenant.id());
         let empty = RoleRules::default();
-        if let Some(permission) =
-            opens_beyond(lasting, root, before, after.unwrap_or(&empty))
-        {
+        if let Some(permission) = opens_beyond(lasting, root, before, after.unwrap_or(&empty)) {
             return Err(match after {
                 Some(_) => permission_beyond_you(&permission),
                 None => role_beyond_you(root.as_uuid(), role_id),
             });
         }
         if loosens_mfa
-            && !grantable(
-                connection,
-                tenant,
-                lasting,
-                (root.as_uuid(), role_id),
-                true,
-            )
-            .await?
+            && !grantable(connection, tenant, lasting, (root.as_uuid(), role_id), true).await?
         {
             return Err(role_beyond_you(root.as_uuid(), role_id));
         }
@@ -403,9 +396,7 @@ pub(crate) async fn require_grantable<
     }
     for (pairs, giving) in [(give, true), (take, false)] {
         for (org_id, role_id) in pairs {
-            if !grantable(connection, tenant, authority, (*org_id, *role_id), giving)
-                .await?
-            {
+            if !grantable(connection, tenant, authority, (*org_id, *role_id), giving).await? {
                 tracing::warn!(%role_id, %org_id, giving, "role change beyond the authority refused");
                 return Err(role_beyond_you(*org_id, *role_id));
             }
@@ -427,8 +418,7 @@ pub(crate) async fn grantable<H: Handle<Access = InTenant> + autoxide_kernel::db
     giving: bool,
 ) -> Result<bool, Error> {
     let roles = BTreeSet::from([role_id]);
-    let problems =
-        grant_problems(connection, tenant, authority, "", org_id, &roles).await?;
+    let problems = grant_problems(connection, tenant, authority, "", org_id, &roles).await?;
     if problems.iter().any(|problem| giving || problem.code != "unknown") {
         return Ok(false);
     }

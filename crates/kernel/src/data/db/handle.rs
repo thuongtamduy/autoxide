@@ -519,7 +519,7 @@ impl ControlPlane {
 
 /// Handles across every tenant of one database, from a cross-tenant door that names a declared reason
 /// ([`ControlPlane::sweep_all_tenants`], `JobContext::sweep_all_tenants`, `UpgradeContext::sweep_all_tenants`,
-/// `TenantDirectory::sweep_database_of`, `DatabaseSweep::all_tenants`).
+/// `TenantDirectory::sweep_all_tenants`).
 #[derive(Debug, Clone, Copy)]
 pub struct AllTenants<'a> {
     // `pub(crate)`: bộ dựng cho test kit (`host::testing::all_tenants`) mở handle không qua đếm số đo.

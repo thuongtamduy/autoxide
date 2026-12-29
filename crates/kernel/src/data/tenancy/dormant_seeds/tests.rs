@@ -17,9 +17,7 @@ use crate::job::{JobContext, JobHandler, JobQueue};
 use crate::migration::{Migrator, ModuleMigrations};
 use crate::tenancy::TenantId;
 use crate::tenancy::admin::{Seeds, TenantRow, plane};
-use crate::tenancy::{
-    DatabaseRegistry, MAIN_PLACEMENT, TenancyConfig, TenancyMode, TenantContext, TenantSeed,
-};
+use crate::tenancy::{DatabaseRegistry, TenancyConfig, TenancyMode, TenantContext, TenantSeed};
 use crate::time::Timestamp;
 
 // Bộ gieo đếm số lần gieo mỗi khách; `slow` làm mỗi lượt chậm (để hai lượt chạy chồng nhau); `fail` báo lỗi.
@@ -64,7 +62,7 @@ async fn registry(test: &TestDatabase) -> DatabaseRegistry {
         .await
         .unwrap();
     let tenancy = TenancyConfig { mode: TenancyMode::Multi, ..TenancyConfig::default() };
-    crate::host::tenancy::registry(database, config.database, tenancy)
+    crate::host::tenancy::registry(database, tenancy)
 }
 
 // Tiến trình có `seedy` đang bật (bộ gieo `seed`), `plain` bật mà không có bộ gieo, `off` đang tắt.
@@ -85,7 +83,6 @@ async fn add_tenant(registry: &DatabaseRegistry, slug: &str, status: &str) -> Uu
         slug: slug.to_owned(),
         name: slug.to_owned(),
         status: status.to_owned(),
-        placement_id: MAIN_PLACEMENT.as_uuid(),
         created_at: at,
         updated_at: at,
         read_only: false,

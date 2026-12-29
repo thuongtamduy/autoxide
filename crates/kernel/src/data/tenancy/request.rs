@@ -260,7 +260,6 @@ async fn check(
                     "",
                     "",
                     super::TenantStatus::Active,
-                    home.placement(),
                     home.database().clone(),
                 );
                 authenticator.enter(&principal, &probe, hint).await?;

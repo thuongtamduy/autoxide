@@ -83,11 +83,9 @@ async fn tool_doc_chi_can_permission_doc() {
             run(&client, "auth.list_user_passkeys", json!({"id": ada, "count": true})).await;
         assert_eq!(listed["data"][0]["id"], json!(passkey), "{listed}");
         assert_eq!(listed["pagination"]["total"], 1, "{listed}");
-        for name in [
-            "auth.list_scim_groups",
-            "auth.list_scim_group_mappings",
-            "auth.list_scim_tokens",
-        ] {
+        for name in
+            ["auth.list_scim_groups", "auth.list_scim_group_mappings", "auth.list_scim_tokens"]
+        {
             let page = run(&client, name, json!({})).await;
             assert!(page["data"].as_array().unwrap().is_empty(), "{name}: {page}");
             assert!(page["pagination"].is_object(), "{name}: {page}");

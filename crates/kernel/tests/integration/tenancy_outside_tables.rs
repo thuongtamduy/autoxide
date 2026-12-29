@@ -13,7 +13,7 @@ use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
 use autoxide_kernel::unstable::module::Modules;
 use autoxide_kernel::unstable::storage::{Storage, TenantStorage};
-use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, MAIN_PLACEMENT, TenantStatus};
+use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, TenantStatus};
 use autoxide_testkit::{MemoryStorage, TestDatabase};
 use bytes::Bytes;
 use futures_util::{StreamExt as _, TryStreamExt as _};
@@ -33,7 +33,6 @@ fn other(database: &Database) -> TenantContext {
         "other",
         "Other",
         TenantStatus::Active,
-        MAIN_PLACEMENT,
         database.clone(),
     )
 }

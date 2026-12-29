@@ -427,20 +427,18 @@ async fn job_ky_checkpoint_dung_khach_dung_khoa() {
     .unwrap();
 }
 
-/// Bước kiểm chuỗi đi qua mọi placement: khách `b` có database riêng — chuỗi của cả hai database được kiểm (đếm đủ
-/// dòng), và dòng bị sửa trong database của `b` bị báo, kèm tên placement.
+/// Bước kiểm chuỗi đi qua mọi khách (đếm đủ dòng của cả hai), và dòng bị sửa của `b` bị báo, kèm ID của `b`.
 #[tokio::test]
-async fn kiem_chuoi_qua_moi_placement() {
+async fn kiem_chuoi_cua_moi_khach() {
     use autoxide_kernel::unstable::security::DataKeys;
     TestDatabase::run(async |test| {
         let app = autoxide_testkit::TestApp::builder(test)
-            .tenant_dedicated("b")
+            .tenant("b")
             .module(crate::module())
             .build()
             .await
             .unwrap();
         let (platform, b) = (app.default_tenant(), app.tenant("b").await.unwrap());
-        assert_ne!(platform.placement(), b.placement());
         let keys = (*app.api::<DataKeys>().unwrap()).clone();
         let recorder = crate::recorder::Recorder::new(keys.clone());
         for (tenant, count) in [(&platform, 1), (&b, 3)] {
@@ -464,7 +462,8 @@ async fn kiem_chuoi_qua_moi_placement() {
         assert!(finding.message.contains("(4 entries)"), "{finding:?}");
 
         let tx = all_tenants(b.database()).begin_write().await.unwrap();
-        tx.sql("UPDATE audit_entry SET after = '{\"name\":\"forged\"}' WHERE sequence = 2")
+        tx.sql("UPDATE audit_entry SET after = '{\"name\":\"forged\"}' WHERE sequence = 2 AND tenant_id = :b")
+            .bind("b", b.id().as_uuid())
             .execute()
             .await
             .unwrap();

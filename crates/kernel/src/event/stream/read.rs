@@ -19,7 +19,7 @@ pub(super) struct Window<'a> {
     pub recipient: Option<Uuid>,
 }
 
-/// What one round of the shared poll did on one database.
+/// What one round of the shared poll did.
 struct Round {
     /// Events broadcast.
     sent: usize,
@@ -49,74 +49,61 @@ const COLUMNS: [&str; 9] = [
 ];
 
 impl StreamHub {
-    /// One poll of every database that has listeners; broadcasts new events. `Ok(true)`: a database still has events
-    /// to read (a burst larger than [`POLL_MAX`]) - poll again at once.
+    /// One poll, when someone listens; broadcasts new events. `Ok(true)`: there are still events to read (a burst larger
+    /// than [`POLL_MAX`]) - poll again at once.
     ///
-    /// Reads in batches (keyset on the ID, never all of a burst in memory) and stops one database after the batch that
-    /// reaches [`POLL_MAX`] new events; the next call carries on after the highest ID read, so nothing is lost and no
+    /// Reads in batches (keyset on the ID, never all of a burst in memory) and stops after the batch that reaches [`POLL_MAX`] new events; the next call carries on after the highest ID read, so nothing is lost and no
     /// `reset` is needed. Each call also reads again the IDs from `GRACE` before the previous call's start up to that
-    /// highest ID (the events committed late since), skipping those broadcast already. A database that cannot be read
-    /// is skipped for this call (logged); the others are still read.
+    /// highest ID (the events committed late since), skipping those broadcast already. After an error the next call reads
+    /// again from the same place.
     pub(crate) async fn poll_once(&self) -> Result<bool, Error> {
         self.poll_at(Timestamp::now()).await
     }
 
     /// [`Self::poll_once`] with the round's start time given (tests simulate slow rounds with later times).
     pub(super) async fn poll_at(&self, started: Timestamp) -> Result<bool, Error> {
-        let targets: Vec<(PlacementId, Database, Position)> = {
-            let mut sources = lock(&self.0.sources);
-            sources.retain(|_, source| source.listeners > 0);
-            sources
-                .iter()
-                .map(|(placement, source)| (*placement, source.database.clone(), source.position))
-                .collect()
-        };
-        let mut sent = 0;
-        let mut more = false;
-        for (placement, database, position) in targets {
-            // Đồng hồ máy lùi (chỉnh giờ) thì sàn đọc lại tụt dưới mốc đã dọn `seen`: ID đã quên trong quãng đó được gửi
-            // lại một lần. Cố ý không giữ mốc cũ: đồng hồ từng nhảy tới trước thì mốc cũ ở tương lai, sàn cao hơn mọi event
-            // thật tới khi giờ đuổi kịp - event commit muộn lúc đó bị sót. Trùng thì client bỏ được, sót thì không.
-            match self.poll_source(placement, &database, position, started).await {
-                Ok(round) => {
-                    sent += round.sent;
-                    more |= round.more;
-                    let mut sources = lock(&self.0.sources);
-                    let Some(source) = sources.get_mut(&placement) else { continue };
-                    source.position = Position { since: Some(started), high: round.high };
-                    // Lượt sau chỉ đọc lại ID từ `started - GRACE` trở lên (phần trên `high` là event chưa phát): ID nhỏ
-                    // hơn không bao giờ bị đọc lại, quên được. Sàn đọc lại và mốc dọn là CÙNG một giá trị - lệch nhau là
-                    // phát trùng (đọc lại ID đã quên) hay giữ thừa.
-                    source.seen = source.seen.split_off(&lowest_id_at(started - grace()));
-                    // Trần cứng: hơn `SEEN_MAX` ID trong khoảng lượt sau đọc lại thì bỏ ID cũ nhất - ID bị quên được gửi
-                    // lại mỗi lượt tới khi sàn vượt qua (giao "ít nhất một lần"; client bỏ trùng theo `id`), bộ nhớ không
-                    // phình theo cả đợt.
-                    forget_oldest(&mut source.seen, SEEN_MAX);
-                }
-                // Giữ nguyên vị trí: lượt sau đọc lại từ đó.
-                Err(error) => {
-                    tracing::warn!(error = %error, "cannot read events of one database for the event streams");
-                    // Phần đã phát trước khi lỗi vẫn vào `seen`: giữ trần cả khi lỗi lặp lại.
-                    if let Some(source) = lock(&self.0.sources).get_mut(&placement) {
-                        forget_oldest(&mut source.seen, SEEN_MAX);
-                    }
-                }
+        let target = {
+            let mut source = lock(&self.0.source);
+            if source.as_ref().is_some_and(|source| source.listeners == 0) {
+                *source = None;
             }
+            source.as_ref().map(|source| (source.database.clone(), source.position))
+        };
+        let Some((database, position)) = target else { return Ok(false) };
+        // Đồng hồ máy lùi (chỉnh giờ) thì sàn đọc lại tụt dưới mốc đã dọn `seen`: ID đã quên trong quãng đó được gửi
+        // lại một lần. Cố ý không giữ mốc cũ: đồng hồ từng nhảy tới trước thì mốc cũ ở tương lai, sàn cao hơn mọi event
+        // thật tới khi giờ đuổi kịp - event commit muộn lúc đó bị sót. Trùng thì client bỏ được, sót thì không.
+        let round = self.poll_source(&database, position, started).await;
+        let mut source = lock(&self.0.source);
+        if let Some(source) = source.as_mut() {
+            // Lỗi thì giữ nguyên vị trí: lượt sau đọc lại từ đó.
+            if let Ok(round) = &round {
+                source.position = Position { since: Some(started), high: round.high };
+                // Lượt sau chỉ đọc lại ID từ `started - GRACE` trở lên (phần trên `high` là event chưa phát): ID nhỏ
+                // hơn không bao giờ bị đọc lại, quên được. Sàn đọc lại và mốc dọn là CÙNG một giá trị - lệch nhau là
+                // phát trùng (đọc lại ID đã quên) hay giữ thừa.
+                source.seen = source.seen.split_off(&lowest_id_at(started - grace()));
+            }
+            // Trần cứng, cả khi lỗi lặp lại (phần đã phát trước khi lỗi vẫn vào `seen`): hơn `SEEN_MAX` ID trong khoảng
+            // lượt sau đọc lại thì bỏ ID cũ nhất - ID bị quên được gửi lại mỗi lượt tới khi sàn vượt qua (giao "ít nhất
+            // một lần"; client bỏ trùng theo `id`), bộ nhớ không phình theo cả đợt.
+            forget_oldest(&mut source.seen, SEEN_MAX);
         }
-        if sent > 0 {
-            metrics::counter!("kernel_event_stream_events_total").increment(sent as u64);
+        drop(source);
+        let round = round?;
+        if round.sent > 0 {
+            metrics::counter!("kernel_event_stream_events_total").increment(round.sent as u64);
         }
-        Ok(more)
+        Ok(round.more)
     }
 
-    /// One round of the shared poll on one database.
+    /// One round of the shared poll.
     ///
     /// Reads, in ID order, from `GRACE` before the previous round's start (from just after `position.high` when that
     /// is earlier: a burst not read through yet) and broadcasts what was not broadcast yet. The IDs up to
     /// `position.high` are only read again (late commits); the cap [`POLL_MAX`] counts the new ones above it.
     async fn poll_source(
         &self,
-        placement: PlacementId,
         database: &Database,
         position: Position,
         started: Timestamp,
@@ -149,7 +136,7 @@ impl StreamHub {
             if let Some(last) = batch.events.last() {
                 round.high = Some(round.high.map_or(last.id, |high| Ord::max(high, last.id)));
             }
-            round.sent += self.broadcast(placement, batch.events);
+            round.sent += self.broadcast(batch.events);
             match batch.next {
                 None => return Ok(round),
                 Some(next) => cursor = Some(next),
@@ -161,10 +148,10 @@ impl StreamHub {
         }
     }
 
-    /// Broadcasts the `events` of `placement` not broadcast yet; the number sent.
-    fn broadcast(&self, placement: PlacementId, events: Vec<StreamedEvent>) -> usize {
-        let mut sources = lock(&self.0.sources);
-        let Some(source) = sources.get_mut(&placement) else { return 0 };
+    /// Broadcasts the `events` not broadcast yet; the number sent.
+    fn broadcast(&self, events: Vec<StreamedEvent>) -> usize {
+        let mut source = lock(&self.0.source);
+        let Some(source) = source.as_mut() else { return 0 };
         let mut sent = 0;
         for event in events {
             if source.seen.insert(event.id) {

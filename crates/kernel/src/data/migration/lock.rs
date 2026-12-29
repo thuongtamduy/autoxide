@@ -14,11 +14,6 @@
 //! - **SQLite**: the database is a local file, so the lock is an operating-system file lock
 //!   (`File::try_lock`) on the file `<database>.migrate-lock` next to it. If the process dies the operating
 //!   system releases it. An in-memory SQLite database is visible to one process only: no lock is needed.
-//!
-//! Two locks: the main one ([`MigrationLock::acquire`]) for the
-//! control database, and [`MigrationLock::acquire_placements`] for the tenant databases (placements), so a long
-//! background run over the placements never holds up a server that starts and only migrates the main
-//! database. Whoever needs both takes the main one first.
 
 use std::fs::{File, TryLockError};
 use std::path::PathBuf;
@@ -34,13 +29,9 @@ use crate::config::{DatabaseBackend, DatabaseConfig};
 /// Advisory lock identifier of the migration on Postgres: the string "autoxide" (8 ASCII bytes) read as a
 /// 64-bit integer. Fixed: every Autoxide version uses this same number.
 const POSTGRES_KEY: i64 = i64::from_be_bytes(*b"autoxide");
-/// Advisory lock identifier of the placement migrations: "autoxplc".
-const POSTGRES_PLACEMENTS_KEY: i64 = i64::from_be_bytes(*b"autoxplc");
 
 /// Suffix appended to the SQLite file path to form the lock file.
 const LOCK_FILE_SUFFIX: &str = ".migrate-lock";
-/// Suffix of the lock file of the placement migrations.
-const PLACEMENTS_LOCK_FILE_SUFFIX: &str = ".placements-lock";
 
 /// Interval between two attempts to take the lock while another process holds it.
 const RETRY_EVERY: Duration = Duration::from_millis(250);
@@ -62,7 +53,6 @@ enum Held {
     Postgres {
         connection: PoolConnection<Postgres>,
         pool: DatabaseConnection,
-        key: i64,
     },
     // Khoá file nằm trên file handle: đóng file (drop) là nhả.
     File(File),
@@ -74,62 +64,31 @@ impl MigrationLock {
     /// Takes the migration lock of database `config`. If another process holds it, waits and retries every
     /// 250 ms, up to `wait`; on timeout returns an error that says what to do.
     pub async fn acquire(config: &DatabaseConfig, wait: Duration) -> Result<Self, MigrationError> {
-        Self::take(config, wait, POSTGRES_KEY, LOCK_FILE_SUFFIX).await
-    }
-
-    /// Takes the lock of the placement migrations (tenant databases) of the installation whose control database
-    /// is `config`; like [`acquire`](Self::acquire). Independent of the main lock: a server starting while a
-    /// background run migrates the placements does not wait for it.
-    pub async fn acquire_placements(
-        config: &DatabaseConfig,
-        wait: Duration,
-    ) -> Result<Self, MigrationError> {
-        Self::take(config, wait, POSTGRES_PLACEMENTS_KEY, PLACEMENTS_LOCK_FILE_SUFFIX).await
-    }
-
-    async fn take(
-        config: &DatabaseConfig,
-        wait: Duration,
-        key: i64,
-        suffix: &str,
-    ) -> Result<Self, MigrationError> {
         let held = match config.url.backend() {
-            DatabaseBackend::Postgres => acquire_postgres(config, wait, key).await?,
+            DatabaseBackend::Postgres => acquire_postgres(config, wait).await?,
             DatabaseBackend::Sqlite => match config.url.sqlite_path() {
-                Some(path) => acquire_file(lock_path(path, suffix), wait).await?,
+                Some(path) => acquire_file(lock_path(path), wait).await?,
                 None => Held::Nothing,
             },
         };
         Ok(MigrationLock { held })
     }
 
-    /// The files the locks of a SQLite installation use (next to the database file); empty for Postgres. A caller
-    /// that deletes a database it just created removes these too, or its directory is never empty.
-    pub fn lock_files(config: &DatabaseConfig) -> Vec<PathBuf> {
-        match config.url.sqlite_path() {
-            Some(path) => [LOCK_FILE_SUFFIX, PLACEMENTS_LOCK_FILE_SUFFIX]
-                .into_iter()
-                .map(|suffix| lock_path(path.clone(), suffix))
-                .collect(),
-            None => Vec::new(),
-        }
-    }
-
-    /// A lock for an installation with nothing to share it with (a registry built without the database
-    /// configuration, in-memory SQLite): holds nothing.
-    pub(crate) fn unshared() -> Self {
-        MigrationLock { held: Held::Nothing }
+    /// The file the lock of a SQLite database uses (next to the database file); `None` for Postgres. A caller that
+    /// deletes a database it just created removes this file too, or its directory is never empty.
+    pub fn lock_file(config: &DatabaseConfig) -> Option<PathBuf> {
+        config.url.sqlite_path().map(lock_path)
     }
 
     /// Checks that the lock is still held: on Postgres a dropped connection (proxy, failover, server restart)
     /// releases it without telling anyone, so a long holder checks before each step and stops on an error.
     pub async fn verify(&mut self) -> Result<(), MigrationError> {
-        let Held::Postgres { connection, key, .. } = &mut self.held else {
+        let Held::Postgres { connection, .. } = &mut self.held else {
             return Ok(());
         };
         // Khoá bigint nằm trong pg_locks dưới dạng hai nửa 32 bit: classid (nửa cao), objid (nửa thấp), objsubid 1.
-        let high = i64::from((*key >> 32) as u32);
-        let low = i64::from(*key as u32);
+        let high = i64::from((POSTGRES_KEY >> 32) as u32);
+        let low = i64::from(POSTGRES_KEY as u32);
         let held = sea_orm::sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid() \
              AND classid::bigint = $1 AND objid::bigint = $2 AND objsubid = 1 AND granted)",
@@ -152,9 +111,9 @@ impl MigrationLock {
     /// Releases the lock.
     pub async fn release(self) -> Result<(), MigrationError> {
         match self.held {
-            Held::Postgres { mut connection, pool, key } => {
+            Held::Postgres { mut connection, pool } => {
                 let unlocked = sea_orm::sqlx::query("SELECT pg_advisory_unlock($1)")
-                    .bind(key)
+                    .bind(POSTGRES_KEY)
                     .execute(&mut *connection)
                     .await
                     .map(drop);
@@ -173,10 +132,10 @@ impl MigrationLock {
     }
 }
 
-/// `data/app.sqlite` → `data/app.sqlite.migrate-lock` (or `.placements-lock`).
-fn lock_path(database: PathBuf, suffix: &str) -> PathBuf {
+/// `data/app.sqlite` → `data/app.sqlite.migrate-lock`.
+fn lock_path(database: PathBuf) -> PathBuf {
     let mut path = database.into_os_string();
-    path.push(suffix);
+    path.push(LOCK_FILE_SUFFIX);
     PathBuf::from(path)
 }
 
@@ -188,11 +147,7 @@ fn timed_out(wait: Duration) -> MigrationError {
     ))
 }
 
-async fn acquire_postgres(
-    config: &DatabaseConfig,
-    wait: Duration,
-    key: i64,
-) -> Result<Held, MigrationError> {
+async fn acquire_postgres(config: &DatabaseConfig, wait: Duration) -> Result<Held, MigrationError> {
     let pool = crate::database::dedicated_connection(config)
         .await
         .map_err(|error| MigrationError::new(format!("cannot take the migration lock: {error}")))?;
@@ -204,12 +159,12 @@ async fn acquire_postgres(
     let mut logged = started;
     loop {
         let locked = sea_orm::sqlx::query_scalar::<_, bool>("SELECT pg_try_advisory_lock($1)")
-            .bind(key)
+            .bind(POSTGRES_KEY)
             .fetch_one(&mut *connection)
             .await
             .map_err(failed)?;
         if locked {
-            return Ok(Held::Postgres { connection, pool, key });
+            return Ok(Held::Postgres { connection, pool });
         }
         wait_turn(started, &mut logged, wait).await?;
     }
@@ -293,7 +248,7 @@ mod tests {
     #[test]
     fn file_khoa_nam_canh_file_database() {
         assert_eq!(
-            lock_path(PathBuf::from("data/app.sqlite"), LOCK_FILE_SUFFIX),
+            lock_path(PathBuf::from("data/app.sqlite")),
             PathBuf::from("data/app.sqlite.migrate-lock")
         );
     }

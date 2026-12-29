@@ -14,7 +14,7 @@ use autoxide_kernel::privacy::PersonalData as _;
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
-use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
+use autoxide_kernel::unstable::tenancy::TenantStatus;
 use autoxide_testkit::TestDatabase;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -332,7 +332,6 @@ async fn khach_khac_khong_thay_khong_ghi_khong_go_duoc() {
             "other",
             "Other",
             TenantStatus::Active,
-            MAIN_PLACEMENT,
             services.database.clone(),
         );
         let service = identity_service(&services);

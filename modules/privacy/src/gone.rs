@@ -39,7 +39,7 @@ const BATCH: u64 = 500;
 /// Số trang mỗi job; còn thì job kế đi tiếp từ đó. Khách có hàng trăm nghìn người thì không job nào chạy quá lâu, và một job hỏng không làm
 /// lại từ đầu: người có ID lớn (tài khoản mới nhất) vẫn tới lượt.
 const PAGES: usize = if cfg!(test) { 2 } else { 200 };
-/// Chạy chừng này (giờ thật) thì cũng để job kế đi tiếp: bản cài có hàng trăm database riêng thì mỗi trang phải hỏi từng database, và job quá
+/// Chạy chừng này (giờ thật) thì cũng để job kế đi tiếp: database chậm thì cả job có thể mất rất lâu, và job quá
 /// trần [`TIME_LIMIT`] sẽ làm lại đúng đoạn đó mãi.
 const SLICE: std::time::Duration = std::time::Duration::from_secs(600);
 /// Trang đầu của mỗi job đọc qua các bảng lớn, nên cho lâu hơn trần thường của một job.

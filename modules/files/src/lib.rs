@@ -148,7 +148,7 @@ impl Module for FilesModule {
         .schedules([
             // Một lần mỗi ngày cho cả bản cài (database điều khiển): job quét mọi nơi lưu file và đối
             // chiếu từng khoá với database của đúng khách — chạy trên mọi database chỉ lặp lại việc đó.
-            Schedule::new(cleanup::CLEAN_ORPHANS, cleanup::CLEAN_ORPHANS, day).on_control_only(),
+            Schedule::new(cleanup::CLEAN_ORPHANS, cleanup::CLEAN_ORPHANS, day),
             // Lượt tải lên bỏ dở / kẹt và file chờ quét quá lâu: bảng nằm ở database của từng khách, nên chạy trên
             // mọi database.
             Schedule::new(uploads::SWEEP, uploads::SWEEP, hour),
@@ -324,10 +324,6 @@ impl Module for FilesModule {
         }))?;
         context.provide::<dyn api::Attachments>(service.clone())?;
         context.provide::<dyn api::Files>(service)?;
-        // Nơi lưu riêng của placement mở bằng cùng cài đặt.
-        context.provide::<dyn autoxide_kernel::unstable::storage::StorageOpener>(Arc::new(
-            store::Opener { ambient: config.s3_ambient.clone() },
-        ))?;
         context.provide::<dyn Storage>(storage)
     }
 
@@ -349,9 +345,8 @@ impl Module for FilesModule {
             },
             None => None,
         };
-        if let (Some(storage), Some(config)) = (&storage, &self.config) {
-            let opener = store::Opener { ambient: config.s3_ambient.clone() };
-            context.share_storage(storage.clone(), Some(Arc::new(opener)));
+        if let Some(storage) = &storage {
+            context.share_storage(storage.clone());
         }
         context.personal_data(Arc::new(service::DormantPrivacy { storage: storage.clone() }))?;
         context.on_user_deleted(Arc::new(service::DormantPrivacy { storage }))
@@ -459,7 +454,6 @@ pub(crate) mod testing {
             "other",
             "Other",
             autoxide_kernel::unstable::tenancy::TenantStatus::Active,
-            autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT,
             database.clone(),
         )
     }

@@ -220,15 +220,7 @@ impl Invitations {
             // trả `org_frozen`. Kiểm sớm ở đây, kiểm lại dưới khoá trong transaction ghi.
             actor.require_write_at_unlocked(read, &INVITATIONS_MANAGE, target).await?;
             problems.extend(
-                crate::role::grant_problems(
-                    read,
-                    tenant,
-                    actor,
-                    "",
-                    org_id,
-                    &roles,
-                )
-                .await?,
+                crate::role::grant_problems(read, tenant, actor, "", org_id, &roles).await?,
             );
         }
         crate::role::refuse_grants(problems)?;

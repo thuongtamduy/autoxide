@@ -197,7 +197,7 @@ async fn tu_choi_go_khi_con_du_lieu_can_khoa_cu() {
         put(&server.database, "row-1", &format!("{{\"token\":\"{sealed}\"}}")).await;
         let error = retire().await.unwrap_err();
         assert_eq!(error.code(), "kernel.stored_root_key_in_use");
-        assert!(error.message().contains("main: vault_items.secret (1)"), "{}", error.message());
+        assert!(error.message().contains("vault_items.secret (1)"), "{}", error.message());
         assert!(error.message().contains("autoxide secrets reseal"), "{}", error.message());
         let resealed = rotated.seal(DEFAULT_TENANT, "vault.secret", "row-1", b"before").unwrap();
         put(&server.database, "row-1", &resealed).await;
@@ -212,11 +212,7 @@ async fn tu_choi_go_khi_con_du_lieu_can_khoa_cu() {
             .await
             .unwrap();
         let error = retire().await.unwrap_err();
-        assert!(
-            error.message().contains("main: kernel_data_keys.sealed_key (1)"),
-            "{}",
-            error.message()
-        );
+        assert!(error.message().contains("kernel_data_keys.sealed_key (1)"), "{}", error.message());
         assert_eq!(stored_rows(&server.database, "signing_key").await, 1);
         assert_eq!(stored_rows(&server.database, "signing_key_retired").await, 0);
 
@@ -369,53 +365,6 @@ async fn khoa_env_trung_khoa_luu_thi_go_ngay() {
         let opened =
             sealer.sealer().await.unwrap().open(DEFAULT_TENANT, "v", "r", &sealed).unwrap();
         assert_eq!(opened.as_bytes(), b"x");
-    })
-    .await
-    .unwrap();
-}
-
-/// Giá trị cần khoá cũ nằm ở database của một placement riêng cũng chặn việc gỡ.
-#[tokio::test]
-async fn quet_ca_placement() {
-    TestDatabase::run(async |test| {
-        let app = autoxide_testkit::TestApp::builder(test)
-            .setting("AUTOXIDE_SECRET_KEY", KEY)
-            .placement("eu")
-            .build()
-            .await
-            .unwrap();
-        let key = app.api::<SecretKey>().unwrap();
-        let registry = app.registry();
-        // Khoá tự sinh từ một lần chạy trước khi đặt biến môi trường.
-        let generated = SecretKey::new(app.database().clone(), None);
-        let sealed =
-            generated.sealer().await.unwrap().seal(DEFAULT_TENANT, "v", "r", b"x").unwrap();
-
-        let connection = app.database().write();
-        let backend = connection.get_database_backend();
-        let id: uuid::Uuid = connection
-            .query_one_raw(autoxide_kernel::database::statement(
-                backend,
-                "SELECT id FROM kernel_placements WHERE name = 'eu'",
-                [],
-            ))
-            .await
-            .unwrap()
-            .unwrap()
-            .try_get_by_index(0)
-            .unwrap();
-        let eu = registry
-            .placement_database(autoxide_kernel::unstable::tenancy::PlacementId::from_uuid(id))
-            .await
-            .unwrap();
-        vault(&eu).await;
-        put(&eu, "r", &sealed).await;
-        let error = key.retire_stored_key(registry, None).await.unwrap_err();
-        assert_eq!(error.code(), "kernel.stored_root_key_in_use");
-        assert!(error.message().contains("eu: vault_items.secret (1)"), "{}", error.message());
-        execute(&eu, "DELETE FROM vault_items").await;
-
-        assert!(key.retire_stored_key(registry, None).await.unwrap());
     })
     .await
     .unwrap();

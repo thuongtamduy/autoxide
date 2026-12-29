@@ -4,9 +4,10 @@
 //! Rights a delegation gave are gone with it. A guardrail is the other way round: dropping it silently would widen what
 //! the roles of the limited tenant can do, so the upgrade stops until the tenant that set it has removed it.
 
-use autoxide_kernel::db::{MigrationDb, SqlQueries as _};
+use autoxide_kernel::db::MigrationDb;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use uuid::Uuid;
 
 pub(crate) struct Migration;

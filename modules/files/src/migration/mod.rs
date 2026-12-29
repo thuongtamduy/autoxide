@@ -5,10 +5,7 @@
 //! record; `m0008_copied_files` marks the copies a split makes; `m0009_image_dimensions` keeps the width and height of
 //! images; `m0010_kept_and_borrowed_files` marks the links whose file must stay or was only borrowed; `m0011_evidence`
 //! keeps copies of files as evidence; `m0012_stored_files` dates files and names those a module stored itself;
-//! `m0013_evidence_scan` ties waiting evidence to its virus scan.
-
-// `files_file.copied_from` và `files_attachments.lent_elsewhere` (dấu của lượt tách khách, bản 0.9) không còn ai đọc hay ghi. Chưa bỏ cột:
-// bản 0.9 đọc chúng ở mọi câu, mà lúc cập nhật cuốn chiếu nó còn chạy cạnh bản này. Bản phát hành sau bỏ.
+//! `m0013_evidence_scan` ties waiting evidence to its virus scan; `m0014_drop_split_marks` drops the marks of a split.
 
 mod m0001_create_files;
 mod m0002_tenant_list_index;
@@ -23,6 +20,7 @@ mod m0010_kept_and_borrowed_files;
 mod m0011_evidence;
 mod m0012_stored_files;
 mod m0013_evidence_scan;
+mod m0014_drop_split_marks;
 
 use autoxide_kernel::migration::Migration;
 
@@ -41,5 +39,6 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         Box::new(m0011_evidence::Migration),
         Box::new(m0012_stored_files::Migration),
         Box::new(m0013_evidence_scan::Migration),
+        Box::new(m0014_drop_split_marks::Migration),
     ]
 }

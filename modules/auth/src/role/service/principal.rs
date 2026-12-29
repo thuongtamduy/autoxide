@@ -451,21 +451,6 @@ pub(crate) async fn role_grants(
         .collect())
 }
 
-/// Như [`role_grants`] cho một role, đọc trong `transaction` sau khi khoá dòng role (`FOR UPDATE`): lần sửa role chạy
-/// song song nối đuôi, nên bên gọi quyết theo đúng luật sẽ được commit. `None`: không có role này.
-pub(crate) async fn locked_role_grants(
-    transaction: &TenantTx,
-    id: Uuid,
-) -> Result<Option<(bool, RoleRules)>, Error> {
-    let Some(row) =
-        transaction.find::<RoleRow>().filter(RoleRow::ID.eq(id)).for_update().one().await?
-    else {
-        return Ok(None);
-    };
-    let granted = permissions_of(transaction, [id]).await?.remove(&id).unwrap_or_default();
-    Ok(Some((row.all_permissions, granted)))
-}
-
 /// Một dòng (role, permission) của một người dùng, như câu đọc quyền trả: `all_permissions`, `requires_mfa` của role
 /// (`None` khi người dùng không có role nào), nút giữ role, rồi permission, độ sâu và `effect` (`None` khi role
 /// không có permission nào), rồi điều kiện của membership (`None`: không điều kiện).

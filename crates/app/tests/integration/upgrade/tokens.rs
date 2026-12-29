@@ -70,7 +70,7 @@ pub(super) async fn assert_old_release_keeps_session(
 }
 
 /// Đổi `refresh` ở `api` (đòi 200), kiểm access token vừa cấp gọi được `/auth/me`; trả cặp token mới.
-pub(super) async fn refreshed(api: &Api, refresh: &str, when: &str) -> (String, String) {
+async fn refreshed(api: &Api, refresh: &str, when: &str) -> (String, String) {
     let answer = api.post("/api/v1/auth/refresh", None, json!({"refresh_token": refresh})).await;
     assert_eq!(answer.status, 200, "refresh token {when}: {}", answer.body);
     let data = &answer.body["data"];

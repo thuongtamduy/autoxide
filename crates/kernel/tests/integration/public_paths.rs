@@ -20,7 +20,6 @@ use autoxide_kernel::host::config::{LogConfig, render_env_example};
 use autoxide_kernel::host::job::ClaimRequest;
 use autoxide_kernel::host::migration::{MigrationLock, RollbackPlan, pending_error};
 use autoxide_kernel::host::module::Selection;
-use autoxide_kernel::host::tenancy::{NewPlacement, Placements, UpgradeRun};
 use autoxide_kernel::host::testing::all_tenants;
 use autoxide_kernel::host::transfer::TransferError;
 use autoxide_kernel::http::ClientInfo;

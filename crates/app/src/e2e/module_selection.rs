@@ -65,19 +65,10 @@ fn experimental_of(modules: &[Box<dyn Module>]) -> Vec<&'static str> {
 /// Cấu hình như một BẢN CÀI đọc nó (`settings::read_with`: không đặt `AUTOXIDE_MODULES` thì chỉ
 /// module chính thức), khác `settings::read` của test (không đặt thì mọi module).
 fn installed(url: &str, modules: Option<&str>) -> Result<Settings, String> {
-    installed_with(url, modules, &[])
+    installed_in(program(), url, modules, &[])
 }
 
-/// Như [`installed`], thêm vài biến (`extra`).
-fn installed_with(
-    url: &str,
-    modules: Option<&str>,
-    extra: &[(&str, &str)],
-) -> Result<Settings, String> {
-    installed_in(program(), url, modules, extra)
-}
-
-/// Như [`installed_with`], với chương trình `program`.
+/// Như [`installed`], với chương trình `program` và vài biến nữa (`extra`).
 pub(super) fn installed_in(
     program: Vec<Box<dyn Module>>,
     url: &str,
@@ -364,7 +355,7 @@ async fn database_co_du_lieu_cua_module_tat_van_khoi_dong_va_con_nguyen() {
         // Không chọn `notes` mà cũng không nêu `-notes`: `serve` không khởi động
         // và câu lỗi cho đúng dòng bật lại, rồi dòng tắt hẳn.
         let refused =
-            crate::modules::check_at_start(&new.modules, &new.database, &[]).await.unwrap_err();
+            crate::modules::check_at_start(&new.modules, &new.database).await.unwrap_err();
         assert!(refused.contains(&listed), "{refused}");
         assert!(refused.contains("`AUTOXIDE_MODULES=official,notes`"), "{refused}");
         assert!(refused.contains("`AUTOXIDE_MODULES=official,-notes`"), "{refused}");
@@ -382,13 +373,9 @@ async fn database_co_du_lieu_cua_module_tat_van_khoi_dong_va_con_nguyen() {
         let scratch =
             std::env::temp_dir().join(format!("autoxide-dormant-{}", uuid::Uuid::now_v7()));
         let backup = scratch.join("backup");
-        crate::commands::backup::run_backup(
-            installed(test.url(), None).unwrap(),
-            backup.clone(),
-            false,
-        )
-        .await
-        .unwrap();
+        crate::commands::backup::run_backup(installed(test.url(), None).unwrap(), backup.clone())
+            .await
+            .unwrap();
         let manifest = std::fs::read_to_string(backup.join("backup.json")).unwrap();
         assert!(manifest.contains("\"notes_note\""), "{manifest}");
         let restored_to = test.extra_database().await.unwrap();
@@ -405,7 +392,7 @@ async fn database_co_du_lieu_cua_module_tat_van_khoi_dong_va_con_nguyen() {
         )
         .await
         .unwrap();
-        crate::modules::check_at_start(&quiet.modules, &quiet.database, &[]).await.unwrap();
+        crate::modules::check_at_start(&quiet.modules, &quiet.database).await.unwrap();
         let finding =
             crate::commands::doctor::probe_dormant(&quiet.modules, &quiet.database).await.unwrap();
         assert_eq!(finding.status, autoxide_kernel::unstable::doctor::Status::Ok, "{finding:?}");
@@ -519,7 +506,7 @@ async fn module_thanh_thu_nghiem_co_du_lieu_thi_bao_loi_va_khong_mat_du_lieu() {
             .unwrap();
         assert!(!new.modules.names().contains(&"notes"));
         let refused =
-            crate::modules::check_at_start(&new.modules, &new.database, &[]).await.unwrap_err();
+            crate::modules::check_at_start(&new.modules, &new.database).await.unwrap_err();
         assert!(refused.contains("notes ("), "{refused}");
         let finding =
             crate::commands::doctor::probe_dormant(&new.modules, &new.database).await.unwrap();
@@ -541,8 +528,7 @@ async fn module_thanh_thu_nghiem_co_du_lieu_thi_bao_loi_va_khong_mat_du_lieu() {
         assert!(refused.contains(&format!("`AUTOXIDE_MODULES={line}`")), "{refused}");
         // Không xem được database (ở đây: đã đóng kết nối) thì cũng không khởi động — không biết thì không tắt.
         new.database.clone().close().await.unwrap();
-        let blind =
-            crate::modules::check_at_start(&new.modules, &new.database, &[]).await.unwrap_err();
+        let blind = crate::modules::check_at_start(&new.modules, &new.database).await.unwrap_err();
         assert!(blind.contains("cannot check whether the database holds data"), "{blind}");
         assert!(blind.contains("-notes"), "{blind}");
 
@@ -554,83 +540,12 @@ async fn module_thanh_thu_nghiem_co_du_lieu_thi_bao_loi_va_khong_mat_du_lieu() {
 
         // Thêm đúng dòng được gợi ý: khởi động được, ghi chú còn nguyên.
         let again = serve(test.url(), Some(&line)).await;
-        crate::modules::check_at_start(&again.modules, &again.database, &[]).await.unwrap();
+        crate::modules::check_at_start(&again.modules, &again.database).await.unwrap();
         let uri = format!("/api/v1/notes/{id}");
         let (status, _, found) = call(&again, "GET", &uri, &headers, Vec::new()).await;
         assert_eq!(status, 200, "{found}");
         assert_eq!(found["data"]["id"], id.as_str());
         again.database.close().await.unwrap();
-    })
-    .await
-    .unwrap();
-}
-
-/// Một placement không kết nối được lúc khởi động: không xem được nó có dữ liệu của module không chọn không, nên
-/// `serve` từ chối khởi động; nêu đúng tên nó trong `AUTOXIDE_UNCHECKED_PLACEMENTS` thì khởi động được (chỉ bỏ
-/// qua placement đó), qua đường thật của `serve` đọc cấu hình.
-#[tokio::test]
-async fn placement_khong_ket_noi_duoc_chan_khoi_dong_tru_khi_khai_bo_qua() {
-    use autoxide_host::tenancy::NewPlacement;
-    use autoxide_kernel::unstable::tenancy::PlacementKind;
-    TestDatabase::run(async |test| {
-        let multi = [
-            ("AUTOXIDE_TENANCY_MODE", "multi"),
-            ("AUTOXIDE_SECRET_KEY", "a-configured-secret-that-is-long-enough-0123"),
-        ];
-        let settings = installed_with(test.url(), None, &multi).unwrap();
-        let migrator = settings.modules.migrator().unwrap();
-        let database = Database::connect(&settings.config.database).await.unwrap();
-        migrator.up(&database).await.unwrap();
-        database.close().await.unwrap();
-        let first = runtime::start(settings, Migrations::RequireApplied).await.unwrap();
-        // Placement SQLite trong một thư mục riêng; thay thư mục bằng một file thì không mở (hay tạo lại) được nữa
-        // (`Database::connect` tự tạo thư mục còn thiếu).
-        let folder =
-            std::env::temp_dir().join(format!("autoxide-placement-{}", uuid::Uuid::now_v7()));
-        std::fs::create_dir_all(&folder).unwrap();
-        let url = format!("sqlite://{}?mode=rwc", folder.join("eu-1.sqlite").display());
-        let registry = first.modules.tenancy().unwrap();
-        let placements = autoxide_host::tenancy::placements(&first.modules, &registry).unwrap();
-        let new = NewPlacement::new("eu-1", PlacementKind::Dedicated, url.parse().unwrap());
-        placements.add(new).await.unwrap();
-        first.close().await.unwrap();
-        std::fs::remove_dir_all(&folder).unwrap();
-        std::fs::write(&folder, b"not a directory").unwrap();
-
-        let blind = runtime::start(
-            installed_with(test.url(), None, &multi).unwrap(),
-            Migrations::RequireApplied,
-        )
-        .await
-        .unwrap();
-        let refused =
-            crate::modules::check_at_start(&blind.modules, &blind.database, &[]).await.unwrap_err();
-        assert!(refused.contains("cannot reach placement(s) eu-1"), "{refused}");
-        assert!(refused.contains("`AUTOXIDE_UNCHECKED_PLACEMENTS=eu-1`"), "{refused}");
-        // Tên placement khác không mở lối cho eu-1.
-        let other = ["eu-2".to_owned()];
-        let still = crate::modules::check_at_start(&blind.modules, &blind.database, &other).await;
-        assert!(still.unwrap_err().contains("eu-1"));
-        let listed = ["eu-1".to_owned()];
-        crate::modules::check_at_start(&blind.modules, &blind.database, &listed).await.unwrap();
-        blind.close().await.unwrap();
-
-        // Đường thật: `serve` đọc `AUTOXIDE_UNCHECKED_PLACEMENTS` (không có thì từ chối, như trên).
-        let served = crate::commands::serve::serve(
-            installed_with(test.url(), None, &multi).unwrap(),
-            async {},
-        )
-        .await
-        .unwrap_err();
-        assert!(served.contains("cannot reach placement(s) eu-1"), "{served}");
-        let mut skipping = multi.to_vec();
-        skipping.push(("AUTOXIDE_UNCHECKED_PLACEMENTS", "eu-1"));
-        skipping.push(("AUTOXIDE_HTTP_ADDRESS", "127.0.0.1:0"));
-        let settings = installed_with(test.url(), None, &skipping).unwrap();
-        assert_eq!(settings.startup.unchecked_placements, ["eu-1"]);
-        // Khai đúng tên: `serve` khởi động (rồi dừng ngay vì tín hiệu dừng đã xong).
-        crate::commands::serve::serve(settings, async {}).await.unwrap();
-        std::fs::remove_file(&folder).unwrap();
     })
     .await
     .unwrap();

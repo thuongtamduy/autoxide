@@ -13,8 +13,7 @@ impl Modules {
         self.start_in(&crate::tenancy::DatabaseRegistry::single(database.clone()))
     }
 
-    /// Like [`start`](Self::start), with the database registry `registry` (the installation's mode, the
-    /// placements): the program's database is its control database.
+    /// Like [`start`](Self::start), with the tenant registry `registry` (the installation's mode).
     pub fn start_in(
         &mut self,
         registry: &crate::tenancy::DatabaseRegistry,
@@ -137,16 +136,10 @@ impl Modules {
         self.catalog.history().fill(apis.get::<dyn crate::resource::RecordHistory>());
         self.entitlements.fill(apis.get::<dyn crate::entitlement::Entitlements>());
         self.entitlements.catalog().fill(apis.required(), counters);
-        // Nơi lưu chung và bộ mở nơi lưu riêng của placement (module `files` công bố).
+        // Kho file chung (module `files` công bố).
         // Không module bật nào công bố kho: kho mà module tắt (`files` "nghỉ") tự mở để xoá dữ liệu cá nhân
         // cũng là kho của kernel (xoá khách, bản xuất của khách) — không để file của khách nằm lại.
-        let (storage, opener) = match apis.get::<dyn crate::storage::Storage>() {
-            Some(storage) => (Some(storage), apis.get::<dyn crate::storage::StorageOpener>()),
-            None => {
-                shared_storage.map_or((None, None), |(storage, opener)| (Some(storage), opener))
-            }
-        };
-        registry.use_storage(storage, opener);
+        registry.use_storage(apis.get::<dyn crate::storage::Storage>().or(shared_storage));
         // Cấu hình cho giao diện của mọi module: đủ ngay sau khi mọi module đã khởi động.
         self.client_configs.fill(&self.modules);
         // Kho file đã biết: phần đăng ký chờ nó (route, tool, job xuất dữ liệu của kernel; tài liệu của
@@ -187,10 +180,6 @@ impl Modules {
             seeds,
             self.modules.iter().map(|module| module.name()).collect(),
             self.dormant.iter().map(|module| module.name()).collect(),
-        );
-        let placements = crate::tenancy::Placements::new(
-            registry.clone(),
-            self.migrator().map_err(|error| ModuleError(error.to_string()))?,
         );
         // Module đang tắt vẫn thuộc vòng đời khách (chế độ "nghỉ"): khai báo bảng của nó
         // đi cùng module đang bật.
@@ -290,15 +279,12 @@ impl Modules {
         erase_hooks.extend(dormant_started.erase_hooks);
         let every_dormant: Vec<&'static str> =
             self.dormant.iter().map(|module| module.name()).collect();
-        let backup_migrator = self
-            .migrator_with(&every_dormant)
-            .map_err(|error| ModuleError(error.to_string()))?
-            .keyed_on(registry.control());
+        let backup_migrator =
+            self.migrator_with(&every_dormant).map_err(|error| ModuleError(error.to_string()))?;
         self.setup.fill(crate::tenancy::setup::Setup {
             modules: self.names(),
             control_plane,
             backup_migrator,
-            placements,
             retained,
             retained_keys,
             secret_columns,

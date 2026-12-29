@@ -1,13 +1,10 @@
 //! Vòng đời khách: xoá hẳn khách xoá mọi dòng của đúng khách đó; trạng thái `deleted` / `abandoned` là cuối (không mở lại
-//! được), khách `provisioning` không đổi trạng thái tay; lease của khách chặn xoá hẳn. Chạy trên cả SQLite và Postgres
-//! (placement là một database thêm cùng loại).
+//! được), khách `provisioning` không đổi trạng thái tay; lease của khách chặn xoá hẳn. Chạy trên cả SQLite và Postgres.
 
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::TestDatabase;
-use sea_orm::ConnectionTrait as _;
-use sea_orm::sea_query::{Alias, Query};
 use serde_json::{Value, json};
 
 use super::tenant_world::{World, rows, world};
@@ -231,54 +228,6 @@ async fn xoa_han_khach_tam_khoa_cho_lease_dang_giu() {
         let (code, body) = erase(&world, b.id(), "b").await;
         assert_eq!(code, 200, "{body}");
         assert_eq!(rows(b.database(), "shop_items", b.id()).await, 0);
-    })
-    .await
-    .unwrap();
-}
-
-/// Máy chủ này còn giữ placement cũ của khách trong cache (sổ khách vừa được sửa ở máy khác): xoá hẳn đọc placement mới
-/// nhất ở sổ khách và xoá dữ liệu ở ĐÓ — không xoá nhầm placement cũ rồi để sót toàn bộ dữ liệu ở placement mới.
-#[tokio::test]
-async fn xoa_han_doc_placement_moi_nhat_khi_cache_con_ban_cu() {
-    TestDatabase::run(async |test| {
-        let world = world(test).await;
-        world.seed().await;
-        let b = world.tenant("b").await;
-        let spare = super::dormant::placement(&world.app, "spare").await;
-        // Cache của máy chủ này giữ `b` ở `main` (`world.tenant` vừa nạp lại).
-        // Sổ khách đổi `b` sang `spare` (không qua cache ở đây) rồi tạm khoá nó.
-        let write =
-            autoxide_testkit::all_tenants(world.app.database()).begin_write().await.unwrap();
-        write
-            .sql(
-                "UPDATE kernel_tenants SET status = 'suspended', placement_id = \
-                 (SELECT id FROM kernel_placements WHERE name = 'spare') WHERE slug = 'b'",
-            )
-            .execute()
-            .await
-            .unwrap();
-        write.commit().await.unwrap();
-        let insert = Query::insert()
-            .into_table(Alias::new("shop_items"))
-            .columns(["tenant_id", "id", "name", "price_minor", "created_at"].map(Alias::new))
-            .values_panic([
-                b.id().as_uuid().into(),
-                uuid::Uuid::now_v7().into(),
-                "moved".into(),
-                1999i64.into(),
-                autoxide_kernel::time::Timestamp::now().into(),
-            ])
-            .to_owned();
-        spare.write().execute(&insert).await.unwrap();
-        assert_eq!(rows(&spare, "shop_items", b.id()).await, 1);
-
-        let (code, body) = erase(&world, b.id(), "b").await;
-        assert_eq!(code, 200, "{body}");
-        assert_eq!(
-            rows(&spare, "shop_items", b.id()).await,
-            0,
-            "the data at the new placement is erased"
-        );
     })
     .await
     .unwrap();

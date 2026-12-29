@@ -19,8 +19,7 @@ use crate::error::Error;
 use crate::event::{Actor, Outbox};
 use crate::migration::{Migrator, ModuleMigrations};
 use crate::tenancy::{
-    DatabaseRegistry, MAIN_PLACEMENT, TenancyConfig, TenancyMode, TenantContext, TenantSeed,
-    TenantStatus,
+    DatabaseRegistry, TenancyConfig, TenancyMode, TenantContext, TenantSeed, TenantStatus,
 };
 use crate::time::Timestamp;
 
@@ -71,14 +70,14 @@ async fn registry(test: &TestDatabase) -> DatabaseRegistry {
     let config = Config::read(&mut reader);
     let (config, _) = reader.finish(config).unwrap();
     let database = Database::connect(&config.database).await.unwrap();
-    crate::db::register_control_plane(["kernel_tenants", "kernel_placements"]);
+    crate::db::register_control_plane(["kernel_tenants"]);
     Migrator::new(vec![ModuleMigrations::new("kernel", crate::ops::builtin::migrations())])
         .unwrap()
         .up(&database)
         .await
         .unwrap();
     let tenancy = TenancyConfig { mode: TenancyMode::Multi, ..TenancyConfig::default() };
-    crate::host::tenancy::registry(database, config.database, tenancy)
+    crate::host::tenancy::registry(database, tenancy)
 }
 
 async fn admin(test: &TestDatabase, seed: &Arc<Slow>) -> (Arc<TenantAdmin>, DatabaseRegistry) {
@@ -100,7 +99,6 @@ async fn provisioning(registry: &DatabaseRegistry) -> Uuid {
         slug: "late".to_owned(),
         name: "Late".to_owned(),
         status: TenantStatus::Provisioning.as_str().to_owned(),
-        placement_id: MAIN_PLACEMENT.as_uuid(),
         created_at: at,
         updated_at: at,
         read_only: false,

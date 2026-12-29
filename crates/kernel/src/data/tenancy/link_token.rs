@@ -209,7 +209,7 @@ impl<S: Send + Sync> FromRequestParts<S> for OptionalTenant {
 mod tests {
     use super::*;
     use crate::database::Database;
-    use crate::tenancy::{MAIN_PLACEMENT, TenantStatus};
+    use crate::tenancy::TenantStatus;
 
     fn other() -> TenantContext {
         TenantContext::new(
@@ -217,7 +217,6 @@ mod tests {
             "other",
             "Other",
             TenantStatus::Active,
-            MAIN_PLACEMENT,
             Database::detached(),
         )
     }

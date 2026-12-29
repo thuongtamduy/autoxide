@@ -157,8 +157,6 @@ pub(crate) struct UpdatedProvider {
 pub(crate) struct ProviderService {
     pub secrets: SecretKey,
     pub outbox: Outbox,
-    /// Danh mục permission: kiểm "chỉ cấp được quyền mình có" cho role mặc định.
-    pub catalog: autoxide_kernel::unstable::access::PermissionCatalog,
 }
 
 impl ProviderService {

@@ -259,7 +259,7 @@ impl DataKeys {
 
     /// The keys of `tenant` on the database `sweep` reads: for a job, a check or a data upgrade that already
     /// sweeps every tenant of that database under a declared reason (`JobContext::sweep_all_tenants`,
-    /// `UpgradeContext::sweep_all_tenants`, `DatabaseSweep::all_tenants`) and found rows of `tenant` there.
+    /// `UpgradeContext::sweep_all_tenants`, `TenantDirectory::sweep_all_tenants`) and found rows of `tenant` there.
     pub fn in_sweep(&self, sweep: &crate::db::AllTenants<'_>, tenant: TenantId) -> DataKeysOn {
         DataKeysOn::bound(self, sweep.database, tenant)
     }

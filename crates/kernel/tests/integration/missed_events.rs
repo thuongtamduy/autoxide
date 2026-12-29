@@ -206,14 +206,13 @@ async fn server(test: &TestDatabase, engage: Engage, on: bool, plans: &Plans) ->
     Server { app, outbox }
 }
 
-/// Khách `a`, `b` và placement `spare`, dựng trên database trống bằng một app riêng (các máy chủ của bài mở sau).
+/// Khách `a`, `b`, dựng trên database trống bằng một app riêng (các máy chủ của bài mở sau).
 async fn tenants(test: &TestDatabase, installed: bool) -> (TenantId, TenantId) {
     let builder = TestApp::builder(test)
         .setting("AUTOXIDE_TENANCY_CACHE_SECONDS", "1")
         .module(Posts(Arc::default()))
         .tenant("a")
-        .tenant("b")
-        .placement("spare");
+        .tenant("b");
     let builder = if installed { builder.module(Engage::new(&Seen::default())) } else { builder };
     let app = builder.build().await.unwrap();
     // Event của kernel về các khách vừa tạo: giao hết ở đây, bài test chỉ còn thấy event của nó.

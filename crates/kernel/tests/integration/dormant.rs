@@ -222,12 +222,8 @@ impl Module for Accounts {
     }
 }
 
-const PLATFORM: [&str; 4] = [
-    "kernel.tenants.move",
-    "kernel.tenants.read",
-    "kernel.tenants.manage",
-    "kernel.tenants.delete",
-];
+const PLATFORM: [&str; 3] =
+    ["kernel.tenants.read", "kernel.tenants.manage", "kernel.tenants.delete"];
 
 async fn app(test: &TestDatabase) -> (TestApp, Outbox) {
     let outbox = Arc::new(Mutex::new(None));
@@ -237,7 +233,6 @@ async fn app(test: &TestDatabase) -> (TestApp, Outbox) {
         .module_turned_off(Legacy)
         .tenant("a")
         .tenant("b")
-        .placement("spare")
         .user("platform", 1, &PLATFORM)
         .build()
         .await
@@ -445,19 +440,6 @@ async fn xoa_han_khach_xoa_ca_bang_cua_module_nghi() {
     .unwrap();
 }
 
-/// Database của placement `name`.
-pub(super) async fn placement(app: &TestApp, name: &str) -> autoxide_kernel::database::Database {
-    let select = Query::select()
-        .column(Alias::new("id"))
-        .from(Alias::new("kernel_placements"))
-        .and_where(Expr::col(Alias::new("name")).eq(name))
-        .to_owned();
-    let row = app.database().write().query_one(&select).await.unwrap().unwrap();
-    let id: Uuid = row.try_get("", "id").unwrap();
-    let id = autoxide_kernel::unstable::tenancy::PlacementId::from_uuid(id);
-    app.registry().placement_database(id).await.unwrap()
-}
-
 /// `legacy` bản mới: thêm cột `title`.
 pub(super) struct LegacyV2;
 
@@ -491,12 +473,7 @@ impl Module for LegacyV2 {
 #[tokio::test]
 async fn nang_cap_ap_migration_cua_module_nghi_noi_no_da_chay() {
     TestDatabase::run(async |test| {
-        let app = TestApp::builder(test)
-            .module_turned_off(LegacyV2)
-            .placement("spare")
-            .build()
-            .await
-            .unwrap();
+        let app = TestApp::builder(test).module_turned_off(LegacyV2).build().await.unwrap();
         let old = Modules::new(vec![Box::new(Legacy)]).unwrap().migrator().unwrap();
         old.up(app.database()).await.unwrap();
         let migrator = app.modules().migrator().unwrap();
@@ -511,7 +488,7 @@ async fn nang_cap_ap_migration_cua_module_nghi_noi_no_da_chay() {
         assert!(format!("{columns:?}").contains("title"), "the new column exists");
 
         // Database chưa từng có bảng của `legacy`: không có gì chờ, `up` không tạo bảng.
-        let spare = placement(&app, "spare").await;
+        let spare = super::tenancy_jobs::connect(&test.extra_database().await.unwrap()).await;
         let pending = migrator.pending(&spare).await.unwrap();
         assert!(pending.iter().all(|state| state.module != "legacy"), "{pending:?}");
         migrator.up(&spare).await.unwrap();
@@ -557,7 +534,7 @@ async fn go_han_module_nghi_bang_migrate_down() {
             !tables(&app).await.contains(&"legacy_notes".to_owned()),
             "up does not recreate it"
         );
-        let (dormant, _) = app.modules().dormant_everywhere().await.unwrap();
+        let dormant = app.modules().dormant(app.database()).await.unwrap();
         assert!(dormant.is_empty(), "{dormant:?}");
     })
     .await

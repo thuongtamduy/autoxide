@@ -1,5 +1,6 @@
-//! What version 0.9 could do with tenants and this version cannot: move a tenant to another placement, split a branch off
-//! a tenant, merge one tenant into another, copy a tenant into a sandbox, put a tenant below another one.
+//! What version 0.9 could do with tenants and this version cannot: put a tenant in a database of its own (a placement) and
+//! move it there, split a branch off a tenant, merge one tenant into another, copy a tenant into a sandbox, put a tenant
+//! below another one.
 //! [`FlatTenants`] removes their tables and columns.
 //!
 //! The upgrade stops, changing nothing, while something is left that only 0.9 can finish or clean up
@@ -16,6 +17,7 @@ use crate::error::Error;
 use crate::migration::{DataStep, Migration, Plan};
 
 pub(super) mod moves;
+mod placements;
 mod sandboxes;
 mod tree;
 
@@ -36,12 +38,15 @@ impl Migration for FlatTenants {
         moves::up(plan);
         sandboxes::up(plan);
         tree::up(plan);
+        placements::up(plan);
     }
 
     fn down(&self, plan: &mut Plan) {
         tree::down(plan);
         sandboxes::down(plan);
         moves::down(plan);
+        // Cuối cùng: dựng lại cả bảng `kernel_tenants` theo hình dạng của bản 0.9.
+        placements::down(plan);
     }
 }
 
@@ -53,15 +58,16 @@ struct Refuse;
 impl DataStep for Refuse {
     async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
         let mut todo = Vec::new();
+        placements::elsewhere(db, &mut todo).await?;
         moves::unfinished(db, &mut todo).await?;
         sandboxes::left(db, &mut todo).await?;
         if todo.is_empty() {
             return Ok(());
         }
         Err(Error::internal(format!(
-            "this version no longer moves, splits or merges tenants and has no sandboxes, and only version 0.9 can \
-             finish or clean up what is left. Nothing was changed: go back to version 0.9, do the following there, then \
-             upgrade again. {}",
+            "this version keeps every tenant in the installation's one database, no longer moves, splits or merges \
+             tenants and has no sandboxes; only version 0.9 can finish or clean up what is left. Nothing was changed: go \
+             back to version 0.9, do the following there, then upgrade again. {}",
             todo.join("; ")
         )))
     }

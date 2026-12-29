@@ -1,5 +1,5 @@
 //! Phần của kernel dùng được qua API như quản trị viên thật (cả SQLite và Postgres): module, hoạt động của bản
-//! ghi, lệnh của agent chờ duyệt bị từ chối, khách mới, xuất dữ liệu, migration của placement, nhật ký request.
+//! ghi, lệnh của agent chờ duyệt bị từ chối, khách mới, xuất dữ liệu, nhật ký request.
 //! Loại bản ghi cho hoạt động là của module thử [`trial`](super::trial).
 
 use std::sync::Arc;
@@ -62,10 +62,9 @@ async fn module_hoat_dong_va_duyet_lenh_agent() {
 }
 
 #[tokio::test]
-async fn khach_moi_xuat_du_lieu_migration_va_nhat_ky_request() {
+async fn khach_moi_xuat_du_lieu_va_nhat_ky_request() {
     TestDatabase::run(async |test| {
-        let real =
-            real_app_with(test, &[], |builder| builder.multi_tenant().placement("spare")).await;
+        let real = real_app_with(test, &[], |builder| builder.multi_tenant()).await;
         let (app, admin) = (&real.app, real.admin.as_str());
 
         let body = json!({"name": "Shop B", "slug": "shop-b"});
@@ -83,12 +82,6 @@ async fn khach_moi_xuat_du_lieu_migration_va_nhat_ky_request() {
         let tables = ready["tables"].as_array().unwrap();
         let exported = |name: &str| tables.iter().any(|table| table["table"] == name);
         assert!(exported("auth_user") && !exported("idempotency_record"), "{ready}");
-
-        call_tool(app, admin, "kernel.migrate_placements", json!({"dry_run": true})).await;
-        let run =
-            call_tool(app, admin, "kernel.migrate_placements", json!({"placement": "spare"})).await;
-        let run_id = run["id"].as_str().unwrap_or_else(|| panic!("{run}")).to_owned();
-        call_tool(app, admin, "kernel.get_migration_run", json!({"id": run_id})).await;
 
         call_tool(app, admin, "kernel.request_log", json!({})).await;
         let setting = json!({"name": "mail.connection.smtp.url"});

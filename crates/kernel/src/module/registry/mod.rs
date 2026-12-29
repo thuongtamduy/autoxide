@@ -542,7 +542,7 @@ impl Modules {
     }
 }
 
-// Bỏ sổ module thì giải phóng mọi service của module, và cùng chúng sổ database cùng mọi pool placement.
+// Bỏ sổ module thì giải phóng mọi service của module, và cùng chúng sổ khách và database.
 //
 // Các "sổ chung" của kernel (tài nguyên, dữ liệu cá nhân, …) được trao cho module lúc `start` và module cũng góp service của mình vào đó:
 // service giữ sổ, sổ giữ service — một vòng `Arc` không bao giờ về 0. Sổ module là chủ thật của mọi service, nên khi

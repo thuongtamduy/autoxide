@@ -127,13 +127,13 @@ async fn job_don_luot_qua_han_va_ket() {
 /// Một khách không mở được (không còn trong sổ) được đếm là lỗi và không giữ phần dọn của khách khác lại.
 #[tokio::test]
 async fn khach_khong_mo_duoc_khong_chan_khach_khac() {
-    use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
+    use autoxide_kernel::unstable::tenancy::TenantStatus;
     TestDatabase::run(async |test| {
         let (files, database) = service_on(test, no_limits(), Arc::new(MemoryStorage::new())).await;
         let tenant = TenantContext::default_on(database.clone());
         let lost = |id: u128| {
             let (id, status) = (TenantId::from_uuid(Uuid::from_u128(id)), TenantStatus::Active);
-            TenantContext::new(id, "lost", "Lost", status, MAIN_PLACEMENT, database.clone())
+            TenantContext::new(id, "lost", "Lost", status, database.clone())
         };
         let past = Timestamp::now() - Duration::from_hours(24 * 30);
         // ID nhỏ nhất và lớn nhất: hỏi khách nào trước cũng gặp khách lỗi ở một đầu.

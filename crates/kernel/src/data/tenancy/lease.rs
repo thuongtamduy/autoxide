@@ -145,18 +145,3 @@ pub(crate) async fn end_lapsed(
         .to_owned();
     Ok(connection.execute(&update).await?.rows_affected() > 0)
 }
-
-/// Whether someone holds the lease of tenant `tenant` now (by the database's clock).
-pub(crate) async fn is_held(
-    connection: &impl ConnectionTrait,
-    tenant: Uuid,
-) -> Result<bool, Error> {
-    let backend = connection.get_database_backend();
-    let select = Query::select()
-        .column(Alias::new("id"))
-        .from(Alias::new(TABLE))
-        .and_where(Expr::col(Alias::new("id")).eq(tenant))
-        .and_where(free(backend)?.not())
-        .to_owned();
-    Ok(connection.query_one(&select).await?.is_some())
-}

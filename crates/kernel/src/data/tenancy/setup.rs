@@ -1,4 +1,4 @@
-//! What the lifecycle of a tenant (erasing, exporting, backing up, migrating its database) needs from every module.
+//! What the lifecycle of a tenant (erasing, exporting, backing up) needs from every module.
 
 use std::sync::{Arc, OnceLock};
 
@@ -35,8 +35,6 @@ pub(crate) struct Setup {
     /// Every migration of the program, with those of the turned-off modules applied everywhere: a scheduled backup
     /// copies exactly the migrations applied at its source, so their tables go along where they exist (dormant mode).
     pub(crate) backup_migrator: Migrator,
-    /// Placement management (migrating a placement through the API).
-    pub(crate) placements: super::Placements,
     /// Tables kept when a tenant is deleted for good (`Manifest::retained_tables`).
     pub(crate) retained: Vec<&'static str>,
     /// Purposes of the data keys kept when a tenant is deleted for good (`Manifest::retained_keys`).
@@ -101,11 +99,6 @@ impl TenantSetup {
     /// The modules' hooks run before a tenant is erased for good.
     pub(crate) fn erase_hooks(&self) -> Result<&[super::erasure::NamedEraseHook], Error> {
         Ok(&self.get()?.erase_hooks)
-    }
-
-    /// Placement management, once every module has started.
-    pub(crate) fn placements(&self) -> Result<super::Placements, Error> {
-        Ok(self.get()?.placements.clone())
     }
 
     fn get(&self) -> Result<&Setup, Error> {

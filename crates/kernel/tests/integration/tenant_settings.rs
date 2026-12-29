@@ -18,9 +18,7 @@ use autoxide_kernel::tenancy::{TenantContext, TenantId, TenantSetting, TenantSet
 use autoxide_kernel::unstable::access::Authenticator;
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig, HttpConfig};
 use autoxide_kernel::unstable::module::Modules;
-use autoxide_kernel::unstable::tenancy::{
-    CONNECTION_GROUP, MAIN_PLACEMENT, TenantHint, TenantStatus,
-};
+use autoxide_kernel::unstable::tenancy::{CONNECTION_GROUP, TenantHint, TenantStatus};
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, tool};
 use axum::Router;
@@ -222,7 +220,6 @@ async fn setting_secret_khong_bao_gio_tra_ra() {
             "other",
             "Other",
             TenantStatus::Active,
-            MAIN_PLACEMENT,
             database.clone(),
         );
         assert!(settings.get(&theirs, &API_KEY).await.unwrap().is_none());

@@ -10,7 +10,7 @@ use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
 use autoxide_kernel::unstable::migration::Migrator;
 use autoxide_kernel::unstable::sync::{ChangesQuery, SyncLog, SyncResource};
-use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
+use autoxide_kernel::unstable::tenancy::TenantStatus;
 use autoxide_testkit::TestDatabase;
 use uuid::Uuid;
 
@@ -54,7 +54,6 @@ async fn feed_doc_tren_database_chinh_khi_co_ban_sao_doc() {
             "a".to_owned(),
             "Tenant A".to_owned(),
             TenantStatus::Active,
-            MAIN_PLACEMENT,
             database.clone(),
         );
         let log = SyncLog::standalone("notes");
@@ -101,7 +100,6 @@ async fn ban_ghi_doi_nut_nguoi_o_nut_cu_nhan_dau_xoa() {
             "a".to_owned(),
             "Tenant A".to_owned(),
             TenantStatus::Active,
-            MAIN_PLACEMENT,
             database.clone(),
         );
         let (old, new) = (OrgId::from_uuid(Uuid::now_v7()), OrgId::from_uuid(Uuid::now_v7()));
@@ -181,7 +179,6 @@ async fn con_tro_truoc_lan_tach_gop_cua_ban_0_9_phai_tai_lai() {
             "a".to_owned(),
             "Tenant A".to_owned(),
             TenantStatus::Active,
-            MAIN_PLACEMENT,
             database.clone(),
         );
         let principal = Principal::with_all_permissions(Uuid::now_v7());

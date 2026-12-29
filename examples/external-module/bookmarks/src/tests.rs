@@ -213,7 +213,7 @@ async fn tenants_do_not_see_each_other() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test)
             .tenant("shared")
-            .tenant_dedicated("own")
+            .tenant("own")
             .user_in("shared", "token-shared", ADA, &ALL)
             .user_in("own", "token-own", ADA, &ALL)
             .module(crate::module())

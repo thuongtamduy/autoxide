@@ -73,8 +73,6 @@ pub struct Database {
     // Hàm `observe_statements` gắn vào; giữ thêm ở đây cho câu chạy thẳng trên sqlx (đọc có trần thời gian của SQLite,
     // `db::bounded`), không qua hàm gọi lại của SeaORM.
     observer: Option<StatementObserver>,
-    // Trần của phiên rỗi giữa transaction mà cấu hình đặt (Postgres); `None`: không đặt.
-    idle_limit: Option<Duration>,
     // Chỉ cho test (feature `testing`): pool đọc thay thế, trỏ vào bản chụp đứng yên của database — mô phỏng bản sao
     // đọc trễ (`autoxide_testkit::TestDatabase::freeze_reads`). Dùng chung giữa mọi bản `clone` (cùng `Arc`), nên đặt
     // sau khi ứng dụng đã dựng vẫn áp cho mọi service đang giữ bản sao của `Database`.
@@ -116,7 +114,6 @@ impl Database {
             backend,
             instance: next_instance(),
             observer: None,
-            idle_limit: config.statement_timeout,
             #[cfg(feature = "testing")]
             frozen: Arc::default(),
         })
@@ -134,15 +131,9 @@ impl Database {
             backend: DatabaseBackend::Sqlite,
             instance: next_instance(),
             observer: None,
-            idle_limit: None,
             #[cfg(feature = "testing")]
             frozen: Arc::default(),
         }
-    }
-
-    /// How long the server lets a session stay idle inside a transaction, as configured; `None`: no limit.
-    pub(crate) fn idle_limit(&self) -> Option<Duration> {
-        self.idle_limit
     }
 
     /// Calls `observer` with the SQL of every statement run through the pools (including inside a
@@ -216,8 +207,7 @@ impl Database {
         &self.read
     }
 
-    /// The most connections the read pool opens (`AUTOXIDE_DATABASE_READ_CONNECTIONS`, or the smaller pool of a
-    /// placement). A module that limits its own concurrent reads (public search) keeps below it, so the rest of the
+    /// The most connections the read pool opens (`AUTOXIDE_DATABASE_READ_CONNECTIONS`). A module that limits its own concurrent reads (public search) keeps below it, so the rest of the
     /// application always finds a free read connection. `0` for a value that holds no pool (never the case for a
     /// database opened with [`Database::connect`]).
     #[autoxide_macros::unstable_pub(feature = "host")]
@@ -484,22 +474,7 @@ pub(crate) async fn begin_read_only(
 pub(crate) async fn unbounded<C: ConnectionTrait>(transaction: &C) -> Result<(), DbErr> {
     if transaction.get_database_backend() == sea_orm::DbBackend::Postgres {
         transaction.execute_unprepared("SET LOCAL statement_timeout = 0").await?;
-        idle_limit(transaction, None).await?;
-    }
-    Ok(())
-}
-
-/// The server ends the session of `transaction` once it stays idle this long (`None`: never), for the rest of the
-/// transaction (Postgres; SQLite has no such limit).
-pub(crate) async fn idle_limit<C: ConnectionTrait>(
-    transaction: &C,
-    limit: Option<Duration>,
-) -> Result<(), DbErr> {
-    if transaction.get_database_backend() == sea_orm::DbBackend::Postgres {
-        // Mili giây (đơn vị mặc định); `0` nghĩa là không trần, nên trần nhỏ hơn 1 ms vẫn là 1.
-        let limit = limit.map_or(0, |limit| limit.as_millis().max(1));
-        let sql = format!("SET LOCAL idle_in_transaction_session_timeout = {limit}");
-        transaction.execute_unprepared(&sql).await?;
+        transaction.execute_unprepared("SET LOCAL idle_in_transaction_session_timeout = 0").await?;
     }
     Ok(())
 }

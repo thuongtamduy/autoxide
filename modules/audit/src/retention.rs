@@ -138,7 +138,7 @@ impl JobHandler for PurgeJob {
         let months = self.months.max(minimum_months(Date::today_utc()));
         let cutoff = cutoff(Timestamp::now(), months);
         // Danh sách khách có chuỗi: đọc bản đã commit mới nhất (như job ký checkpoint); mỗi khách sau đó dọn qua
-        // `tenant.db()` — đúng placement hiện tại.
+        // `tenant.db()`.
         let tenants: Vec<(TenantKey,)> = job
             .sweep_all_tenants(&crate::cross_tenant::PURGE_EXPIRED)?
             .read_latest()

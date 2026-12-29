@@ -6,10 +6,10 @@
 //!
 //! - Provisioning a tenant (create, rerun) first writes one row per module turned off in that
 //!   process into `kernel_dormant_seeds` (control plane): `(module, tenant_id)`.
-//! - The job `kernel.seed_dormant` (every 10 minutes, control database only, multi-tenant mode) walks the rows
+//! - The job `kernel.seed_dormant` (every 10 minutes, multi-tenant mode) walks the rows
 //!   of every module that is turned on with a seeder in the process running it. It reads the tenant's status
-//!   again and, for an `active` tenant, puts the job `kernel.seed_dormant_tenant` (unique per tenant and
-//!   module) on the job queue of the tenant's own database. A tenant still being provisioned, or
+//!   again and, for an `active` tenant, queues the job `kernel.seed_dormant_tenant` (unique per tenant and
+//!   module). A tenant still being provisioned, or
 //!   suspended keeps its row until it is active again; a deleted tenant drops its row.
 //! - The tenant job seeds the module and deletes the row. It rereads the status before writing: a job that finds the tenant no longer `active`, or the row gone, ends without writing;
 //!   a seeder error runs it again with backoff. Each tenant is seeded once per row, so data a tenant removed on
@@ -30,10 +30,10 @@ use crate::error::Error;
 use crate::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
 use crate::time::Timestamp;
 
-/// Job kind of the sweep (control database) that hands marked tenants to their own queue.
+/// Job kind of the sweep that queues the seeding of marked tenants.
 pub(crate) const SEED_DORMANT: &str = "kernel.seed_dormant";
 
-/// Job kind that seeds one module for one tenant (a job of the tenant's own database).
+/// Job kind that seeds one module for one tenant (a job of that tenant).
 pub(crate) const SEED_TENANT: &str = "kernel.seed_dormant_tenant";
 
 /// Rows read per query.
@@ -105,8 +105,8 @@ impl Job for SeedTenant {
     const KIND: &'static str = SEED_TENANT;
 }
 
-/// One sweep (the job `kernel.seed_dormant`): for the modules turned on with a seeder in this process, hands
-/// every marked tenant that is `active` to the job queue of the tenant's own database. Every row is tried; the
+/// One sweep (the job `kernel.seed_dormant`): for the modules turned on with a seeder in this process, queues
+/// the seeding of every marked tenant that is `active`. Every row is tried; the
 /// first error is returned after the others ran.
 pub(crate) async fn run(
     registry: &DatabaseRegistry,
@@ -316,7 +316,6 @@ impl JobHandler for SeedTenantRunner {
 /// Schedule of the job `kernel.seed_dormant`: every 10 minutes, only on the control database.
 pub(crate) fn schedule() -> crate::job::Schedule {
     crate::job::Schedule::new(SEED_DORMANT, SEED_DORMANT, std::time::Duration::from_secs(600))
-        .on_control_only()
 }
 
 /// The runners of both jobs.

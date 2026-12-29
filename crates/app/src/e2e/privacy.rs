@@ -27,7 +27,6 @@ async fn app(test: &TestDatabase, dir: &std::path::Path) -> TestApp {
         .setting("AUTOXIDE_MAIL_FILE_DIR", &dir.join("mail").display().to_string())
         .setting("AUTOXIDE_FILES_DIR", &dir.join("files").display().to_string())
         .tenant("acme")
-        .placement("abroad")
         .principal("staff", Principal::with_all_permissions(Uuid::from_u128(1)));
     for module in crate::modules::all() {
         builder = builder.boxed_module(module);

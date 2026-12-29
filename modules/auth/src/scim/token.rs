@@ -299,8 +299,7 @@ impl ScimService {
         // Token chỉ làm được điều người tạo làm được LÚC NÀY — kể cả đọc danh bạ: người tạo không còn
         // `auth.scim.manage` (bị gỡ quyền, khoá, xoá, hay điều kiện membership không thoả ở request này) thì mọi thao tác
         // bằng token bị từ chối. Thao tác ghi còn kiểm quyền người tạo trên từng tài khoản / role (`authority`).
-        let creator =
-            self.authority_at(&tenant, Some(row.created_by), Some(&facts)).await?;
+        let creator = self.authority_at(&tenant, Some(row.created_by), Some(&facts)).await?;
         if !creator.has(&crate::permissions::SCIM_MANAGE) {
             tracing::info!(token_id = %row.id, "SCIM token refused: its creator cannot manage SCIM now");
             return Err(creator_cannot_manage());

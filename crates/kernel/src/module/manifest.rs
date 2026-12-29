@@ -374,7 +374,7 @@ impl Manifest {
     }
 
     /// Why the module reaches data of tenants other than the one it is handed (`<module>.<reason>`): every
-    /// cross-tenant call (`TenantDirectory::open_other_tenant`, `every_database`…) names one of these, and a reason
+    /// cross-tenant call (`TenantDirectory::open_other_tenant`, `sweep_all_tenants`…) names one of these, and a reason
     /// not declared here is refused when the call runs. The list is the module's whole cross-tenant surface, in one
     /// place for review.
     pub fn cross_tenant(

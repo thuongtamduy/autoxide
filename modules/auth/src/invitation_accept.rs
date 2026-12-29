@@ -36,15 +36,9 @@ impl Invitations {
             return Err(refused());
         }
         let roles: BTreeSet<Uuid> = invitation.roles().into_iter().collect();
-        let problems = crate::role::grant_problems(
-            read,
-            tenant,
-            &actor,
-            "",
-            invitation.org_id,
-            &roles,
-        )
-        .await?;
+        let problems =
+            crate::role::grant_problems(read, tenant, &actor, "", invitation.org_id, &roles)
+                .await?;
         if !problems.is_empty() {
             tracing::info!(invitation_id = %invitation.id, "invitation refused: inviter lost rights");
             return Err(refused());

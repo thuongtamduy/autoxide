@@ -474,7 +474,7 @@ async fn hai_file_cung_khoa_deu_qua_han() {
 /// khách đang tạo dở / đã xoá (context mở từ sổ): `store` không được nói đã lưu.
 #[tokio::test]
 async fn khach_khong_con() {
-    use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
+    use autoxide_kernel::unstable::tenancy::TenantStatus;
     TestDatabase::run(async |test| {
         let fx = Fixture::new(test).await;
         let mut seen = Vec::new();
@@ -484,7 +484,6 @@ async fn khach_khong_con() {
                 "gone",
                 "Gone",
                 status,
-                MAIN_PLACEMENT,
                 fx.database.clone(),
             );
             let stored =

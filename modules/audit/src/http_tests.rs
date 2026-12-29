@@ -183,7 +183,7 @@ async fn chuoi_rieng_moi_khach_va_doctor_kiem_tung_khach() {
         use autoxide_kernel::unstable::doctor::{Probe as _, Status};
         let app = TestApp::builder(test)
             .tenant("a")
-            .tenant_dedicated("b")
+            .tenant("b")
             .user_in("a", "auditor-a", 1, &["audit.read"])
             .user_in("b", "auditor-b", 2, &["audit.read"])
             .module(crate::module())

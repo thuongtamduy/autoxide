@@ -6,7 +6,7 @@
 //! - A turned-off module never starts: no routes, no MCP tools, no jobs, no event other than
 //!   [`USER_DELETED`](crate::privacy::USER_DELETED), no migrations on a database that never had its tables.
 //!   The one exception is retention: a job registered with [`DormantContext::retention_job`] still runs on the
-//!   module's own schedules, only on databases that have its tables, so data past its retention period is
+//!   module's own schedules, only when the database has its tables, so data past its retention period is
 //!   deleted even while the module is off.
 //! - Instead the kernel calls [`Module::dormant`](super::Module::dormant) after every enabled module has
 //!   started. The module registers there its part of a person's data export
@@ -47,7 +47,7 @@ pub struct DormantContext<'a> {
     pub(super) personal_data: &'a PersonalDataExport,
     pub(super) subscriptions: &'a mut Vec<(&'static str, Subscription)>,
     pub(super) sync_keep: jiff::SignedDuration,
-    pub(super) storage: &'a mut Option<SharedStorage>,
+    pub(super) storage: &'a mut Option<Arc<dyn crate::storage::Storage>>,
     pub(super) erase_hooks: &'a mut Vec<crate::tenancy::erasure::NamedEraseHook>,
     pub(super) jobs: &'a mut Vec<(&'static str, crate::job::JobRegistration)>,
     pub(super) entitlements: crate::entitlement::EntitlementsHandle,
@@ -59,16 +59,12 @@ pub(super) struct Started {
     /// Their account-deletion subscriptions.
     pub subscriptions: Vec<(&'static str, Subscription)>,
     /// The file store one of them opened, if any.
-    pub storage: Option<SharedStorage>,
+    pub storage: Option<Arc<dyn crate::storage::Storage>>,
     /// What they do before a tenant is erased for good.
     pub erase_hooks: Vec<crate::tenancy::erasure::NamedEraseHook>,
     /// Their retention jobs.
     pub jobs: Vec<(&'static str, crate::job::JobRegistration)>,
 }
-
-/// The file store a turned-off module opened itself, with its opener of placement stores.
-pub(super) type SharedStorage =
-    (Arc<dyn crate::storage::Storage>, Option<Arc<dyn crate::storage::StorageOpener>>);
 
 impl DormantContext<'_> {
     /// The name of the module being set up.
@@ -83,8 +79,8 @@ impl DormantContext<'_> {
     }
 
     /// The module's door to other tenants ([`TenantDirectory`](crate::tenancy::TenantDirectory)), limited to the
-    /// reasons it declares in `Manifest::cross_tenant`: a dormant part reaches the tenant it exports or erases, and
-    /// the file stores, through it.
+    /// reasons it declares in `Manifest::cross_tenant`: a dormant part reaches the tenant it exports or erases
+    /// through it.
     #[autoxide_macros::unstable_pub]
     pub fn tenants(&self) -> crate::tenancy::TenantDirectory {
         crate::tenancy::TenantDirectory::new(
@@ -135,13 +131,9 @@ impl DormantContext<'_> {
     // Lối riêng cho `files` (module duy nhất mở kho): ẩn khỏi tài liệu công khai, không thuộc hợp đồng ổn định
     // (chính sách tương thích không cam kết phần `#[doc(hidden)]`).
     #[doc(hidden)]
-    pub fn share_storage(
-        &mut self,
-        storage: Arc<dyn crate::storage::Storage>,
-        opener: Option<Arc<dyn crate::storage::StorageOpener>>,
-    ) {
+    pub fn share_storage(&mut self, storage: Arc<dyn crate::storage::Storage>) {
         if self.storage.is_none() {
-            *self.storage = Some((storage, opener));
+            *self.storage = Some(storage);
         }
     }
 
@@ -174,7 +166,7 @@ impl DormantContext<'_> {
 
     /// Registers a job that keeps the module's data within its retention periods while the module is off (e.g.
     /// deleting expired submissions and export files): the worker runs it on the module's own schedules
-    /// (`Manifest::schedules`) for that job kind, and only on databases that have the module's tables. Nothing
+    /// (`Manifest::schedules`) for that job kind, and only when the database has the module's tables. Nothing
     /// else of the module runs, so the job works without other turned-off modules and records no events (nobody
     /// delivers a turned-off module's events). Its kind starts with `<module>.`, like every job kind.
     pub fn retention_job(&mut self, job: crate::job::JobRegistration) -> Result<(), Error> {
@@ -249,11 +241,11 @@ pub(super) fn start(
             ))
         })?;
         // Kho module tắt vừa mở thì module tắt đăng ký sau thấy được ngay (vd `conversations` sau `files`).
-        if let Some((shared, opener)) = &started.storage
+        if let Some(shared) = &started.storage
             && apis.get::<dyn crate::storage::Storage>().is_none()
             && tenancy.shared_storage().is_none()
         {
-            tenancy.use_storage(Some(shared.clone()), opener.clone());
+            tenancy.use_storage(Some(shared.clone()));
         }
     }
     Ok(started)

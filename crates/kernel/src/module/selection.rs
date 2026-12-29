@@ -159,9 +159,6 @@ pub struct DormantModule {
     /// The module's tables that have rows (not counting job, event and migration history tables); empty
     /// means the tables exist but were never used.
     pub tables_with_data: Vec<String>,
-    /// Placements (other than `main`) holding the module's data; only [`Modules::dormant_everywhere`] fills
-    /// this in.
-    pub placements: Vec<String>,
 }
 
 /// The result of selection: running modules, dormant modules, and modules enabled along because another
@@ -446,8 +443,7 @@ impl Modules {
 
     /// Disabled modules whose tables `database` still has - an installation that once ran that module.
     /// Read-only; it changes nothing. For each module, it lists the tables that hold data so the installer
-    /// knows whether disabling it loses a feature in use. It looks at ONE database only; to look at the
-    /// placements too, use [`dormant_everywhere`](Self::dormant_everywhere).
+    /// knows whether disabling it loses a feature in use.
     pub async fn dormant(&self, database: &Database) -> Result<Vec<DormantModule>, Error> {
         let mut dormant = Vec::new();
         for module in &self.inactive {
@@ -458,71 +454,10 @@ impl Modules {
                     name: module.name,
                     stability: module.stability,
                     tables_with_data,
-                    placements: Vec::new(),
                 });
             }
         }
         Ok(dormant)
-    }
-
-    /// Like [`dormant`](Self::dormant) but looks at the control database AND the database of every
-    /// placement (a tenant with its own database keeps their data there). Call after
-    /// [`start`](Self::start). A placement that cannot be connected to is skipped and named in
-    /// `unreachable` - a reminder must not block startup.
-    pub async fn dormant_everywhere(&self) -> Result<(Vec<DormantModule>, Vec<String>), Error> {
-        let registry = self
-            .tenancy()
-            .ok_or_else(|| Error::internal("start the modules before looking at the placements"))?;
-        let mut dormant = self.dormant(registry.control()).await?;
-        let mut unreachable = Vec::new();
-        // Placement chỉ có ở chế độ `multi`; database cài trước khi có sổ placement (0.14) không có bảng đó, nên chế độ
-        // `single` không đọc sổ (`autoxide backup` của bản này trên database 0.14 từng hỏng vì vậy — ma trận nâng cấp).
-        if self.inactive.is_empty() || registry.mode() != crate::tenancy::TenancyMode::Multi {
-            return Ok((dormant, unreachable));
-        }
-        let placements = self
-            .placements(&registry)
-            .map_err(|error| Error::internal(error.to_string()))?
-            .list()
-            .await?;
-        for placement in placements {
-            let id = crate::tenancy::PlacementId::from_uuid(placement.id);
-            if id == crate::tenancy::MAIN_PLACEMENT {
-                continue;
-            }
-            let Ok(database) = registry.placement_database(id).await else {
-                unreachable.push(placement.name);
-                continue;
-            };
-            for module in &self.inactive {
-                let Some(tables) = tables_with_data(database.read(), module.name, None).await?
-                else {
-                    continue;
-                };
-                let position = match dormant.iter().position(|found| found.name == module.name) {
-                    Some(position) => position,
-                    None => {
-                        dormant.push(DormantModule {
-                            name: module.name,
-                            stability: module.stability,
-                            tables_with_data: Vec::new(),
-                            placements: Vec::new(),
-                        });
-                        dormant.len() - 1
-                    }
-                };
-                if !tables.is_empty() {
-                    let entry = &mut dormant[position];
-                    entry.placements.push(placement.name.clone());
-                    for table in tables {
-                        if !entry.tables_with_data.contains(&table) {
-                            entry.tables_with_data.push(table);
-                        }
-                    }
-                }
-            }
-        }
-        Ok((dormant, unreachable))
     }
 
     /// The `AUTOXIDE_MODULES` value the installer set, verbatim; `None`: the program's default.

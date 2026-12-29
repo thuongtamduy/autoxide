@@ -664,45 +664,5 @@ fn without_nested_sealed(text: String) -> String {
     if scrub(&mut value) { serde_json::to_string(&value).unwrap_or(text) } else { text }
 }
 
-/// Whether `a` and `b` are the same database (two placements pointing at the same place): SQLite compares
-/// files, Postgres compares the database name, schema and the server start time
-/// (`pg_postmaster_start_time`, which differs between two servers even with the same database name).
-pub async fn same_database(a: &Database, b: &Database) -> Result<bool, TransferError> {
-    if a.backend() != b.backend() {
-        return Ok(false);
-    }
-    Ok(identity(a).await? == identity(b).await?)
-}
-
-async fn identity(database: &Database) -> Result<String, TransferError> {
-    let connection = database.write();
-    let backend = connection.get_database_backend();
-    let sql = match backend {
-        DatabaseBackend::Sqlite => {
-            "SELECT file AS id FROM pragma_database_list WHERE name = 'main'"
-        }
-        DatabaseBackend::Postgres => {
-            "SELECT current_database()::text || '/' || current_schema()::text || '/' || \
-             pg_postmaster_start_time()::text AS id"
-        }
-        other => return Err(TransferError(format!("unsupported database {other:?}"))),
-    };
-    let row = connection.query_one_raw(crate::database::statement(backend, sql, [])).await?;
-    let id: String = match row {
-        Some(row) => row.try_get::<Option<String>>("", "id")?.unwrap_or_default(),
-        None => String::new(),
-    };
-    if backend == DatabaseBackend::Sqlite {
-        // Database trong bộ nhớ (không file): mỗi kết nối một database riêng.
-        if id.is_empty() {
-            return Ok(uuid::Uuid::now_v7().to_string());
-        }
-        return Ok(
-            std::fs::canonicalize(&id).map_or(id, |path| path.to_string_lossy().into_owned())
-        );
-    }
-    Ok(id)
-}
-
 #[cfg(test)]
 mod tests;

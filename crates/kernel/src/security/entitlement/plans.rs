@@ -568,7 +568,7 @@ impl Wiring {
             return Vec::new();
         }
         let every = Duration::from_secs(600);
-        vec![Schedule::new(PLAN_UPKEEP, PLAN_UPKEEP, every).on_control_only()]
+        vec![Schedule::new(PLAN_UPKEEP, PLAN_UPKEEP, every)]
     }
 }
 

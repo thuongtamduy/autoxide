@@ -1,16 +1,9 @@
 //! Tìm tài khoản ở mọi khách (`without_account`), và dấu đọc ở khách nhà.
 
-use autoxide_kernel::unstable::tenancy::TenantHomes;
-
 use super::*;
 use crate::deleted_accounts::{is_only_account, without_account};
 
-async fn homes(app: &TestApp) -> TenantHomes {
-    let tenants = app.tenant_directory(&crate::testing::manifest());
-    tenants.tenant_homes(&crate::cross_tenant::HOME_TENANT).await.unwrap()
-}
-
-/// Tài khoản ở khách chỉ còn chờ xoá hẳn (`abandoned`, không bao giờ mở lại) không phải tài khoản còn dùng, và database của khách đó có thể đã gỡ: không hỏi.
+/// Tài khoản ở khách chỉ còn chờ xoá hẳn (`abandoned`, không bao giờ mở lại) không phải tài khoản còn dùng: không tính.
 #[tokio::test]
 async fn tai_khoan_o_khach_cho_xoa_han_khong_con_la_tai_khoan() {
     TestDatabase::run(async |test| {
@@ -18,14 +11,12 @@ async fn tai_khoan_o_khach_cho_xoa_han_khong_con_la_tai_khoan() {
         let presence = site.app.api::<dyn AccountPresence>().unwrap();
         let old = site.app.tenant("stranger").await.unwrap();
         let copied = person(&services, &old, "copied@stranger.example").await;
-        let asking = homes(&site.app).await;
-        assert!(without_account(asking, vec![copied]).await.unwrap().is_empty());
+        let tenants = site.app.tenant_directory(&crate::testing::manifest());
+        assert!(without_account(&tenants, vec![copied]).await.unwrap().is_empty());
         deleted(&site.platform, copied).await;
-        let write =
-            autoxide_testkit::all_tenants(site.app.database()).begin_write().await.unwrap();
-        let sql =
-            "UPDATE kernel_tenants SET status = 'abandoned', placement_id = :gone WHERE id = :id";
-        write.sql(sql).bind("gone", Uuid::now_v7()).bind("id", uuid(&old)).execute().await.unwrap();
+        let write = autoxide_testkit::all_tenants(site.app.database()).begin_write().await.unwrap();
+        let sql = "UPDATE kernel_tenants SET status = 'abandoned' WHERE id = :id";
+        write.sql(sql).bind("id", uuid(&old)).execute().await.unwrap();
         write.commit().await.unwrap();
         assert_eq!(presence.gone(&site.platform, &[copied]).await.unwrap(), [copied]);
     })
@@ -82,7 +73,7 @@ async fn khach_kia_xoa_han_do_dang() {
     }
 }
 
-/// Khách chưa từng chia sẻ dữ liệu với khách nào: tài khoản ở đó là duy nhất, không phải hỏi database nào khác. Từng chia sẻ thì chỉ tài khoản tạo sau
+/// Khách chưa từng chia sẻ dữ liệu với khách nào: tài khoản ở đó là duy nhất, không phải hỏi khách nào khác. Từng chia sẻ thì chỉ tài khoản tạo sau
 /// lúc đó mới chắc.
 #[tokio::test]
 async fn khi_nao_chac_la_tai_khoan_duy_nhat() {

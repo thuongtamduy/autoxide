@@ -14,11 +14,9 @@ kernel.add_domain POST /api/v1/kernel/domains
 kernel.current_tenant GET /api/v1/kernel/tenant
 kernel.delete_setting DELETE /api/v1/kernel/settings/{name}
 kernel.export_tenant POST /api/v1/kernel/tenants/{id}/exports
-kernel.get_migration_run GET /api/v1/kernel/placements/migrations/{id}
 kernel.list_domains GET /api/v1/kernel/domains
 kernel.list_my_feature_flags GET /api/v1/me/feature-flags
 kernel.list_settings GET /api/v1/kernel/settings
-kernel.migrate_placements POST /api/v1/kernel/placements/migrations
 kernel.my_plan GET /api/v1/kernel/plan
 kernel.navigation GET /api/v1/kernel/navigation
 kernel.ops_backlog GET /api/v1/kernel/ops/backlog

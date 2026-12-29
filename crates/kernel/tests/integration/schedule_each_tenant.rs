@@ -1,5 +1,4 @@
-//! Lịch chạy theo từng khách (`Schedule::for_each_tenant`): mỗi khách đang hoạt động đúng một job mỗi lượt, trên database
-//! của chính khách, dù mấy worker cùng chạy, chạy lại giữa chừng, khách đang được dựng, hay máy chủ nghỉ qua giờ hẹn. Giờ
+//! Lịch chạy theo từng khách (`Schedule::for_each_tenant`): mỗi khách đang hoạt động đúng một job mỗi lượt, dù mấy worker cùng chạy, chạy lại giữa chừng, khách đang được dựng, hay máy chủ nghỉ qua giờ hẹn. Giờ
 //! trong ngày và giờ mùa hè kiểm ở `job/schedule.rs`. Chạy trên cả SQLite và Postgres, bằng đồng hồ giả.
 
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
@@ -24,8 +23,6 @@ use autoxide_testkit::{TestApp, TestDatabase};
 use sea_orm::ConnectionTrait as _;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
 use uuid::Uuid;
-
-use super::dormant::placement;
 
 const KIND: &str = "shop.close_day";
 const JOBS: &str = "shop_jobs";
@@ -130,8 +127,7 @@ async fn app(test: &TestDatabase, ran: &Ran, schedule: Schedule) -> TestApp {
         .module(Shop::new(ran, schedule))
         .tenant("a")
         .tenant("b")
-        .tenant_dedicated("far")
-        .placement("spare")
+        .tenant("far")
         .build()
         .await
         .unwrap()
@@ -204,7 +200,7 @@ async fn moi_khach_mot_job_moi_ngay_va_chay_bu_mot_lan() {
         work(&app).await;
         assert_eq!(ran.take(), once(&[]));
 
-        // Đúng 0 giờ Việt Nam: mỗi khách một job, khách có database riêng thì ở database đó.
+        // Đúng 0 giờ Việt Nam: mỗi khách một job.
         test.clock().set(at(NEXT_MIDNIGHT));
         work(&app).await;
         let everyone = once(&[DEFAULT_TENANT, a, b, far]);
@@ -254,12 +250,10 @@ async fn nhieu_worker_cung_luc_van_dung_mot_job() {
 
 /// Khách `active` ghi thẳng vào sổ, tạo lúc `created`.
 async fn add_tenants(app: &TestApp, count: usize, created: Timestamp) {
-    let template = app.tenant("a").await.unwrap();
     let mut insert = Query::insert();
-    insert.into_table(Alias::new("kernel_tenants")).columns(
-        ["id", "slug", "name", "status", "placement_id", "created_at", "updated_at", "path"]
-            .map(Alias::new),
-    );
+    insert
+        .into_table(Alias::new("kernel_tenants"))
+        .columns(["id", "slug", "name", "status", "created_at", "updated_at"].map(Alias::new));
     for _ in 0..count {
         let id = Uuid::now_v7();
         insert.values_panic([
@@ -267,10 +261,8 @@ async fn add_tenants(app: &TestApp, count: usize, created: Timestamp) {
             format!("t{}", id.simple()).into(),
             "T".into(),
             "active".into(),
-            template.placement().as_uuid().into(),
             created.into(),
             created.into(),
-            id.simple().to_string().into(),
         ]);
     }
     app.database().write().execute(&insert).await.unwrap();
@@ -295,7 +287,7 @@ async fn nhieu_khach_xep_theo_trang_va_chay_lai_khong_trung() {
         assert_eq!(counts.len(), 454, "450 tenants, `a`, `b`, `far` and the platform");
         assert!(counts.values().all(|count| *count == 1));
         let (jobs, pages) = queued(app.database()).await;
-        assert_eq!(jobs.len(), 453, "`far` has its own database");
+        assert_eq!(jobs.len(), 454);
         assert_eq!(pages, 3, "pages of 200 tenants");
 
         // Trang đầu chạy lại (tiến trình chết trước khi ghi kết quả): không khách nào có job thứ hai.
@@ -320,39 +312,17 @@ async fn khach_dang_dung_nhan_khi_xong_khach_khoa_thi_bo_qua() {
         let ran = Ran::default();
         let app = app(test, &ran, midnight()).await;
         let (a, b, far) = (id(&app, "a").await, id(&app, "b").await, id(&app, "far").await);
-        let spare = placement(&app, "spare").await;
-        let row = Query::select()
-            .column(Alias::new("id"))
-            .from(Alias::new("kernel_placements"))
-            .and_where(Expr::col(Alias::new("name")).eq("spare"))
-            .to_owned();
-        let row = app.database().write().query_one(&row).await.unwrap().unwrap();
-        let spare_id: Uuid = row.try_get("", "id").unwrap();
-
         change(&app, a, "status", "provisioning".into()).await;
         change(&app, b, "status", "suspended".into()).await;
-        // Placement của `far` đang chờ migration.
-        let schema = |state: &'static str| {
-            Query::update()
-                .table(Alias::new("kernel_placements"))
-                .value(Alias::new("schema_state"), state)
-                .and_where(Expr::col(Alias::new("name")).eq("far"))
-                .to_owned()
-        };
-        app.database().write().execute(&schema("behind")).await.unwrap();
         test.clock().set(at(NEXT_MIDNIGHT));
         work(&app).await;
-        assert_eq!(ran.take(), once(&[DEFAULT_TENANT]));
+        assert_eq!(ran.take(), once(&[DEFAULT_TENANT, far]));
 
-        // `a` dựng xong (sổ khách nay ghi placement khác), `far` nâng xong: nhận job của chính lượt đó ở lần hỏi lại, một lần.
-        change(&app, a, "placement_id", spare_id.into()).await;
+        // `a` dựng xong: nhận job của chính lượt đó ở lần hỏi lại, một lần.
         change(&app, a, "status", "active".into()).await;
-        app.database().write().execute(&schema("ready")).await.unwrap();
-        app.registry().invalidate(far);
         test.clock().advance(Span::from_mins(6));
         work(&app).await;
-        assert_eq!(ran.take(), once(&[a, far]));
-        assert_eq!(queued(&spare).await.0.len(), 1, "queued where the tenant lives now");
+        assert_eq!(ran.take(), once(&[a]));
         test.clock().advance(Span::from_hours(5));
         work(&app).await;
         assert!(ran.take().is_empty());
@@ -510,7 +480,7 @@ async fn rai_viec_trong_khoang() {
         let (jobs, _) = queued(app.database()).await;
         let end = at(NEXT_MIDNIGHT) + Span::from_hours(1);
         let times: Vec<Timestamp> = jobs.values().flatten().copied().collect();
-        assert_eq!(times.len(), 3);
+        assert_eq!(times.len(), 4);
         assert!(times.iter().all(|time| *time >= at(NEXT_MIDNIGHT) && *time < end), "{times:?}");
         test.clock().set(end);
         work(&app).await;
@@ -531,7 +501,7 @@ async fn viec_chua_chay_cua_luot_truoc_nhuong_cho_luot_sau() {
         test.clock().set(at(NEXT_MIDNIGHT));
         app.modules().worker(50).unwrap().run_once().await.unwrap();
         let (jobs, _) = queued(app.database()).await;
-        assert_eq!(jobs.len(), 3, "queued, not run yet");
+        assert_eq!(jobs.len(), 4, "queued, not run yet");
         // Khách mặc định (đuôi id là 1) có chỗ ngay đầu khoảng: có thể đã chạy, các khách khác thì chưa.
         ran.take();
         test.clock().set(at(NEXT_MIDNIGHT) + Span::from_hours(36));

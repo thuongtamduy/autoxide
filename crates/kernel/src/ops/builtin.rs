@@ -84,8 +84,6 @@ pub(crate) struct KernelModule {
     row_exports: crate::ops::exports::Wiring,
     /// Tenant data export; available after `start`.
     exports: Option<Arc<crate::tenancy::TenantExports>>,
-    /// Placement migration through the API; available after `start`.
-    migration_runs: Option<Arc<crate::tenancy::migration_runs::MigrationRuns>>,
     /// `AUTOXIDE_TENANCY_EXPORT_RETENTION_DAYS`.
     export_days: i64,
     /// `AUTOXIDE_SOURCE_TIMEOUT_MS`: time limit of one module source (work inbox, find).
@@ -145,7 +143,6 @@ impl KernelModule {
             imports: Default::default(),
             row_exports: Default::default(),
             exports: None,
-            migration_runs: None,
             export_days: 30,
             source_timeout: crate::ops::work::SOURCE_TIMEOUT,
             stream_config: Default::default(),
@@ -218,7 +215,7 @@ impl Module for KernelModule {
     fn manifest(&self) -> crate::module::Manifest {
         crate::module::Manifest::new(
             NAME,
-            "The core: tenants and their databases, domains, settings, the module catalog, \
+            "The core: tenants, domains, settings, the module catalog, \
          navigation, background jobs and the shared tools of every module.",
         )
         .migrations(migrations)
@@ -238,12 +235,10 @@ impl Module for KernelModule {
             crate::db::RecordInfo::of::<crate::ops::user_flags::FlagRow>(),
             crate::db::RecordInfo::of::<crate::ops::request_log::LogRow>(),
             crate::db::RecordInfo::of::<crate::tenancy::settings::SettingRow>(),
-            crate::db::RecordInfo::of::<crate::tenancy::migration_runs::RunRow>(),
             crate::db::RecordInfo::of::<crate::tenancy::domains::DomainRow>(),
             crate::db::RecordInfo::of::<crate::tenancy::exports::ExportRow>(),
             crate::db::RecordInfo::of::<crate::access::share::ShareRow>(),
             crate::db::RecordInfo::of::<crate::tenancy::admin::TenantRow>(),
-            crate::db::RecordInfo::of::<crate::tenancy::admin::PlacementRow>(),
             crate::db::RecordInfo::of::<crate::entitlement::plans::rows::PlanRow>(),
             crate::db::RecordInfo::of::<crate::entitlement::plans::rows::TenantPlanRow>(),
             crate::db::RecordInfo::of::<crate::entitlement::plans::rows::UsageRow>(),
@@ -260,14 +255,12 @@ impl Module for KernelModule {
             crate::db::RecordInfo::of::<crate::inbound::DeliveryRow>(),
         ])
         .control_plane_tables(
-            // Khoá ký gốc của bản cài và sổ khách / vị trí dữ liệu / tên miền.
+            // Khoá ký gốc của bản cài và sổ khách / tên miền.
             [
                 "kernel_secrets",
                 "kernel_tenants",
-                "kernel_placements",
                 "kernel_tenant_domains",
                 "kernel_tenant_exports",
-                "kernel_migration_runs",
                 "kernel_backups",
                 "kernel_dormant_seeds",
                 "kernel_plans",
@@ -284,7 +277,6 @@ impl Module for KernelModule {
             crate::tenancy::SETTINGS_MANAGE,
             crate::tenancy::TENANTS_READ,
             crate::tenancy::TENANTS_MANAGE,
-            crate::tenancy::PLACEMENTS_READ,
             crate::tenancy::DOMAINS_MANAGE,
             crate::tenancy::DATA_EXPORT,
             crate::tenancy::TENANTS_DELETE,
@@ -459,7 +451,7 @@ impl Module for KernelModule {
         let data_keys = crate::security::keys::DataKeys::new(key.clone(), self.key_store.clone());
         self.data_keys = Some(data_keys.clone());
         context.provide::<crate::security::keys::DataKeys>(Arc::new(data_keys.clone()))?;
-        // Sổ database mở URL placement đã mã hoá bằng khoá gốc này.
+        // Khoá mà `TenantContext::secret` của mọi khách dẫn xuất từ đó.
         context.tenancy().use_secret_key(key.clone());
         let settings = Arc::new(crate::tenancy::settings::SettingsService::new(
             self.tenant_settings.clone(),
@@ -537,15 +529,6 @@ impl Module for KernelModule {
         ));
         self.backups = Some(backups.clone());
         context.provide::<crate::backup::scheduled::ScheduledBackups>(backups)?;
-        let runs = Arc::new(crate::tenancy::migration_runs::MigrationRuns::new(
-            context.tenancy().clone(),
-            self.tenant_setup.clone(),
-            context.jobs(),
-        ));
-        self.migration_runs = Some(runs.clone());
-        context.provide::<crate::tenancy::PlacementMigrationQueue>(Arc::new(
-            crate::tenancy::PlacementMigrationQueue::new(runs),
-        ))?;
         // Một hệ cài đặt: cùng dịch vụ, thêm phạm vi theo cây, cache và luật chéo.
         context.provide::<crate::tenancy::SettingSystem>(Arc::new(
             crate::tenancy::SettingSystem::new(settings.clone(), context.org_settings()),
@@ -559,13 +542,7 @@ impl Module for KernelModule {
         context.job(crate::job::JobRegistration::new(
             crate::tenancy::domains::RECHECK_DOMAINS,
             Arc::new(recheck),
-        ))?;
-        // Event của khách ở placement khác, ghi nợ trong transaction ở database điều khiển.
-        let owed = crate::tenancy::control_events::ControlEvents::new(
-            context.tenancy().clone(),
-            context.outbox()?,
-        );
-        context.job(owed.registration())
+        ))
     }
 }
 
@@ -588,7 +565,7 @@ fn personal(
 /// The menu of the kernel module.
 fn navigation() -> crate::module::navigation::Navigation {
     use crate::module::navigation::{MobilePlacement, NavGroup, NavItem, Navigation};
-    use crate::tenancy::{PLACEMENTS_READ, TENANTS_READ};
+    use crate::tenancy::TENANTS_READ;
     Navigation::default()
         .group(NavGroup::new("home", "Home", "home", 10))
         .group(NavGroup::new("settings", "Settings", "gear", 110))
@@ -609,11 +586,6 @@ fn navigation() -> crate::module::navigation::Navigation {
         .item(
             NavItem::new("platform.tenants", "platform", "Tenants", 10)
                 .permissions(&[TENANTS_READ]),
-        )
-        .item(
-            NavItem::new("platform.fleet", "platform", "Databases", 40)
-                .permissions(&[PLACEMENTS_READ])
-                .mobile(MobilePlacement::Hidden, 40),
         )
         .item(
             NavItem::new("platform.health", "platform", "Health", 50).permissions(&[TENANTS_READ]),

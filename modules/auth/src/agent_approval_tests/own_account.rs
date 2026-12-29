@@ -2,7 +2,6 @@
 //! membership, bỏ người thứ hai, tự cho mình vào khách; và việc chỉ người của chính khách mới làm.
 
 use super::*;
-use autoxide_testkit::http::Method;
 
 const MANAGE: [&str; 2] = ["auth.roles.manage", "auth.users.read"];
 /// Người duyệt tự làm thì bị từ chối; họ duyệt được yêu cầu nhưng lệnh không chạy.

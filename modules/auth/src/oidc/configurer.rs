@@ -94,15 +94,8 @@ impl OidcService {
         }
         for (org_id, role_id) in held {
             let roles = std::collections::BTreeSet::from([role_id]);
-            let problems = crate::role::grant_problems(
-                &latest,
-                tenant,
-                &actor,
-                "",
-                org_id,
-                &roles,
-            )
-            .await?;
+            let problems =
+                crate::role::grant_problems(&latest, tenant, &actor, "", org_id, &roles).await?;
             // Membership ở nút / role không còn (`unknown`) không cho quyền gì: không cản.
             if problems.iter().any(|problem| problem.code != "unknown") {
                 return Ok(false);
@@ -154,15 +147,8 @@ impl OidcService {
             .unwrap_or_else(|| autoxide_kernel::tenancy::root_of(tenant.id()).as_uuid());
         let roles = std::collections::BTreeSet::from([role]);
         let latest = tenant.db().read_latest();
-        let problems = crate::role::grant_problems(
-            &latest,
-            tenant,
-            &actor,
-            "",
-            org,
-            &roles,
-        )
-        .await?;
+        let problems =
+            crate::role::grant_problems(&latest, tenant, &actor, "", org, &roles).await?;
         // Nút mặc định ngừng hoạt động: không tạo membership ở đó, như khi gán tay.
         let unit = autoxide_kernel::tenancy::OrgId::from_uuid(org);
         match OrgTree::ensure_writable_unlocked(&latest, tenant.id(), unit).await {

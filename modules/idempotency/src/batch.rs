@@ -70,7 +70,7 @@ pub(crate) enum Claim {
 }
 
 struct Job {
-    /// Khách của việc; lô chỉ gom việc cùng nơi đặt dữ liệu (placement) và chạy trên database của việc đầu.
+    /// Khách của việc; mọi việc của một lô cùng một khách (một hàng chờ mỗi khách).
     tenant: TenantContext,
     work: Work,
     /// `None`: việc tự sinh (bỏ key của người đã đi), không ai chờ.
@@ -229,10 +229,9 @@ async fn run_lane(mut runner: Runner) {
     }
 }
 
-/// Lấy một lô từ hàng chờ: các việc cùng nơi đặt dữ liệu với việc đầu, tối đa [`MAX_JOBS`] việc và [`MAX_BYTES`] thân response, ít nhất một
+/// Lấy một lô từ hàng chờ (của một khách): tối đa [`MAX_JOBS`] việc và [`MAX_BYTES`] thân response, ít nhất một
 /// việc. Việc còn lại giữ thứ tự.
 fn take(waiting: &mut Vec<Job>) -> Vec<Job> {
-    let placement = waiting.first().map(|job| job.tenant.placement());
     let mut batch = Vec::new();
     let mut rest = Vec::new();
     let mut bytes = 0;
@@ -242,7 +241,7 @@ fn take(waiting: &mut Vec<Job>) -> Vec<Job> {
             _ => 0,
         };
         let fits = batch.is_empty() || (batch.len() < MAX_JOBS && bytes + size <= MAX_BYTES);
-        if fits && Some(job.tenant.placement()) == placement {
+        if fits {
             bytes += size;
             batch.push(job);
         } else {

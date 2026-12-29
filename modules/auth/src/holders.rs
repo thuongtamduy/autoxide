@@ -54,8 +54,7 @@ impl PermissionHolders for Holders {
         };
         let all_staff = self.roles.mfa_policy().all_staff(tenant).await?;
         let catalog = self.roles.catalog();
-        crate::role::reach(tenant, catalog, permission, query, page, all_staff)
-            .await
+        crate::role::reach(tenant, catalog, permission, query, page, all_staff).await
     }
 }
 

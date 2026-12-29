@@ -143,13 +143,12 @@ fn seeded_user(n: &str) -> String {
 }
 
 /// Dựng `ROWS` dòng cho mỗi bảng có danh sách cần kiểm (Postgres), rồi `ANALYZE`. Người dùng 1..50 sở hữu các dòng
-/// khác (dòng của người dùng 1 đều thuộc khách thật); khoảng 1/10 key và lời mời ở trạng thái `pending`.
+/// khác; khoảng 1/10 key và lời mời ở trạng thái `pending`.
 pub(crate) async fn seed(database: &autoxide_kernel::db::AllTenants<'_>, values: &Values) {
     // Nửa số dòng thuộc khách khác: lọc theo khách có chọn lọc như trên máy chủ nhiều khách, mà phạm vi của khách vẫn
     // đủ lớn để sắp lại tốn hơn đi theo index.
     let tenant =
         format!("CASE WHEN n % 2 = 0 THEN '{}'::uuid ELSE gen_random_uuid() END", values.tenant);
-    let real_tenant = format!("'{}'::uuid", values.tenant);
     let role = format!("'{}'::uuid", values.role);
     let owner = seeded_user("n % 50 + 1");
     let user = seeded_user("n");

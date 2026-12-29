@@ -529,7 +529,7 @@ async fn import_bundled_mappings(service: &AddressService) -> Result<Option<Stri
 pub(crate) const IMPORT_JOB: &str = "address.import_bundled";
 
 pub(crate) fn schedule() -> Schedule {
-    Schedule::new(IMPORT_JOB, IMPORT_JOB, std::time::Duration::from_secs(3600)).on_control_only()
+    Schedule::new(IMPORT_JOB, IMPORT_JOB, std::time::Duration::from_secs(3600))
 }
 
 pub(crate) struct ImportJob(pub Arc<AddressService>);

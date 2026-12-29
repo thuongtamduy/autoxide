@@ -13,7 +13,6 @@ use autoxide_kernel::unstable::accounts::AccountPresence;
 use uuid::Uuid;
 
 use crate::api_key::entity::KeyRow;
-use crate::cross_tenant::HOME_TENANT;
 use crate::deleted_accounts::{counting_for, disprove, without_account};
 use crate::events;
 use crate::oauth::entity::GrantRow;
@@ -37,12 +36,11 @@ impl AccountPresence for Presence {
         if counting.people.is_empty() {
             return Ok(Vec::new());
         }
-        // Không đoán khách nhà: bản 0.9 có thể đã tách hay gộp khách từ lúc dữ liệu được ghi. Mỗi database một lần tra theo
-        // khoá chính (`auth_user.id`).
-        let homes = self.tenants.tenant_homes(&HOME_TENANT).await?;
+        // Không đoán khách nhà: bản 0.9 có thể đã tách hay gộp khách từ lúc dữ liệu được ghi. Một lần tra theo khoá
+        // chính (`auth_user.id`).
         let people: Vec<Uuid> =
             user_ids.iter().copied().filter(|id| counting.people.contains(id)).collect();
-        let gone = without_account(homes, people.clone()).await?;
+        let gone = without_account(&self.tenants, people.clone()).await?;
         let mut back = counting.proofs;
         back.retain(|proof| people.contains(&proof.user_id) && !gone.contains(&proof.user_id));
         if !back.is_empty() {
@@ -156,8 +154,7 @@ impl AccountPresence for Presence {
 impl Presence {
     /// Không khách nào có tài khoản `user_id`.
     async fn nowhere(&self, user_id: Uuid) -> Result<bool, Error> {
-        let homes = self.tenants.tenant_homes(&HOME_TENANT).await?;
-        Ok(!without_account(homes, vec![user_id]).await?.is_empty())
+        Ok(!without_account(&self.tenants, vec![user_id]).await?.is_empty())
     }
 }
 

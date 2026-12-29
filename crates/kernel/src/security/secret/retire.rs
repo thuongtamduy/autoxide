@@ -2,7 +2,7 @@
 //!
 //! While that key stays in `kernel_secrets`, every copy of the database (a backup, a replica) carries a key that
 //! opens what it sealed. It can go once nothing stored needs it: no value sealed with it (`sealed:v1:<id>:` in
-//! any text column of any database, also inside JSON) and no key wrapped with the installation key derived from
+//! any text column, also inside JSON) and no key wrapped with the installation key derived from
 //! it (`kek:v1:<id>:` in `kernel_data_keys` or in a key store file; every tenant key a database records must have
 //! its file in the key store, so a key store missing from the command's environment never passes). The check reads every text
 //! column: it is an operator step (`autoxide secrets remove-generated-key`), never on a request path.
@@ -26,8 +26,7 @@ impl SecretKey {
     /// Removes the master key the kernel generated in the database (table `kernel_secrets` of the control
     /// database) once `AUTOXIDE_SECRET_KEY` replaced it, so copies of the database no longer carry a key.
     ///
-    /// Checks first that nothing stored needs it: every database of `registry` (the control database and every
-    /// placement) and the key store `key_store`. When something does, fails with `kernel.stored_root_key_in_use`
+    /// Checks first that nothing stored needs it: the database of `registry` and the key store `key_store`. When something does, fails with `kernel.stored_root_key_in_use`
     /// naming where; encrypt those values again (`autoxide secrets reseal`, `autoxide keys rotate-kek`) and call
     /// it again. Leaves a mark, so that a start without `AUTOXIDE_SECRET_KEY` fails instead of generating a new
     /// key. Returns `false` when no key was stored. Processes already running keep the old key in memory until
@@ -85,49 +84,19 @@ impl SecretKey {
 }
 
 /// Where stored values still need the old master key `master`: values it sealed (`sealed:v1:<id>:`) and keys wrapped
-/// with the installation key derived from it (`kek:v1:<id>:`), in every database of `registry` and in the key store
-/// `key_store` (every tenant key a database records must have its file there).
+/// with the installation key derived from it (`kek:v1:<id>:`), in the database of `registry` and in the key store
+/// `key_store` (every tenant key the database records must have its file there).
 pub(super) async fn uses_of(
     registry: &DatabaseRegistry,
     key_store: Option<&Path>,
     master: &[u8],
 ) -> Result<Uses, Error> {
     let markers = super::reseal::markers_of(master)?;
-    let mut uses = Uses::new();
-    let mut tenant_keys = Vec::new();
-    for (name, database) in every_database(registry).await? {
-        uses.extend(
-            scan_database(&database, &markers)
-                .await?
-                .into_iter()
-                .map(|(place, count)| (format!("{name}: {place}"), count)),
-        );
-        tenant_keys.extend(local_tenant_keys(&database).await?);
-    }
+    let database = registry.control();
+    let mut uses = scan_database(database, &markers).await?;
+    let tenant_keys = local_tenant_keys(database).await?;
     uses.extend(check_key_store(key_store, &tenant_keys, &markers).await?);
     Ok(uses)
-}
-
-/// The control database and the database of every placement (ready or not, whichever server runs its jobs):
-/// `(name, database)`, each database once.
-pub(super) async fn every_database(
-    registry: &DatabaseRegistry,
-) -> Result<Vec<(String, Database)>, Error> {
-    let control = registry.control();
-    let mut all = vec![("main".to_owned(), control.clone())];
-    // Placement không có URL riêng nằm ngay trong database điều khiển: đã quét ở trên.
-    let select = Query::select()
-        .columns(["id", "name"].map(Alias::new))
-        .from(Alias::new("kernel_placements"))
-        .and_where(Expr::col(Alias::new("url_sealed")).is_not_null())
-        .order_by(Alias::new("name"), sea_orm::sea_query::Order::Asc)
-        .to_owned();
-    for row in control.write().query_all(&select).await? {
-        let id = crate::tenancy::PlacementId::from_uuid(row.try_get::<Uuid>("", "id")?);
-        let name: String = row.try_get("", "name")?;
-        all.push((name, registry.placement_database(id).await?));
-    }
-    Ok(all)
 }
 
 /// Text columns of `database` holding a value that contains one of `markers`: `(table.column, rows)`.

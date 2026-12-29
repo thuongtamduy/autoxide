@@ -1,5 +1,5 @@
-//! Xoay khoá gốc đi trọn: kernel niêm phong lại mọi cột module khai (`Manifest::sealed` / `sealed_when`) và URL
-//! placement, theo lô, chạy lại được; rồi báo khoá `AUTOXIDE_SECRET_KEY_PREVIOUS` còn được cần ở đâu. Giá trị khoá lạ
+//! Xoay khoá gốc đi trọn: kernel niêm phong lại mọi cột module khai (`Manifest::sealed` / `sealed_when`), theo lô,
+//! chạy lại được; rồi báo khoá `AUTOXIDE_SECRET_KEY_PREVIOUS` còn được cần ở đâu. Giá trị khoá lạ
 //! niêm phong thì dừng, nêu bảng và cột. Chạy trên cả SQLite và Postgres.
 
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
@@ -14,9 +14,7 @@ use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::unstable::config::{Config, ConfigSource};
 use autoxide_kernel::unstable::module::Modules;
-use autoxide_kernel::unstable::tenancy::{
-    DEFAULT_TENANT, DatabaseRegistry, NO_TENANT, PLACEMENT_URL,
-};
+use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, DatabaseRegistry};
 use autoxide_testkit::TestDatabase;
 use sea_orm::ConnectionTrait as _;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
@@ -142,46 +140,6 @@ async fn setting_value(database: &Database, tenant: TenantId, name: &str) -> Str
     database.write().query_one(&select).await.unwrap().unwrap().try_get("", "value").unwrap()
 }
 
-/// Placement trỏ lại chính database thử, URL niêm phong bằng `sealer` (như `Placements::add` ghi).
-async fn placement(server: &Server, url: &str, key: &SecretKey) -> Uuid {
-    let id = Uuid::now_v7();
-    let sealed = key
-        .sealer()
-        .await
-        .unwrap()
-        .seal(NO_TENANT, PLACEMENT_URL, &id.to_string(), url.as_bytes())
-        .unwrap();
-    let now = autoxide_kernel::time::Timestamp::now();
-    let insert = Query::insert()
-        .into_table(Alias::new("kernel_placements"))
-        .columns(
-            [
-                "id",
-                "name",
-                "kind",
-                "backend",
-                "url_sealed",
-                "schema_state",
-                "created_at",
-                "updated_at",
-            ]
-            .map(Alias::new),
-        )
-        .values_panic([
-            id.into(),
-            "second".into(),
-            "dedicated".into(),
-            server.database.write().get_database_backend().as_str().into(),
-            sealed.into(),
-            "ready".into(),
-            now.into(),
-            now.into(),
-        ])
-        .to_owned();
-    server.database.write().execute(&insert).await.unwrap();
-    id
-}
-
 #[tokio::test]
 async fn xoay_khoa_goc_niem_phong_lai_moi_cot_da_khai_roi_bao_khoa_cu_het_can() {
     TestDatabase::run(async |test| {
@@ -205,7 +163,6 @@ async fn xoay_khoa_goc_niem_phong_lai_moi_cot_da_khai_roi_bao_khoa_cu_het_can() 
             insert(&old.database, id, tenant, &secret, (&note, private)).await;
             rows.push((id, tenant, index, private));
         }
-        let placement_id = placement(&old, test.url(), &old.key).await;
         // Cài đặt secret của khách (cột của kernel, khoá dòng là tên, cùng tên ở hai khách); cài đặt thường mang chữ
         // `sealed:` thì không đụng.
         // `vault.a` chỉ ở một khách: 203 dòng, ranh giới lô (200) rơi giữa hai khách của cùng một tên.
@@ -235,8 +192,8 @@ async fn xoay_khoa_goc_niem_phong_lai_moi_cot_da_khai_roi_bao_khoa_cu_het_can() 
         let uses = server.key.previous_key_uses(&server.registry, None).await.unwrap();
         assert_eq!(uses.len(), 1);
         let places: Vec<&str> = uses[0].iter().map(|(place, _)| place.as_str()).collect();
-        assert!(places.contains(&"main: vault_items.secret"), "{places:?}");
-        assert!(places.contains(&"main: kernel_placements.url_sealed"), "{places:?}");
+        assert!(places.contains(&"vault_items.secret"), "{places:?}");
+        assert!(places.contains(&"kernel_tenant_settings.value"), "{places:?}");
 
         let columns = server.modules.sealed_columns().unwrap();
         // Hai lượt cùng lúc (hai người vận hành, hay chạy lại khi lượt trước chưa xong): mỗi giá trị ghi đúng một lần.
@@ -251,19 +208,14 @@ async fn xoay_khoa_goc_niem_phong_lai_moi_cot_da_khai_roi_bao_khoa_cu_het_can() 
         )
         .await;
         let (a, b) = (a.unwrap(), b.unwrap());
-        // Placement `second` trỏ lại chính database này: lượt này có thể gặp ở đó dòng lượt kia chưa làm tới.
         let sum = |place: &str| {
-            [a.resealed.clone(), b.resealed.clone()]
+            [&a, &b]
+                .map(|report| report.resealed.get(place).copied().unwrap_or(0))
                 .iter()
-                .flat_map(|report| {
-                    [format!("main: {place}"), format!("second: {place}")]
-                        .map(|key| report.get(&key).copied().unwrap_or(0))
-                })
                 .sum::<u64>()
         };
         assert_eq!(sum("vault_items.secret"), 250, "{a:?} {b:?}");
         assert_eq!(sum("vault_items.note"), 50, "{a:?} {b:?}");
-        assert_eq!(sum("kernel_placements.url_sealed"), 1, "{a:?} {b:?}");
         assert_eq!(sum("kernel_tenant_settings.value"), 203, "{a:?} {b:?}");
         // Chạy lại: không còn gì.
         let again = server.key.reseal_stored(&server.registry, &columns).await.unwrap();
@@ -301,9 +253,6 @@ async fn xoay_khoa_goc_niem_phong_lai_moi_cot_da_khai_roi_bao_khoa_cu_het_can() 
             "sealed:not a secret"
         );
         assert_eq!(column(&only_new.database, upper_id, "secret").await, "SEALED:v1:not ours");
-        let registry = &only_new.registry;
-        let placement = autoxide_kernel::unstable::tenancy::PlacementId::from_uuid(placement_id);
-        registry.placement_database(placement).await.unwrap();
 
         // Giá trị khoá cũ niêm phong cho dòng khác, chép sang dòng này (kẻ ghi được database): không mở được, dừng với
         // `kernel.reseal_unreadable` nêu dòng; không bao giờ niêm phong lại thành giá trị hợp lệ của dòng này.
@@ -361,7 +310,7 @@ async fn seal_one(server: &Server) -> Uuid {
 
 /// Sau `reseal` thành công, khoá cũ bị đánh dấu nghỉ (cả khoá tự sinh trong database): tiến trình mới dùng nó làm khoá
 /// hiện tại từ chối mọi việc cần khoá; khoá cũ vẫn mở được giá trị cũ từ `_PREVIOUS`. Tiến trình đã kiểm khoá trước
-/// lúc đánh dấu chạy tiếp (mọi `SecretKey` của nó dùng chung kết quả kiểm, cả sổ database mở placement). Khoá hiện tại
+/// lúc đánh dấu chạy tiếp (mọi `SecretKey` của nó dùng chung kết quả kiểm). Khoá hiện tại
 /// có trong `_PREVIOUS` (chép nhầm) không tự khoá mình.
 #[tokio::test]
 async fn khoa_cu_bi_danh_dau_nghi_sau_reseal_may_chu_dung_no_tu_choi() {
@@ -369,13 +318,12 @@ async fn khoa_cu_bi_danh_dau_nghi_sau_reseal_may_chu_dung_no_tu_choi() {
         // Bản cài chạy với khoá tự sinh trước khi đặt biến môi trường, rồi với khoá OLD.
         let generated = start(test, &[]).await;
         generated.key.sealer().await.unwrap();
-        // Máy chủ đang chạy với OLD (NEW ở `_PREVIOUS` để còn mở được URL placement sau khi niêm phong lại).
+        // Máy chủ đang chạy với OLD (NEW ở `_PREVIOUS` để còn mở được giá trị đã niêm phong lại).
         let running = start(
             test,
             &[("AUTOXIDE_SECRET_KEY", OLD_KEY), ("AUTOXIDE_SECRET_KEY_PREVIOUS", NEW_KEY)],
         )
         .await;
-        let placement_id = placement(&running, test.url(), &running.key).await;
         running.key.check_current().await.unwrap();
         let old_value = seal_one(&running).await;
 
@@ -386,14 +334,12 @@ async fn khoa_cu_bi_danh_dau_nghi_sau_reseal_may_chu_dung_no_tu_choi() {
         .await;
         let columns = new.modules.sealed_columns().unwrap();
         let report = new.key.reseal_stored(&new.registry, &columns).await.unwrap();
-        assert!(report.total() >= 2, "{report:?}");
+        assert!(report.total() >= 1, "{report:?}");
         new.key.sealer().await.unwrap();
         new.key.check_current().await.unwrap();
 
-        // Máy chủ OLD đang chạy từ trước: vẫn dùng khoá của nó tới khi khởi động lại, cả khi mở placement.
+        // Máy chủ OLD đang chạy từ trước: vẫn dùng khoá của nó tới khi khởi động lại.
         running.key.sealer().await.unwrap();
-        let placement = autoxide_kernel::unstable::tenancy::PlacementId::from_uuid(placement_id);
-        running.registry.placement_database(placement).await.unwrap();
 
         // Khởi động lại bằng OLD: mọi việc cần khoá đều từ chối, nói cách sửa.
         let old = start(test, &[("AUTOXIDE_SECRET_KEY", OLD_KEY)]).await;
@@ -402,7 +348,6 @@ async fn khoa_cu_bi_danh_dau_nghi_sau_reseal_may_chu_dung_no_tu_choi() {
         assert_retired(old.key.derive(PURPOSE).await);
         assert_retired(old.key.derive_for(DEFAULT_TENANT, PURPOSE).await);
         assert_retired(old.key.verification_keys(PURPOSE).await);
-        assert_retired(old.registry.placement_database(placement).await.map(|_| ()));
         // Khoá tự sinh cũng nghỉ: bỏ biến môi trường thì từ chối, không quay về khoá trong database.
         let unset = start(test, &[]).await;
         assert_retired(unset.key.check_current().await);
@@ -467,13 +412,12 @@ async fn reseal_hong_khong_danh_dau_khoa_cu() {
 }
 
 /// `reseal` với khoá đã nghỉ làm khoá hiện tại (shell còn biến cũ) bị từ chối trước khi ghi gì. Quay lại khoá cũ có
-/// chủ đích: `reinstate_current` gỡ dấu (lần hai: không còn gì), rồi `reseal` niêm phong mọi giá trị — cả URL
-/// placement — bằng nó và cho khoá mới hơn nghỉ.
+/// chủ đích: `reinstate_current` gỡ dấu (lần hai: không còn gì), rồi `reseal` niêm phong mọi giá trị
+/// bằng nó và cho khoá mới hơn nghỉ.
 #[tokio::test]
 async fn quay_lai_khoa_da_nghi_phai_go_dau_truoc_roi_reseal() {
     TestDatabase::run(async |test| {
         let old = start(test, &[("AUTOXIDE_SECRET_KEY", OLD_KEY)]).await;
-        let placement_id = placement(&old, test.url(), &old.key).await;
         let id = seal_one(&old).await;
         let new = start(
             test,
@@ -499,8 +443,7 @@ async fn quay_lai_khoa_da_nghi_phai_go_dau_truoc_roi_reseal() {
         assert!(rollback.key.reinstate_current().await.unwrap());
         assert!(!rollback.key.reinstate_current().await.unwrap());
         let report = rollback.key.reseal_stored(&rollback.registry, &columns).await.unwrap();
-        assert_eq!(report.resealed.get("main: vault_items.secret"), Some(&1), "{report:?}");
-        assert!(report.resealed.contains_key("main: kernel_placements.url_sealed"), "{report:?}");
+        assert_eq!(report.resealed.get("vault_items.secret"), Some(&1), "{report:?}");
         let only_old = start(test, &[("AUTOXIDE_SECRET_KEY", OLD_KEY)]).await;
         let value = column(&only_old.database, id, "secret").await;
         only_old
@@ -510,8 +453,6 @@ async fn quay_lai_khoa_da_nghi_phai_go_dau_truoc_roi_reseal() {
             .unwrap()
             .open(DEFAULT_TENANT, PURPOSE, &id.to_string(), &value)
             .unwrap();
-        let placement = autoxide_kernel::unstable::tenancy::PlacementId::from_uuid(placement_id);
-        only_old.registry.placement_database(placement).await.unwrap();
         assert_retired(
             start(test, &[("AUTOXIDE_SECRET_KEY", NEW_KEY)]).await.key.check_current().await,
         );
@@ -609,41 +550,6 @@ async fn khoa_da_nghi_khong_go_duoc_khoa_tu_sinh() {
         assert!(new.key.retire_stored_key(&new.registry, None).await.unwrap());
         let error = start(test, &[]).await.key.check_current().await.unwrap_err();
         assert_eq!(error.code(), "kernel.secret_key_required", "{error}");
-    })
-    .await
-    .unwrap();
-}
-
-/// Giá trị ở placement có database riêng cũng được mã hoá lại, dù lệnh chạy ở chế độ một khách (quên `AUTOXIDE_TENANCY_MODE`).
-#[tokio::test]
-async fn xoay_khoa_quet_placement_rieng_o_che_do_mot_khach() {
-    TestDatabase::run(async |test| {
-        let old = start(test, &[("AUTOXIDE_SECRET_KEY", OLD_KEY)]).await;
-        let url = test.extra_database().await.unwrap();
-        placement(&old, &url, &old.key).await;
-        let source = ConfigSource::from_pairs([("DATABASE_URL", url.as_str())]);
-        let mut reader = ConfigReader::new(&source);
-        let config = Config::read(&mut reader);
-        let (config, _) = reader.finish(config).unwrap();
-        let far = Database::connect(&config.database).await.unwrap();
-        old.modules.migrator().unwrap().up(&far).await.unwrap();
-        let id = Uuid::now_v7();
-        let tenant = TenantId::from_uuid(Uuid::now_v7());
-        let secret =
-            old.key.sealer().await.unwrap().seal(tenant, PURPOSE, &id.to_string(), b"far").unwrap();
-        insert(&far, id, tenant, &secret, ("", false)).await;
-        let server = start(
-            test,
-            &[("AUTOXIDE_SECRET_KEY", NEW_KEY), ("AUTOXIDE_SECRET_KEY_PREVIOUS", OLD_KEY)],
-        )
-        .await;
-        let columns = server.modules.sealed_columns().unwrap();
-        let report = server.key.reseal_stored(&server.registry, &columns).await.unwrap();
-        let only_new = start(test, &[("AUTOXIDE_SECRET_KEY", NEW_KEY)]).await;
-        let stored = column(&far, id, "secret").await;
-        let opened =
-            only_new.key.sealer().await.unwrap().open(tenant, PURPOSE, &id.to_string(), &stored);
-        assert!(opened.is_ok(), "{report:?}");
     })
     .await
     .unwrap();

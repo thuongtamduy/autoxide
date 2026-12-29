@@ -276,7 +276,7 @@ async fn admin_cuoi_khong_tinh_tai_khoan_dich_vu() {
 async fn khach_khac_khong_thay() {
     TestDatabase::run(async |test| {
         use autoxide_kernel::tenancy::{TenantContext, TenantId};
-        use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
+        use autoxide_kernel::unstable::tenancy::TenantStatus;
         let services = crate::testing::services(test).await;
         let a = services.tenant.clone();
         let b = TenantContext::new(
@@ -284,7 +284,6 @@ async fn khach_khac_khong_thay() {
             "other",
             "Other",
             TenantStatus::Active,
-            MAIN_PLACEMENT,
             services.database.clone(),
         );
         let accounts = super::ServiceAccounts { users: &services.users, roles: &services.roles };

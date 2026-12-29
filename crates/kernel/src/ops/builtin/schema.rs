@@ -1,8 +1,7 @@
-//! The kernel module's migrations: the first creates every table of the kernel, the placement `main` (the control
-//! database) and the default tenant; later ones change that shape.
+//! The kernel module's migrations: the first creates every table of the kernel and
+//! the default tenant; later ones change that shape.
 //!
-//! Tables live next to each other by plane: [`control`] (describe the tenants and their databases, data only in the
-//! control database) and [`tenant`] (tenant level, on every database of data). The helper tables (`kernel_events`,
+//! Tables live next to each other by plane: [`control`] (describe the tenants) and [`tenant`] (tenant level). The helper tables (`kernel_events`,
 //! `kernel_jobs`, `kernel_throttle`) come from the same functions modules use.
 
 mod bulk;
@@ -13,7 +12,7 @@ mod tenant;
 use crate::db::{MigrationDb, SqlQueries as _};
 use crate::error::Error;
 use crate::migration::{Alter, DataStep, HelperTable, Index, Migration, Plan, schema};
-use crate::tenancy::{DEFAULT_TENANT, MAIN_PLACEMENT};
+use crate::tenancy::DEFAULT_TENANT;
 use crate::time::Timestamp;
 
 use super::NAME;
@@ -443,6 +442,9 @@ impl DataStep for ExpireDuplicatePending {
     }
 }
 
+/// The placement `main` (the installation's own database) of version 0.9: gone since [`FlatTenants`].
+const MAIN_PLACEMENT: uuid::Uuid = uuid::Uuid::from_u128(0x0000_0000_0000_7000_8000_0000_0000_0002);
+
 /// Seeds the placement `main` and the default tenant (fixed IDs).
 struct SeedMain;
 
@@ -450,31 +452,36 @@ struct SeedMain;
 #[async_trait::async_trait]
 impl DataStep for SeedMain {
     async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
-        let now = Timestamp::now();
-        let backend = match db.backend() {
-            crate::config::DatabaseBackend::Postgres => "postgres",
-            crate::config::DatabaseBackend::Sqlite => "sqlite",
-        };
-        db.sql(
-            "INSERT INTO kernel_placements (id, name, kind, backend, schema_state, created_at, updated_at) \
-             VALUES (:id, 'main', 'shared', :backend, 'ready', :now, :now)",
-        )
-        .bind("id", MAIN_PLACEMENT.as_uuid())
-        .bind("backend", backend.to_owned())
-        .bind("now", now)
-        .execute()
-        .await?;
+        seed_main_placement(db).await?;
         db.sql(
             "INSERT INTO kernel_tenants (id, slug, name, status, placement_id, created_at, updated_at) \
              VALUES (:id, 'default', 'Default', 'active', :placement, :now, :now)",
         )
         .bind("id", DEFAULT_TENANT.as_uuid())
-        .bind("placement", MAIN_PLACEMENT.as_uuid())
-        .bind("now", now)
+        .bind("placement", MAIN_PLACEMENT)
+        .bind("now", Timestamp::now())
         .execute()
         .await?;
         Ok(())
     }
+}
+
+/// The row of the placement `main`.
+async fn seed_main_placement(db: &MigrationDb<'_>) -> Result<(), Error> {
+    let backend = match db.backend() {
+        crate::config::DatabaseBackend::Postgres => "postgres",
+        crate::config::DatabaseBackend::Sqlite => "sqlite",
+    };
+    db.sql(
+        "INSERT INTO kernel_placements (id, name, kind, backend, schema_state, created_at, updated_at) \
+         VALUES (:id, 'main', 'shared', :backend, 'ready', :now, :now)",
+    )
+    .bind("id", MAIN_PLACEMENT)
+    .bind("backend", backend.to_owned())
+    .bind("now", Timestamp::now())
+    .execute()
+    .await?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -667,7 +674,7 @@ mod tests {
                         slug.into(),
                         "active".into(),
                         parent.into(),
-                        MAIN_PLACEMENT.as_uuid().into(),
+                        MAIN_PLACEMENT.into(),
                         Timestamp::now().into(),
                         Timestamp::now().into(),
                     ])

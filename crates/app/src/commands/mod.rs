@@ -3,7 +3,6 @@
 pub mod backup;
 mod backup_checks;
 mod backup_format;
-pub(crate) mod backup_placements;
 pub mod cli_manifest;
 pub mod config;
 pub mod copy;
@@ -19,7 +18,6 @@ pub mod mcp_manifest;
 pub mod migrate;
 pub mod modules;
 pub mod openapi;
-pub mod placement;
 pub mod rollback;
 pub mod secrets;
 pub mod serve;
@@ -61,7 +59,7 @@ pub struct ExitCodeInfo {
 
 /// Mọi mã thoát chương trình dùng. Thêm mã mới thì thêm vào đây (`cargo xtask regen` ghi lại `docs/cli.json`); mã đã
 /// phát hành không đổi nghĩa.
-pub const EXIT_CODES: [ExitCodeInfo; 5] = [
+pub const EXIT_CODES: [ExitCodeInfo; 4] = [
     ExitCodeInfo { code: 0, meaning: "the command succeeded", commands: &[] },
     ExitCodeInfo {
         code: EXIT_FAILURE,
@@ -72,11 +70,6 @@ pub const EXIT_CODES: [ExitCodeInfo; 5] = [
         code: EXIT_INVALID_CONFIGURATION,
         meaning: "the configuration is invalid, or the command line is wrong (unknown command or option, missing value)",
         commands: &[],
-    },
-    ExitCodeInfo {
-        code: upgrade::EXIT_PARTIAL,
-        meaning: "the main database was upgraded but some tenant databases were not; run the command again",
-        commands: &["upgrade"],
     },
     ExitCodeInfo {
         code: task::EXIT_USAGE,
@@ -134,23 +127,17 @@ pub fn describe_error(error: &autoxide_kernel::error::Error) -> String {
     text
 }
 
-/// Số kết nối ghi và đọc tối đa của mỗi pool lệnh mở (database chính và từng placement).
+/// Số kết nối ghi và đọc tối đa của mỗi pool lệnh mở.
 pub(crate) const COMMAND_CONNECTIONS: u32 = 2;
 
 /// Pool cỡ lệnh thay cho cỡ máy chủ (`AUTOXIDE_DATABASE_*_CONNECTIONS`, mặc định 10 + 10): lệnh không phục vụ request,
-/// làm từng việc một (`upgrade`: chỉ `--parallel` placement chạy cùng lúc, mỗi placement pool riêng, mỗi lần ghi lên database
-/// chính là một câu lệnh). Pool lớn không làm nhanh hơn mà còn phình ra khi máy bận: sqlx trả kết nối về pool bằng
-/// một task nền, câu lệnh kế tiếp chưa thấy kết nối rảnh thì mở kết nối mới. `upgrade` dựng tới ba chương trình (chính
-/// nó, bản sao lưu, `doctor`), nên pool cỡ máy chủ làm một Postgres bận hết chỗ (`too many clients`). `backup` /
-/// `restore` cũng vậy: test chạy song song trên một Postgres bận từng hết chỗ ("pool timed out").
+/// làm từng việc một. Pool lớn không làm nhanh hơn mà còn phình ra khi máy bận: sqlx trả kết nối về pool bằng một task
+/// nền, câu lệnh kế tiếp chưa thấy kết nối rảnh thì mở kết nối mới. `upgrade` dựng tới ba chương trình (chính nó, bản
+/// sao lưu, `doctor`), nên pool cỡ máy chủ làm một Postgres bận hết chỗ (`too many clients`). `backup` / `restore` cũng
+/// vậy: test chạy song song trên một Postgres bận từng hết chỗ ("pool timed out").
 pub(crate) fn command_pools(mut settings: crate::settings::Settings) -> crate::settings::Settings {
-    for size in [
-        &mut settings.config.database.write_connections,
-        &mut settings.config.database.read_connections,
-        &mut settings.config.tenancy.write_connections,
-        &mut settings.config.tenancy.read_connections,
-    ] {
-        *size = (*size).min(COMMAND_CONNECTIONS);
-    }
+    let database = &mut settings.config.database;
+    database.write_connections = database.write_connections.min(COMMAND_CONNECTIONS);
+    database.read_connections = database.read_connections.min(COMMAND_CONNECTIONS);
     settings
 }

@@ -20,7 +20,7 @@ use autoxide_kernel::db::{Queries as _, Record, TenantKey};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::tenancy::{OrgId, OrgTree};
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
-use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
+use autoxide_kernel::unstable::tenancy::TenantStatus;
 use autoxide_testkit::register_tenant_tables;
 use autoxide_testkit::{TestApp, TestDatabase};
 use uuid::Uuid;
@@ -51,7 +51,6 @@ fn default_tenant(database: &Database) -> TenantContext {
         "default".to_owned(),
         "Default".to_owned(),
         TenantStatus::Active,
-        MAIN_PLACEMENT,
         database.clone(),
     )
 }

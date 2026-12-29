@@ -119,7 +119,7 @@ async fn execute(database: &Database, sql: &str) {
 }
 
 async fn reports(database: &Database, now: Timestamp) -> ModuleBacklog {
-    let snapshot = backlog(database, "main", &["reports"], &["reports"], now).await.unwrap();
+    let snapshot = backlog(database, &["reports"], &["reports"], now).await.unwrap();
     assert_eq!(snapshot.database, "main");
     assert_eq!(snapshot.pools.iter().map(|pool| pool.pool).collect::<Vec<_>>(), ["read", "write"]);
     assert!(snapshot.pools.iter().all(|pool| pool.max >= 1 && pool.in_use + pool.idle <= pool.max));

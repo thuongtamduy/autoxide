@@ -93,7 +93,7 @@ pub(super) async fn unfinished(db: &MigrationDb<'_>, todo: &mut Vec<String>) -> 
         todo.push(format!(
             "a copy of tenant `{tenant}` is left on placement `{placement}`: \
              `tenant purge-copy {tenant} --placement {placement}` (if the database of that placement no longer \
-             exists, see \"naming moves, splits or merges\" in docs/RUNBOOK.md)"
+             exists, see \"A copy on a placement whose database is gone\" in docs/RUNBOOK.md)"
         ));
     }
     let left = db

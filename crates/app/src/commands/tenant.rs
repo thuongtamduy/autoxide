@@ -30,9 +30,6 @@ enum Action {
         /// Display name.
         #[arg(long)]
         name: String,
-        /// Placement (database) for its data; `main` when omitted.
-        #[arg(long)]
-        placement: Option<String>,
     },
     /// List the tenants, newest first.
     List,
@@ -123,9 +120,8 @@ async fn execute(
                 }
             }
         }
-        Action::Create { slug, name, placement } => {
-            let input = NewTenant::new(slug, name).placement(placement);
-            Ok(line(&admin.create(Actor::system(), input).await?))
+        Action::Create { slug, name } => {
+            Ok(line(&admin.create(Actor::system(), NewTenant::new(slug, name)).await?))
         }
         Action::List => {
             let mut lines = Vec::new();
@@ -204,12 +200,11 @@ fn describe_stray(
 /// Một dòng mô tả khách.
 fn line(tenant: &Tenant) -> String {
     format!(
-        "{}  {}  {}{}  placement={}  \"{}\"",
+        "{}  {}  {}{}  \"{}\"",
         tenant.id,
         tenant.slug,
         tenant.status,
         if tenant.read_only { " (read-only)" } else { "" },
-        tenant.placement,
         tenant.name
     )
 }
@@ -239,15 +234,10 @@ mod tests {
             let admin = runtime.modules.api::<TenantAdmin>().unwrap();
             let execute = async |action| execute(&admin, action).await;
             let listed = execute(Action::List).await.unwrap();
-            assert!(listed.contains("default  active  placement=main"), "{listed}");
+            assert!(listed.contains("  default  active  \""), "{listed}");
             let shown = execute(Action::Show { tenant: "default".to_owned() }).await.unwrap();
             assert_eq!(shown, listed);
-            let create = Action::Create {
-                slug: "acme".to_owned(),
-                name: "Acme".to_owned(),
-                placement: None,
-                parent: None,
-            };
+            let create = Action::Create { slug: "acme".to_owned(), name: "Acme".to_owned() };
             assert_eq!(execute(create).await.unwrap_err().code(), "tenant_single_mode");
             let refused = execute(Action::Suspend { tenant: "default".to_owned() }).await;
             assert_eq!(refused.unwrap_err().code(), "validation_failed");

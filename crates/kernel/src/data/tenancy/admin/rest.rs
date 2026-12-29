@@ -73,8 +73,7 @@ async fn list_tenants(
         (status = 201, description = "The tenant, ready to use.", body = Data<Tenant>),
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
         (status = 403, description = "Missing permission `kernel.tenants.manage` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`).", body = Problem),
-        (status = 404, description = "No such placement (`tenant_placement_not_found`).", body = Problem),
-        (status = 409, description = "The slug is taken (`tenant_slug_taken`), the installation runs one tenant (`tenant_single_mode`), or the placement has migrations to apply (`tenant_placement_behind`).", body = Problem),
+        (status = 409, description = "The slug is taken (`tenant_slug_taken`), or the installation runs one tenant (`tenant_single_mode`).", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
 )]
@@ -164,7 +163,6 @@ pub(crate) fn routes(admin: Arc<TenantAdmin>) -> OpenApiRouter {
         .routes(routes!(get_current_tenant))
         .routes(routes!(list_tenants, create_tenant))
         .routes(routes!(get_tenant, update_tenant))
-        .routes(routes!(placement_list::list_placements))
         .merge(super::super::erasure::routes())
         .with_state(admin)
 }
@@ -188,17 +186,13 @@ pub(crate) struct ListTenantsInput {
     status: Option<String>,
     /// Only read-only tenants (`true`) or writable ones (`false`).
     read_only: Option<bool>,
-    /// Only tenants whose placement is of this kind: `shared` or `dedicated`.
-    placement_kind: Option<String>,
-    /// Only tenants whose placement is in this state: `ready`, `behind` (migrations pending) or `migrating`.
-    schema_state: Option<String>,
     /// Only tenants whose subscription is in this state: `trialing`, `active`, `past_due`, `suspended`, `canceled` or
     /// `deleted`. Subscriptions come with a billing module; without one the page is empty.
     subscription_status: Option<String>,
     /// `true`: only tenants using 80% or more of a limit of their plan. `false` filters nothing.
     near_limit: Option<bool>,
-    /// Related records to add to each tenant under `expanded`, comma-separated: `placement`, `subscription`, `usage`.
-    #[schema(example = "placement,usage")]
+    /// Related records to add to each tenant under `expanded`, comma-separated: `subscription`, `usage`.
+    #[schema(example = "subscription,usage")]
     expand: Option<String>,
     /// Maximum number of items to return, 1 to 200. Defaults to 50.
     limit: Option<u32>,
@@ -234,7 +228,7 @@ pub(crate) struct UpdateTenantInput {
 /// MCP tools: call exactly the functions REST uses.
 pub(crate) fn tools(admin: Arc<TenantAdmin>) -> Vec<Tool> {
     let (current, list, get) = (admin.clone(), admin.clone(), admin.clone());
-    let (create, update, placements) = (admin.clone(), admin.clone(), admin.clone());
+    let (create, update) = (admin.clone(), admin.clone());
     let mut tools = vec![
         Tool::new(
             "current_tenant",
@@ -250,7 +244,7 @@ pub(crate) fn tools(admin: Arc<TenantAdmin>) -> Vec<Tool> {
         Tool::new(
             "list_tenants",
             "List the tenants of the platform, newest first (platform staff only); filter by state, \
-             placement, subscription or use of their limits, and add related records with `expand`.",
+             subscription or use of their limits, and add related records with `expand`.",
             move |_tenant: TenantContext, principal: Principal, input: ListTenantsInput| {
                 let list = list.clone();
                 async move {
@@ -262,8 +256,6 @@ pub(crate) fn tools(admin: Arc<TenantAdmin>) -> Vec<Tool> {
                     let filter = TenantFilter {
                         status: input.status,
                         read_only: input.read_only,
-                        placement_kind: input.placement_kind,
-                        schema_state: input.schema_state,
                         subscription_status: input.subscription_status,
                         near_limit: input.near_limit,
                         expand: input.expand,
@@ -289,8 +281,7 @@ pub(crate) fn tools(admin: Arc<TenantAdmin>) -> Vec<Tool> {
         .read_only(),
         Tool::new(
             "create_tenant",
-            "Create a tenant of the platform and prepare it (platform staff only); `placement` names where its \
-             data is kept (`main` when omitted).",
+            "Create a tenant of the platform and prepare it (platform staff only).",
             move |_tenant: TenantContext, principal: Principal, input: NewTenant| {
                 let create = create.clone();
                 async move {
@@ -324,20 +315,6 @@ pub(crate) fn tools(admin: Arc<TenantAdmin>) -> Vec<Tool> {
         )
         .idempotent()
         .requires(TENANTS_MANAGE),
-        Tool::new(
-            "list_placements",
-            "List the placements (databases where tenants' data is kept) by name, without their connection \
-             addresses (platform staff only).",
-            move |_tenant: TenantContext, principal: Principal, input: crate::mcp::PageInput| {
-                let placements = placements.clone();
-                async move {
-                    require_platform(&principal)?;
-                    placements.placements_page(&input.natural_page()?).await
-                }
-            },
-        )
-        .requires(PLACEMENTS_READ)
-        .read_only(),
     ];
     tools.extend(super::super::erasure::tools(admin));
     tools

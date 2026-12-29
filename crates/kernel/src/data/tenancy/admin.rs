@@ -12,7 +12,6 @@
 //! - `single` mode: only the default tenant exists; creating a tenant is the error `tenant_single_mode`.
 
 use crate::time::Timestamp;
-use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
 use crate::http::Validate;
@@ -24,8 +23,8 @@ use utoipa_axum::routes;
 use uuid::Uuid;
 
 use super::{
-    CurrentTenant, DEFAULT_TENANT, DatabaseRegistry, MAIN_PLACEMENT, PlacementId, PlacementKind,
-    SchemaState, TenancyMode, TenantContext, TenantId, TenantStatus, errors,
+    CurrentTenant, DEFAULT_TENANT, DatabaseRegistry, TenancyMode, TenantContext, TenantId,
+    TenantStatus, errors,
 };
 use crate::access::{Permission, Principal, Risk};
 use crate::db::Queries as _;
@@ -46,11 +45,6 @@ pub const TENANTS_MANAGE: Permission = Permission::new(
     "Create tenants, rename them, suspend and resume them (platform staff only).",
 )
 .with_risk(Risk::Destructive);
-
-pub const PLACEMENTS_READ: Permission = Permission::new(
-    "kernel.placements.read",
-    "See where tenants' data is kept (platform staff only); connection URLs are never shown.",
-);
 
 pub(crate) const TENANT_CREATED: EventInfo = EventInfo::of::<TenantCreated>(
     "A tenant was created and is ready to use (recorded at the platform tenant).",
@@ -161,7 +155,6 @@ pub fn require_platform(principal: &Principal) -> Result<(), Error> {
 
 mod keys;
 mod list;
-mod placement_list;
 mod provision;
 #[cfg(test)]
 mod provision_tests;
@@ -170,8 +163,7 @@ pub(crate) mod view;
 use provision::PROVISION_RENEW;
 pub(crate) use rest::{routes, tools};
 use view::describe;
-pub(super) use view::describe_placement;
-pub use view::{NewTenant, Placement, Tenant, TenantChanges, TenantExpanded, TenantFilter};
+pub use view::{NewTenant, Tenant, TenantChanges, TenantExpanded, TenantFilter};
 
 /// A row of `kernel_tenants` (control plane): the tenant register.
 #[derive(crate::db::Record, Clone, Debug, PartialEq, Eq)]
@@ -182,60 +174,13 @@ pub(crate) struct TenantRow {
     pub slug: String,
     pub name: String,
     pub status: String,
-    pub placement_id: Uuid,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     /// Read-only: reads work, every write is blocked (`tenant_read_only`); independent of `status`.
     pub read_only: bool,
 }
 
-/// Holds placement `id` as it is until the end of `transaction`, for a transaction that puts a tenant on it: whoever
-/// changes the placement only while it has no tenant (`Placements::set_storage`) locks the same row, counts, then
-/// writes, so the two run one after the other. Several tenants may be put on one placement at the same time (a
-/// shared lock). Refused like at the first check when the placement went away or fell behind meanwhile. `main` never
-/// changes. Take it before the locks of tenants.
-//
-// Đếm rồi ghi mà không khoá: lệnh đổi nơi lưu file thấy "chưa có khách", khách vào ngay sau đó, và file của khách nằm ở
-// nơi lưu cũ không ai đọc nữa.
-pub(crate) async fn hold_placement<A: crate::db::Access>(
-    transaction: &crate::db::Tx<A>,
-    id: Uuid,
-) -> Result<(), Error> {
-    if id == MAIN_PLACEMENT.as_uuid() {
-        return Ok(());
-    }
-    let row = transaction
-        .find::<PlacementRow>()
-        .for_share()
-        .filter(PlacementRow::ID.eq(id))
-        .one()
-        .await?
-        .ok_or_else(|| errors::tenant_placement_not_found(&id.to_string()))?;
-    if row.schema_state != SchemaState::Ready.as_str() {
-        return Err(errors::tenant_placement_behind(&row.name));
-    }
-    Ok(())
-}
-
-/// A row of `kernel_placements` (control plane): where tenants' data is kept.
-#[derive(crate::db::Record, Clone, Debug, PartialEq, Eq)]
-#[record(table = "kernel_placements", scope = global)]
-pub(crate) struct PlacementRow {
-    #[record(primary_key)]
-    pub id: Uuid,
-    pub name: String,
-    pub kind: String,
-    pub backend: String,
-    pub url_sealed: Option<String>,
-    pub read_url_sealed: Option<String>,
-    pub storage_sealed: Option<String>,
-    pub schema_state: String,
-    pub schema_checked_at: Option<Timestamp>,
-    pub created_at: Timestamp,
-    pub updated_at: Timestamp,
-}
-
-// Handle control-plane của kernel trên database điều khiển `control`: sổ khách và placement qua lớp `db`.
+// Handle control-plane của kernel trên database điều khiển `control`: sổ khách qua lớp `db`.
 pub(crate) fn plane(control: &crate::database::Database) -> crate::db::ControlPlane {
     crate::db::ControlPlane::new(control.clone(), "kernel")
 }
@@ -245,7 +190,7 @@ const SUBSCRIPTION_STATES: [&str; 6] =
     ["trialing", "active", "past_due", "suspended", "canceled", "deleted"];
 
 /// What `expand` accepts.
-const EXPANSIONS: [&str; 3] = ["placement", "subscription", "usage"];
+const EXPANSIONS: [&str; 2] = ["subscription", "usage"];
 
 /// A tenant before and after a change (`null` when it did not exist).
 #[derive(Debug, Serialize, ToSchema)]
@@ -310,7 +255,7 @@ pub(super) fn is_slug(slug: &str) -> bool {
 impl TenantAdmin {
     pub(crate) fn new(registry: DatabaseRegistry, seeds: Seeds, outbox: Outbox) -> Self {
         TenantAdmin {
-            events: super::control_events::ControlEvents::new(registry.clone(), outbox.clone()),
+            events: super::control_events::ControlEvents::new(outbox.clone()),
             registry,
             seeds,
             outbox,
@@ -368,15 +313,6 @@ impl TenantAdmin {
         self.registry.control()
     }
 
-    async fn placement_names(&self) -> Result<Vec<PlacementRow>, Error> {
-        plane(self.control()).read().find::<PlacementRow>().all().await
-    }
-
-    async fn describe(&self, row: TenantRow) -> Result<Tenant, Error> {
-        let placements = self.placement_names().await?;
-        Ok(describe(row, &placements))
-    }
-
     /// Tenant `id` from the latest committed rows (state that decides a write).
     async fn latest(&self, id: Uuid) -> Result<TenantRow, Error> {
         plane(self.control())
@@ -414,7 +350,7 @@ impl TenantAdmin {
             Ok(id) => self.find(id).await?,
             Err(_) => self.find_slug(id_or_slug).await?,
         };
-        self.describe(row).await
+        Ok(describe(row))
     }
 
     /// Creates a tenant then provisions it (seeds every module's data); `single` mode: `tenant_single_mode`.
@@ -438,21 +374,6 @@ impl TenantAdmin {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        let placements = self.placement_names().await?;
-        let placement = match input.placement.as_deref() {
-            None => MAIN_PLACEMENT.as_uuid(),
-            Some(wanted) => {
-                let found = placements
-                    .iter()
-                    .find(|placement| placement.name == wanted)
-                    .ok_or_else(|| errors::tenant_placement_not_found(wanted))?;
-                // Gieo dữ liệu vào placement thiếu bảng sẽ hỏng giữa chừng: báo cách sửa trước.
-                if found.id != MAIN_PLACEMENT.as_uuid() && found.schema_state != "ready" {
-                    return Err(errors::tenant_placement_behind(wanted));
-                }
-                found.id
-            }
-        };
         let plane = plane(self.control());
         let taken = plane
             .read()
@@ -467,13 +388,11 @@ impl TenantAdmin {
         let id = Uuid::now_v7();
         // Hai yêu cầu cùng slug cùng lúc: khoá unique của bảng chặn bên sau.
         let tx = plane.begin_write().await?;
-        hold_placement(&tx, placement).await?;
         let row = TenantRow {
             id,
             slug: slug.clone(),
             name,
             status: TenantStatus::Provisioning.as_str().to_owned(),
-            placement_id: placement,
             created_at: now,
             updated_at: now,
             read_only: false,
@@ -553,9 +472,7 @@ impl TenantAdmin {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        // Tên placement đọc TRƯỚC transaction ghi: `before` và `after` của event dùng chung.
-        let placements = self.placement_names().await?;
-        let before = describe(row.clone(), &placements);
+        let before = describe(row.clone());
         let plane = plane(self.control());
         let tx = plane.begin_write().await?;
         let mut update = tx.update::<TenantRow>().set(TenantRow::UPDATED_AT, Timestamp::now());
@@ -606,15 +523,14 @@ impl TenantAdmin {
             .one()
             .await?
             .ok_or_else(|| errors::tenant_not_found(&id.to_string()))?;
-        let after = describe(after, &placements);
+        let after = describe(after);
         let tenant_id = TenantId::from_uuid(id);
         let event = TenantUpdated(TenantChanged {
             before: Some(before),
             after: Some(after.clone()),
             reason,
         });
-        // Event cùng transaction với thay đổi: ai khoá khách, vì sao, luôn có trong nhật ký — kể cả khi database riêng của
-        // khách đang hỏng, đúng lúc người vận hành hay phải khoá khách nhất.
+        // Event cùng transaction với thay đổi: ai khoá khách, vì sao, luôn có trong nhật ký.
         self.events.record(&tx, tenant_id, actor, subject(id), &event).await?;
         tx.commit().await?;
         self.registry.invalidate(tenant_id);
@@ -625,17 +541,6 @@ impl TenantAdmin {
             "tenant updated"
         );
         Ok(after)
-    }
-
-    /// Every placement, by name.
-    pub async fn placements(&self) -> Result<Vec<Placement>, Error> {
-        let mut rows = self.placement_names().await?;
-        rows.sort_by(|a, b| a.name.cmp(&b.name));
-        let mut all = Vec::with_capacity(rows.len());
-        for row in rows {
-            all.push(describe_placement(&self.registry, row).await);
-        }
-        Ok(all)
     }
 }
 

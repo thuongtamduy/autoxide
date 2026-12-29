@@ -708,7 +708,7 @@ async fn sms_loi_tam_chi_hoan_luot_tai_khoan() {
 #[tokio::test]
 async fn tran_chung_dem_chung_giua_cac_khach() {
     use autoxide_kernel::tenancy::{TenantContext, TenantId};
-    use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
+    use autoxide_kernel::unstable::tenancy::TenantStatus;
     TestDatabase::run(async |test| {
         let services = crate::testing::services(test).await;
         let sms = Arc::new(FakeSmsSender::new());
@@ -720,7 +720,6 @@ async fn tran_chung_dem_chung_giua_cac_khach() {
                 slug,
                 slug,
                 TenantStatus::Active,
-                MAIN_PLACEMENT,
                 services.database.clone(),
             )
         };
@@ -756,7 +755,7 @@ async fn tran_chung_dem_chung_giua_cac_khach() {
 #[tokio::test]
 async fn tran_tong_cua_khach_chan_nhieu_tai_khoan_nhieu_so() {
     use autoxide_kernel::tenancy::{TenantContext, TenantId};
-    use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
+    use autoxide_kernel::unstable::tenancy::TenantStatus;
     TestDatabase::run(async |test| {
         let services = crate::testing::services(test).await;
         let sms = Arc::new(FakeSmsSender::new());
@@ -777,7 +776,6 @@ async fn tran_tong_cua_khach_chan_nhieu_tai_khoan_nhieu_so() {
             "other",
             "Other",
             TenantStatus::Active,
-            MAIN_PLACEMENT,
             services.database.clone(),
         );
         let input = NewUser {

@@ -34,7 +34,7 @@
 //! - **Every record is checked at startup** against the live schema of the control database (table, columns,
 //!   nullability, `tenant_id` against the scope; a global record only on a table the module lists in
 //!   `control_plane_tables`); `cargo xtask check` makes sure every derived record is declared in
-//!   `Manifest::records`. Placements built by the same migrations are not checked again.
+//!   `Manifest::records`.
 //! - **Both databases behave the same**: row locks, bounded `adjust`, integer aggregates, `LIKE` escaping.
 //!
 //! The record must declare its scope and, for a tenant record, a `tenant_id: TenantKey` field:

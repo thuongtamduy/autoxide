@@ -37,14 +37,6 @@ pub const METRICS_BACKLOG_SECONDS: Setting = Setting::new(
 )
 .with_default("30");
 
-pub const METRICS_MAX_DATABASE_LABELS: Setting = Setting::new(
-    "AUTOXIDE_METRICS_MAX_DATABASE_LABELS",
-    "Most databases the backlog gauges name in their `database` label (1 to 10000); the others \
-     are added up under `database=\"other\"`, so tenants with their own database cannot make the \
-     metrics grow without end.",
-)
-.with_default("50");
-
 /// What the `serve` process does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -78,8 +70,6 @@ pub struct ProcessConfig {
     pub job_blocked_delay: u64,
     /// Refresh interval of the backlog gauge, in seconds.
     pub metrics_backlog_seconds: u64,
-    /// Maximum number of `database` labels on the backlog gauge.
-    pub metrics_max_database_labels: u64,
 }
 
 impl ProcessConfig {
@@ -96,14 +86,11 @@ impl ProcessConfig {
             reader.get_with(&JOB_BLOCKED_DELAY_SECONDS, |raw| parse_in_range(raw, 60u64, 86_400));
         let metrics_backlog_seconds =
             reader.get_with(&METRICS_BACKLOG_SECONDS, |raw| parse_in_range(raw, 5u64, 3600));
-        let metrics_max_database_labels =
-            reader.get_with(&METRICS_MAX_DATABASE_LABELS, |raw| parse_in_range(raw, 1u64, 10_000));
         Ok(ProcessConfig {
             role: role?,
             job_concurrency: job_concurrency?,
             job_blocked_delay: job_blocked_delay?,
             metrics_backlog_seconds: metrics_backlog_seconds?,
-            metrics_max_database_labels: metrics_max_database_labels?,
         })
     }
 }
@@ -131,7 +118,6 @@ mod tests {
                 job_concurrency: 4,
                 job_blocked_delay: 3600,
                 metrics_backlog_seconds: 30,
-                metrics_max_database_labels: 50,
             }
         );
         assert!(config.role.serves_api() && config.role.runs_background_work());

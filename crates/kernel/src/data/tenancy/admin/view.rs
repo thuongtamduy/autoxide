@@ -1,4 +1,4 @@
-//! What the tenant API takes (`NewTenant`, `TenantChanges`, `TenantFilter`) and returns (`Tenant`, `Placement`),
+//! What the tenant API takes (`NewTenant`, `TenantChanges`, `TenantFilter`) and returns (`Tenant`),
 //! and how a row of the register becomes it. Moved out of `admin.rs` unchanged (split by responsibility).
 
 use super::*;
@@ -23,9 +23,6 @@ pub struct Tenant {
     #[serde(default)]
     #[schema(required = true)]
     pub read_only: bool,
-    /// Name of the placement (database) that keeps its data.
-    #[schema(example = "main")]
-    pub placement: String,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     /// Related records asked for with `expand` in `GET /api/v1/kernel/tenants`; absent otherwise.
@@ -33,14 +30,11 @@ pub struct Tenant {
     pub expanded: Option<TenantExpanded>,
 }
 
-/// Related records of a tenant, asked for with `expand`. All three fields are always present
+/// Related records of a tenant, asked for with `expand`. Both fields are always present
 /// (`null` when not asked for or when there is nothing).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[non_exhaustive]
 pub struct TenantExpanded {
-    /// The placement that keeps the tenant's data (`expand=placement`); `null` when not asked for.
-    #[schema(required = true)]
-    pub placement: Option<Placement>,
     /// The tenant's plan (`expand=subscription`): with the built-in plans, `source` (`assigned`,
     /// `default`, `none`), `plan` (`id`, `code`, `name`) and `overrides`; a billing module of your own
     /// describes its subscription its own way. `null` when not asked for.
@@ -53,122 +47,13 @@ pub struct TenantExpanded {
     pub usage: Option<serde_json::Value>,
 }
 
-/// Where tenants' data is kept: one database. Connection URLs are never shown.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[non_exhaustive]
-pub struct Placement {
-    pub id: Uuid,
-    #[schema(example = "main")]
-    pub name: String,
-    /// `shared` (many tenants) or `dedicated` (one tenant).
-    pub kind: String,
-    /// `sqlite` or `postgres`.
-    pub backend: String,
-    /// `ready`, `behind` (migrations pending: its tenants answer `503`) or `migrating`.
-    pub schema_state: String,
-    /// The placement's own file storage; `null` when its tenants' files are kept in the
-    /// platform's storage (the `files` module settings). Set with `autoxide placement storage`.
-    pub storage: Option<PlacementStorage>,
-    pub created_at: Timestamp,
-}
-
-/// Where a placement keeps its tenants' files. Access keys are never shown.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[non_exhaustive]
-pub struct PlacementStorage {
-    /// `local` (a directory on the server), `s3` (an S3 or S3-compatible bucket), or
-    /// `unreadable` (the stored settings cannot be decrypted with the configured secret key).
-    #[schema(example = "s3")]
-    pub kind: String,
-    /// Directory on the server (`local`).
-    pub dir: Option<String>,
-    /// Bucket (`s3`).
-    #[schema(example = "acme-files")]
-    pub bucket: Option<String>,
-    /// Folder inside the bucket (`s3`).
-    pub prefix: Option<String>,
-    /// Region of the bucket (`s3`).
-    pub region: Option<String>,
-    /// Address of the S3-compatible service (`s3`); `null` for Amazon S3.
-    pub endpoint: Option<String>,
-    /// Whether an access key is stored (`s3`); its value is never shown.
-    pub credentials: bool,
-}
-
-/// A placement for the API: never carries the URL or secret key of the store.
-pub(crate) async fn describe_placement(
-    registry: &DatabaseRegistry,
-    row: PlacementRow,
-) -> Placement {
-    let storage = match &row.storage_sealed {
-        None => None,
-        Some(sealed) => {
-            let id = PlacementId::from_uuid(row.id);
-            Some(match registry.storage_location(id, sealed).await {
-                Ok(location) => describe_storage(&location),
-                Err(error) => {
-                    tracing::warn!(placement = %row.name, error = %error, "cannot read the placement's file storage settings");
-                    PlacementStorage {
-                        kind: "unreadable".to_owned(),
-                        dir: None,
-                        bucket: None,
-                        prefix: None,
-                        region: None,
-                        endpoint: None,
-                        credentials: false,
-                    }
-                }
-            })
-        }
-    };
-    Placement {
-        id: row.id,
-        name: row.name,
-        kind: row.kind,
-        backend: row.backend,
-        schema_state: row.schema_state,
-        storage,
-        created_at: row.created_at,
-    }
-}
-
-/// The non-secret part of a dedicated store.
-fn describe_storage(location: &crate::storage::StorageLocation) -> PlacementStorage {
-    use crate::storage::StorageLocation;
-    match location {
-        StorageLocation::Local { dir } => PlacementStorage {
-            kind: "local".to_owned(),
-            dir: Some(dir.clone()),
-            bucket: None,
-            prefix: None,
-            region: None,
-            endpoint: None,
-            credentials: false,
-        },
-        StorageLocation::S3(s3) => PlacementStorage {
-            kind: "s3".to_owned(),
-            dir: None,
-            bucket: Some(s3.bucket.clone()),
-            prefix: s3.prefix.clone(),
-            region: Some(s3.region.clone()),
-            endpoint: s3.endpoint.clone(),
-            credentials: s3.access_key_id.is_some(),
-        },
-    }
-}
-
-pub(super) fn describe(row: TenantRow, placements: &[PlacementRow]) -> Tenant {
-    let placement = placements
-        .iter()
-        .find(|placement| placement.id == row.placement_id)
-        .map_or_else(|| PlacementId::from_uuid(row.placement_id).to_string(), |p| p.name.clone());
+pub(super) fn describe(row: TenantRow) -> Tenant {
     Tenant {
         id: row.id,
         slug: row.slug,
         name: row.name,
         status: row.status,
         read_only: row.read_only,
-        placement,
         created_at: row.created_at,
         updated_at: row.updated_at,
         expanded: None,
@@ -186,21 +71,12 @@ pub struct NewTenant {
     /// 1 to 200 characters.
     #[schema(example = "Acme Ltd")]
     pub name: String,
-    /// Name of the placement for its data; `main` (the platform's database) when omitted.
-    pub placement: Option<String>,
 }
 
 impl NewTenant {
-    /// A tenant with a slug and a name, in the platform's own database.
+    /// A tenant with a slug and a name.
     pub fn new(slug: impl Into<String>, name: impl Into<String>) -> Self {
-        Self { slug: slug.into(), name: name.into(), placement: None }
-    }
-
-    /// Sets [`placement`](Self::placement).
-    #[must_use]
-    pub fn placement(mut self, placement: Option<String>) -> Self {
-        self.placement = placement;
-        self
+        Self { slug: slug.into(), name: name.into() }
     }
 }
 
@@ -268,13 +144,6 @@ pub struct TenantFilter {
     pub status: Option<String>,
     /// Only read-only tenants (`true`) or writable ones (`false`).
     pub read_only: Option<bool>,
-    /// Only tenants whose placement is of this kind: `shared` or `dedicated`.
-    #[param(example = "dedicated")]
-    pub placement_kind: Option<String>,
-    /// Only tenants whose placement is in this state: `ready`, `behind` (migrations pending) or
-    /// `migrating`.
-    #[param(example = "behind")]
-    pub schema_state: Option<String>,
     /// Only tenants whose subscription is in this state: `trialing`, `active`, `past_due`,
     /// `suspended`, `canceled` or `deleted`. Subscriptions come with a billing module of your own;
     /// the built-in plans have none, so without such a module the page is empty.
@@ -283,9 +152,9 @@ pub struct TenantFilter {
     /// `true`: only tenants using 80% or more of a limit of their plan (`count`, `amount`, or this
     /// month's `metered`). `false` filters nothing.
     pub near_limit: Option<bool>,
-    /// Related records to add to each tenant under `expanded`, comma-separated: `placement`,
-    /// `subscription`, `usage`. Fetched for the whole page at once.
-    #[param(example = "placement,subscription")]
+    /// Related records to add to each tenant under `expanded`, comma-separated: `subscription`,
+    /// `usage`. Fetched for the whole page at once.
+    #[param(example = "subscription,usage")]
     pub expand: Option<String>,
 }
 
@@ -307,20 +176,6 @@ impl TenantFilter {
     #[must_use]
     pub const fn read_only(mut self, read_only: bool) -> Self {
         self.read_only = Some(read_only);
-        self
-    }
-
-    /// Sets [`placement_kind`](Self::placement_kind).
-    #[must_use]
-    pub fn placement_kind(mut self, placement_kind: impl Into<String>) -> Self {
-        self.placement_kind = Some(placement_kind.into());
-        self
-    }
-
-    /// Sets [`schema_state`](Self::schema_state).
-    #[must_use]
-    pub fn schema_state(mut self, schema_state: impl Into<String>) -> Self {
-        self.schema_state = Some(schema_state.into());
         self
     }
 

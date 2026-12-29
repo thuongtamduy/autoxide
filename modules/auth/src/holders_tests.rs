@@ -16,7 +16,7 @@ use autoxide_kernel::pagination::{Order, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, TenantId, root_of};
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::access::{Holder, HolderKind, HolderQuery, PermissionHolders as _};
-use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
+use autoxide_kernel::unstable::tenancy::TenantStatus;
 use autoxide_testkit::TestDatabase;
 use uuid::Uuid;
 
@@ -229,7 +229,6 @@ fn other_tenant(services: &Services) -> TenantContext {
         "other",
         "Other",
         TenantStatus::Active,
-        MAIN_PLACEMENT,
         services.database.clone(),
     )
 }
@@ -245,8 +244,7 @@ async fn all_holders(
     let mut found = Vec::new();
     let mut page = PageRequest::first(limit, Order::Asc);
     loop {
-        let got =
-            crate::role::holders(tenant, catalog, &query, &page, false).await.unwrap();
+        let got = crate::role::holders(tenant, catalog, &query, &page, false).await.unwrap();
         assert!(got.data.len() <= limit as usize);
         found.extend(got.data.iter().copied());
         match got.data.last() {
@@ -555,8 +553,7 @@ async fn phan_trang_rao_va_permission_la() {
             vec![people[4], people[3]]
         );
         let after = PageRequest::first(2, Order::Desc).after(people[3]);
-        let older =
-            crate::role::holders(&tenant, catalog, &query, &after, false).await.unwrap();
+        let older = crate::role::holders(&tenant, catalog, &query, &after, false).await.unwrap();
         assert_eq!(
             older.data.iter().map(|h| h.user_id).collect::<Vec<_>>(),
             vec![people[2], people[1]]
@@ -565,9 +562,7 @@ async fn phan_trang_rao_va_permission_la() {
         // Permission không module nào khai: không ai giữ.
         let unknown = Permission::new("ghost.read", "Read notes.");
         assert!(
-            all_holders(&services, &tenant, HolderQuery::new(unknown, root), 10)
-                .await
-                .is_empty()
+            all_holders(&services, &tenant, HolderQuery::new(unknown, root), 10).await.is_empty()
         );
         // Nút không có.
         let missing = HolderQuery::new(NOTES_READ, OrgId::from_uuid(Uuid::now_v7()));
@@ -587,7 +582,6 @@ async fn phan_trang_rao_va_permission_la() {
             "default",
             "Default",
             TenantStatus::Suspended,
-            MAIN_PLACEMENT,
             services.database.clone(),
         );
         let error = crate::role::holders(
@@ -601,9 +595,7 @@ async fn phan_trang_rao_va_permission_la() {
         .unwrap_err();
         assert_eq!(error.code(), "tenant_suspended");
         // Qua bản cài module công bố.
-        let provider = crate::holders::Holders {
-            roles: services.roles.clone(),
-        };
+        let provider = crate::holders::Holders { roles: services.roles.clone() };
         let page =
             provider.holders(&tenant, &query, &PageRequest::first(10, Order::Asc)).await.unwrap();
         assert_eq!(page.data.len(), 5);

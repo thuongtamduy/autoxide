@@ -1,8 +1,7 @@
 //! The jobs a running [`Worker`](super::Worker) holds, so a stop that cannot wait for them makes them due again.
 //!
 //! A job task stopped in the middle (the program shuts down and its deadline passed) never writes its result: its row
-//! stays claimed until the lease ends (5 minutes), and nobody runs it meanwhile — a placement migration cut off this
-//! way leaves the placement `migrating` for that long. [`Running::cut_off`] stops the tasks and ends their leases at
+//! stays claimed until the lease ends (5 minutes), and nobody runs it meanwhile. [`Running::cut_off`] stops the tasks and ends their leases at
 //! once. The run still counts, like any run a stopped process did not finish: a job cut off at every attempt reaches
 //! the dead-letter queue instead of running forever.
 

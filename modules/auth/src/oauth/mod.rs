@@ -94,15 +94,7 @@ impl OAuthService {
             return Ok(None);
         }
         let clients = ClientDirectory::new(config.allow_private_networks, issuer.clone())?;
-        Ok(Some(OAuthService {
-            config,
-            issuer,
-            tenants,
-            roles,
-            catalog,
-            outbox,
-            clients,
-        }))
+        Ok(Some(OAuthService { config, issuer, tenants, roles, catalog, outbox, clients }))
     }
 
     /// Khách của issuer (nền tảng): nơi lưu client đăng ký động và yêu cầu uỷ quyền đang chờ.

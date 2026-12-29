@@ -98,7 +98,8 @@ async fn lan_xoa_tinh_cho_khach_nao() {
         for tenant in [platform, shop, &stranger] {
             assert!(presence.gone(tenant, &all).await.unwrap().is_empty());
         }
-        for (tenant, id) in [(platform, staff), (platform, buyer), (shop, local), (&stranger, far)] {
+        for (tenant, id) in [(platform, staff), (platform, buyer), (shop, local), (&stranger, far)]
+        {
             services.users.delete(tenant, Actor::system(), id).await.unwrap();
         }
         // Khách nhận lệnh xoá: mọi người của nó. Khách khác: chỉ thêm nhân sự nền tảng, không phải người mua của nền tảng, không phải
@@ -356,31 +357,17 @@ async fn bo_ban_tai_khoan_thua_roi_van_vao_lam() {
     }
 }
 
-/// Database của một khách không mở được lúc tài khoản bị xoá: chưa hỏi được các khách, nên không ai xác nhận đó là tài khoản cuối cùng. Về sau không thấy
-/// tài khoản nào khác cũng không nói được họ đã bỏ nó, nên giữ tới khi họ xin.
+/// Tiến trình dừng giữa lúc xoá tài khoản và lúc hỏi các khách khác: không ai xác nhận đó là tài khoản cuối cùng. Về sau không thấy tài khoản nào khác
+/// cũng không nói được họ đã bỏ nó, nên giữ tới khi họ xin.
 #[tokio::test]
-async fn chua_hoi_duoc_luc_xoa_thi_giu() {
+async fn chua_xac_nhan_luc_xoa_thi_giu() {
     TestDatabase::run(async |test| {
         let (site, services) = installation(test).await;
         let presence = site.app.api::<dyn AccountPresence>().unwrap();
         let (platform, shop) = (&site.platform, &site.shop);
         let staff = person(&services, platform, "staff@platform.example").await;
-        let relative = site.app.tenant("stranger").await.unwrap();
-        shared(&site.app, &[platform, &relative]).await;
-        // `other` trỏ tới một placement không có trong sổ.
-        let other = independent(&site.app, "other").await;
-        let place = async |id: Uuid| {
-            let write =
-                autoxide_testkit::all_tenants(site.app.database()).begin_write().await.unwrap();
-            let sql = "UPDATE kernel_tenants SET placement_id = :place WHERE id = :id";
-            write.sql(sql).bind("place", id).bind("id", uuid(&other)).execute().await.unwrap();
-            write.commit().await.unwrap();
-        };
-        place(Uuid::now_v7()).await;
-        test.clock().advance(Duration::from_hours(1));
-        services.users.delete(platform, Actor::system(), staff).await.unwrap();
-        assert!(!last_confirmed(platform, staff).await);
-        place(other.placement().as_uuid()).await;
+        deleted_one(platform, staff, false).await;
+        drop_account(platform, staff).await;
         test.clock().advance(Duration::from_hours(12));
         for tenant in [platform, shop] {
             assert!(presence.gone(tenant, &[staff]).await.unwrap().is_empty());

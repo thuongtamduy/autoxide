@@ -281,16 +281,13 @@ pub mod mcp {
     pub use crate::mcp::resources::SCHEMA_MIME;
 }
 
-/// The experimental part of multi-tenancy: tenant administration, statuses and placements, the database registry,
+/// The experimental part of multi-tenancy: tenant administration, statuses, the tenant registry,
 /// custom domains and organization-tree settings. The stable part stays in [`crate::tenancy`].
 pub mod tenancy {
-    pub use crate::data::tenancy::admin::view::{
-        NewTenant, Placement, Tenant, TenantChanges, TenantFilter,
-    };
+    pub use crate::data::tenancy::admin::view::{NewTenant, Tenant, TenantChanges, TenantFilter};
     pub use crate::data::tenancy::admin::{TenantAdmin, require_platform};
-    pub use crate::data::tenancy::config::{TenancyConfig, WorkerPlacements};
+    pub use crate::data::tenancy::config::TenancyConfig;
     pub use crate::data::tenancy::country::parse_country;
-    pub use crate::data::tenancy::directory::DatabaseSweep;
     pub use crate::data::tenancy::domains::{
         CHALLENGE_PREFIX, CHALLENGE_VALUE_PREFIX, DOMAINS_MANAGE, DnsTxtLookup, DomainRecord,
         TenantDomain, TenantDomains, normalize_domain,
@@ -301,10 +298,7 @@ pub mod tenancy {
         OrgSetting, OrgSettingCatalog, OrgSettingConvert,
     };
     pub use crate::data::tenancy::org_tree::{OrgNodes, nearest, root_immutable};
-    pub use crate::data::tenancy::registry::homes::TenantHomes;
-    pub use crate::data::tenancy::registry::{
-        DatabaseRegistry, FileStore, PLACEMENT_URL,
-    };
+    pub use crate::data::tenancy::registry::DatabaseRegistry;
     pub use crate::data::tenancy::request::{SignedInTenant, TenantHint};
     pub use crate::data::tenancy::settings::system::{
         OrgSettingStore, SettingRule, SettingSystem, SettingsView, StoredOrgSetting,
@@ -313,8 +307,7 @@ pub mod tenancy {
         CONNECTION_GROUP, StaleReport, StaleSetting, StaleTenantSettings,
     };
     pub use crate::data::tenancy::status::{
-        DEFAULT_TENANT, MAIN_PLACEMENT, NO_TENANT, PlacementId, PlacementKind, TenancyMode,
-        TenantStatus, ensure_serving,
+        DEFAULT_TENANT, NO_TENANT, TenancyMode, TenantStatus, ensure_serving,
     };
     pub use crate::data::tenancy::stray_units::StrayUnit;
 

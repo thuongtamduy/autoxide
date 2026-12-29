@@ -109,9 +109,6 @@ pub struct Migrator {
     pub(super) modules: Vec<ModuleMigrations>,
     /// Key for data upgrades. Default: the root key the kernel keeps in the database.
     keys: KeyConfig,
-    /// Database that holds the auto-generated root key (when `AUTOXIDE_SECRET_KEY` is unset). `None`: the
-    /// database being migrated itself. Placement uses the key of the control database ([`Migrator::keyed_on`]).
-    key_database: Option<Database>,
 }
 
 impl Migrator {
@@ -168,7 +165,7 @@ impl Migrator {
             }
         }
         if problems.is_empty() {
-            Ok(Migrator { modules, keys: KeyConfig::default(), key_database: None })
+            Ok(Migrator { modules, keys: KeyConfig::default() })
         } else {
             Err(MigrationError::new(problems.join("; ")))
         }
@@ -177,15 +174,6 @@ impl Migrator {
     /// The program key for data upgrades (set by `Modules::migrator`).
     pub(crate) fn with_keys(mut self, keys: KeyConfig) -> Self {
         self.keys = keys;
-        self
-    }
-
-    /// Data upgrades use the root key of `control` (the control database), whichever database is migrated;
-    /// the module encrypts the secrets of every tenant with that key, so upgrades on a placement must do so
-    /// too.
-    #[must_use]
-    pub fn keyed_on(mut self, control: &Database) -> Self {
-        self.key_database = Some(control.clone());
         self
     }
 
@@ -399,8 +387,7 @@ pub(super) fn failure(
 
 impl Migrator {
     pub(super) fn context(&self, database: &Database) -> UpgradeContext {
-        let keyed = self.key_database.as_ref().unwrap_or(database);
-        UpgradeContext::new(database.clone(), self.keys.key_for(keyed))
+        UpgradeContext::new(database.clone(), self.keys.key_for(database))
     }
 }
 

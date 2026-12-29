@@ -26,8 +26,7 @@ async fn het_thoi_gian_luot_ben_sau_chua_toi_luot() {
         let config = DatabaseConfig::read(&mut reader);
         let config = reader.finish(config).unwrap().0;
         let database = Database::connect(&config).await.unwrap();
-        let registry =
-            crate::host::tenancy::registry(database.clone(), config, TenancyConfig::default());
+        let registry = crate::host::tenancy::registry(database.clone(), TenancyConfig::default());
         let quick: Arc<dyn EventHandler> = Arc::new(Sleeper(Duration::ZERO));
         let stuck: Arc<dyn EventHandler> = Arc::new(Sleeper(Duration::from_secs(30)));
         let subscriptions = vec![

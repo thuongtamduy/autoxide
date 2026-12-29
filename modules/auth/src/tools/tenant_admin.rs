@@ -25,8 +25,8 @@ use crate::http::scim_admin::{
     ScimGroupSummaryResponse, ScimTokenResponse,
 };
 use crate::permissions::{
-    API_KEYS_MANAGE, INVITATIONS_MANAGE, OIDC_READ, SCIM_MANAGE, SCIM_READ, SERVICE_ACCOUNTS_MANAGE,
-    SERVICE_ACCOUNTS_READ,
+    API_KEYS_MANAGE, INVITATIONS_MANAGE, OIDC_READ, SCIM_MANAGE, SCIM_READ,
+    SERVICE_ACCOUNTS_MANAGE, SERVICE_ACCOUNTS_READ,
 };
 
 /// Which API keys to list, across all users; paging as for every list.

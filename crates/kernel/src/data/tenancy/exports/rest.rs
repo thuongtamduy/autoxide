@@ -37,10 +37,9 @@ async fn allowed(
         // request: tự kiểm, sau khi biết người gọi được phép (không lộ trạng thái của khách khác). Ngoại lệ: nhân sự nền
         // tảng đã vào khách (qua lần cấp quyền hỗ trợ) vẫn xuất được khách tạm khoá — khách tạm khoá chỉ chờ xoá, dữ
         // liệu phải trả được cho khách trước đó; quản trị của chính khách vẫn bị chặn như mọi route. Khách đang
-        // khởi tạo, hay database chưa nâng cấp xong, thì không ai xuất.
-        let staff_on_suspended = entered_staff
-            && tenant.status() == super::super::TenantStatus::Suspended
-            && tenant.schema_ready();
+        // khởi tạo thì không ai xuất.
+        let staff_on_suspended =
+            entered_staff && tenant.status() == super::super::TenantStatus::Suspended;
         if !staff_on_suspended {
             super::super::ensure_serving(&tenant)?;
         }

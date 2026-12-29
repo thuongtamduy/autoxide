@@ -7,7 +7,9 @@ use std::time::Instant;
 
 use uuid::Uuid;
 
-use super::{Tenant, TenantAdmin, TenantChanged, TenantCreated, TenantRow, plane, subject};
+use super::{
+    Tenant, TenantAdmin, TenantChanged, TenantCreated, TenantRow, describe, plane, subject,
+};
 use crate::data::tenancy::lease::{self, LEASE};
 use crate::data::tenancy::{TenantId, TenantStatus, errors};
 use crate::db::{Cond, Queries as _};
@@ -192,8 +194,7 @@ impl TenantAdmin {
             };
         }
         lease::release(&tx.transaction, id, hold.holder).await?;
-        // Event cùng transaction với lần kích hoạt (outbox của khách nền tảng, ở database điều khiển — database của
-        // khách mới có thể là database khác): tiến trình chết giữa chừng thì cả hai cùng không có, chạy lại `provision`
+        // Event cùng transaction với lần kích hoạt (outbox của khách nền tảng): tiến trình chết giữa chừng thì cả hai cùng không có, chạy lại `provision`
         // kích hoạt và ghi event đúng một lần (chỉ lượt đổi được `provisioning` → `active` ghi). Đọc dòng qua chính
         // transaction (trên SQLite đọc qua kết nối ghi khác thì chờ mãi): tên đổi giữa chừng (`PATCH` lúc đang dựng) có
         // mặt trong kết quả và event.
@@ -203,7 +204,7 @@ impl TenantAdmin {
             .one()
             .await?
             .ok_or_else(|| errors::tenant_not_found(&id.to_string()))?;
-        let tenant = self.describe(row).await?;
+        let tenant = describe(row);
         let event = TenantCreated(TenantChanged {
             before: None,
             after: Some(tenant.clone()),
@@ -303,7 +304,7 @@ impl TenantAdmin {
             hold.renewed(sent);
             return Ok(match TenantStatus::parse(&row.status) {
                 Some(TenantStatus::Provisioning) => Renewed::Held,
-                _ => Renewed::Active(Box::new(self.describe(row).await?)),
+                _ => Renewed::Active(Box::new(describe(row))),
             });
         }
         Ok(match self.provisioned(self.latest(id).await?).await {
@@ -319,7 +320,7 @@ impl TenantAdmin {
     async fn provisioned(&self, row: TenantRow) -> Result<Option<Tenant>, Error> {
         match TenantStatus::parse(&row.status) {
             Some(TenantStatus::Provisioning) => Ok(None),
-            Some(TenantStatus::Active) => Ok(Some(self.describe(row).await?)),
+            Some(TenantStatus::Active) => Ok(Some(describe(row))),
             Some(status) if status.is_final() => Err(errors::tenant_status_final(&row.status)),
             _ => Err(errors::tenant_status_locked(&row.status, TenantStatus::Active.as_str())),
         }

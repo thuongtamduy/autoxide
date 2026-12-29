@@ -1,4 +1,4 @@
-//! Hai khách `a`, `b` trên placement `main`, một placement `spare`, module mẫu `shop` có bảng dữ liệu, job và event: đồ dùng
+//! Hai khách `a`, `b`, module mẫu `shop` có bảng dữ liệu, job và event: đồ dùng
 //! chung của các bài về vòng đời khách.
 
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
@@ -175,7 +175,6 @@ pub(crate) async fn world(test: &TestDatabase) -> World {
         .module(Shop(slot.clone()))
         .tenant("a")
         .tenant("b")
-        .placement("spare")
         .user("platform", 1, &PLATFORM)
         .build()
         .await

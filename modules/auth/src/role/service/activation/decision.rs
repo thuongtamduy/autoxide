@@ -51,16 +51,16 @@ impl RoleService {
                 (Some(_), _) => None,
                 (None, Some(id)) => {
                     let facts = crate::role::conditions::RequestFacts::new(None);
-                    self.user_principal_at(tenant, id, &facts).await?.map(|(_, principal)| principal)
+                    self.user_principal_at(tenant, id, &facts)
+                        .await?
+                        .map(|(_, principal)| principal)
                 }
                 (None, None) => None,
             };
             let pair = [(row.org_id, row.role_id)];
             let allowed = match &decider {
                 Some(decider) => {
-                    require_grantable(&transaction, tenant, decider, &pair, &[])
-                        .await
-                        .is_ok()
+                    require_grantable(&transaction, tenant, decider, &pair, &[]).await.is_ok()
                 }
                 None => false,
             };

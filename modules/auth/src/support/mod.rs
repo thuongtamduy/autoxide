@@ -23,6 +23,7 @@ use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::tenancy::TenantDirectory;
 use autoxide_kernel::tenancy::{TenantContext, TenantId, root_of};
 use autoxide_kernel::time::Duration;
+use autoxide_kernel::unstable::access::PermissionCatalog;
 use uuid::Uuid;
 
 use crate::events;

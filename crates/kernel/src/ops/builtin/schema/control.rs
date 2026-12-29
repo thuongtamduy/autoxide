@@ -12,44 +12,8 @@ pub(super) fn create(plan: &mut Plan) {
             .column(schema::text("value"))
             .column(schema::timestamp_with_time_zone("created_at")),
     );
-    // `kernel_placements`: Nơi đặt dữ liệu khách: database chính (`main`) hay database riêng; URL kết nối mã hoá (`sealed:…`), NULL = `DATABASE_URL`.
-    plan.create_table(
-        Table::new("kernel_placements")
-            .column(schema::pk_uuid("id"))
-            .column(schema::string_len("name", 63))
-            .column(schema::string_len("kind", 16))
-            .column(schema::string_len("backend", 16))
-            // URL kết nối, mã hoá (`sealed:…`); NULL = `DATABASE_URL`.
-            .column(schema::text_null("url_sealed"))
-            .column(schema::text_null("read_url_sealed"))
-            // Nơi lưu file riêng của khách `dedicated` (mã hoá); NULL = nơi lưu chung.
-            .column(schema::text_null("storage_sealed"))
-            .column(schema::string_len("schema_state", 16))
-            .column(schema::timestamp_with_time_zone_null("schema_checked_at"))
-            .column(schema::timestamp_with_time_zone("created_at"))
-            .column(schema::timestamp_with_time_zone("updated_at")),
-    );
-    plan.create_index(
-        Index::unique("kernel_placements_name_unique").on("kernel_placements", ["name"]),
-    );
-    // `kernel_tenants`: Sổ khách: khách cha (không foreign key), placement, chỉ đọc, khách thử nghiệm (sandbox).
-    plan.create_table(
-        Table::new("kernel_tenants")
-            .column(schema::pk_uuid("id"))
-            .column(schema::string_len("slug", 63))
-            .column(schema::string_len("name", 200))
-            .column(schema::string_len("status", 16))
-            // Khách cha; không foreign key.
-            .column(schema::uuid_null("parent_id"))
-            .column(schema::uuid("placement_id"))
-            .column(schema::timestamp_with_time_zone("created_at"))
-            .column(schema::timestamp_with_time_zone("updated_at"))
-            .column(schema::boolean("read_only").default(false))
-            .column(schema::string_len("kind", 16).default("production"))
-            .column(schema::uuid_null("sandbox_of"))
-            .column(schema::timestamp_with_time_zone_null("sandbox_expires_at"))
-            .column(schema::text_null("sandbox_options")),
-    );
+    placements(plan);
+    plan.create_table(tenants());
     plan.create_index(Index::new("kernel_tenants_parent_idx").on("kernel_tenants", ["parent_id"]));
     plan.create_index(
         Index::new("kernel_tenants_placement_idx").on("kernel_tenants", ["placement_id"]),
@@ -127,27 +91,7 @@ pub(super) fn create(plan: &mut Plan) {
             .on("kernel_tenant_exports", ["tenant_id"])
             .filter(r#""status" IN ('pending', 'running')"#),
     );
-    // `kernel_migration_runs`: Lượt migrate placement / nâng cấp / lùi bản; `active_key` unique: mỗi lúc một lượt đang chạy.
-    plan.create_table(
-        Table::new("kernel_migration_runs")
-            .column(schema::pk_uuid("id"))
-            .column(schema::string_len_null("placement", 64))
-            .column(schema::string_len("status", 16))
-            .column(schema::uuid_null("requested_by"))
-            .column(schema::text("result"))
-            .column(schema::text_null("error"))
-            .column(schema::timestamp_with_time_zone("created_at"))
-            .column(schema::timestamp_with_time_zone("updated_at"))
-            .column(schema::string_len_null("active_key", 16))
-            .column(schema::string_len("kind", 16).default("placements"))
-            .column(schema::string_len_null("from_version", 32))
-            .column(schema::string_len_null("to_version", 32))
-            .column(schema::string_len_null("backup", 1024)),
-    );
-    plan.create_index(
-        Index::unique("kernel_migration_runs_active_key_idx")
-            .on("kernel_migration_runs", ["active_key"]),
-    );
+    migration_runs(plan);
     relocations(plan);
     // `kernel_backups`: Sổ các lượt backup theo lịch; `active_key` unique: mỗi database một lượt đang chạy.
     plan.create_table(
@@ -298,6 +242,75 @@ fn flags(plan: &mut Plan) {
             .column(schema::timestamp_with_time_zone("updated_at"))
             .primary_key(["key"]),
     );
+}
+
+/// `kernel_placements`: dropped again by [`super::dropped`], whose `down` creates it.
+pub(super) fn placements(plan: &mut Plan) {
+    // `kernel_placements`: Nơi đặt dữ liệu khách: database chính (`main`) hay database riêng; URL kết nối mã hoá (`sealed:…`), NULL = `DATABASE_URL`.
+    plan.create_table(
+        Table::new("kernel_placements")
+            .column(schema::pk_uuid("id"))
+            .column(schema::string_len("name", 63))
+            .column(schema::string_len("kind", 16))
+            .column(schema::string_len("backend", 16))
+            // URL kết nối, mã hoá (`sealed:…`); NULL = `DATABASE_URL`.
+            .column(schema::text_null("url_sealed"))
+            .column(schema::text_null("read_url_sealed"))
+            // Nơi lưu file riêng của khách `dedicated` (mã hoá); NULL = nơi lưu chung.
+            .column(schema::text_null("storage_sealed"))
+            .column(schema::string_len("schema_state", 16))
+            .column(schema::timestamp_with_time_zone_null("schema_checked_at"))
+            .column(schema::timestamp_with_time_zone("created_at"))
+            .column(schema::timestamp_with_time_zone("updated_at")),
+    );
+    plan.create_index(
+        Index::unique("kernel_placements_name_unique").on("kernel_placements", ["name"]),
+    );
+}
+
+/// `kernel_migration_runs`: dropped again by [`super::dropped`], whose `down` creates it.
+pub(super) fn migration_runs(plan: &mut Plan) {
+    // `kernel_migration_runs`: Lượt migrate placement / nâng cấp / lùi bản; `active_key` unique: mỗi lúc một lượt đang chạy.
+    plan.create_table(
+        Table::new("kernel_migration_runs")
+            .column(schema::pk_uuid("id"))
+            .column(schema::string_len_null("placement", 64))
+            .column(schema::string_len("status", 16))
+            .column(schema::uuid_null("requested_by"))
+            .column(schema::text("result"))
+            .column(schema::text_null("error"))
+            .column(schema::timestamp_with_time_zone("created_at"))
+            .column(schema::timestamp_with_time_zone("updated_at"))
+            .column(schema::string_len_null("active_key", 16))
+            .column(schema::string_len("kind", 16).default("placements"))
+            .column(schema::string_len_null("from_version", 32))
+            .column(schema::string_len_null("to_version", 32))
+            .column(schema::string_len_null("backup", 1024)),
+    );
+    plan.create_index(
+        Index::unique("kernel_migration_runs_active_key_idx")
+            .on("kernel_migration_runs", ["active_key"]),
+    );
+}
+
+/// `kernel_tenants` as version 0.9 creates it: [`super::dropped`] drops some columns, and its `down` rebuilds the table.
+pub(super) fn tenants() -> Table {
+    // `kernel_tenants`: Sổ khách: khách cha (không foreign key), placement, chỉ đọc, khách thử nghiệm (sandbox).
+    Table::new("kernel_tenants")
+        .column(schema::pk_uuid("id"))
+        .column(schema::string_len("slug", 63))
+        .column(schema::string_len("name", 200))
+        .column(schema::string_len("status", 16))
+        // Khách cha; không foreign key.
+        .column(schema::uuid_null("parent_id"))
+        .column(schema::uuid("placement_id"))
+        .column(schema::timestamp_with_time_zone("created_at"))
+        .column(schema::timestamp_with_time_zone("updated_at"))
+        .column(schema::boolean("read_only").default(false))
+        .column(schema::string_len("kind", 16).default("production"))
+        .column(schema::uuid_null("sandbox_of"))
+        .column(schema::timestamp_with_time_zone_null("sandbox_expires_at"))
+        .column(schema::text_null("sandbox_options"))
 }
 
 /// `kernel_tenant_moves`: dropped again by [`super::dropped`], whose `down` creates it.

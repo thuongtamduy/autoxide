@@ -79,15 +79,12 @@ impl TaskRun for RotateChainKeys {
                  resuming; resume only a rotation you started yourself, adding `without_checkpoints=true`",
             ));
         }
-        for sweep in self.probe.databases().await? {
-            if let Some(broken) = self.probe.check(&sweep, false).await?.broken {
-                return Err(refused(&format!(
-                    "the audit log on placement `{}` does not match its hash chain or checkpoints ({broken}); \
-                     nothing is rotated — run `{program} doctor`",
-                    sweep.name(),
-                    program = autoxide_kernel::program::name()
-                )));
-            }
+        if let Some(broken) = self.probe.check(false).await?.broken {
+            return Err(refused(&format!(
+                "the audit log does not match its hash chain or checkpoints ({broken}); nothing is rotated — run \
+                 `{program} doctor`",
+                program = autoxide_kernel::program::name()
+            )));
         }
         let (mut rotated, mut resumed, mut resigned, mut failed) = (0, Vec::new(), 0, Vec::new());
         for tenant in self.probe.tenants.every_tenant(&ROTATE_CHAIN_KEYS).await? {

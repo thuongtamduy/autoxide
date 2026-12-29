@@ -26,7 +26,6 @@ use autoxide_kernel::db::{Queries as _, Record, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{TenantContext, TenantDirectory};
 use autoxide_kernel::time::{Duration, Timestamp};
-use autoxide_kernel::unstable::tenancy::TenantHomes;
 use uuid::Uuid;
 
 use crate::cross_tenant::{HOME_TENANT, PLATFORM};
@@ -106,7 +105,7 @@ pub(crate) async fn record_request(
 }
 
 /// Tài khoản `id` của `tenant` chắc chắn là tài khoản duy nhất của người đó: chỉ lượt tách / gộp của bản 0.9 để một người có tài khoản ở hai khách, nên
-/// hầu hết khách không phải hỏi database nào khác. `false`: phải hỏi ([`confirm_last`]).
+/// hầu hết khách không phải hỏi khách khác. `false`: phải hỏi ([`confirm_last`]).
 pub(crate) async fn is_only_account(
     tenants: &TenantDirectory,
     tenant: &TenantContext,
@@ -117,15 +116,14 @@ pub(crate) async fn is_only_account(
 }
 
 /// Ngay SAU khi xoá tài khoản `id` ở `tenant`: không khách nào khác có tài khoản của họ thì ghi rằng đó là tài khoản cuối cùng. Hỏi sau chứ không trước, nên
-/// hai khách cùng xoá một lúc thì bên xong sau vẫn thấy đúng. Không hỏi được hết (một database không mở được) thì trả lỗi
+/// hai khách cùng xoá một lúc thì bên xong sau vẫn thấy đúng. Không hỏi được thì trả lỗi
 /// và dấu ở lại "chưa xác nhận", không ai hỏi lại: sau này không thấy tài khoản kia thì không biết họ đã bỏ nó hay nó mất cùng khách.
 pub(crate) async fn confirm_last(
     tenants: &TenantDirectory,
     tenant: &TenantContext,
     id: Uuid,
 ) -> Result<(), Error> {
-    let homes = tenants.tenant_homes(&HOME_TENANT).await?;
-    if without_account(homes, vec![id]).await?.is_empty() {
+    if without_account(tenants, vec![id]).await?.is_empty() {
         return Ok(());
     }
     let transaction = tenant.db().begin_write().await?;
@@ -139,36 +137,26 @@ pub(crate) async fn confirm_last(
     transaction.commit().await
 }
 
-/// Ai trong `people` không có tài khoản ở khách nào. Hỏi `homes`, mọi nơi có khách. Trả lời sai ở đây là xoá dữ liệu của người còn tài khoản: chỉ kết luận
-/// khi `finish` nói đã hỏi hết.
+/// Ai trong `people` không có tài khoản ở khách nào. Trả lời sai ở đây là xoá dữ liệu của người còn tài khoản, nên hỏi
+/// mọi khách chứ không đoán khách nhà.
 pub(crate) async fn without_account(
-    mut homes: TenantHomes,
+    tenants: &TenantDirectory,
     mut people: Vec<Uuid>,
 ) -> Result<Vec<Uuid>, Error> {
-    while !people.is_empty()
-        && let Some(place) = homes.next().await?
-    {
-        let read = place.all_tenants().read_latest();
-        // tenant-scope: tài khoản của người này có thể ở bất kỳ khách nào; chỉ lấy ID.
-        let accounts = read.find::<UserRow>().filter(UserRow::ID.is_in(people.clone()));
-        let accounts = accounts.select((UserRow::ID, UserRow::TENANT_ID)).all().await?;
-        // Dòng của khách chờ xoá hẳn, hay nằm ngoài placement của khách, không phải tài khoản còn dùng.
-        let named: BTreeSet<Uuid> = accounts.iter().map(|(_, tenant)| tenant.as_uuid()).collect();
-        let living = homes.living(&place, named).await?;
-        people.retain(|id| {
-            !accounts
-                .iter()
-                .any(|(found, tenant)| found == id && living.contains(&tenant.as_uuid()))
-        });
-    }
-    // Ai cũng còn tài khoản: không kết luận điều gì nên không cần hỏi hết.
-    if !people.is_empty() {
-        homes.finish()?;
-    }
+    let read = tenants.sweep_all_tenants(&HOME_TENANT)?.read_latest();
+    // tenant-scope: tài khoản của người này có thể ở bất kỳ khách nào; chỉ lấy ID.
+    let accounts = read.find::<UserRow>().filter(UserRow::ID.is_in(people.clone()));
+    let accounts = accounts.select((UserRow::ID, UserRow::TENANT_ID)).all().await?;
+    // Dòng của khách chờ xoá hẳn không phải tài khoản còn dùng.
+    let named: BTreeSet<Uuid> = accounts.iter().map(|(_, tenant)| tenant.as_uuid()).collect();
+    let living = tenants.living(named, &HOME_TENANT).await?;
+    people.retain(|id| {
+        !accounts.iter().any(|(found, tenant)| found == id && living.contains(&tenant.as_uuid()))
+    });
     Ok(people)
 }
 
-/// `proofs` nói về những người vừa thấy còn tài khoản: một database khôi phục từ bản cũ đã đưa tài khoản trở lại. Dấu cũ không còn nói gì: họ làm tiếp, và về sau
+/// `proofs` nói về những người vừa thấy còn tài khoản: database khôi phục từ bản cũ đã đưa tài khoản trở lại. Dấu cũ không còn nói gì: họ làm tiếp, và về sau
 /// tài khoản đó mất theo khách của nó thì không phải họ xin. Bỏ ở mọi nơi [`counting_for`] đã đọc chúng cho `tenant`. Họ xoá tài khoản lần nữa thì có dấu mới.
 //
 // Chỉ bỏ đúng dấu đã đọc, theo giờ ghi trong nó. So với giờ bắt đầu hỏi thì không đủ: một lần xoá thật đang chạy đã ghi giờ của nó mà chưa commit, lệnh sửa ở

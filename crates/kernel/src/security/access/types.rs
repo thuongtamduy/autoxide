@@ -214,9 +214,9 @@ impl AccessPath {
     pub const fn id(self) -> Option<Uuid> {
         match self {
             AccessPath::Direct => None,
-            AccessPath::Support(id)
-            | AccessPath::Automation(id)
-            | AccessPath::OAuthGrant(id) => Some(id),
+            AccessPath::Support(id) | AccessPath::Automation(id) | AccessPath::OAuthGrant(id) => {
+                Some(id)
+            }
         }
     }
 }

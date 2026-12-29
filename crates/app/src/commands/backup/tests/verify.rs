@@ -29,9 +29,7 @@ async fn backup_ghi_ma_bam_va_verify_bat_file_hong() {
         let source = format!("sqlite://{}?mode=rwc", scratch.0.join("source.sqlite").display());
         seed(&source, &scratch.0.join("files-a")).await;
         let backup = scratch.0.join("backup");
-        run_backup(settings(&source, &scratch.0.join("files-a")), backup.clone(), false)
-            .await
-            .unwrap();
+        run_backup(settings(&source, &scratch.0.join("files-a")), backup.clone()).await.unwrap();
 
         // Mã băm của mọi file trừ `backup.json`, đúng SHA-256 của nội dung.
         let manifest = manifest_of(&backup);
@@ -112,6 +110,14 @@ async fn backup_ghi_ma_bam_va_verify_bat_file_hong() {
         assert!(report.contains("2 files found as listed"), "{report}");
         assert!(report.contains("records no checksums"), "{report}");
 
+        // Bản 0.9 làm bằng `backup --all`: nói rõ database riêng của khách trong đó chưa được kiểm.
+        let with_placements = copy_backup(&scratch, &backup, "placements");
+        let mut manifest = manifest_of(&with_placements);
+        manifest["placements"] = json!(["eu-1"]);
+        write_manifest(&with_placements, &manifest);
+        let report = run_verify(with_placements).await.unwrap();
+        assert!(report.contains("were NOT checked (`eu-1`)"), "{report}");
+
         // Thiếu `database.sqlite`, hay không phải bản backup.
         let gone = copy_backup(&scratch, &backup, "gone");
         std::fs::remove_file(gone.join("database.sqlite")).unwrap();
@@ -134,9 +140,7 @@ async fn ban_backup_hong_bi_tu_choi_khong_bao_restored() {
         let source = format!("sqlite://{}?mode=rwc", scratch.0.join("source.sqlite").display());
         seed(&source, &scratch.0.join("files-a")).await;
         let backup = scratch.0.join("backup");
-        run_backup(settings(&source, &scratch.0.join("files-a")), backup.clone(), false)
-            .await
-            .unwrap();
+        run_backup(settings(&source, &scratch.0.join("files-a")), backup.clone()).await.unwrap();
         let copy_of = |name: &str| {
             let copy = scratch.0.join(name);
             for file in [MANIFEST, "database.sqlite"] {

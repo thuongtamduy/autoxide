@@ -143,29 +143,22 @@ enum Command {
     /// the database (modules build their services) but does not need migrations.
     GraphqlSchema,
 
-    /// Manage the placements: the databases that keep tenants' data (multi-tenant mode).
-    ///
-    /// `add` stores the connection URL encrypted; `check` compares each placement's migrations
-    /// with the program. Run `migrate up --all` to bring placements up to date.
-    Placement(commands::placement::Arguments),
-
-    /// Roll the main database and every tenant database back to the migrations of an earlier release.
+    /// Roll the database back to the migrations of an earlier release.
     ///
     /// Run it with the binary of the CURRENT release, then start the servers of the earlier one.
-    /// `--dry-run` lists, per database, what would be reverted and the tables and columns that
-    /// would be dropped with the rows they hold. A rollback that drops data needs
-    /// `--accept-data-loss`; every real run needs `--yes` once the servers are stopped. Modules
-    /// this binary adds with `.module(…)` are left as they are unless `--revert-untracked`.
+    /// `--dry-run` lists what would be reverted and the tables and columns that would be dropped
+    /// with the rows they hold. A rollback that drops data needs `--accept-data-loss`; every real
+    /// run needs `--yes` once the servers are stopped. Modules this binary adds with
+    /// `.module(…)` are left as they are unless `--revert-untracked`.
     Rollback(commands::rollback::Arguments),
 
-    /// Upgrade the main database and every tenant database to this release, in one step.
+    /// Upgrade the database to this release, in one step.
     ///
     /// Checks the upgrade is possible (the oldest release it upgrades from, the manual steps to
-    /// confirm with `--confirm`), backs up every database and its files (unless `--no-backup`),
-    /// applies the migrations of the main database then of every tenant database, runs the checks
-    /// of `doctor`, and prints a report (`--json` for scripts) with the way back. Running
-    /// it again continues where it stopped. Exit code 0 done, 1 failed or refused, 2 invalid
-    /// configuration, 3 done except for some tenant databases.
+    /// confirm with `--confirm`), backs up the database and its files (unless `--no-backup`),
+    /// applies the migrations, runs the checks of `doctor`, and prints a report (`--json` for
+    /// scripts) with the way back. Running it again after a failure continues where it stopped.
+    /// Exit code 0 done, 1 failed or refused, 2 invalid configuration.
     Upgrade(commands::upgrade::Arguments),
 
     /// Restore a backup made by `backup` into a new, empty database.
@@ -365,7 +358,6 @@ fn dispatch(command: Command) -> ExitCode {
         Command::EventsManifest => commands::events_manifest::run(),
         Command::CliManifest => commands::cli_manifest::run(cli_command()),
         Command::GraphqlSchema => commands::graphql_schema::run(),
-        Command::Placement(arguments) => commands::placement::run(&arguments),
         Command::Restore(arguments) => commands::backup::restore(&arguments),
         Command::Secrets(arguments) => commands::secrets::run(&arguments),
         Command::Keys(arguments) => commands::keys::run(&arguments),

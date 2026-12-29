@@ -1,14 +1,13 @@
 //! Backlog measurements: pending jobs, the age of the longest-waiting due job, jobs in the
 //! dead-letter queue, undelivered events and the age of the oldest event, database connections in use / idle
-//! — per database and module. Cumulative counters (`jobs_failed_total`…) do not show that a queue is STUCK;
+//! — per module. Cumulative counters (`jobs_failed_total`…) do not show that a queue is STUCK;
 //! these gauges do.
 //!
 //! Two parts kept separate so they can be tested on both databases without touching the process's metrics
 //! recorder: [`backlog`] only reads the database and returns a [`BacklogSnapshot`]; [`publish`] only sets
 //! gauges. [`BacklogMonitor`] runs both periodically in the process that runs jobs (role `worker` / `all`).
 //!
-//! Labels: `database` (the placement name, capped by `AUTOXIDE_METRICS_MAX_DATABASE_LABELS` - the excess is
-//! merged into `other`), `module` (registered modules: a small fixed set), `pool`, `state`. NO per-tenant
+//! Labels: `database` (always [`MAIN`]), `module` (registered modules: a small fixed set), `pool`, `state`. NO per-tenant
 //! label: per-tenant lookup goes through logs, traces and the CLI (the code rule on metric labels).
 
 use crate::time::Timestamp;
@@ -22,20 +21,20 @@ use crate::database::Database;
 use crate::error::Error;
 use crate::tenancy::DatabaseRegistry;
 
-/// The `database` label for databases beyond the limit.
-pub(crate) const OTHER_DATABASE: &str = "other";
+/// The name of the installation's database in the `database` label, the backlog and the backups.
+pub(crate) const MAIN: &str = "main";
 
-/// The backlog of one database.
+/// The backlog of the database.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct BacklogSnapshot {
-    /// Database (placement) name: `main`, or a placement name.
+    /// The database's name: `main`.
     pub database: String,
     pub modules: Vec<ModuleBacklog>,
     pub pools: Vec<PoolUsage>,
 }
 
-/// The backlog of one module on one database. A module without a job table (or event table) has the
+/// The backlog of one module. A module without a job table (or event table) has the
 /// corresponding numbers as 0.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
@@ -70,11 +69,10 @@ pub struct PoolUsage {
     pub max: u32,
 }
 
-/// Reads the backlog of `database` (named `name`): the job tables of `job_modules`, the event tables of
+/// Reads the backlog of `database`: the job tables of `job_modules`, the event tables of
 /// `event_modules`, and the two pools. Uses only the READ connection (SQLite has only one write connection).
 pub async fn backlog(
     database: &Database,
-    name: &str,
     job_modules: &[&'static str],
     event_modules: &[&'static str],
     now: Timestamp,
@@ -127,7 +125,7 @@ pub async fn backlog(
         }
         modules.push(found);
     }
-    Ok(BacklogSnapshot { database: name.to_owned(), modules, pools: pools(database) })
+    Ok(BacklogSnapshot { database: MAIN.to_owned(), modules, pools: pools(database) })
 }
 
 /// Number of rows of `table` satisfying `condition`.
@@ -191,55 +189,10 @@ fn pools(database: &Database) -> Vec<PoolUsage> {
         .collect()
 }
 
-/// Sets the gauges from `snapshots`. Beyond `max_database_labels` databases the rest (in the order of
-/// `snapshots`) are merged into the label `database="other"`: counts are summed, the largest age is taken -
-/// so the number of metric series has a ceiling even when each tenant has its own database.
-pub(crate) fn publish(snapshots: &[BacklogSnapshot], max_database_labels: usize) {
-    let (named, rest) = snapshots.split_at(snapshots.len().min(max_database_labels));
-    for snapshot in named {
-        publish_one(&snapshot.database, &snapshot.modules, &snapshot.pools);
-    }
-    if rest.is_empty() {
-        return;
-    }
-    let mut modules: Vec<ModuleBacklog> = Vec::new();
-    let mut pools: Vec<PoolUsage> = Vec::new();
-    for snapshot in rest {
-        for found in &snapshot.modules {
-            match modules.iter_mut().find(|known| known.module == found.module) {
-                Some(known) => {
-                    known.jobs_pending += found.jobs_pending;
-                    known.jobs_oldest_pending_seconds = std::cmp::max(
-                        known.jobs_oldest_pending_seconds,
-                        found.jobs_oldest_pending_seconds,
-                    );
-                    known.jobs_dead += found.jobs_dead;
-                    known.events_pending += found.events_pending;
-                    known.events_oldest_pending_seconds = std::cmp::max(
-                        known.events_oldest_pending_seconds,
-                        found.events_oldest_pending_seconds,
-                    );
-                    known.events_dead += found.events_dead;
-                }
-                None => modules.push(found.clone()),
-            }
-        }
-        for found in &snapshot.pools {
-            match pools.iter_mut().find(|known| known.pool == found.pool) {
-                Some(known) => {
-                    known.in_use += found.in_use;
-                    known.idle += found.idle;
-                    known.max += found.max;
-                }
-                None => pools.push(found.clone()),
-            }
-        }
-    }
-    publish_one(OTHER_DATABASE, &modules, &pools);
-}
-
+/// Sets the gauges from `snapshot`.
 #[allow(clippy::cast_precision_loss)] // Gauge là f64; số đếm không bao giờ tới 2^53.
-fn publish_one(database: &str, modules: &[ModuleBacklog], pools: &[PoolUsage]) {
+pub(crate) fn publish(snapshot: &BacklogSnapshot) {
+    let BacklogSnapshot { database, modules, pools } = snapshot;
     for found in modules {
         let labels = [("database", database.to_owned()), ("module", found.module.to_owned())];
         metrics::gauge!("jobs_pending", &labels).set(found.jobs_pending as f64);
@@ -261,14 +214,13 @@ fn publish_one(database: &str, modules: &[ModuleBacklog], pools: &[PoolUsage]) {
     }
 }
 
-/// Periodically updates the backlog gauges for every database this server runs jobs on. Built with
+/// Periodically updates the backlog gauges. Built with
 /// `Modules::backlog_monitor`; runs in a process with role `worker` or `all`.
 pub struct BacklogMonitor {
     databases: DatabaseRegistry,
     job_modules: Vec<&'static str>,
     event_modules: Vec<&'static str>,
     every: Duration,
-    max_database_labels: usize,
 }
 
 impl BacklogMonitor {
@@ -277,13 +229,7 @@ impl BacklogMonitor {
         job_modules: Vec<&'static str>,
         event_modules: Vec<&'static str>,
     ) -> Self {
-        BacklogMonitor {
-            databases,
-            job_modules,
-            event_modules,
-            every: Duration::from_secs(30),
-            max_database_labels: 50,
-        }
+        BacklogMonitor { databases, job_modules, event_modules, every: Duration::from_secs(30) }
     }
 
     /// Update interval (`AUTOXIDE_METRICS_BACKLOG_SECONDS`).
@@ -292,26 +238,10 @@ impl BacklogMonitor {
         self
     }
 
-    /// Maximum number of `database` labels (`AUTOXIDE_METRICS_MAX_DATABASE_LABELS`).
-    pub fn max_database_labels(mut self, max: usize) -> Self {
-        self.max_database_labels = max.max(1);
-        self
-    }
-
-    /// One round: reads the backlog of every database. A failing database is logged and skipped, without
-    /// breaking the round for other databases.
-    pub async fn collect(&self) -> Result<Vec<BacklogSnapshot>, Error> {
-        let now = Timestamp::now();
-        let mut snapshots = Vec::new();
-        for (_, name, database) in self.databases.databases().await? {
-            match backlog(&database, &name, &self.job_modules, &self.event_modules, now).await {
-                Ok(snapshot) => snapshots.push(snapshot),
-                Err(error) => {
-                    tracing::warn!(database = %name, %error, "could not read the queue backlog");
-                }
-            }
-        }
-        Ok(snapshots)
+    /// One round: reads the backlog.
+    pub async fn collect(&self) -> Result<BacklogSnapshot, Error> {
+        let database = self.databases.control();
+        backlog(database, &self.job_modules, &self.event_modules, Timestamp::now()).await
     }
 
     /// Runs until `shutdown` completes: each interval one [`collect`](Self::collect) round and then
@@ -326,8 +256,8 @@ impl BacklogMonitor {
                 _ = ticks.tick() => {}
             }
             match self.collect().await {
-                Ok(snapshots) => publish(&snapshots, self.max_database_labels),
-                Err(error) => tracing::warn!(%error, "could not list databases for the backlog"),
+                Ok(snapshot) => publish(&snapshot),
+                Err(error) => tracing::warn!(%error, "could not read the queue backlog"),
             }
         }
     }
@@ -355,7 +285,7 @@ impl BacklogModules {
     }
 }
 
-/// The backlog of every database, with the latest good backup of each database - for
+/// The backlog, with the latest good backup - for
 /// `GET /api/v1/kernel/ops/backlog` and the MCP tool `kernel.ops_backlog`.
 pub(crate) async fn status(
     registry: &DatabaseRegistry,
@@ -363,14 +293,10 @@ pub(crate) async fn status(
 ) -> Result<super::backlog_api::OpsBacklog, Error> {
     let (jobs, events) = modules.get()?;
     let now = Timestamp::now();
-    let backups = crate::backup::scheduled::latest_successes(registry.control()).await?;
-    let mut databases = Vec::new();
-    for (_, name, database) in registry.databases().await? {
-        let snapshot = backlog(&database, &name, jobs, events, now).await?;
-        let latest = backups.iter().find(|known| known.database == name);
-        databases.push(super::backlog_api::DatabaseBacklog::from_snapshot(snapshot, latest));
-    }
-    Ok(super::backlog_api::OpsBacklog { checked_at: now, databases })
+    let latest = crate::backup::scheduled::latest_success(registry.control()).await?;
+    let snapshot = backlog(registry.control(), jobs, events, now).await?;
+    let database = super::backlog_api::DatabaseBacklog::from_snapshot(snapshot, latest.as_ref());
+    Ok(super::backlog_api::OpsBacklog { checked_at: now, databases: vec![database] })
 }
 
 #[cfg(test)]
@@ -390,40 +316,29 @@ mod tests {
 
     use super::*;
 
-    fn snapshot(database: &str, pending: u64, oldest: u64) -> BacklogSnapshot {
-        BacklogSnapshot {
-            database: database.to_owned(),
-            modules: vec![ModuleBacklog {
-                module: "notes",
-                jobs_pending: pending,
-                jobs_oldest_pending_seconds: oldest,
-                ..ModuleBacklog::default()
-            }],
-            pools: vec![PoolUsage { pool: "write", in_use: 1, idle: 2, max: 3 }],
-        }
-    }
-
-    /// Beyond the label limit the remaining databases are merged into `other`: counts are summed, the largest
-    /// age is taken. Uses a local metrics recorder so as not to touch the process-wide one.
+    /// Uses a local metrics recorder so as not to touch the process-wide one.
     #[test]
-    fn publish_gop_database_vuot_gioi_han_thanh_other() {
+    fn publish_dat_du_moi_so_do() {
         let recorder = metrics_exporter_prometheus::PrometheusBuilder::new().build_recorder();
         let handle = recorder.handle();
         metrics::with_local_recorder(&recorder, || {
-            publish(&[snapshot("main", 1, 10), snapshot("b", 2, 30), snapshot("c", 3, 20)], 1);
+            publish(&BacklogSnapshot {
+                database: MAIN.to_owned(),
+                modules: vec![ModuleBacklog {
+                    module: "notes",
+                    jobs_pending: 1,
+                    jobs_oldest_pending_seconds: 10,
+                    ..ModuleBacklog::default()
+                }],
+                pools: vec![PoolUsage { pool: "write", in_use: 1, idle: 2, max: 3 }],
+            });
         });
         let text = handle.render();
         assert!(text.contains(r#"jobs_pending{database="main",module="notes"} 1"#), "{text}");
-        assert!(text.contains(r#"jobs_pending{database="other",module="notes"} 5"#), "{text}");
-        assert!(
-            text.contains(r#"jobs_oldest_pending_seconds{database="other",module="notes"} 30"#),
-            "{text}"
-        );
-        assert!(
-            text.contains(r#"database_connections_max{database="other",pool="write"} 6"#),
-            "{text}"
-        );
-        assert!(!text.contains(r#"database="b""#), "{text}");
+        let oldest = r#"jobs_oldest_pending_seconds{database="main",module="notes"} 10"#;
+        assert!(text.contains(oldest), "{text}");
+        let connections = r#"database_connections_max{database="main",pool="write"} 3"#;
+        assert!(text.contains(connections), "{text}");
         for name in METRICS {
             assert!(text.contains(name), "{name} missing: {text}");
         }

@@ -15,9 +15,7 @@ use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, TenantId};
 use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_kernel::unstable::security::{DataKeys, TenantKeyState};
 use autoxide_kernel::unstable::storage::Storage;
-use autoxide_kernel::unstable::tenancy::{
-    BeforeTenantErased, NewTenant, TenantAdmin, TenantChanges,
-};
+use autoxide_kernel::unstable::tenancy::{BeforeTenantErased, TenantAdmin, TenantChanges};
 use autoxide_testkit::{MemoryStorage, TestApp, TestAppBuilder, TestDatabase};
 use sea_orm::{ConnectionTrait as _, DbBackend, Statement};
 use serde_json::{Value, json};
@@ -143,10 +141,6 @@ async fn change(app: &TestApp, slug: &str, status: &str) -> Result<(), Error> {
 /// Giao hết event, chạy hết job tới hạn.
 async fn settle(app: &TestApp) {
     while app.run_jobs().await.unwrap() + app.deliver_events().await.unwrap() > 0 {}
-}
-
-async fn create(app: &TestApp, new: NewTenant) -> Uuid {
-    app.api::<TenantAdmin>().unwrap().create(Actor::system(), new).await.unwrap().id
 }
 
 /// Chạy `step` tới khi nó dừng chờ lần thứ `times`; `true` nếu nó xong trước đó.

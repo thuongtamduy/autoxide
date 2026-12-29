@@ -21,20 +21,21 @@ use crate::tenancy::DatabaseRegistry;
 pub(crate) const OPS_READ: Permission = Permission::new(
     "kernel.ops.read",
     "See queue backlogs, dead jobs, undelivered events, database connections and the newest \
-     backup of every database (platform staff only).",
+     backup (platform staff only).",
 );
 
-/// Backlogs of every database this server handles.
+/// Backlogs of the installation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub(crate) struct OpsBacklog {
     pub checked_at: Timestamp,
+    /// One entry: the database that holds every tenant.
     pub databases: Vec<DatabaseBacklog>,
 }
 
-/// Backlog of one database.
+/// Backlog of the database.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub(crate) struct DatabaseBacklog {
-    /// `main`, or the placement of tenants with their own database.
+    /// `main`.
     #[schema(example = "main")]
     pub database: String,
     /// Modules with a job queue or events, in start order of their names.
@@ -48,7 +49,7 @@ pub(crate) struct DatabaseBacklog {
     pub last_backup_left_out: Vec<String>,
 }
 
-/// Jobs and events of one module on one database.
+/// Jobs and events of one module.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub(crate) struct ModuleQueue {
     #[schema(example = "mail")]

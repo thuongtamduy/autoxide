@@ -154,7 +154,6 @@ async fn don_mot_cau_moi_database_khong_theo_tung_khach() {
                 slug,
                 slug,
                 crate::tenancy::TenantStatus::Active,
-                crate::tenancy::MAIN_PLACEMENT,
                 database.clone(),
             );
             sender.send(entry(&tenant)).await.unwrap();

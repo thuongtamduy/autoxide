@@ -241,8 +241,7 @@ pub(super) async fn common(
 /// Whether `principal` came into this tenant from another one: platform staff or support.
 fn came_from_elsewhere(principal: &Principal) -> bool {
     use crate::access::AccessPath;
-    principal.operator_from().is_some()
-        || matches!(principal.access(), AccessPath::Support(_))
+    principal.operator_from().is_some() || matches!(principal.access(), AccessPath::Support(_))
 }
 
 /// Whether the way `principal` came into this tenant lets them decide `approval`: a request a module raised is decided

@@ -23,9 +23,7 @@
 //! Built like `crates/app/src/runtime.rs`: same authenticator (published by a module, or a fake one when the
 //! test declares a `user`), same idempotency, deprecation, request body limit, MCP tools and translations.
 //!
-//! Multiple tenants: `.tenant("a")` adds a tenant on the app's database (shared placement),
-//! `.tenant_dedicated("b")` adds a tenant on its own database (one more empty database of the same kind);
-//! `.placement("p")` adds a dedicated placement with no tenant yet (to create one on);
+//! Multiple tenants: `.tenant("a")` adds a tenant next to the default one;
 //! `.user_in("a", "token-a", 1, &[…])` is a user of tenant `a`. Declaring any tenant runs the app in `multi`
 //! mode (bypassing the fact that this mode is not yet open to users); `app.tenant("a")` gives the tenant's
 //! context for calling services directly.
@@ -135,10 +133,8 @@ pub struct TestAppBuilder<'a> {
     provided: Vec<Provision>,
     users: HashMap<String, Principal>,
     multi: bool,
-    /// Extra tenants declared: (slug, has its own database).
-    tenants: Vec<(String, bool)>,
-    /// Dedicated placements with no tenant yet (to create one on).
-    placements: Vec<String>,
+    /// Extra tenants declared, by slug.
+    tenants: Vec<String>,
     /// Tenant users: (slug, token, caller).
     tenant_users: Vec<(String, String, Principal)>,
     /// Verified domains of tenants: (slug, domain, organization unit it is attached to).
@@ -167,7 +163,6 @@ impl TestApp {
             users: HashMap::new(),
             multi: false,
             tenants: Vec::new(),
-            placements: Vec::new(),
             tenant_users: Vec::new(),
             domains: Vec::new(),
             empty_database: false,
@@ -197,13 +192,13 @@ impl TestApp {
         self.statements.measure(work).await
     }
 
-    /// The app's database registry (mode, placement, tenant lookup).
+    /// The app's tenant registry (mode, tenant lookup).
     #[cfg(feature = "unstable")]
     pub fn registry(&self) -> &DatabaseRegistry {
         &self.registry
     }
 
-    /// The door to other tenants module `manifest` gets at start, over the app's database registry: for a test that
+    /// The door to other tenants module `manifest` gets at start, over the app's tenant registry: for a test that
     /// builds the module's service by hand next to the app. Accepts only the cross-tenant reasons `manifest`
     /// declares, as in production.
     #[cfg(feature = "unstable")]
@@ -223,31 +218,9 @@ impl TestApp {
         self.registry.default_tenant()
     }
 
-    /// Context of a tenant declared with [`TestAppBuilder::tenant`] /
-    /// [`TestAppBuilder::tenant_dedicated`] (by slug).
+    /// Context of a tenant declared with [`TestAppBuilder::tenant`] (by slug).
     pub async fn tenant(&self, slug: &str) -> Result<TenantContext, TestAppError> {
         self.registry.tenant_by_slug(slug).await.map_err(|e| fail("tenant", e))
-    }
-
-    /// Gives placement `name` its own file storage (`None`: back to the shared storage), as `autoxide placement
-    /// storage` does. Refused with `tenant_placement_storage_in_use` when tenants are on the placement, unless
-    /// `force` (the new storage already holds their files).
-    #[cfg(feature = "unstable")]
-    pub async fn set_placement_storage(
-        &self,
-        name: &str,
-        location: Option<autoxide_kernel::unstable::storage::StorageLocation>,
-        force: bool,
-    ) -> Result<(), Error> {
-        self.placements()?.set_storage(name, location, force).await.map(|_| ())
-    }
-
-    // Quản lý placement là hạng nội bộ của kernel (chỉ binary dùng): module chỉ chạm nó qua hàm trên. Chỉ hàm đó
-    // (sau feature `unstable`) dùng, nên cùng cfg: build không bật `unstable` không có hàm thừa.
-    #[cfg(feature = "unstable")]
-    fn placements(&self) -> Result<crate::host_bridge::Placements, Error> {
-        crate::host_bridge::placements(&self.modules, &self.registry)
-            .map_err(|error| Error::internal(error.to_string()))
     }
 
     /// The app's fake DNS resolver: a custom domain is verified by the TXT record set here

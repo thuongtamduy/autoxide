@@ -11,7 +11,7 @@ use autoxide_kernel::i18n::Language;
 use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::pagination::{Order, PageRequest};
 use autoxide_kernel::tenancy::{TenantContext, TenantId, TenantSeed};
-use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
+use autoxide_kernel::unstable::tenancy::TenantStatus;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::json;
@@ -50,7 +50,6 @@ async fn trung_ten_o_hai_khach_duoc_phep() {
             "other",
             "Other",
             TenantStatus::Active,
-            MAIN_PLACEMENT,
             services.database.clone(),
         );
         let in_a =
@@ -118,7 +117,7 @@ async fn totp_luu_ma_hoa() {
 
 /// Khách tạo qua dịch vụ khách của kernel có role `admin` (mọi permission); gieo lại không nhân
 /// đôi. Người của khách B không thấy người dùng, role, API key của khách A qua bất kỳ `GET` hay
-/// tool MCP chỉ đọc nào (một khách dùng chung database, một khách database riêng); cùng email ở
+/// tool MCP chỉ đọc nào; cùng email ở
 /// hai khách đều tạo được và đăng nhập ở khách nào thì vào tài khoản của khách đó.
 #[tokio::test]
 async fn khong_ro_ri_giua_khach() {
@@ -135,7 +134,7 @@ async fn khong_ro_ri_giua_khach() {
         ];
         let app = TestApp::builder(test)
             .tenant("a")
-            .tenant_dedicated("b")
+            .tenant("b")
             .user_in("a", "admin-a", 1, &all)
             .user_in("b", "admin-b", 2, &all)
             .provide::<dyn Mailer>(mailer)
@@ -215,7 +214,7 @@ async fn khong_ro_ri_giua_khach() {
     .unwrap();
 }
 
-/// App hai khách (`a` chung database, `b` database riêng) với module `auth` thật: bộ xác thực
+/// App hai khách `a`, `b` với module `auth` thật: bộ xác thực
 /// của module (không có người dùng giả), mail vào `services.mails`.
 async fn two_tenant_app(
     test: &TestDatabase,
@@ -224,7 +223,7 @@ async fn two_tenant_app(
     let mailer: Arc<dyn Mailer> = services.mails.clone();
     let app = TestApp::builder(test)
         .tenant("a")
-        .tenant_dedicated("b")
+        .tenant("b")
         .provide::<dyn Mailer>(mailer)
         .module(crate::module())
         .build()
@@ -345,7 +344,7 @@ async fn email_trung_o_hai_khach_dang_nhap_dung_khach() {
     .unwrap();
 }
 
-/// API key của khách `b` (database riêng) mang ID khách: dùng không header vẫn đọc dữ liệu của
+/// API key của khách `b` mang ID khách: dùng không header vẫn đọc dữ liệu của
 /// `b`; ghép ID của `a` với phần ngẫu nhiên của key → 401; chuỗi dạng cũ `axk_…` (không mang khách)
 /// không được nhận, kể cả khi bản băm của nó có trong bảng key của khách mặc định.
 #[tokio::test]

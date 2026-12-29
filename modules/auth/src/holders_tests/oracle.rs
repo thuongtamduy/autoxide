@@ -158,12 +158,11 @@ async fn khop_voi_require_that() {
                         if below {
                             query = query.including_below();
                         }
-                        let listed: BTreeSet<Uuid> =
-                            all_holders(&services, &tenant, query, 3)
-                                .await
-                                .into_iter()
-                                .map(|h| h.user_id)
-                                .collect();
+                        let listed: BTreeSet<Uuid> = all_holders(&services, &tenant, query, 3)
+                            .await
+                            .into_iter()
+                            .map(|h| h.user_id)
+                            .collect();
                         let mut expected = BTreeSet::new();
                         for (user, principal) in &principals {
                             let Some(principal) = principal else { continue };
@@ -185,12 +184,11 @@ async fn khop_voi_require_that() {
                         // Không có tuỳ chọn: chỉ người, không tài khoản dịch vụ.
                         if inherited && !below {
                             let query = HolderQuery::new(permission, *unit);
-                            let people: BTreeSet<Uuid> =
-                                all_holders(&services, &tenant, query, 50)
-                                    .await
-                                    .into_iter()
-                                    .map(|h| h.user_id)
-                                    .collect();
+                            let people: BTreeSet<Uuid> = all_holders(&services, &tenant, query, 50)
+                                .await
+                                .into_iter()
+                                .map(|h| h.user_id)
+                                .collect();
                             let mut only_people = expected.clone();
                             only_people.retain(|user| {
                                 kinds.iter().any(|(id, service)| id == user && !service)

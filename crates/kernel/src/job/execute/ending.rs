@@ -17,7 +17,7 @@ use crate::database::Database;
 use crate::error::Error;
 use crate::job::each_tenant::runner_key;
 use crate::job::{ClaimedJob, JobContext, JobHandler, Sweeps, table_name};
-use crate::tenancy::{DatabaseRegistry, NO_TENANT, PlacementId};
+use crate::tenancy::{DatabaseRegistry, NO_TENANT};
 
 /// Keep finished jobs this long and then delete them.
 pub(in crate::job) const KEEP_COMPLETED: SignedDuration = SignedDuration::from_hours(24 * 7);
@@ -125,7 +125,6 @@ pub(in crate::job) fn to_end(now: Timestamp, held_before: Timestamp) -> Conditio
 /// worker stopped while ending them, like a last attempt that failed: tracking row, requester told, the runner's
 /// [`JobHandler::gave_up`]. At most [`DEAD_PER_CLEANUP`] of each per call.
 pub(in crate::job) async fn dead_letter_stranded(
-    placement: PlacementId,
     database: &Database,
     module: &str,
     grace: SignedDuration,
@@ -165,7 +164,7 @@ pub(in crate::job) async fn dead_letter_stranded(
     for _ in 0..DEAD_PER_CLEANUP {
         let Some(job) = take_unended(database, &table, &holder).await? else { break };
         let error = job.last_error.as_deref().unwrap_or(STOPPED_MID_RUN);
-        let ended = failed_for_good(placement, database, ending, &table, &holder, &job, error);
+        let ended = failed_for_good(database, ending, &table, &holder, &job, error);
         match ended.await {
             Ok(()) => {}
             // Hạn giữ còn đó: worker khác làm lại sau. Job này lỗi thì các job kế vẫn được kết thúc.
@@ -221,13 +220,12 @@ async fn let_go<C: ConnectionTrait>(
     Ok(connection.execute(&release).await?.rows_affected() == 1)
 }
 
-/// What happens once job `job` of `table` (held by `holder` on `database`, placement `placement`) is in the dead-letter
+/// What happens once job `job` of `table` (held by `holder` on `database`) is in the dead-letter
 /// queue: the runner's [`JobHandler::gave_up`] marks the work as failed, then its tracking row is finished as failed, the
 /// requester is told and the hold given up, in one transaction. When the process stops midway another worker does all of it
-/// again, and so it does later when the tenant cannot be looked up. A job row of a tenant whose data is on another
-/// placement ends quietly, like a job whose tenant is gone.
+/// again, and so it does later when the tenant cannot be looked up. A job whose
+/// tenant is gone ends quietly.
 pub(super) async fn failed_for_good(
-    placement: PlacementId,
     database: &Database,
     ending: Ending<'_>,
     table: &str,
@@ -239,10 +237,6 @@ pub(super) async fn failed_for_good(
         None
     } else {
         match ending.registry.tenant(job.tenant).await {
-            Ok(tenant) if tenant.placement() != placement => {
-                let_go(database.write(), table, holder, job.id).await?;
-                return Ok(());
-            }
             Ok(tenant) => Some(tenant),
             Err(gone) if gone.kind() == crate::error::ErrorKind::NotFound => {
                 tracing::warn!(job_id = %job.id, error = %gone, "failed job not ended: its tenant is gone");
