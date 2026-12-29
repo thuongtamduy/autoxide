@@ -60,9 +60,6 @@ texts. A request or breach keeps the version in force on the day it was received
    `autoxide_privacy::api::withdrawal(&event)` returns the person and purpose (not when only one party's answer was withdrawn
    and the consent still counts, `after.consent_remains`); it also subscribes to
    `privacy.processing_restricted` / `privacy.processing_resumed` (`autoxide_privacy::api::restriction(&event)`).
-   Mark the subscriptions that stop processing with
-   [`allowed_while_read_only()`](MODULE_GUIDE.md#work-that-must-run-while-a-tenant-is-read-only), or they are skipped
-   while the tenant's plan is read-only.
 6. **Legal basis.** Each notice version states what the processing rests on (`legal_basis`): `consent` (the
    default), or a case where the law needs no consent — `vital_interest`, `emergency`, `state_function`, `contract`,
    `legal_obligation` (Law 91/2025, Article 19, clause 1, points a–đ; the list, with citations, is `legal_bases` in

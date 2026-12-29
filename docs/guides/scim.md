@@ -10,7 +10,7 @@ Read when: Microsoft Entra ID, Okta or Google Workspace should create, change an
 
 ## 1. Create a SCIM token
 
-Needs `auth.scim.manage`, the plan feature `auth.scim`, and a signed-in session (API key: `auth.session_required`).
+Needs `auth.scim.manage` and a signed-in session (API key: `auth.session_required`).
 The token belongs to the tenant, works only on the SCIM endpoint, and is shown once. At most 5 per tenant.
 
 <!-- example: sign-in -->
@@ -140,7 +140,7 @@ account's **voucher** can give it; otherwise the person waits.
   sub-attribute or filtered write copies into entries are capped, so put many member changes into a few operations
   with simple filters. Beyond: `400 invalidValue`.
 - Paging `startIndex` (from 1), `count` ≤ 200. Not supported: bulk, sorting, ETags, password change.
-- Errors: `401` bad token; `403` plan lacks `auth.scim` or beyond the creator's permissions; `404` other tenant's id;
+- Errors: `401` bad token; `403` beyond the creator's permissions; `404` other tenant's id;
   `409 uniqueness`; `400` `invalidValue` / `invalidSyntax` / `invalidPath` / `noTarget` / `mutability`.
 
 Personal data: the tenant is the controller, Autoxide the processor (Law 91/2025/QH15). Only the attributes above are

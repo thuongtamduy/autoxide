@@ -1,5 +1,5 @@
 //! `Routes::reads_only`: endpoint `POST` chỉ đọc chạy được cho người vào bằng quyền chỉ đọc và khi khách chỉ đọc (trạng
-//! thái khách hay gói), như tool MCP cùng việc; `POST` ghi thật ở cùng module, kể cả cùng đường dẫn khác method, vẫn bị
+//! thái khách), như tool MCP cùng việc; `POST` ghi thật ở cùng module, kể cả cùng đường dẫn khác method, vẫn bị
 //! từ chối ở mọi đường vào. Cả SQLite và Postgres.
 
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
@@ -18,7 +18,7 @@ use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::access::PermissionCatalog;
 use autoxide_kernel::unstable::sync::SyncResource;
 use autoxide_testkit::http::StatusCode;
-use autoxide_testkit::{FakePlans, TestApp, TestDatabase};
+use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -69,12 +69,11 @@ impl Module for Sheets {
 #[tokio::test]
 async fn post_chi_doc_chay_khi_chi_duoc_doc_con_ghi_that_thi_khong() {
     TestDatabase::run(async |test| {
-        let (saved, plans) = (Saved::default(), FakePlans::default());
+        let saved = Saved::default();
         let catalog = PermissionCatalog::new(vec![("sheets", vec![READ])]).unwrap();
         let person = Principal::new(Uuid::from_u128(5), ["sheets.read".to_owned()]);
         let app = TestApp::builder(test)
             .tenant("acme")
-            .plans(&plans)
             .user("platform", 9, &["kernel.tenants.manage"])
             .principal_in("acme", "writer", person.clone())
             .principal_in("acme", "viewer", person.read_only(&catalog))
@@ -90,12 +89,9 @@ async fn post_chi_doc_chay_khi_chi_duoc_doc_con_ghi_that_thi_khong() {
             assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
         };
         // (cách chỉ đọc, người gọi, mã từ chối của lệnh ghi thật)
-        for (label, who, code) in [
-            ("access", "viewer", "read_only_access"),
-            ("plan", "writer", "tenant_read_only"),
-            ("status", "writer", "tenant_read_only"),
-        ] {
-            plans.set_read_only(acme, label == "plan");
+        for (label, who, code) in
+            [("access", "viewer", "read_only_access"), ("status", "writer", "tenant_read_only")]
+        {
             set_status(label == "status").await;
 
             let checked = app.post("/api/v1/sheets/checks").token(who).send().await.unwrap();

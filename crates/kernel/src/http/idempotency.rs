@@ -46,15 +46,12 @@ pub(super) struct OutcomeUnknown;
 #[derive(Debug, Clone, Copy)]
 pub(super) struct RetryLater;
 
-/// Refusals caused by a state of the tenant's plan that will pass (a subscription locked to read-only, a module not
-/// in the plan yet): once it changes, the same command must run, so the refusal is not kept as the result.
-const PASSING_STATES: [&str; 2] = ["tenant_read_only", "module_not_enabled"];
-
 /// Whether `error` is temporary for the idempotency layer: a server error, a temporary status (429, 408, 425), a
-/// refusal by a passing state of the plan, or a challenge the caller answers and retries (`step_up_required`,
+/// refusal while the tenant is read-only, or a challenge the caller answers and retries (`step_up_required`,
 /// `insufficient_scope`). A run that ended so is not kept.
 pub(crate) fn is_retryable(error: &Error) -> bool {
-    PASSING_STATES.contains(&error.code())
+    // Khách chỉ đọc là trạng thái sẽ qua: khi đó cùng lệnh phải chạy, nên không giữ lời từ chối làm kết quả.
+    error.code() == "tenant_read_only"
         || error.challenge().is_some_and(answerable)
         || StatusCode::from_u16(error.kind().status())
             .is_ok_and(|status| status.is_server_error() || is_temporary(status))
@@ -419,7 +416,7 @@ async fn settle(
     // dùng rồi…) cũng vậy: lệnh chưa chạy, giữ lại thì lần gửi sau khi được duyệt vẫn nhận lời từ chối cũ.
     let pending = crate::ops::approvals::did_not_run(&response);
     // Mọi lỗi mang chính `Error` trong extensions: lời từ chối vì trạng thái sẽ qua (`tenant_read_only`…) không giữ, dù
-    // lớp gói trả hay handler tự kiểm (`TenantDirectory::ensure_writable`) trả.
+    // kernel trả lúc lấy khách hay handler tự kiểm (`TenantDirectory::ensure_writable`) trả.
     let retry_later = response.extensions().get::<RetryLater>().is_some()
         || response.extensions().get::<Arc<Error>>().is_some_and(|error| is_retryable(error))
         || response

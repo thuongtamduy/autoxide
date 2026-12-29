@@ -113,7 +113,7 @@ impl Modules {
             drop(context);
             module.started(registered, later);
         }
-        apis.fill_later(&self.entitlements);
+        apis.fill_later();
         // Khai loại nội dung mà không có phần nạp: bên quét chỉ biết lúc chạy, nên báo ngay lúc khởi động.
         if let Some(module) = self.contents.without_source().first() {
             return Err(ModuleError(format!(

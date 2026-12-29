@@ -195,12 +195,9 @@ pub(crate) struct ListTenantsInput {
     placement_kind: Option<String>,
     /// Only tenants whose placement is in this state: `ready`, `behind` (migrations pending) or `migrating`.
     schema_state: Option<String>,
-    /// Only tenants whose subscription is in this state: `trialing`, `active`, `past_due`, `suspended`, `canceled` or
-    /// `deleted`. Subscriptions come with a billing module; without one the page is empty.
-    subscription_status: Option<String>,
-    /// `true`: only tenants using 80% or more of a limit of their plan. `false` filters nothing.
+    /// `true`: only tenants using 80% or more of one of their limits. `false` filters nothing.
     near_limit: Option<bool>,
-    /// Related records to add to each tenant under `expanded`, comma-separated: `placement`, `subscription`, `usage`.
+    /// Related records to add to each tenant under `expanded`, comma-separated: `placement`, `usage`.
     #[schema(example = "placement,usage")]
     expand: Option<String>,
     /// Maximum number of items to return, 1 to 200. Defaults to 50.
@@ -253,7 +250,7 @@ pub(crate) fn tools(admin: Arc<TenantAdmin>) -> Vec<Tool> {
         Tool::new(
             "list_tenants",
             "List the tenants of the platform, newest first (platform staff only); filter by state, parent, \
-             placement, subscription or use of their limits, and add related records with `expand`.",
+             placement or use of their limits, and add related records with `expand`.",
             move |_tenant: TenantContext, principal: Principal, input: ListTenantsInput| {
                 let list = list.clone();
                 async move {
@@ -268,7 +265,6 @@ pub(crate) fn tools(admin: Arc<TenantAdmin>) -> Vec<Tool> {
                         read_only: input.read_only,
                         placement_kind: input.placement_kind,
                         schema_state: input.schema_state,
-                        subscription_status: input.subscription_status,
                         near_limit: input.near_limit,
                         expand: input.expand,
                     };

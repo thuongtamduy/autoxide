@@ -43,7 +43,7 @@ async fn person(
 
 /// Chạy hết event và job đang chờ (event hỗ trợ tới khách qua bộ chuyển ở outbox khách nền tảng).
 pub(crate) async fn settle(app: &TestApp) {
-    let worker = app.modules().worker(4).unwrap().blocked_delay(std::time::Duration::ZERO);
+    let worker = app.modules().worker(4).unwrap();
     let dispatcher = app.modules().dispatcher().unwrap();
     for _ in 0..10 {
         let events = dispatcher.run_once().await.unwrap();

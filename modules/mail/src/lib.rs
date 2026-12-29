@@ -114,7 +114,6 @@ impl Module for MailModule {
             "mail",
             "Outgoing mail for every module, queued and retried, over SMTP or to files in development.",
         )
-        .always_enabled()
         .migrations(migration::all)
         .records([
             RecordInfo::of::<bounces::entity::MailBounce>(),
@@ -220,7 +219,7 @@ impl Module for MailModule {
             rate::TENANT_PER_MINUTE,
             rate::TENANT_PER_HOUR,
         ])
-        .limits([rate::PLAN_PER_MINUTE, rate::PLAN_PER_HOUR])
+        .limits([rate::LIMIT_PER_MINUTE, rate::LIMIT_PER_HOUR])
         .translation("vi", include_str!("../locales/vi.json"))
         // Không trường nào cho bộ quét nội dung đọc (docs/DECISIONS.md, "Sáu thứ mỗi module phủ đủ").
         .unstable(|unstable| {

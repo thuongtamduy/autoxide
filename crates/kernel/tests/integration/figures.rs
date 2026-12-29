@@ -1,5 +1,5 @@
 //! `GET /api/v1/kernel/figures`: chỉ số người gọi có quyền, đúng đơn vị; số chậm / lỗi / sai loại không hỏng cả trang;
-//! phân trang chỉ đọc số của trang; module gói tắt không hiện; REST và MCP một câu trả lời.
+//! phân trang chỉ đọc số của trang; REST và MCP một câu trả lời.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -11,8 +11,7 @@ use autoxide_kernel::currency::Currency;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::figures::{Figure, FigureSource, FigureValue};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
-use autoxide_kernel::tenancy::{CallerScope, OrgId, OrgTree, TenantId, UnitScope, root_of};
-use autoxide_kernel::unstable::entitlement::{Entitlements, Limit, TenantEntitlements};
+use autoxide_kernel::tenancy::{CallerScope, OrgId, OrgTree, UnitScope, root_of};
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
@@ -225,54 +224,4 @@ async fn nguoi_mot_nhanh_khong_thay_so_cua_ca_khach() {
     })
     .await
     .unwrap();
-}
-
-/// Gói chỉ bật module này.
-struct Only(&'static str);
-
-#[async_trait::async_trait]
-impl Entitlements for Only {
-    async fn snapshot(&self, _: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
-        Ok(Arc::new(TenantEntitlements::default().enable_module(self.0)))
-    }
-
-    async fn reserve(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn confirm(&self, _: TenantId, _: &Limit, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn release(&self, _: TenantId, _: &Limit, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn record_usage(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-}
-
-#[tokio::test]
-async fn module_goi_tat_khong_hien() {
-    // Khách có tên: khách mặc định không chịu gói. Gói bật `shop` là mốc: cùng cách hỏi thì số có hiện.
-    for (plan, expected) in [("shop", vec!["shop.cases", "shop.orders"]), ("other", vec![])] {
-        TestDatabase::run(async |test| {
-            let asked = Asked::default();
-            let app = TestApp::builder(test)
-                .tenant("acme")
-                .user_in("acme", "boss", 1, &["shop.read", "shop.audit"])
-                .provide::<dyn Entitlements>(Arc::new(Only(plan)))
-                .module(Shop(&[ORDERS, CASES], asked.clone()))
-                .build()
-                .await
-                .unwrap();
-            let request = app.get("/api/v1/kernel/figures").token("boss");
-            let body = request.header("autoxide-tenant", "acme").send().await.unwrap().json();
-            assert_eq!(ids(&body), expected, "gói bật `{plan}`: {body}");
-            assert_eq!(asked.lock().unwrap().len(), expected.len());
-        })
-        .await
-        .unwrap();
-    }
 }

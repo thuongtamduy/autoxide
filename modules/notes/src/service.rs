@@ -23,7 +23,7 @@ use autoxide_kernel::privacy::MASK;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Timestamp;
 // Nâng cao, hạng thử nghiệm (feature `unstable`): chia sẻ, cờ tính năng, tìm kiếm bỏ dấu, đồng bộ ngoại tuyến, hạn mức
-// theo gói (docs/MODULE_GUIDE.md, "Experimental parts of the sample").
+// theo khách (docs/MODULE_GUIDE.md, "Experimental parts of the sample").
 use autoxide_kernel::search::fold;
 use autoxide_kernel::unstable::access::{ShareTarget, Shares};
 use autoxide_kernel::unstable::flags::{FeatureFlags, Flag};
@@ -89,7 +89,7 @@ pub(crate) struct NoteChanges {
 // Service không giữ database: database là của khách, đi theo `TenantContext` của từng lời gọi.
 pub(crate) struct NoteService {
     outbox: Outbox,
-    /// Quyền dùng theo gói: hạn mức số ghi chú.
+    /// Hạn mức số ghi chú của khách.
     entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
     /// Luồng thay đổi cho app ngoại tuyến: mỗi lệnh ghi thêm một dòng trong CÙNG
     /// transaction, như event.
@@ -103,7 +103,7 @@ pub(crate) struct NoteService {
 }
 
 /// Feature flag mẫu: endpoint thử nghiệm `GET /api/v1/notes/{id}/stats` chỉ trả lời khi flag bật cho người gọi
-/// (khách tự bật, hay nhân sự nền tảng mở dần theo phần trăm người dùng). Khác hạn mức `NOTES_LIMIT` (gói bán):
+/// (khách tự bật, hay nhân sự nền tảng mở dần theo phần trăm người dùng). Khác hạn mức `NOTES_LIMIT`:
 /// flag là thử nghiệm tạm thời, xong thì gỡ flag và giữ (hay bỏ) tính năng.
 pub(crate) const NOTE_STATS: Flag = Flag::new(
     "notes.stats",
@@ -279,7 +279,7 @@ impl NoteService {
         Ok(note)
     }
 
-    /// Quyền dùng theo gói (giữ chỗ hạn mức cho một lô nhập).
+    /// Hạn mức của khách (giữ chỗ cho một lô nhập).
     pub(crate) fn entitlements(
         &self,
     ) -> &autoxide_kernel::unstable::entitlement::EntitlementsHandle {

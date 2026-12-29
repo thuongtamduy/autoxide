@@ -17,7 +17,7 @@ use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::secret::{constant_time_eq, hex, hmac_sha256};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, Relocation, TenantContext, TenantId};
 use autoxide_kernel::unstable::db::SqlQueries as _;
-use autoxide_testkit::{FakePlans, TestApp, TestAppBuilder, TestDatabase, TestResponse};
+use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase, TestResponse};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -247,13 +247,13 @@ async fn split(app: &TestApp, mart: &Mart) -> (TenantContext, TenantContext) {
     (app.tenant("a").await.unwrap(), b)
 }
 
-/// Khách cấp địa chỉ không nhận được lúc này (đang dời, tạm khoá, gói không có module): thông báo của nó không bao giờ rơi
+/// Khách cấp địa chỉ không nhận được lúc này (đang dời, tạm khoá): thông báo của nó không bao giờ rơi
 /// sang khách tách ra từ nó, dù khách đó kiểm chữ ký thấy đúng.
 #[tokio::test]
 async fn khach_bi_chan_thi_thong_bao_khong_roi_sang_khach_khac() {
     TestDatabase::run(async |test| {
-        let (mart, plans) = (Mart::default(), FakePlans::default());
-        let app = builder(test, &mart).placement("spare").plans(&plans).build().await.unwrap();
+        let mart = Mart::default();
+        let app = builder(test, &mart).placement("spare").build().await.unwrap();
         let (a, b) = split(&app, &mart).await;
         let to_a = path_of(&app, &a, &SALES).await;
         let sale = async |id: &str| send(&app, &to_a, "secret", json!({"id": id})).await;
@@ -267,17 +267,14 @@ async fn khach_bi_chan_thi_thong_bao_khong_roi_sang_khach_khac() {
         }
         status(&app, &a, "suspended").await;
         assert_eq!(sale("new").await, problem(403, "tenant_suspended"));
-        // Người không ký đúng không biết được khách đang tạm khoá hay ngoài gói.
+        // Người không ký đúng không biết được khách đang tạm khoá.
         let forged = send(&app, &to_a, "wrong", json!({"id": "x"})).await;
         assert_eq!(forged, problem(503, "inbound.not_accepted"));
-        status(&app, &a, "active").await;
-        plans.set_modules(a.id(), &["shop"]);
-        assert_eq!(sale("new").await, problem(403, "module_not_enabled"));
 
         // Không phải của A (secret chỉ B có) thì tới B, dù A đang bị chặn.
         mart.sign_for(&b, "only-b");
         assert_eq!(send(&app, &to_a, "only-b", json!({"id": "of-b"})).await, received());
-        plans.set_modules(a.id(), &["mart"]);
+        status(&app, &a, "active").await;
         assert_eq!(sale("new").await, received());
         assert_eq!(
             (orders(&a).await, orders(&b).await),

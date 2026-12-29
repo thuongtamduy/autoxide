@@ -49,7 +49,6 @@ and `auth.users.read`, which cover every unit of the tenant). The examples use `
 - **Limits:** `AUTOXIDE_EXPORT_MAX_ROWS` (`export_too_many_rows`); three exports queued or running per person
   (`409 export_too_many_open`). Files are in the server's file storage (module
   `files`); without one, `503 kernel.export_storage_unavailable`.
-- **Read-only tenants** by plan can still export; the plan must include the exporter's module.
 - **Events:** `kernel.export_created`, `kernel.export_finished`, `kernel.export_downloaded`, `kernel.export_deleted` (kept
   by the audit log). `kernel.export_finished` names the person who started it (`requested_by`).
 - **MCP:** `kernel.list_exporters`, `kernel.create_export`, `kernel.get_export`, `kernel.list_exports`,

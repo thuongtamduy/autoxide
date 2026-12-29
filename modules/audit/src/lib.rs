@@ -104,8 +104,6 @@ impl Module for AuditModule {
             "audit",
             "Append-only audit log: who changed what, on which record, when, before and after.",
         )
-        // Module nền: không gói nào tắt được.
-        .always_enabled()
         // Nơi lưu checkpoint của module bộ nối, nếu có (`anchor.rs`).
         .optional::<dyn autoxide_kernel::unstable::security::AuditAnchor>()
         .migrations(migration::all)
@@ -234,14 +232,12 @@ impl Module for AuditModule {
             )
             .timeout(chain::VERIFY_TIMEOUT),
         )?;
-        // Nhật ký của khách chỉ đọc vẫn có thể bị sửa: vẫn kiểm.
         context.job(
             autoxide_kernel::job::JobRegistration::new(
                 scheduled_check::SCHEDULED_CHECK,
                 Arc::new(scheduled_check::ScheduledCheck(service.clone())),
             )
-            .timeout(chain::VERIFY_TIMEOUT)
-            .allowed_while_read_only(),
+            .timeout(chain::VERIFY_TIMEOUT),
         )?;
         context.job(autoxide_kernel::job::JobRegistration::new(
             retention::PURGE_JOB,

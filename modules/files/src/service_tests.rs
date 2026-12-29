@@ -512,7 +512,7 @@ async fn hai_job_anh_thu_nho_cung_luc() {
     .unwrap();
 }
 
-/// Bộ đếm dung lượng dẫn tới một lần ghi (số dùng của `plans`) nên đọc bản mới nhất: file tải lên sau khi bản sao đọc
+/// Bộ đếm dung lượng dẫn tới một lần ghi (số dùng trong sổ hạn mức) nên đọc bản mới nhất: file tải lên sau khi bản sao đọc
 /// đã đóng băng vẫn được tính.
 #[tokio::test]
 async fn bo_dem_dung_luong_doc_ban_moi_nhat() {

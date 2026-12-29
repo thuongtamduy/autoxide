@@ -21,7 +21,7 @@
 //! - Deletes every file under `tenants/<id>/` in the shared storage and the placement's own storage (data
 //!   exports included), and the tenant's domains and exports on the control plane.
 //! - Keeps the `kernel_tenants` row with status `deleted` (a tombstone): control-plane tables of other modules
-//!   (e.g. the billing periods of `plans`, the operator's books) can still point to the tenant; the slug cannot
+//!   (e.g. a billing module's periods, the operator's books) can still point to the tenant; the slug cannot
 //!   be reused. Requests to an erased tenant receive `tenant_not_found`.
 //! - The event `kernel.tenant_deleted` is recorded at the platform tenant (the erased tenant's outbox is gone).
 //!
@@ -60,7 +60,7 @@ pub use copies::TenantErasedCopy;
 pub(super) const CONTROL_TABLES: [&str; 6] = [
     "kernel_tenant_domains",
     "kernel_tenant_exports",
-    "kernel_tenant_plans",
+    "kernel_tenant_limits",
     "kernel_usage",
     "kernel_usage_holds",
     "kernel_usage_records",
@@ -403,7 +403,7 @@ impl TenantAdmin {
             // khoá của khách mới mang cùng ID.
             within(keys.destroy_tenant(tenant_id, || held.still_held())).await?;
         }
-        // Mặt điều khiển: tên miền (trả cho người khác dùng), lượt xuất, gói và lượng dùng; khách thành bia mộ — một
+        // Mặt điều khiển: tên miền (trả cho người khác dùng), lượt xuất, hạn mức và lượng dùng; khách thành bia mộ — một
         // transaction, kèm event ở khách nền tảng.
         let control = self.registry().control();
         let domains: Vec<String> = {
@@ -427,8 +427,8 @@ impl TenantAdmin {
         // Handle control-plane bọc transaction này: bia mộ qua lớp `db`, phần còn lại dùng transaction bên trong.
         let tx = plane(control).begin_write().await?;
         let transaction = &tx.transaction;
-        // Bia mộ TRƯỚC: khoá dòng khách trước mọi dòng khác, cùng thứ tự với lần gán gói (không deadlock trên Postgres);
-        // lần gán gói đến sau chờ rồi thấy `deleted`, không để lại dòng gói. Bia mộ chỉ khi khách vẫn như lúc đầu: ai đó mở
+        // Bia mộ TRƯỚC: khoá dòng khách trước mọi dòng khác, cùng thứ tự với lần đặt hạn mức (không deadlock trên Postgres);
+        // lần đặt hạn mức đến sau chờ rồi thấy `deleted`, không để lại dòng nào. Bia mộ chỉ khi khách vẫn như lúc đầu: ai đó mở
         // lại khách trong lúc xoá file / huỷ khoá thì không ghi đè thành `deleted` (khách mở lại phải thấy rõ dữ liệu đã mất
         // qua lỗi này); khoá lại rồi gọi xoá lần nữa để làm nốt.
         held.check(transaction).await.inspect_err(|error| {
@@ -445,7 +445,7 @@ impl TenantAdmin {
             .filter(TenantRow::ID.eq(row.id))
             .exec()
             .await?;
-        // Cùng các dòng gói và sổ lượng dùng của khách (gói đã gán không còn bị coi là "còn khách dùng").
+        // Cùng dòng hạn mức và sổ lượng dùng của khách.
         for table in CONTROL_TABLES {
             let delete = Query::delete()
                 .from_table(Alias::new(table))

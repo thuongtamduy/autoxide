@@ -8,7 +8,7 @@
 //!   (`event/dispatcher`), so "skipped" and "will catch up" are saved together or not at all. The event itself may be
 //!   deleted later: nothing reads it again.
 //! - The job waits by itself while the module is off: nobody claims a job of a module turned off on the server
-//!   (retention jobs aside), and a plan that lacks the module, or holds it read-only, puts the job off (`Gate`).
+//!   (retention jobs aside).
 //! - At most one such job waits per tenant ([`KEY`]). The job gives the key up as it starts ([`CatchUp`]): an event
 //!   skipped from then on queues another job, while the change behind an event skipped before was committed before the
 //!   module's runner reads anything.

@@ -348,12 +348,8 @@ pub(crate) fn plane(control: &crate::database::Database) -> crate::db::ControlPl
     crate::db::ControlPlane::new(control.clone(), "kernel")
 }
 
-/// Subscription status the filter accepts.
-const SUBSCRIPTION_STATES: [&str; 6] =
-    ["trialing", "active", "past_due", "suspended", "canceled", "deleted"];
-
 /// What `expand` accepts.
-const EXPANSIONS: [&str; 3] = ["placement", "subscription", "usage"];
+const EXPANSIONS: [&str; 2] = ["placement", "usage"];
 
 /// A tenant before and after a change (`null` when it did not exist).
 #[derive(Debug, Serialize, ToSchema)]
@@ -392,7 +388,7 @@ pub struct TenantAdmin {
     outbox: Outbox,
     /// Events of a tenant recorded in the transaction that changes its row.
     events: super::control_events::ControlEvents,
-    /// Plans and limits (the entitlements provider): filters `subscription_status`, `near_limit`.
+    /// The limits per tenant: filter `near_limit`, `expand=usage`.
     entitlements: crate::entitlement::EntitlementsHandle,
     /// Tables of the modules (for deleting a tenant for good); `None` when not attached.
     setup: Option<super::moves::MoveSetup>,

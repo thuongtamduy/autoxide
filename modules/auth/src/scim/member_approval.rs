@@ -30,8 +30,6 @@ impl ScimService {
         principal.require(&crate::permissions::READ_PERSONAL)?;
         // Người duyệt thành người bảo lãnh, tính quyền ở khách này: người vào bằng uỷ quyền / hỗ trợ không bảo lãnh được.
         crate::access::require_home_account(principal)?;
-        // Duyệt để luật của nhóm cấp role qua SCIM: cần tính năng gói như token SCIM.
-        self.entitlements.require_feature(tenant.id(), &super::SCIM_FEATURE).await?;
         // Rào của khách đọc TRƯỚC transaction ghi (database nền tảng): không chờ nó trong lúc giữ khoá.
         let rail = self.guardrails.allowed(tenant.id()).await?;
         let transaction = tenant.db().begin_write().await?;

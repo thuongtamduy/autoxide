@@ -156,9 +156,7 @@ pub async fn start(settings: Settings, migrations: Migrations) -> Result<Runtime
         );
     }
     let background = modules.dispatcher().and_then(|dispatcher| {
-        let worker = modules
-            .worker(config.process.job_concurrency)?
-            .blocked_delay(std::time::Duration::from_secs(config.process.job_blocked_delay));
+        let worker = modules.worker(config.process.job_concurrency)?;
         Ok((dispatcher, worker))
     });
     let (dispatcher, worker) = match background {

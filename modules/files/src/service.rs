@@ -50,7 +50,7 @@ pub(crate) struct FileService {
     storage: Arc<dyn Storage>,
     pub(crate) outbox: Outbox,
     limits: Limits,
-    /// Hạn mức dung lượng theo gói.
+    /// Hạn mức dung lượng của khách.
     pub(crate) entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
     /// Lượt tải lên (`uploads.rs`): cỡ phần, hạn.
     pub(crate) uploads: crate::config::Uploads,
@@ -589,7 +589,7 @@ pub(crate) fn file_not_found(id: Uuid) -> Error {
     Error::not_found("files.file_not_found", "File `{id}` does not exist.").with_param("id", id)
 }
 
-/// Bộ đếm thật cho job đối soát của `plans`: tổng cỡ các file của khách.
+/// Bộ đếm thật cho job đối soát hạn mức: tổng cỡ các file của khách.
 pub(crate) struct StorageCounter;
 
 #[autoxide_kernel::async_trait]
@@ -597,7 +597,7 @@ impl autoxide_kernel::unstable::entitlement::UsageCounter for StorageCounter {
     async fn count(&self, tenant: &TenantContext) -> Result<i64, Error> {
         // `sum` của kernel ép về `BIGINT` và trả 0 khi không có dòng, như nhau trên hai database. Tính cả file trong
         // thùng rác: nội dung của nó còn chiếm nơi lưu.
-        // `read_latest()`: số này dẫn tới một lần ghi (số dùng của `plans`), bản sao đọc trễ sẽ ghi số cũ.
+        // `read_latest()`: số này dẫn tới một lần ghi (số dùng trong sổ hạn mức), bản sao đọc trễ sẽ ghi số cũ.
         let read = tenant.db().read_latest();
         let totals: Vec<(i64,)> =
             read.find::<FileRow>().with_deleted().select((sum(FileRow::SIZE),)).all().await?;

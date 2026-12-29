@@ -96,7 +96,7 @@ impl autoxide_kernel::unstable::tenancy::OrgNodes for OrgService {
     }
 }
 
-/// Bộ đếm thật cho job đối soát của `plans`: số nút không lưu trữ, trừ gốc.
+/// Bộ đếm thật cho job đối soát hạn mức: số nút không lưu trữ, trừ gốc.
 pub(crate) struct UnitCounter;
 
 #[autoxide_kernel::async_trait]

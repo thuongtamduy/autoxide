@@ -113,7 +113,7 @@ impl TenantHint {
     }
 }
 
-/// The tenant whose budget a request uses — the rate limit per tenant and the plan's `kernel.api_requests` quota.
+/// The tenant whose budget a request uses — the rate limit per tenant and the `kernel.api_requests` quota.
 /// Built only from an authenticated caller ([`SignedInTenant::of`]), never from [`TenantHint`]: a request
 /// without a credential that names a tenant (`Autoxide-Tenant`, `Host`) can neither drain that tenant's budget
 /// nor be refused because that tenant is at its limit. The quota functions take this type, so a tenant read from a hint cannot be

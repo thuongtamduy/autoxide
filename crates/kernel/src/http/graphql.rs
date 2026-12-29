@@ -1,7 +1,7 @@
 //! `POST /api/v1/graphql`: GraphQL over the same REST handlers. The schema is projected from the
 //! OpenAPI document when the server starts (`crate::graphql`); each field runs its REST operation through a
 //! sub-router holding every module route and the layers a REST request meets inside the server (limits per
-//! address, per API key and per tenant, permissions, agent approval, plan, idempotency, language, error
+//! address, per API key and per tenant, permissions, agent approval, quota, idempotency, language, error
 //! normalization). Like the sync batch, the sub-router does not contain this route: no reference cycle.
 //!
 //! The endpoint itself needs no sign-in: each field checks what its REST endpoint checks. Limits: body size, no

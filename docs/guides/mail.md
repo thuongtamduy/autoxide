@@ -31,7 +31,7 @@ complaints back.
   `mail.send` jobs (`GET /api/v1/kernel/jobs`), and the suppression list.
 - **Sending limits per tenant:** `AUTOXIDE_MAIL_TENANT_PER_MINUTE` / `_PER_HOUR` (`0` = off). Over the limit, mail
   waits (status `waiting`), is not dropped and not a failed attempt. Servers share the count (in the tenant's
-  database). Plan limits `mail.rate_per_minute` / `mail.rate_per_hour` override the server level (`0` holds all
+  database). The tenant's [limits](limits.md) `mail.rate_per_minute` / `mail.rate_per_hour` override the server level (`0` holds all
   mail); tenant settings `mail.rate.per_minute` / `mail.rate.per_hour` can only lower it. Metric:
   `mail_rate_limited_total`.
 - **Mail no longer wanted:** a module can have its mail checked again right before it is sent (`Mail::recheck`), e.g. a

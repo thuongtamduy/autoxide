@@ -13,7 +13,6 @@ use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::OrgId;
 use autoxide_kernel::unstable::access::Authenticator;
 use autoxide_kernel::unstable::config::{Config, ConfigSource};
-use autoxide_kernel::unstable::entitlement::Entitlements;
 use autoxide_kernel::unstable::http::Extras;
 use autoxide_kernel::unstable::idempotency::IdempotencyStore;
 use autoxide_kernel::unstable::module::Modules;
@@ -25,7 +24,6 @@ use sea_orm::ConnectionTrait as _;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
 use uuid::Uuid;
 
-use crate::FakePlans;
 use crate::dns::FakeDns;
 
 use super::{Provision, ScratchDir, TestApp, TestAppBuilder, TestAppError, fail};
@@ -194,12 +192,6 @@ impl<'a> TestAppBuilder<'a> {
         self.multi = true;
         self.domains.push((slug.to_owned(), domain.to_owned(), Some(org)));
         self
-    }
-
-    /// Takes the tenants' plans from `plans` instead of the kernel's, so the test can put a tenant in read-only — see
-    /// [`FakePlans`].
-    pub fn plans(self, plans: &FakePlans) -> Self {
-        self.provide::<dyn Entitlements>(Arc::new(plans.clone()))
     }
 
     /// Runs every migration on the test's empty database, without copying the migrated template database

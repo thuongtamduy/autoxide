@@ -15,7 +15,7 @@
 //! - **The latest turn only**: a page that runs after the next turn started does nothing, and neither does a tenant's job
 //!   that runs for the first time then ([`is_over`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::time::{Duration, Instant};
 
 use futures_util::future::join_all;
@@ -26,7 +26,6 @@ use uuid::Uuid;
 
 use super::defer::Deferred;
 use super::schedule::{Slot, slot_key};
-use super::worker::Gate;
 use super::{
     ClaimedJob, EnqueueOptions, JobContext, JobHandler, JobQueue, Schedule, module_of, table_name,
 };
@@ -72,8 +71,8 @@ pub(super) fn runner_key(job: &ClaimedJob) -> &str {
     if page { EACH_TENANT } else { &job.kind }
 }
 
-/// Whether claimed job `job` is a tenant's job of an earlier turn that has never run (the servers were down, or the plan
-/// held it back): the job of the turn under way does its work, so that a tenant makes up for missed turns once. One that
+/// Whether claimed job `job` is a tenant's job of an earlier turn that has never run (the servers were down): the
+/// job of the turn under way does its work, so that a tenant makes up for missed turns once. One that
 /// has run goes on — a retry, or an operator's from the dead-letter queue — so a failing job is not lost.
 pub(super) fn is_over(schedules: &[Schedule], job: &ClaimedJob, now: Timestamp) -> bool {
     // `last_error`: người vận hành chạy lại job hỏng thì số lần thử về 0, nhưng lỗi cũ còn đó.
@@ -133,7 +132,8 @@ pub(crate) struct EachTenant {
     /// The schedules for each tenant.
     pub(crate) schedules: Vec<Schedule>,
     pub(crate) registry: DatabaseRegistry,
-    pub(crate) gate: Gate,
+    /// Turned-off modules: only their retention jobs are scheduled, on the databases that have their tables.
+    pub(crate) dormant: HashSet<&'static str>,
 }
 
 #[async_trait::async_trait]
@@ -213,14 +213,7 @@ impl EachTenant {
                 // Tạm khoá, đã xoá, đã gộp, bị bỏ dở (hay trạng thái lạ): bỏ qua lượt này.
                 _ => continue,
             }
-            match self.gate.blocks(module, schedule.kind, tenant.id).await {
-                Ok(false) => by_placement.entry(tenant.placement).or_default().push(tenant.id),
-                Ok(true) => {}
-                Err(error) => {
-                    tracing::warn!(tenant_id = %tenant.id, error = %error, "a tenant's plan cannot be read; its scheduled job waits");
-                    waiting += 1;
-                }
-            }
+            by_placement.entry(tenant.placement).or_default().push(tenant.id);
         }
         let mut groups: Vec<(PlacementId, Vec<TenantId>)> = by_placement.into_iter().collect();
         // Bắt đầu từ chỗ khác nhau mỗi lần: nhiều placement cùng treo thì không phải lúc nào cũng cùng những placement ấy
@@ -368,7 +361,7 @@ impl EachTenant {
         }
         let database = self.registry.placement_database(placement).await?;
         // Module tắt: chỉ có bảng ở database nó từng chạy; nơi khác không có gì để dọn.
-        if self.gate.dormant.contains(module)
+        if self.dormant.contains(module)
             && !crate::migration::has_table(database.write(), &table_name(module)).await?
         {
             return Ok(ids.len());

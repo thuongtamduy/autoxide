@@ -201,7 +201,7 @@ pub(crate) async fn list_tokens(
 
 /// Create a SCIM token for the tenant's identity provider.
 ///
-/// Requires `auth.scim.manage`, the plan feature `auth.scim` and a recent sign-in (a session, not an API key; `POST /api/v1/auth/me/reauth` after a while). The identity provider (Entra ID,
+/// Requires `auth.scim.manage` and a recent sign-in (a session, not an API key; `POST /api/v1/auth/me/reauth` after a while). The identity provider (Entra ID,
 /// Okta, Google Workspace) calls the SCIM endpoint (`scim_base_path`) with it to create, change
 /// and disable staff accounts and groups. The secret is in the response only. Rotate by creating a
 /// new token, switching the provider to it, then revoking the old one; a tenant has at most 5.
@@ -214,7 +214,7 @@ pub(crate) async fn list_tokens(
     responses(
         (status = 201, description = "The token was created; `token_secret` holds it.", body = Data<CreatedScimTokenResponse>),
         (status = 401, description = "Not signed in (see `GET /api/v1/auth/me` for the codes), the session ended (code `auth.session_ended`), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
-        (status = 403, description = "Missing permission `auth.scim.manage` (code `permission_denied`), the plan does not include `auth.scim` (code `feature_not_enabled`), the request used an API key (code `auth.session_required`), you entered this tenant through a delegation or support access (code `auth.home_account_required`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`).", body = Problem),
+        (status = 403, description = "Missing permission `auth.scim.manage` (code `permission_denied`), the request used an API key (code `auth.session_required`), you entered this tenant through a delegation or support access (code `auth.home_account_required`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`).", body = Problem),
         (status = 409, description = "The tenant already has 5 SCIM tokens; code `auth.scim_token_limit`.", body = Problem),
         (status = 422, description = "`name` is empty or longer than 100 characters, `expires_in_days` is not 1 to 365, or an `allowed_ips` entry is not an address or range; code `validation_failed`, see `errors`.", body = Problem),
     )
@@ -330,7 +330,7 @@ pub(crate) struct CreatedScimGroupMappingResponse {
     /// added. Approve each one you vouch for with
     /// `POST /api/v1/auth/scim/groups/{group_id}/members/{user_id}/approve`.
     waiting_user_ids: Vec<Uuid>,
-    /// Members who could not be given the role (e.g. the plan's staff limit is reached), with the
+    /// Members who could not be given the role (e.g. the tenant's staff limit is reached), with the
     /// error code. The rule stays; they get the role on the next sync that succeeds for them.
     failed: Vec<ScimSyncFailure>,
 }
@@ -377,7 +377,7 @@ pub(crate) struct ApprovedScimMemberResponse {
     /// `true` when the member's roles were brought in line with the group's rules; `false` when that
     /// failed (see `failure`). The approval stays; the next sync that succeeds gives the roles.
     synced: bool,
-    /// Why the member's roles could not be updated, e.g. the plan's staff limit.
+    /// Why the member's roles could not be updated, e.g. the tenant's staff limit.
     failure: Option<ScimSyncFailure>,
 }
 
@@ -488,9 +488,9 @@ pub(crate) async fn list_mappings(
     operation_id = "create_scim_group_mapping",
     request_body = CreateScimGroupMappingRequest,
     responses(
-        (status = 201, description = "The rule was created and applied to the group's members: those who hold the role now are in `granted_user_ids`, those waiting for approval in `waiting_user_ids`, those who could not be given it (e.g. the plan's staff limit) in `failed`.", body = Data<CreatedScimGroupMappingResponse>),
+        (status = 201, description = "The rule was created and applied to the group's members: those who hold the role now are in `granted_user_ids`, those waiting for approval in `waiting_user_ids`, those who could not be given it (e.g. the tenant's staff limit `auth.members`) in `failed`.", body = Data<CreatedScimGroupMappingResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.scim.manage` (code `permission_denied`), the plan does not include `auth.scim` (code `feature_not_enabled`), the unit is not active (code `org_frozen`), or the role has permissions you do not have as widely as it would cover at the unit (code `auth.role_beyond_you`; `errors` names the role).", body = Problem),
+        (status = 403, description = "Missing permission `auth.scim.manage` (code `permission_denied`), the unit is not active (code `org_frozen`), or the role has permissions you do not have as widely as it would cover at the unit (code `auth.role_beyond_you`; `errors` names the role).", body = Problem),
         (status = 404, description = "No SCIM group has this id; code `auth.scim_group_not_found`.", body = Problem),
         (status = 409, description = "The same rule exists (code `auth.scim_mapping_taken`).", body = Problem),
         (status = 422, description = "The unit or role is unknown or out of your scope; see `errors`.", body = Problem),
@@ -590,7 +590,7 @@ async fn delete_scim_group_mapping(
     responses(
         (status = 200, description = "The member is approved; `synced` says whether the roles were given.", body = Data<ApprovedScimMemberResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.scim.manage` or `auth.read_personal` (code `permission_denied`), the plan does not include `auth.scim` (code `feature_not_enabled`), or a rule of the group gives a role you cannot give (code `auth.role_beyond_you`), or you approve yourself while your memberships have conditions (code `auth.own_conditions`), or you entered this tenant through a delegation or support access (code `auth.home_account_required`).", body = Problem),
+        (status = 403, description = "Missing permission `auth.scim.manage` or `auth.read_personal` (code `permission_denied`), or a rule of the group gives a role you cannot give (code `auth.role_beyond_you`), or you approve yourself while your memberships have conditions (code `auth.own_conditions`), or you entered this tenant through a delegation or support access (code `auth.home_account_required`).", body = Problem),
         (status = 404, description = "No SCIM group has this id (code `auth.scim_group_not_found`), or the user is not a member of it (code `auth.scim_member_not_found`).", body = Problem),
         (status = 409, description = "The account's email is not the `email` you sent: it changed (code `auth.scim_member_email_changed`). Look at the account again.", body = Problem),
         (status = 422, description = "`email` is missing; see `errors`.", body = Problem),

@@ -29,8 +29,8 @@ pub(super) struct Answers {
 
 impl Answers {
     /// Refuses `granted: true` while the tenant is read-only (`tenant_read_only`).
-    pub(super) async fn allow(&self, tenant: &TenantContext, granted: bool) -> Result<(), Error> {
-        if granted { self.tenants.ensure_writable(tenant).await } else { Ok(()) }
+    pub(super) fn allow(&self, tenant: &TenantContext, granted: bool) -> Result<(), Error> {
+        if granted { self.tenants.ensure_writable(tenant) } else { Ok(()) }
     }
 }
 
@@ -517,7 +517,7 @@ pub(super) async fn set_my_consent(
     Path(purpose_id): Path<Uuid>,
     ValidJson(input): ValidJson<ConsentRequest>,
 ) -> Result<Data<ConsentStateResponse>, Error> {
-    answers.allow(&tenant, input.granted).await?;
+    answers.allow(&tenant, input.granted)?;
     let state = answers
         .service
         .record_own_consent(&tenant, &principal, input.input(purpose_id, "api"))
@@ -610,7 +610,7 @@ pub(super) async fn record_user_consent(
 ) -> Result<Data<ConsentStateResponse>, Error> {
     // Đủ quyền ở nút gốc rồi mới xét khách chỉ đọc: người không đủ quyền không biết trạng thái của khách.
     principal.require_at_root(&CONSENTS_RECORD)?;
-    answers.allow(&tenant, input.granted).await?;
+    answers.allow(&tenant, input.granted)?;
     let input = input.input(purpose_id, "");
     let state = answers.service.record_consent_for(&tenant, &principal, user_id, input).await?;
     Ok(Data { data: state.into() })

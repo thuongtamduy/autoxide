@@ -13,7 +13,7 @@ Working examples, built and tested by CI on both databases:
 | --- | --- |
 | [`examples/external-module`](../examples/external-module) | a module (`bookmarks/`) and its server (`server/`) in a repository of their own — what `cargo autoxide new` generates |
 | [`examples/external-module/hello`](../examples/external-module/hello/src/lib.rs) | the smallest module: one public endpoint, no table |
-| [`modules/notes`](../modules/notes) | a tenant-scoped, shareable record end to end (tenants, units, sync, trash, plans, import, a setting); the [parts it leaves out](#what-notes-leaves-out) point to other examples |
+| [`modules/notes`](../modules/notes) | a tenant-scoped, shareable record end to end (tenants, units, sync, trash, limits, import, a setting); the [parts it leaves out](#what-notes-leaves-out) point to other examples |
 
 ## Start
 
@@ -72,7 +72,7 @@ impl Module for NotesModule {
 
 | Function | Holds |
 | --- | --- |
-| `manifest` | Plain data known before start, read without starting anything (migrations, `.env.example`, module selection, docs). One `Manifest` builder function per concept: `stability`, `essential`, `always_enabled`, `depends_on`, `migrations`, `upgrades`, `records`, `tenant_settings`, `org_settings`, `retained_tables`, `secret_columns`, `unexported_tables`, `retention`, `control_plane_tables`, `cross_tenant`, `features`, `limits`, `flags`, `importers`, `exporters`, `permissions`, `events`, `resource_events`, `schedules`, `deprecations`, `cors_request_headers`, `cors_response_headers`, `graphql`, `translation`, `error_docs`, `navigation`, `relocation`; experimental ones under `unstable(…)` (`sync_resources`) |
+| `manifest` | Plain data known before start, read without starting anything (migrations, `.env.example`, module selection, docs). One `Manifest` builder function per concept: `stability`, `essential`, `depends_on`, `migrations`, `upgrades`, `records`, `tenant_settings`, `org_settings`, `retained_tables`, `secret_columns`, `unexported_tables`, `retention`, `control_plane_tables`, `cross_tenant`, `limits`, `flags`, `importers`, `exporters`, `permissions`, `events`, `resource_events`, `schedules`, `deprecations`, `cors_request_headers`, `cors_response_headers`, `graphql`, `translation`, `error_docs`, `navigation`, `relocation`; experimental ones under `unstable(…)` (`sync_resources`) |
 | `configure` | Reads the module's settings (`ConfigReader`) |
 | `start` | Builds the services and registers on `StartContext` what needs them: `subscribe`, `routes`, `tools`, `job`, `task`, `check`, `prompt`, `mcp_resource`, `client_config`, `usage_counter`, `resource_type`, `badge_source`, `shareable`, `import_handler`, `export_handler`; `provide` / `require` traits between modules |
 | `dormant` | Personal-data duties of a module that is compiled in but turned off ([below](#personal-data)) |
@@ -760,17 +760,9 @@ A module that declares `provides` must publish the trait in every `start` (not d
 leave the module out with `AUTOXIDE_MODULES` instead. Do not write `context.require::<…>().ok()` for a trait you can
 do without: if a module publishes it after you asked and found nothing, the start fails.
 
-**When a tenant's plan may leave the other module out**, take `context.later::<dyn Trait>()` in `start` and, while serving,
-`handle.for_tenant(&tenant).await?`: `None` when nobody publishes the trait **or this tenant's plan does not include the
-module that does**. One check, one meaning: "this tenant does not have it". The provider checks nothing.
-`context.later_contributions::<dyn Trait>()` has the same `for_tenant`. `get()` and `all()` ignore plans: only for what no plan
-may turn off (erasing a person's data, a consent, a virus scan). `require` and `optional` ignore plans too: use them for a
-module every tenant has (`always_enabled`), or when your own module is useless without it and is sold with it. `later` also
-serves two modules that need each other: neither can start first.
-
-The kernel already refuses your own routes, tools, jobs, events and inbound webhooks for a tenant whose plan leaves your
-module out. Only a public endpoint that finds the tenant from a link's token asks itself:
-`TenantDirectory::module_enabled(&tenant)`.
+**Two modules that need each other**: neither can start first, so take `context.later::<dyn Trait>()` in `start` and read it
+with `handle.get()?` while serving (`None`: nobody publishes the trait). `context.later_contributions::<dyn Trait>()`
+is the same for contributed traits.
 
 **Records others attach things to** (`autoxide_kernel::unstable::resource`): `context.resource_type("shop.item",
 resolver)` (exists, public, title, path, `Resource::image`; `resolve_many`, `has_children`, `children` have defaults);
@@ -990,15 +982,12 @@ needed).
   Accounting entries are append-only with a stable `reference`. The core keeps no ledger and never holds money.
 - Templates a tenant writes go through `unstable::template::TemplateEngine` (`validate` on save, `render` to print).
 
-## Plans: features and limits
+## Limits per tenant
 
-A tenant's plan ([guide](guides/plans.md)) decides its modules, features and limits. The kernel enforces modules
-itself (`403 module_not_enabled`, tools hidden, jobs wait; a suspended subscription answers `403 tenant_read_only`
-to writes, [except what the law requires](#work-that-must-run-while-a-tenant-is-read-only)); a foundation module returns `true` from `Manifest::always_enabled`. Features and limits are declared in
-`Manifest::features` / `Manifest::limits` and checked with `context.kernel::<EntitlementsHandle>()`
-(`modules/notes`, limit `notes.notes`):
+Every module is on for every tenant; what differs per tenant is how much it may use ([guide](guides/limits.md)). Declare
+limits in `Manifest::limits` and check them with `context.kernel::<EntitlementsHandle>()` (`modules/notes`, limit
+`notes.notes`):
 
-- Feature: `entitlements.require_feature(tenant.id(), &EXPORT).await?` (`403 feature_not_enabled`).
 - Count or amount (`Limit::count`, `Limit::amount`): reserve **before** the write transaction (never inside: SQLite
   has one writer), then confirm or release:
 
@@ -1019,29 +1008,22 @@ to writes, [except what the law requires](#work-that-must-run-while-a-tenant-is-
 
 ### Work that must run while a tenant is read-only
 
-A tenant is read-only when an operator says so (`{"read_only": true}`) or when its plan is suspended. Some work must run
-anyway because a person is entitled to it at any time. One mark, `allowed_while_read_only()`, lifts both kinds:
+A tenant is read-only when an operator says so (`{"read_only": true}`). Its jobs, schedules and events go on; what is
+refused is a change somebody asks for. Some of those must run anyway because a person is entitled to them at any time. Mark
+them `allowed_while_read_only()`:
 
-| Mark | Without it, in a module governed by plans |
+| Mark | Without it |
 | --- | --- |
-| `Routes::allowed_while_read_only` | writes answer `403 tenant_read_only` (an operator's read-only blocks them in every module) |
-| `JobRegistration::allowed_while_read_only` | the tenant's jobs wait until the plan is active again |
-| `JobRegistration::allowed_outside_plan` (experimental) | the same, and also when the plan does not include the module: only for finishing the deletion of a person's data |
-| `Subscription::allowed_while_read_only` | the event is skipped for good, not delivered later ([catching up](#events-missed-while-the-module-was-off)) |
+| `Routes::allowed_while_read_only` | writes answer `403 tenant_read_only` |
 | `Tool::allowed_while_read_only` | an MCP tool that writes answers `tenant_read_only`, like the route |
 
-- Use it only for: withdrawing consent or unsubscribing, erasing or taking down on request (and the staff route, job or
-  handler that finishes it), a link in a mail that confirms an address, a record or notice the law sets a deadline for
+- Use it only for: withdrawing consent or unsubscribing, erasing or taking down on request (and the staff route that finishes it), a link in a mail that confirms an address, a record or notice the law sets a deadline for
   (a data breach). Never for the module's ordinary work, nor because a customer asks to keep writing: read-only is how a tenant stops changing data. Say in a comment which duty it serves.
 - Mark only the routes that do that and nothing else (`routes![take_down].allowed_while_read_only().merge(…)`). A route
   that also does ordinary work (give **or** withdraw) calls `TenantDirectory::ensure_writable` for the rest.
 - A route that takes the tenant from a token does not call `ensure_writable`; still mark it, because the request may name
   the tenant too.
-- Mark the subscriptions through which another module tells yours to stop: `privacy.consent_recorded`,
-  `privacy.processing_restricted` ([PRIVACY.md](PRIVACY.md)). A plan without your module still skips them.
-- No mark needed: `privacy::USER_DELETED` (always delivered to a subscription by that name, even when the plan does not
-  include the module), `privacy::SubjectData` (called directly, whatever the plan), and cleanup schedules (jobs of the whole database, which no plan holds back).
-- It lifts read-only alone: sign-in, permissions, limits, a suspended tenant and a module outside the plan still refuse.
+- It lifts read-only alone: sign-in, permissions, limits, and a suspended tenant still refuse.
 - Mark a tool only when its REST endpoint is marked and it calls the same service with the same permission.
 
 Examples: `modules/privacy/src/http/mod.rs`, `modules/notifications/src/unsubscribe.rs`.
@@ -1099,7 +1081,7 @@ Device batches go through `POST /api/v1/kernel/sync/batch` with no extra code. E
   ("close every day still open"), not one day's share. The first start with a new schedule also runs its current turn.
 - `for_each_tenant` queues every active tenant created before the turn started; one created during a turn starts with the
   next. A tenant that is moving, in maintenance or being provisioned gets its job when it is active again, if the turn has
-  not ended. A suspended tenant, or one whose plan lacks the module or is read-only, is skipped for the turn.
+  not ended. A suspended tenant is skipped for the turn.
 - Use `for_each_tenant` instead of a whole-database job that opens tenants one by one: no `CrossTenant` reason is needed,
   and one failing tenant is retried alone. Each turn leaves one finished job row per tenant for 7 days: prefer daily turns
   to frequent ones when tenants are many.
@@ -1110,7 +1092,7 @@ Device batches go through `POST /api/v1/kernel/sync/batch` with no extra code. E
 
 ### Events missed while the module was off
 
-A module that is off for a tenant (turned off on the server, not in the plan, held read-only by the plan) gets no events,
+A module turned off on the server (`AUTOXIDE_MODULES`) gets no events,
 and they are not delivered later. A module that keeps a copy of other modules' state through events names a job that
 compares its copy with the current state:
 
@@ -1122,9 +1104,8 @@ Manifest::new("engage", "…").after_missed_events(RECONCILE) // a kind register
   again, however long it was off. The changes behind the missed events are visible to it.
 - Not promised: which events were missed or how many; the job works from the current state, read through the other modules'
   traits. New events arrive meanwhile as usual, so compare `occurred_at` as always.
-- The kind is neither `allowed_while_read_only` nor a retention job of `dormant`: it would run while the module is off.
-- The job has a `null` payload and `JobContext::tenant`. It may run when nothing relevant happened. After a plan includes
-  the module again it starts within `AUTOXIDE_JOBS_BLOCKED_DELAY_SECONDS` (an hour by default).
+- The kind is not a retention job of `dormant`: it would run while the module is off.
+- The job has a `null` payload and `JobContext::tenant`. It may run when nothing relevant happened.
 - The first installation of a module is not a return: fill initial state with a `TenantSeed` or a task.
 - The same kind can also be on a `for_each_tenant` schedule (a nightly check of the copy).
 
@@ -1276,9 +1257,8 @@ let client = app.mcp("ada").await.unwrap();              // a real MCP client
 
 - Also: `app.database()`, `app.api::<dyn Trait>()`, `app.module_names()`, `app.control_plane_tables()`.
 - Domains: `.domain(tenant, host)` / `.domain_on(tenant, host, org)` ([One site per unit](#one-site-per-unit)).
-- Read-only plan: keep a `FakePlans`, pass it with `.plans(&plans)`, then `plans.set_read_only(tenant_id, true)`. Use a
-  tenant declared with `.tenant(…)`: the platform tenant and `always_enabled` modules are never restricted by a plan.
-  `plans.set_modules(tenant_id, &["shop"])` gives a tenant only those modules: test what yours does without the others.
+- Read-only tenant: `app.set_read_only("acme", true).await`, for a tenant declared with `.tenant(…)` (the platform tenant is
+  never read-only).
 - Events and jobs run only when the test asks: `app.deliver_events()` is one delivery round, `app.run_jobs()` one round
   of due jobs (schedules queued first), **at most one job per module** (and per database). To finish everything, call
   both until they return 0.
@@ -1494,7 +1474,7 @@ release. A module without them needs no `unstable` feature in `[dependencies]`.
 | --- | --- | --- |
 | [Offline sync](#offline-sync) | `unstable::sync` (`SyncResource`, `SyncLog`, `SyncChange`, `ChangesQuery`, `create_table`, `drop_table`), `Manifest::unstable(…).sync_resources` | `service.rs`, `http.rs`, `lib.rs`, `migration/m0001_create_note.rs` |
 | Sharing a record with people and groups | `unstable::access` (`Shares`, `ShareTarget`, `ShareKind`, `ShareRelation`) | `permissions.rs`, `service.rs` |
-| [Plans: limits](#plans-features-and-limits) | `unstable::entitlement` (`Limit`, `EntitlementsHandle`, `UsageCounter`) | `service.rs` |
+| [Limits](#limits-per-tenant) | `unstable::entitlement` (`Limit`, `EntitlementsHandle`, `UsageCounter`) | `service.rs` |
 | Feature flags | `unstable::flags` (`Flag`, `FeatureFlags`) | `service.rs` |
 | [Content a scanner may read](guides/content-scanning.md) | `unstable::content` (`ContentKind`, `ContentField`, `ContentSource`), `Manifest::unstable(…).content` | `content.rs`, `lib.rs` |
 

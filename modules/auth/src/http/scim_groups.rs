@@ -67,7 +67,7 @@ pub(crate) struct ScimGroup {
         (status = 200, description = "One page of Groups.", body = ScimListResponse, content_type = "application/scim+json"),
         (status = 400, description = "The filter cannot be read or is not supported; `scimType` `invalidFilter`.", body = ScimErrorBody, content_type = "application/scim+json"),
         (status = 401, description = "No SCIM token, or it is unknown or revoked.", body = ScimErrorBody, content_type = "application/scim+json"),
-        (status = 403, description = "The tenant's plan does not include SCIM (`auth.scim`), or the SCIM token's creator cannot manage SCIM now (`auth.scim.manage`; every request is refused).", body = ScimErrorBody, content_type = "application/scim+json"),
+        (status = 403, description = "The SCIM token's creator cannot manage SCIM now (`auth.scim.manage`; every request is refused).", body = ScimErrorBody, content_type = "application/scim+json"),
     )
 )]
 async fn scim_list_groups(
@@ -101,7 +101,7 @@ async fn scim_list_groups(
         (status = 201, description = "The Group was created; `Location` is its address.", body = ScimGroup, content_type = "application/scim+json"),
         (status = 400, description = "The body is not JSON (`invalidSyntax`) or a value is wrong, e.g. no `displayName` or an unknown member (`invalidValue`).", body = ScimErrorBody, content_type = "application/scim+json"),
         (status = 401, description = "No SCIM token, or it is unknown or revoked.", body = ScimErrorBody, content_type = "application/scim+json"),
-        (status = 403, description = "The tenant's plan does not include SCIM (`auth.scim`), or the SCIM token's creator cannot manage SCIM now (`auth.scim.manage`; every request is refused), or the tenant is read-only, or giving the roles would exceed the plan's staff limit, or the SCIM token's creator cannot give or take away, with their permissions now, a role this change gives or takes away (the body names no `scimType`).", body = ScimErrorBody, content_type = "application/scim+json"),
+        (status = 403, description = "The SCIM token's creator cannot manage SCIM now (`auth.scim.manage`; every request is refused), or the tenant is read-only, or giving the roles would exceed the tenant's staff limit (`auth.members`), or the SCIM token's creator cannot give or take away, with their permissions now, a role this change gives or takes away (the body names no `scimType`).", body = ScimErrorBody, content_type = "application/scim+json"),
         (status = 409, description = "`displayName` or `externalId` is used by another Group (`uniqueness`), or a change would leave the tenant without an active administrator.", body = ScimErrorBody, content_type = "application/scim+json"),
     )
 )]
@@ -133,7 +133,7 @@ async fn scim_create_group(
     responses(
         (status = 200, description = "The Group.", body = ScimGroup, content_type = "application/scim+json"),
         (status = 401, description = "No SCIM token, or it is unknown or revoked.", body = ScimErrorBody, content_type = "application/scim+json"),
-        (status = 403, description = "The tenant's plan does not include SCIM (`auth.scim`), or the SCIM token's creator cannot manage SCIM now (`auth.scim.manage`; every request is refused).", body = ScimErrorBody, content_type = "application/scim+json"),
+        (status = 403, description = "The SCIM token's creator cannot manage SCIM now (`auth.scim.manage`; every request is refused).", body = ScimErrorBody, content_type = "application/scim+json"),
         (status = 404, description = "No Group of this tenant has this id.", body = ScimErrorBody, content_type = "application/scim+json"),
     )
 )]
@@ -168,7 +168,7 @@ async fn scim_get_group(
         (status = 200, description = "The Group after the change.", body = ScimGroup, content_type = "application/scim+json"),
         (status = 400, description = "The body is not JSON (`invalidSyntax`) or a value is wrong (`invalidValue`).", body = ScimErrorBody, content_type = "application/scim+json"),
         (status = 401, description = "No SCIM token, or it is unknown or revoked.", body = ScimErrorBody, content_type = "application/scim+json"),
-        (status = 403, description = "The tenant's plan does not include SCIM (`auth.scim`), or the SCIM token's creator cannot manage SCIM now (`auth.scim.manage`; every request is refused), or the tenant is read-only, or giving the roles would exceed the plan's staff limit, or the SCIM token's creator cannot give or take away, with their permissions now, a role this change gives or takes away (the body names no `scimType`).", body = ScimErrorBody, content_type = "application/scim+json"),
+        (status = 403, description = "The SCIM token's creator cannot manage SCIM now (`auth.scim.manage`; every request is refused), or the tenant is read-only, or giving the roles would exceed the tenant's staff limit (`auth.members`), or the SCIM token's creator cannot give or take away, with their permissions now, a role this change gives or takes away (the body names no `scimType`).", body = ScimErrorBody, content_type = "application/scim+json"),
         (status = 404, description = "No Group of this tenant has this id.", body = ScimErrorBody, content_type = "application/scim+json"),
         (status = 409, description = "A value is used by another Group (`uniqueness`), or a change would leave the tenant without an active administrator.", body = ScimErrorBody, content_type = "application/scim+json"),
     )
@@ -205,7 +205,7 @@ async fn scim_replace_group(
         (status = 200, description = "The Group after the change.", body = ScimGroup, content_type = "application/scim+json"),
         (status = 400, description = "The operations cannot be applied: `invalidSyntax`, `invalidPath`, `noTarget`, `mutability` or `invalidValue`.", body = ScimErrorBody, content_type = "application/scim+json"),
         (status = 401, description = "No SCIM token, or it is unknown or revoked.", body = ScimErrorBody, content_type = "application/scim+json"),
-        (status = 403, description = "The tenant's plan does not include SCIM (`auth.scim`), or the SCIM token's creator cannot manage SCIM now (`auth.scim.manage`; every request is refused), or the tenant is read-only, or giving the roles would exceed the plan's staff limit, or the SCIM token's creator cannot give or take away, with their permissions now, a role this change gives or takes away (the body names no `scimType`).", body = ScimErrorBody, content_type = "application/scim+json"),
+        (status = 403, description = "The SCIM token's creator cannot manage SCIM now (`auth.scim.manage`; every request is refused), or the tenant is read-only, or giving the roles would exceed the tenant's staff limit (`auth.members`), or the SCIM token's creator cannot give or take away, with their permissions now, a role this change gives or takes away (the body names no `scimType`).", body = ScimErrorBody, content_type = "application/scim+json"),
         (status = 404, description = "No Group of this tenant has this id.", body = ScimErrorBody, content_type = "application/scim+json"),
         (status = 409, description = "A value is used by another Group (`uniqueness`), or a change would leave the tenant without an active administrator.", body = ScimErrorBody, content_type = "application/scim+json"),
     )
@@ -239,7 +239,7 @@ async fn scim_patch_group(
     responses(
         (status = 204, description = "The Group was deleted."),
         (status = 401, description = "No SCIM token, or it is unknown or revoked.", body = ScimErrorBody, content_type = "application/scim+json"),
-        (status = 403, description = "The tenant's plan does not include SCIM (`auth.scim`), or the SCIM token's creator cannot manage SCIM now (`auth.scim.manage`; every request is refused), or the tenant is read-only, or the SCIM token's creator cannot take away, with their permissions now, every role the Group's mapping rules give (the body names no `scimType`).", body = ScimErrorBody, content_type = "application/scim+json"),
+        (status = 403, description = "The SCIM token's creator cannot manage SCIM now (`auth.scim.manage`; every request is refused), or the tenant is read-only, or the SCIM token's creator cannot take away, with their permissions now, every role the Group's mapping rules give (the body names no `scimType`).", body = ScimErrorBody, content_type = "application/scim+json"),
         (status = 404, description = "No Group of this tenant has this id.", body = ScimErrorBody, content_type = "application/scim+json"),
         (status = 409, description = "Removing the roles would leave the tenant without an active administrator.", body = ScimErrorBody, content_type = "application/scim+json"),
     )

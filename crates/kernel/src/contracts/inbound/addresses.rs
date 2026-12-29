@@ -56,12 +56,10 @@ impl std::fmt::Debug for InboundWebhooks {
 impl InboundWebhooks {
     pub(crate) fn new(
         registry: DatabaseRegistry,
-        entitlements: crate::entitlement::EntitlementsHandle,
         secret: SecretKey,
         public_url: PublicUrl,
     ) -> Self {
-        let directory =
-            TenantDirectory::new(registry, crate::builtin::NAME, [INBOUND], entitlements);
+        let directory = TenantDirectory::new(registry, crate::builtin::NAME, [INBOUND]);
         InboundWebhooks(Arc::new(Inner {
             directory,
             secret,
@@ -169,14 +167,8 @@ impl InboundWebhooks {
         tenant: &TenantContext,
         page: &crate::pagination::PageRequest,
     ) -> Result<crate::pagination::Page<ConnectionWebhook>, Error> {
-        let enabled = self.0.directory.entitlements().enabled_modules(tenant.id()).await?;
         let mut found = Vec::new();
         for webhook in self.declared() {
-            // Địa chỉ của module ngoài gói không nhận gì: không mời khách dán nó.
-            let module = webhook.path.split('/').nth(3).unwrap_or_default();
-            if !enabled.includes(module) {
-                continue;
-            }
             let path = self.path(tenant, &webhook).await?;
             found.push(ConnectionWebhook {
                 connection: webhook.connection.to_owned(),

@@ -175,8 +175,7 @@ impl DeclaredReasons {
 /// The door to other tenants of one module: `context.kernel::<TenantDirectory>()` at start. Cheap to clone.
 ///
 /// Stable: finding the tenant of a link's token ([`resolve_link_token`](Self::resolve_link_token)) and checking that it
-/// accepts writes ([`ensure_writable`](Self::ensure_writable)) and has the module
-/// ([`module_enabled`](Self::module_enabled)). In power, the first opens a tenant by ID: whoever writes
+/// accepts writes ([`ensure_writable`](Self::ensure_writable)). In power, the first opens a tenant by ID: whoever writes
 /// the token picks the tenant, so it is safe only when the module then proves the raw part there. The other doors
 /// (another tenant by a trusted ID, every tenant, every database, the file stores) need the kernel feature `unstable`.
 #[derive(Clone)]
@@ -184,8 +183,6 @@ pub struct TenantDirectory {
     registry: DatabaseRegistry,
     module: &'static str,
     reasons: DeclaredReasons,
-    /// Plans, for [`TenantDirectory::ensure_writable`] and [`TenantDirectory::module_enabled`].
-    entitlements: crate::entitlement::EntitlementsHandle,
 }
 
 impl std::fmt::Debug for TenantDirectory {
@@ -200,9 +197,8 @@ impl TenantDirectory {
         registry: DatabaseRegistry,
         module: &'static str,
         reasons: impl IntoIterator<Item = CrossTenant>,
-        entitlements: crate::entitlement::EntitlementsHandle,
     ) -> Self {
-        TenantDirectory { registry, module, reasons: DeclaredReasons::of(reasons), entitlements }
+        TenantDirectory { registry, module, reasons: DeclaredReasons::of(reasons) }
     }
 
     // Sổ của module `manifest` cho test dựng service bằng tay (`host::testing::tenant_directory`): chỉ nhận lý do
@@ -211,14 +207,12 @@ impl TenantDirectory {
     pub(crate) fn declared_by(
         registry: DatabaseRegistry,
         manifest: &crate::module::Manifest,
-        entitlements: crate::entitlement::EntitlementsHandle,
     ) -> Self {
         let module = manifest.name;
         TenantDirectory {
             registry,
             module,
             reasons: DeclaredReasons::of_manifest(module, manifest),
-            entitlements,
         }
     }
 
@@ -232,21 +226,6 @@ impl TenantDirectory {
 
     pub(crate) fn registry(&self) -> &DatabaseRegistry {
         &self.registry
-    }
-
-    pub(crate) fn entitlements(&self) -> &crate::entitlement::EntitlementsHandle {
-        &self.entitlements
-    }
-
-    /// Whether the plan of `tenant` includes this module (the one this directory was handed to).
-    ///
-    /// Rarely needed: the kernel already refuses the module's routes, tools, jobs, events and inbound webhooks for a tenant
-    /// whose plan leaves the module out, and [`Later::for_tenant`](crate::module::Later::for_tenant) leaves out what the
-    /// module publishes to others. Ask here only where the kernel does not know the tenant: a public endpoint that takes it
-    /// from the token of a link ([`resolve_link_token`](Self::resolve_link_token)), a trait other modules
-    /// [`require`](crate::module::StartContext::require). Ask before `begin_write()`: it reads the plan.
-    pub async fn module_enabled(&self, tenant: &TenantContext) -> Result<bool, Error> {
-        self.entitlements.module_enabled(tenant.id(), self.module).await
     }
 
     /// The context of tenant `id`, which is not the tenant the caller was handed: a job that found rows of several
@@ -463,7 +442,7 @@ mod tests {
     #[tokio::test]
     async fn ly_do_chua_khai_bi_tu_choi_truoc_khi_cham_so() {
         let registry = DatabaseRegistry::single(Database::detached());
-        let directory = TenantDirectory::new(registry, "notes", [GOOD], Default::default());
+        let directory = TenantDirectory::new(registry, "notes", [GOOD]);
         let other = CrossTenant::new("notes.other", "Not declared.");
         let refused = directory.platform_tenant(&other).unwrap_err();
         // Lỗi nội bộ: câu trả cho client là câu chung, chi tiết (để sửa) nằm trong lỗi.
@@ -490,17 +469,12 @@ mod tests {
     fn so_dung_tu_manifest_chi_nhan_ly_do_da_khai() {
         let registry = DatabaseRegistry::single(Database::detached());
         let manifest = crate::module::Manifest::new("notes", "").cross_tenant([GOOD]);
-        let directory =
-            TenantDirectory::declared_by(registry.clone(), &manifest, Default::default());
+        let directory = TenantDirectory::declared_by(registry.clone(), &manifest);
         assert!(directory.platform_tenant(&GOOD).is_ok());
         let other = CrossTenant::new("notes.other", "Not declared.");
         assert!(directory.platform_tenant(&other).is_err());
         let broken = crate::module::Manifest::new("notes", "").cross_tenant([GOOD, GOOD]);
-        assert!(
-            TenantDirectory::declared_by(registry, &broken, Default::default())
-                .platform_tenant(&GOOD)
-                .is_err()
-        );
+        assert!(TenantDirectory::declared_by(registry, &broken).platform_tenant(&GOOD).is_err());
     }
 
     // Cửa đi qua sổ thật ở cả hai chế độ, trên cả hai database: mọi database là database điều khiển (`main`) khi chưa
@@ -530,7 +504,7 @@ mod tests {
                     config.database.clone(),
                     tenancy,
                 );
-                let directory = TenantDirectory::new(registry, "notes", [GOOD], Default::default());
+                let directory = TenantDirectory::new(registry, "notes", [GOOD]);
                 assert_eq!(directory.tenancy_mode(), mode);
                 let sweeps = directory.every_database(&GOOD).await.unwrap();
                 let names: Vec<&str> = sweeps.iter().map(DatabaseSweep::name).collect();

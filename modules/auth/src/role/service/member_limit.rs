@@ -1,4 +1,4 @@
-//! Hạn mức số nhân sự theo gói quanh mỗi lần đổi role của một người.
+//! Hạn mức số nhân sự của khách quanh mỗi lần đổi role của một người.
 
 use super::*;
 
@@ -21,7 +21,7 @@ impl RoleService {
     where
         F: std::future::Future<Output = Result<(T, bool), Error>>,
     {
-        // Tài khoản dịch vụ không chiếm ghế của gói (trần riêng: `service_account::MAX_PER_TENANT`). Loại tài khoản không
+        // Tài khoản dịch vụ không chiếm chỗ nhân sự (trần riêng: `service_account::MAX_PER_TENANT`). Loại tài khoản không
         // bao giờ đổi; đọc bản vừa commit để tài khoản vừa tạo không bị coi là người thật.
         let service = tenant
             .db()
@@ -39,7 +39,7 @@ impl RoleService {
 
     /// Như [`with_member_limit`](Self::with_member_limit) khi bên gọi đã biết `user_id` không phải tài khoản dịch vụ
     /// (đồng bộ SCIM đọc loại tài khoản theo lô). `change` nhận "lượt này đã giữ chỗ chưa": chưa giữ mà lúc ghi mới thấy
-    /// người đó không còn role nào thì `change` phải từ chối thay vì ghi vượt gói.
+    /// người đó không còn role nào thì `change` phải từ chối thay vì ghi vượt hạn mức.
     pub(super) async fn with_person_limit<T, C, F>(
         &self,
         tenant: &TenantContext,
@@ -81,7 +81,7 @@ impl RoleService {
     /// người đã commit) thì làm lại theo trạng thái mới. Hành động cuối cùng của mọi lượt luôn đi sau mọi commit và
     /// được một lần đọc sau nó xác nhận, nên hai lần đổi đồng thời (một gỡ hết, một gán) không còn để chỗ lệch với
     /// role thật. Còn lệch sau [`SETTLE_ROUNDS`] lượt (đổi liên tục) thì job
-    /// đối soát của `plans` (`MemberCounter`) sửa số đếm.
+    /// đối soát hạn mức (`MemberCounter`) sửa số đếm.
     pub(crate) async fn settle_member(
         &self,
         tenant: &TenantContext,
@@ -111,7 +111,7 @@ impl RoleService {
     /// Chỗ của người đang giữ role: giữ (không giữ thêm nếu đã có — cùng mã) rồi xác nhận. Trả `false` khi xác nhận
     /// hụt: một lượt đồng thời đã trả chỗ giữa lúc giữ và lúc xác nhận (`confirm` báo "không có chỗ giữ") — role đã
     /// ghi rồi, nên không làm hỏng lệnh mà để [`settle_member`](Self::settle_member) đọc lại và làm lượt kế. Hết chỗ ở
-    /// bước giữ (người giữ role từ trước khi khách vào gói chưa có dòng trong sổ, hay chỗ vừa bị lượt kia trả, rồi người
+    /// bước giữ (người giữ role từ trước khi khách có hạn mức chưa có dòng trong sổ, hay chỗ vừa bị lượt kia trả, rồi người
     /// khác lấy mất): ghi `warn`; job đối soát đếm theo role thật.
     pub(super) async fn keep_member_slot(
         &self,

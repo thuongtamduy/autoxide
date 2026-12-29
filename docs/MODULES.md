@@ -13,7 +13,7 @@ contracts themselves. The core keeps the general ones (mail, SMS, push, file sto
 | Area | What | Details |
 | --- | --- | --- |
 | Data | SQLite and PostgreSQL from one code base; migrations per module; copy between the two (`autoxide copy`) | [`DEPLOY.md`](DEPLOY.md) |
-| Tenancy | Tenants, settings per tenant and per unit, placements (a tenant on its own database), split and merge, custom domains, plans and feature flags | [`OPERATIONS.md`](OPERATIONS.md#settings-and-state-of-each-tenant), [plans](guides/plans.md), [feature flags](guides/feature-flags.md) |
+| Tenancy | Tenants, settings per tenant and per unit, placements (a tenant on its own database), split and merge, custom domains, limits and feature flags | [`OPERATIONS.md`](OPERATIONS.md#settings-and-state-of-each-tenant), [limits](guides/limits.md), [feature flags](guides/feature-flags.md) |
 | API | REST under `/api/v1` with OpenAPI, one envelope, keyset pagination, `ETag` / `If-Match`, `Idempotency-Key`, errors as RFC 9457 with stable `code` (English or Vietnamese by `Accept-Language`), rate limits | [guides](guides/README.md), [errors](guides/errors.md), [`error-codes.md`](error-codes.md) |
 | Agents | MCP endpoint at `/mcp` (tools, resources, prompts, OAuth sign-in), `/llms.txt`; GraphQL at `/api/v1/graphql` projected from the REST API; real-time events (SSE) | [MCP](guides/mcp.md), [GraphQL](guides/graphql.md), [events](guides/realtime-events.md) |
 | Background | Job queue and schedules in the database (no Redis), retries with backoff, failed jobs kept (`autoxide jobs`); events through an outbox; API and worker processes (`AUTOXIDE_PROCESS_ROLE`) | [`RUNBOOK.md`](RUNBOOK.md) |
@@ -80,8 +80,7 @@ sent quoted, as the Structured Field string of the IETF draft (`Idempotency-Key:
 | Key empty or over 255 characters | `400 idempotency_key_invalid` |
 
 Why a `4xx` is replayed too: the same input would fail the same way, so the stored answer is the truth and a retry
-cannot double-run anything; fix the cause and send a new key. Temporary failures (`5xx`, `429`, `408`, a plan state that
-will pass) are **not** stored, so retrying with the same key runs the command.
+cannot double-run anything; fix the cause and send a new key. Temporary failures (`5xx`, `429`, `408`, a used-up quota or a read-only tenant) are **not** stored, so retrying with the same key runs the command.
 
 Retention: a stored response (body included, so it may hold personal data) is kept one day from the first request, then
 an hourly job removes it. After an account is deleted its stored responses disappear within that day. Listed in the

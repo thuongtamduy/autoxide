@@ -17,9 +17,6 @@ use autoxide_kernel::migration::{HelperTable, drop_helper_tables, helper_tables}
 use autoxide_kernel::module::{DormantContext, Manifest, Module, StartContext};
 use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::time::{Duration as Span, Timestamp};
-use autoxide_kernel::unstable::entitlement::{
-    Entitlements, Limit, TenantAccess, TenantEntitlements,
-};
 use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, NO_TENANT, TenantMoves};
 use autoxide_testkit::{TestApp, TestDatabase};
 use sea_orm::ConnectionTrait as _;
@@ -79,17 +76,15 @@ fn midnight() -> Schedule {
 struct Shop {
     ran: Ran,
     schedule: Schedule,
-    while_read_only: bool,
 }
 
 impl Shop {
     fn new(ran: &Ran, schedule: Schedule) -> Self {
-        Shop { ran: ran.clone(), schedule, while_read_only: false }
+        Shop { ran: ran.clone(), schedule }
     }
 
     fn job(&self) -> JobRegistration {
-        let job = JobRegistration::new(KIND, Arc::new(self.ran.clone()));
-        if self.while_read_only { job.allowed_while_read_only() } else { job }
+        JobRegistration::new(KIND, Arc::new(self.ran.clone()))
     }
 }
 
@@ -405,119 +400,23 @@ async fn doi_khach_giua_luot_khong_chay_lai() {
     .unwrap();
 }
 
-/// Gói theo từng khách: khách có tên ở đây bị giới hạn, còn lại đủ quyền.
-#[derive(Default)]
-struct Plans(Mutex<HashMap<TenantId, Limited>>);
-
-#[derive(Clone, Copy)]
-enum Limited {
-    WithoutShop,
-    ReadOnly,
-    Unknown,
-}
-
-#[async_trait::async_trait]
-impl Entitlements for Plans {
-    async fn snapshot(&self, tenant: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
-        let mut plan = TenantEntitlements::default();
-        match self.0.lock().unwrap().get(&tenant) {
-            Some(Limited::WithoutShop) => return Ok(Arc::new(plan)),
-            Some(Limited::ReadOnly) => plan.access = TenantAccess::ReadOnly,
-            Some(Limited::Unknown) => return Err(Error::internal("the plan cannot be read")),
-            None => {}
-        }
-        Ok(Arc::new(plan.enable_module("shop")))
-    }
-
-    async fn reserve(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn confirm(&self, _: TenantId, _: &Limit, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn release(&self, _: TenantId, _: &Limit, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn record_usage(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-}
-
-async fn app_with_plans(
-    test: &TestDatabase,
-    module: Shop,
-    on: bool,
-) -> (TestApp, Arc<Plans>, [TenantId; 3]) {
-    test.clock().set(at(NOON));
-    let plans = Arc::new(Plans::default());
-    let builder = TestApp::builder(test)
-        .setting("AUTOXIDE_TENANCY_CACHE_SECONDS", "1")
-        .provide::<dyn Entitlements>(plans.clone())
-        .tenant("a")
-        .tenant("b")
-        .tenant("c");
-    let builder = if on { builder.module(module) } else { builder.module_turned_off(module) };
-    let app = builder.build().await.unwrap();
-    let ids = [id(&app, "a").await, id(&app, "b").await, id(&app, "c").await];
-    (app, plans, ids)
-}
-
-#[tokio::test]
-async fn khach_ma_module_dang_tat_thi_bo_qua() {
-    TestDatabase::run(async |test| {
-        let ran = Ran::default();
-        let (app, plans, [a, b, c]) = app_with_plans(test, Shop::new(&ran, midnight()), true).await;
-        plans.0.lock().unwrap().insert(a, Limited::WithoutShop);
-        plans.0.lock().unwrap().insert(b, Limited::ReadOnly);
-        plans.0.lock().unwrap().insert(c, Limited::Unknown);
-        test.clock().set(at(NEXT_MIDNIGHT));
-        work(&app).await;
-        assert_eq!(ran.take(), once(&[DEFAULT_TENANT]));
-        let (jobs, _) = queued(app.database()).await;
-        assert_eq!(jobs.len(), 1, "nothing waits for a tenant without the module: {jobs:?}");
-        // Gói của `c` đọc lại được: nhận job của lượt này.
-        plans.0.lock().unwrap().remove(&c);
-        test.clock().advance(Span::from_mins(6));
-        work(&app).await;
-        assert_eq!(ran.take(), once(&[c]));
-        // Lượt sau, có module trở lại.
-        plans.0.lock().unwrap().clear();
-        test.clock().set(at(NEXT_MIDNIGHT) + Span::from_hours(24));
-        work(&app).await;
-        assert_eq!(ran.take(), once(&[DEFAULT_TENANT, a, b, c]));
-    })
-    .await
-    .unwrap();
-}
-
-#[tokio::test]
-async fn viec_luat_bat_buoc_van_chay_khi_goi_chi_doc() {
-    TestDatabase::run(async |test| {
-        let ran = Ran::default();
-        let module = Shop { while_read_only: true, ..Shop::new(&ran, midnight()) };
-        let (app, plans, [a, b, c]) = app_with_plans(test, module, true).await;
-        plans.0.lock().unwrap().insert(a, Limited::WithoutShop);
-        plans.0.lock().unwrap().insert(b, Limited::ReadOnly);
-        test.clock().set(at(NEXT_MIDNIGHT));
-        work(&app).await;
-        assert_eq!(ran.take(), once(&[DEFAULT_TENANT, b, c]));
-    })
-    .await
-    .unwrap();
-}
-
-/// Module tắt trên máy chủ: job dọn theo hạn của nó chạy theo từng khách được, và không gói nào giữ lại (module tắt
-/// không nằm trong gói nào).
+/// Module tắt trên máy chủ: job dọn theo hạn của nó chạy theo từng khách được.
 #[tokio::test]
 async fn job_don_theo_han_cua_module_tat_chay_theo_khach() {
     TestDatabase::run(async |test| {
         let ran = Ran::default();
         let module = Shop::new(&ran, midnight());
-        let (app, plans, [a, b, c]) = app_with_plans(test, module, false).await;
-        plans.0.lock().unwrap().insert(a, Limited::WithoutShop);
+        test.clock().set(at(NOON));
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_TENANCY_CACHE_SECONDS", "1")
+            .tenant("a")
+            .tenant("b")
+            .tenant("c")
+            .module_turned_off(module)
+            .build()
+            .await
+            .unwrap();
+        let [a, b, c] = [id(&app, "a").await, id(&app, "b").await, id(&app, "c").await];
         test.clock().set(at(NEXT_MIDNIGHT));
         // Database chưa từng chạy module: không có bảng, không có gì để làm.
         work(&app).await;

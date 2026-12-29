@@ -31,7 +31,6 @@ use std::time::Duration;
 use tokio::sync::Notify;
 use uuid::Uuid;
 
-use super::admission::PlanAdmission;
 use super::catch_ups::{CatchUps, Owed};
 use super::deliveries::{self, Missed};
 use super::{Actor, Delivered, Subscription, table_name};
@@ -77,22 +76,12 @@ pub struct Dispatcher {
     subscriptions: Vec<(&'static str, Subscription)>,
     wake: Arc<Notify>,
     last_cleanup: std::sync::Mutex<Option<std::time::Instant>>,
-    /// Per-tenant entitlements: subscribers in a module outside the tenant's plan are skipped.
-    entitlements: crate::entitlement::EntitlementsHandle,
     /// Names of the events declared `about_unit`: only they carry an organization node ([`Delivered::org_id`]).
     unit_events: std::collections::HashSet<&'static str>,
     /// Names of the events declared `to_recipient`: never handed to subscribers of every event.
     recipient_events: std::collections::HashSet<&'static str>,
     /// The modules that get a job once they are on again, after an event was not handed to them.
     catch_ups: CatchUps,
-}
-
-/// What came of handing one event to its subscribers.
-struct FanOut {
-    /// Modules that still have to receive the event.
-    missed: Vec<(&'static str, Missed)>,
-    /// Modules the tenant's plan kept from (part of) the event: not delivered to them later.
-    withheld: Vec<&'static str>,
 }
 
 impl Dispatcher {
@@ -108,7 +97,6 @@ impl Dispatcher {
             subscriptions,
             wake,
             last_cleanup: std::sync::Mutex::new(None),
-            entitlements: crate::entitlement::EntitlementsHandle::default(),
             unit_events: std::collections::HashSet::new(),
             recipient_events: std::collections::HashSet::new(),
             catch_ups: CatchUps::default(),
@@ -118,15 +106,6 @@ impl Dispatcher {
     /// The modules that named a job for the events they were not handed (`Manifest::after_missed_events`).
     pub(crate) fn with_catch_ups(mut self, catch_ups: CatchUps) -> Self {
         self.catch_ups = catch_ups;
-        self
-    }
-
-    /// Skips subscribers in a module that the event's tenant plan does not include.
-    pub(crate) fn with_entitlements(
-        mut self,
-        entitlements: crate::entitlement::EntitlementsHandle,
-    ) -> Self {
-        self.entitlements = entitlements;
         self
     }
 
@@ -312,8 +291,8 @@ impl Dispatcher {
                 continue; // tiến trình khác vừa nhận việc giao event này
             }
             handled += 1;
-            let FanOut { missed, withheld } = self.fan_out(&event, DELIVERY_TIMEOUT).await;
-            let owed = self.catch_ups.owed(&withheld, off, &self.subscribers_of(&event.name));
+            let missed = self.fan_out(&event, DELIVERY_TIMEOUT).await;
+            let owed = CatchUps::owed(off, &self.subscribers_of(&event.name));
             deliveries::finish_fan_out(database, &table, module, &event, &missed, &owed).await?;
         }
         Ok(handled)
@@ -392,27 +371,18 @@ impl Dispatcher {
                     subscriber = %retry.subscriber,
                     "the subscribing module is not installed any more; its event retry is dropped"
                 );
-                let owed = self.catch_ups.owed(&[], &off, &subscribed);
+                let owed = CatchUps::owed(&off, &subscribed);
                 deliveries::mark_done(database, retry.id, event.tenant.id(), &owed).await?;
                 continue;
             };
             let span = delivery_span(&event);
-            let mut kept = false;
-            let delivery = self.deliver_to(subscriber, &event, &mut kept);
+            let delivery = self.deliver_to(subscriber, &event);
             let outcome = tracing::Instrument::instrument(
                 tokio::time::timeout(DELIVERY_TIMEOUT, delivery),
                 span,
             )
             .await;
-            let withheld: &[&str] = if kept { &[subscriber] } else { &[] };
-            let owed = self.catch_ups.owed(withheld, &off, &subscribed);
-            if !matches!(outcome, Ok(Ok(()))) {
-                // Gói giữ lại một phần, phần khác hỏng: ghi nợ ngay, vì lần này có thể là lần cuối trước dead-letter.
-                for (module, kind) in &owed {
-                    let tenant = event.tenant.id();
-                    crate::job::catch_up::queue(database.write(), module, kind, tenant).await?;
-                }
-            }
+            let owed = CatchUps::owed(&off, &subscribed);
             match outcome {
                 Ok(Ok(())) => {
                     deliveries::mark_done(database, retry.id, event.tenant.id(), &owed).await?;
@@ -454,36 +424,31 @@ impl Dispatcher {
     }
 
     /// Hands `event` to every subscribing module, in registration order, and returns the modules that still have
-    /// to receive it and those the plan kept from it. A module that fails, panics or runs past the fan-out's
+    /// to receive it. A module that fails, panics or runs past the fan-out's
     /// [`DELIVERY_TIMEOUT`] is [`Missed::Failed`]; modules not reached before that deadline are
     /// [`Missed::NotReached`]. Neither stops the modules after it, nor kills the dispatcher of the whole process.
     ///
     /// A subscriber that hangs still makes the ones after it wait, up to the deadline; the one cut off by the
     /// deadline counts one failed attempt even if it started late. `budget` is [`DELIVERY_TIMEOUT`] outside tests.
-    async fn fan_out(&self, event: &Delivered, budget: Duration) -> FanOut {
+    async fn fan_out(&self, event: &Delivered, budget: Duration) -> Vec<(&'static str, Missed)> {
         let all = async {
             let deadline = tokio::time::Instant::now() + budget;
             let mut missed = Vec::new();
-            let mut withheld = Vec::new();
             for subscriber in self.subscribers_of(&event.name) {
                 let left = deadline.saturating_duration_since(tokio::time::Instant::now());
                 if left.is_zero() {
                     missed.push((subscriber, Missed::NotReached));
                     continue;
                 }
-                let mut kept = false;
-                let delivery = self.deliver_to(subscriber, event, &mut kept);
+                let delivery = self.deliver_to(subscriber, event);
                 let outcome = tokio::time::timeout(left, delivery).await;
-                if kept {
-                    withheld.push(subscriber);
-                }
                 match outcome {
                     Ok(Ok(())) => {}
                     Ok(Err(error)) => missed.push((subscriber, Missed::Failed(describe(&error)))),
                     Err(_) => missed.push((subscriber, Missed::Failed(timed_out(subscriber)))),
                 }
             }
-            FanOut { missed, withheld }
+            missed
         };
         tracing::Instrument::instrument(all, delivery_span(event)).await
     }
@@ -500,23 +465,10 @@ impl Dispatcher {
     }
 
     /// Delivers `event` to the subscriptions of module `subscriber` that match it, in order; stops at the
-    /// first failing one (the module is retried as a whole; it tolerates receiving the event again). Sets `kept` when
-    /// the tenant's plan kept the event from one of them, which counts as delivered — whatever comes of the others.
-    async fn deliver_to(
-        &self,
-        subscriber: &'static str,
-        event: &Delivered,
-        kept: &mut bool,
-    ) -> Result<(), Error> {
-        let mut admission = PlanAdmission::new(&self.entitlements, subscriber, &event.tenant);
+    /// first failing one (the module is retried as a whole; it tolerates receiving the event again).
+    async fn deliver_to(&self, subscriber: &'static str, event: &Delivered) -> Result<(), Error> {
         for (module, subscription) in &self.subscriptions {
             if *module != subscriber || !self.receives(subscription, &event.name) {
-                continue;
-            }
-            // Gói của khách không cho nhận: bỏ qua (coi như đã giao), không thử lại.
-            if !admission.admits(subscription).await? {
-                metrics::counter!("entitlement_denials_total", "kind" => "event").increment(1);
-                *kept = true;
                 continue;
             }
             let handled = AssertUnwindSafe(subscription.handler.handle(event)).catch_unwind();

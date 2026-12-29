@@ -233,7 +233,7 @@ async fn khong_giu_role_admin_hay_role_doi_mfa() {
 
         let (status, answer) = give(&app, &services, &boss, &id, &[reader]).await;
         assert_eq!(status, StatusCode::OK, "{answer}");
-        // Không chiếm ghế: bộ đếm đối soát của gói không đếm nó.
+        // Không chiếm ghế: bộ đếm đối soát hạn mức không đếm nó.
         use autoxide_kernel::unstable::entitlement::UsageCounter as _;
         let seats = crate::role::MemberCounter.count(&services.tenant).await.unwrap();
         assert_eq!(seats, 1, "chỉ root");

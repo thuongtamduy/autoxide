@@ -9,7 +9,6 @@ use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
 use sea_orm::ConnectionTrait;
 use serde_json::{Value, json};
-use std::time::Duration;
 
 use super::usable::trial;
 
@@ -53,7 +52,7 @@ async fn call(
 }
 
 async fn settle(app: &TestApp) {
-    let worker = app.modules().worker(8).unwrap().blocked_delay(Duration::ZERO);
+    let worker = app.modules().worker(8).unwrap();
     let dispatcher = app.modules().dispatcher().unwrap();
     for _ in 0..5 {
         let ran = worker.run_once().await.unwrap();

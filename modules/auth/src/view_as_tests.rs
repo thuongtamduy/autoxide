@@ -328,7 +328,7 @@ async fn nguoi_bi_xem_nhan_thu() {
     TestDatabase::run(async |test| {
         let (app, services) = app(test).await;
         let (admin, ada) = setup(&app, &services).await;
-        let worker = app.modules().worker(2).unwrap().blocked_delay(std::time::Duration::ZERO);
+        let worker = app.modules().worker(2).unwrap();
         let dispatcher = app.modules().dispatcher().unwrap();
         let settle = async || {
             for _ in 0..10 {

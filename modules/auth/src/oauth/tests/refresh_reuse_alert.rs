@@ -8,7 +8,7 @@ const SUBJECT: &str = "An app's access to your account was revoked for safety";
 
 /// Giao hết event đang chờ (và job do chúng sinh ra).
 pub(super) async fn settle(app: &TestApp) {
-    let worker = app.modules().worker(2).unwrap().blocked_delay(std::time::Duration::ZERO);
+    let worker = app.modules().worker(2).unwrap();
     let dispatcher = app.modules().dispatcher().unwrap();
     for _ in 0..10 {
         let events = dispatcher.run_once().await.unwrap();

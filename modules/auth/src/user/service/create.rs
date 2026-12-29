@@ -1,5 +1,5 @@
 //! Tạo người dùng, chia hai bước: kiểm và hash mật khẩu NGOÀI transaction ([`UserService::prepare_new`]), rồi
-//! ghi trong transaction của bên gọi ([`UserService::insert_new_in`]) — bên gọi (nhận lời mời) kiểm hạn mức gói
+//! ghi trong transaction của bên gọi ([`UserService::insert_new_in`]) — bên gọi (nhận lời mời) kiểm hạn mức
 //! trước khi ghi gì và ghi tài khoản cùng transaction với phần còn lại.
 
 use super::*;

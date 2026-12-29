@@ -5,7 +5,6 @@
 
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
-use std::time::Duration;
 
 use autoxide_auth::api::{Accounts, NewAccount};
 use autoxide_kernel::error::Error;
@@ -89,7 +88,7 @@ async fn owner(app: &TestApp, shop: &TenantContext) -> String {
 }
 
 async fn settle(app: &TestApp) {
-    let worker = app.modules().worker(8).unwrap().blocked_delay(Duration::ZERO);
+    let worker = app.modules().worker(8).unwrap();
     let dispatcher = app.modules().dispatcher().unwrap();
     for _ in 0..5 {
         let ran = worker.run_once().await.unwrap();
@@ -245,8 +244,8 @@ async fn sandbox_cach_ly_database_rieng() {
     isolation(true).await;
 }
 
-/// Gói giả: bật mọi module, khách nào cũng giữ được tối đa [`SANDBOX_LIMIT`] sandbox cùng lúc; mọi suất
-/// khác giữ được ngay (`reserve` luôn được).
+/// Hạn mức giả: khách nào cũng giữ được tối đa [`SANDBOX_LIMIT`] sandbox cùng lúc; mọi suất khác giữ được ngay
+/// (`reserve` luôn được).
 struct TwoSandboxes;
 
 const SANDBOX_LIMIT: i64 = 2;
@@ -254,12 +253,8 @@ const SANDBOX_LIMIT: i64 = 2;
 #[async_trait::async_trait]
 impl Entitlements for TwoSandboxes {
     async fn snapshot(&self, _: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
-        let mut plan =
-            TenantEntitlements::default().set_limit("kernel.sandboxes", Some(SANDBOX_LIMIT));
-        for module in crate::modules::all() {
-            plan = plan.enable_module(module.manifest().name());
-        }
-        Ok(Arc::new(plan))
+        let limits = TenantEntitlements::default();
+        Ok(Arc::new(limits.set_limit("kernel.sandboxes", Some(SANDBOX_LIMIT))))
     }
 
     async fn reserve(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
@@ -279,20 +274,19 @@ impl Entitlements for TwoSandboxes {
     }
 }
 
-/// Số sandbox một khách giữ cùng lúc theo hạn mức `kernel.sandboxes` của gói khách gốc (khi có bên cung cấp
-/// quyền dùng); quá hạn mức → `limit_exceeded`. Mọi module thật.
+/// Số sandbox một khách giữ cùng lúc theo hạn mức `kernel.sandboxes` của khách gốc; quá hạn mức → `limit_exceeded`. Mọi module thật.
 #[tokio::test]
-async fn sandbox_theo_han_muc_cua_goi_khach_goc() {
+async fn sandbox_theo_han_muc_cua_khach_goc() {
     TestDatabase::run(async |test| {
         let dir =
             std::env::temp_dir().join(format!("autoxide-sandbox-all-{}", uuid::Uuid::now_v7()));
-        let plan: Arc<dyn Entitlements> = Arc::new(TwoSandboxes);
+        let limits: Arc<dyn Entitlements> = Arc::new(TwoSandboxes);
         let mut builder = TestApp::builder(test)
             .setting("AUTOXIDE_FILES_DIR", &dir.join("files").display().to_string())
             .setting("AUTOXIDE_MAIL_FILE_DIR", &dir.join("mail").display().to_string())
             .tenant("shop")
             .user_in("shop", "owner", 2, &["kernel.sandboxes.manage", "kernel.sandboxes.read"])
-            .provide::<dyn Entitlements>(plan);
+            .provide::<dyn Entitlements>(limits);
         for module in crate::modules::all() {
             builder = builder.boxed_module(module);
         }

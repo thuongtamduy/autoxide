@@ -517,7 +517,7 @@ scanner such a file becomes `scan_failed` once the scan gives up, within about a
 ## Tenants
 
 With `AUTOXIDE_TENANCY_MODE=multi`. Platform staff entering a tenant's data, delegation between tenants:
-[ACCESS.md](ACCESS.md#3-platform-staff-entering-a-tenants-data). Plans and limits: [guides/plans.md](guides/plans.md).
+[ACCESS.md](ACCESS.md#3-platform-staff-entering-a-tenants-data). Limits: [guides/limits.md](guides/limits.md).
 
 ### Settings and state of each tenant
 
@@ -552,7 +552,7 @@ Tenant settings replace server settings for one tenant:
   breach register and `auth.delete_user` / `auth.delete_end_user`. Approving an AI agent's call is refused too: make the tenant writable for it.
 - Both keep jobs, events and retention deletions running. The platform tenant can be neither.
 - `GET /api/v1/kernel/tenants` filters: `status`, `read_only`, `placement_kind`, `schema_state`, `near_limit` (≥ 80% of a
-  plan limit), `subscription_status`; `expand=placement,subscription,usage`.
+  limit); `expand=placement,usage`.
 
 ### Custom domains of tenants
 
@@ -720,11 +720,11 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
 - A split's dry run counts the source tenant's audit entries per distinct subject in the database and adds up the
   subjects that go: about 1 s per million entries on SQLite, 0.5 s on PostgreSQL. A merge's dry run counts with one
   query. A merge that would leave the receiving tenant above `AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS` webhook endpoints is
-  blocked (`webhooks.merge_endpoint_cap`, or `webhooks.merge_endpoint_limit` for its plan, with how many to delete);
+  blocked (`webhooks.merge_endpoint_cap`, or `webhooks.merge_endpoint_limit` for its own limit, with how many to delete);
   so is one that would leave it above 50 service accounts (`auth.merge_service_account_cap`). Both are checked again at
   the end of the freeze step — an endpoint or service account created after the plan ends the run as `failed` before
   anything is copied, and both tenants are served again. The webhook check holds while `webhooks` is turned off too.
-  The plan usage (`GET /api/v1/kernel/tenants/{id}/plan`) is counted again from the records: the receiving tenant's
+  The usage of limits (`GET /api/v1/kernel/tenants/{id}/limits`) is counted again from the records: the receiving tenant's
   right after the switch, a split's source tenant once its moved rows are cleaned. Limits of a turned-off module keep
   their old usage until the first upkeep after it is turned back on.
 - A merge of two tenants that both hold a module's built-in row (same unique name) needs that module to map the row

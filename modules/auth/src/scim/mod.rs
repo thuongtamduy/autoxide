@@ -53,7 +53,6 @@ use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::tenancy::TenantDirectory;
-use autoxide_kernel::unstable::entitlement::{EntitlementsHandle, Feature};
 use uuid::Uuid;
 
 use self::entity::{ScimMemberRow, ScimUserRow};
@@ -70,19 +69,11 @@ pub(crate) const USER_SCHEMA: &str = "urn:ietf:params:scim:schemas:core:2.0:User
 pub(crate) const GROUP_SCHEMA: &str = "urn:ietf:params:scim:schemas:core:2.0:Group";
 pub(crate) const LIST_SCHEMA: &str = "urn:ietf:params:scim:api:messages:2.0:ListResponse";
 
-/// Tính năng theo gói: đồng bộ nhân viên qua SCIM.
-pub(crate) const SCIM_FEATURE: Feature = Feature::new(
-    "auth.scim",
-    "Sync staff accounts and groups from the company's identity provider (Microsoft Entra ID, \
-     Okta, Google Workspace) over SCIM 2.0.",
-);
-
 /// Service SCIM. Không giữ database: mỗi hàm nhận khách (của token, hay của request quản trị).
 pub(crate) struct ScimService {
     /// Sổ database: tìm khách ghi trong token.
     pub tenants: TenantDirectory,
     pub outbox: Outbox,
-    pub entitlements: EntitlementsHandle,
     pub users: Arc<UserService>,
     /// Đồng bộ membership do nhóm SCIM cấp.
     pub roles: Arc<crate::role::RoleService>,

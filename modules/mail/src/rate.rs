@@ -2,8 +2,8 @@
 //! hàng đợi (job trả `Deferred` tới lúc cửa sổ đếm mở lại), không bị bỏ, không tính là một lần thử thất bại.
 //!
 //! Mức của một khách, cho từng cửa sổ (phút, giờ):
-//! - trần: gói của khách đặt hạn mức `mail.rate_per_minute` / `mail.rate_per_hour` thì theo gói (kể cả "không giới
-//!   hạn"); gói không đặt (hay không có gói) thì theo máy chủ `AUTOXIDE_MAIL_TENANT_PER_MINUTE` / `_PER_HOUR` (`0`: tắt);
+//! - trần: khách có hạn mức `mail.rate_per_minute` / `mail.rate_per_hour` (nhân sự nền tảng đặt) thì theo nó (kể cả
+//!   "không giới hạn"); không có thì theo máy chủ `AUTOXIDE_MAIL_TENANT_PER_MINUTE` / `_PER_HOUR` (`0`: tắt);
 //! - khách tự đặt mức thấp hơn trần bằng cấu hình `mail.rate.per_minute` / `mail.rate.per_hour` (không nâng được
 //!   quá trần).
 //!
@@ -28,21 +28,21 @@ use autoxide_kernel::time::{Duration as Span, Timestamp};
 use autoxide_kernel::unstable::entitlement::{EntitlementsHandle, Limit};
 use autoxide_kernel::unstable::job::Deferred;
 
-/// Mức tối đa một khách được gửi mỗi phút, theo gói.
-pub(crate) const PLAN_PER_MINUTE: Limit = Limit::amount(
+/// Mức tối đa một khách được gửi mỗi phút, nhân sự nền tảng đặt.
+pub(crate) const LIMIT_PER_MINUTE: Limit = Limit::amount(
     "mail.rate_per_minute",
     "Mails a tenant may send per minute; more wait in the queue (they are not dropped and do not count as failed \
-     attempts). Unlimited lifts the limit; `0` holds every mail. A plan that does not set it keeps the server's \
-     AUTOXIDE_MAIL_TENANT_PER_MINUTE.",
+     attempts). Unlimited lifts the limit; `0` holds every mail. Not set: the server's \
+     AUTOXIDE_MAIL_TENANT_PER_MINUTE applies.",
     "mails per minute",
 );
 
-/// Mức tối đa một khách được gửi mỗi giờ, theo gói.
-pub(crate) const PLAN_PER_HOUR: Limit = Limit::amount(
+/// Mức tối đa một khách được gửi mỗi giờ, nhân sự nền tảng đặt.
+pub(crate) const LIMIT_PER_HOUR: Limit = Limit::amount(
     "mail.rate_per_hour",
     "Mails a tenant may send per hour; more wait in the queue (they are not dropped and do not count as failed \
-     attempts). Unlimited lifts the limit; `0` holds every mail. A plan that does not set it keeps the server's \
-     AUTOXIDE_MAIL_TENANT_PER_HOUR.",
+     attempts). Unlimited lifts the limit; `0` holds every mail. Not set: the server's \
+     AUTOXIDE_MAIL_TENANT_PER_HOUR applies.",
     "mails per hour",
 );
 
@@ -50,15 +50,15 @@ pub(crate) const PLAN_PER_HOUR: Limit = Limit::amount(
 pub(crate) const TENANT_PER_MINUTE: TenantSetting = TenantSetting::new(
     "mail.rate.per_minute",
     "Mails this tenant sends per minute at most, from 1 to 1000000; more wait in the queue. Only lowers the limit \
-     its plan or the server sets (`mail.rate_per_minute`, AUTOXIDE_MAIL_TENANT_PER_MINUTE). Unset: that limit.",
+     platform staff or the server sets (`mail.rate_per_minute`, AUTOXIDE_MAIL_TENANT_PER_MINUTE). Unset: that limit.",
 )
 .checked(check_level);
 
 /// Khách tự hạ mức gửi mỗi giờ.
 pub(crate) const TENANT_PER_HOUR: TenantSetting = TenantSetting::new(
     "mail.rate.per_hour",
-    "Mails this tenant sends per hour at most, from 1 to 1000000; more wait in the queue. Only lowers the limit its \
-     plan or the server sets (`mail.rate_per_hour`, AUTOXIDE_MAIL_TENANT_PER_HOUR). Unset: that limit.",
+    "Mails this tenant sends per hour at most, from 1 to 1000000; more wait in the queue. Only lowers the limit \
+     platform staff or the server sets (`mail.rate_per_hour`, AUTOXIDE_MAIL_TENANT_PER_HOUR). Unset: that limit.",
 )
 .checked(check_level);
 
@@ -75,24 +75,24 @@ fn check_level(raw: &str) -> Result<(), FieldError> {
     })
 }
 
-/// Một cửa sổ đếm: độ dài, khoá đếm trong `mail_throttle`, hạn mức gói, cấu hình của khách, mức mặc định của máy chủ.
-/// Cửa sổ của thư tài khoản không có gói hay cấu hình của khách (`None`): chỉ mức của máy chủ.
+/// Một cửa sổ đếm: độ dài, khoá đếm trong `mail_throttle`, hạn mức của khách, cấu hình khách tự đặt, mức mặc định của máy chủ.
+/// Cửa sổ của thư tài khoản không có hạn mức hay cấu hình của khách (`None`): chỉ mức của máy chủ.
 struct Window {
     length: Duration,
     key: &'static str,
-    plan: Option<&'static Limit>,
+    limit: Option<&'static Limit>,
     setting: Option<&'static TenantSetting>,
     server: u32,
 }
 
 /// Mức của một cửa sổ cho một khách: `None` là không giới hạn.
 ///
-/// `planned`: hạn mức gói — `None` khi gói không đặt (hay không có gói), `Some(None)` khi gói cho "không giới hạn".
+/// `limited`: hạn mức của khách — `None` khi không đặt, `Some(None)` khi đặt "không giới hạn".
 /// `server`: mức của máy chủ (`0`: tắt). `own`: mức khách tự đặt — chỉ hạ được, không nâng được quá trần.
-pub(crate) fn level(planned: Option<Option<i64>>, server: u32, own: Option<u32>) -> Option<u32> {
-    let ceiling = match planned {
+pub(crate) fn level(limited: Option<Option<i64>>, server: u32, own: Option<u32>) -> Option<u32> {
+    let ceiling = match limited {
         Some(None) => None,
-        // Kẹp vào `i32` (bộ đếm `Throttle` đếm bằng `i32`): mức gói lớn hơn coi như "rất lớn", không làm hỏng việc gửi.
+        // Kẹp vào `i32` (bộ đếm `Throttle` đếm bằng `i32`): hạn mức lớn hơn coi như "rất lớn", không làm hỏng việc gửi.
         Some(Some(level)) => Some(u32::try_from(level.clamp(0, i64::from(i32::MAX))).unwrap_or(0)),
         None => (server > 0).then_some(server),
     };
@@ -124,7 +124,7 @@ struct Waiting {
 /// Quá chừng này cặp (khách, cửa sổ) đang nhớ thì bỏ các cặp đã mở lại.
 const WAITING_MAX: usize = 10_000;
 
-/// Gói đặt mức 0: thư chờ chừng này rồi xem lại gói.
+/// Hạn mức 0: thư chờ chừng này rồi xem lại hạn mức.
 const HELD_RECHECK: Duration = Duration::from_secs(3600);
 
 /// Lúc thư chờ thứ `queued` (từ 0) của một cửa sổ `length` cho `limit` thư quay lại: rải đều sau lúc cửa sổ mở lại,
@@ -153,14 +153,14 @@ impl SendRate {
                 Window {
                     length: Duration::from_secs(60),
                     key: "send:minute",
-                    plan: Some(&PLAN_PER_MINUTE),
+                    limit: Some(&LIMIT_PER_MINUTE),
                     setting: Some(&TENANT_PER_MINUTE),
                     server: per_minute,
                 },
                 Window {
                     length: Duration::from_secs(3600),
                     key: "send:hour",
-                    plan: Some(&PLAN_PER_HOUR),
+                    limit: Some(&LIMIT_PER_HOUR),
                     setting: Some(&TENANT_PER_HOUR),
                     server: per_hour,
                 },
@@ -169,14 +169,14 @@ impl SendRate {
                 Window {
                     length: Duration::from_secs(60),
                     key: "account:minute",
-                    plan: None,
+                    limit: None,
                     setting: None,
                     server: account.0,
                 },
                 Window {
                     length: Duration::from_secs(3600),
                     key: "account:hour",
-                    plan: None,
+                    limit: None,
                     setting: None,
                     server: account.1,
                 },
@@ -224,7 +224,7 @@ impl SendRate {
         account: bool,
     ) -> Result<[(&Window, Option<u32>); 2], Error> {
         let [minute, hour] = if account { &self.account } else { &self.windows };
-        // Gói của khách: kernel giữ bản chụp trong bộ nhớ đệm, không tốn một câu truy vấn mỗi thư.
+        // Hạn mức của khách: kernel giữ bản chụp trong bộ nhớ đệm, không tốn một câu truy vấn mỗi thư.
         let snapshot = if self.entitlements.is_enforced() {
             Some(self.entitlements.snapshot(tenant.id()).await?)
         } else {
@@ -232,11 +232,10 @@ impl SendRate {
         };
         let mut levels = [(minute, None), (hour, None)];
         for (window, limit) in &mut levels {
-            let planned = match window.plan {
-                Some(plan) => snapshot
+            let limited = match window.limit {
+                Some(declared) => snapshot
                     .as_ref()
-                    .filter(|snapshot| !snapshot.unrestricted)
-                    .and_then(|snapshot| snapshot.limits.get(plan.key()).copied()),
+                    .and_then(|snapshot| snapshot.limits.get(declared.key()).copied()),
                 None => None,
             };
             let own = match window.setting {
@@ -246,13 +245,13 @@ impl SendRate {
                 },
                 None => None,
             };
-            *limit = level(planned, window.server, own);
+            *limit = level(limited, window.server, own);
         }
         Ok(levels)
     }
 
     /// Mức đang áp cho thư thường của `tenant` ([`Mailer::rate`](autoxide_kernel::mail::Mailer::rate)): chỉ con số cuối,
-    /// không nói mức nào của gói, của khách hay của máy chủ.
+    /// không nói mức nào do nhân sự nền tảng, do khách hay do máy chủ đặt.
     pub(crate) async fn current(&self, tenant: &TenantContext) -> Result<MailRate, Error> {
         let [(_, per_minute), (_, per_hour)] = self.levels(tenant, false).await?;
         Ok(MailRate::new(per_minute, per_hour))
@@ -267,7 +266,7 @@ impl SendRate {
         for (window, limit) in self.levels(tenant, account).await? {
             let Some(limit) = limit else { continue };
             if limit == 0 {
-                // Gói đặt 0: giữ mọi thư, một giờ sau mới xem lại (không nhận lại cả đống thư mỗi phút).
+                // Hạn mức 0: giữ mọi thư, một giờ sau mới xem lại (không nhận lại cả đống thư mỗi phút).
                 return Err(Deferred::by(HELD_RECHECK.max(window.length)).into());
             }
             limits.push((window, limit));
@@ -301,11 +300,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn muc_cua_goi_may_chu_va_khach() {
-        // Gói không đặt: theo máy chủ; máy chủ tắt (0): không giới hạn.
+    fn muc_cua_han_muc_may_chu_va_khach() {
+        // Không có hạn mức: theo máy chủ; máy chủ tắt (0): không giới hạn.
         assert_eq!(level(None, 60, None), Some(60));
         assert_eq!(level(None, 0, None), None);
-        // Gói đặt: thay mức máy chủ, kể cả "không giới hạn" và 0.
+        // Có hạn mức: thay mức máy chủ, kể cả "không giới hạn" và 0.
         assert_eq!(level(Some(Some(500)), 60, None), Some(500));
         assert_eq!(level(Some(None), 60, None), None);
         assert_eq!(level(Some(Some(0)), 60, None), Some(0));
@@ -317,7 +316,7 @@ mod tests {
         // Không có trần: mức của khách là mức duy nhất.
         assert_eq!(level(Some(None), 60, Some(10)), Some(10));
         assert_eq!(level(None, 0, Some(10)), Some(10));
-        // Mức gói vượt `i32` (bộ đếm): kẹp lại, không làm hỏng việc gửi.
+        // Hạn mức vượt `i32` (bộ đếm): kẹp lại, không làm hỏng việc gửi.
         assert_eq!(level(Some(Some(5_000_000_000)), 60, None), Some(2_147_483_647));
     }
 

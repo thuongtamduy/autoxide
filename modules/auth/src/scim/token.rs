@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::entity::ScimTokenRow;
 use super::error::ScimError;
-use super::{SCIM_FEATURE, ScimCaller, ScimService};
+use super::{ScimCaller, ScimService};
 use crate::events;
 use crate::permissions::SCIM_MANAGE;
 
@@ -124,7 +124,7 @@ impl ScimService {
             .await
     }
 
-    /// Tạo token mới tên `name`; cần tính năng `auth.scim` của gói.
+    /// Tạo token mới tên `name`.
     pub(crate) async fn create_token(
         &self,
         tenant: &TenantContext,
@@ -165,7 +165,6 @@ impl ScimService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        self.entitlements.require_feature(tenant.id(), &SCIM_FEATURE).await?;
         let random = token::random_token(TOKEN_BYTES)?;
         let secret = format!("{TOKEN_PREFIX}{}_{random}", tenant.id().as_uuid().simple());
         let tail: String =
@@ -254,7 +253,7 @@ impl ScimService {
     }
 
     /// Xác thực request SCIM từ header `Authorization`. Khách lấy từ chính token (như API key);
-    /// token phải còn trong bảng của khách đó và gói của khách phải có `auth.scim`.
+    /// token phải còn trong bảng của khách đó.
     pub(crate) async fn authenticate(
         &self,
         authorization: Option<&str>,
@@ -296,7 +295,6 @@ impl ScimService {
             tracing::info!(token_id = %row.id, "SCIM token refused: address not in its allowed_ips");
             return Err(ScimError::unauthorized());
         }
-        self.entitlements.require_feature(tenant.id(), &SCIM_FEATURE).await?;
         // Token chỉ làm được điều người tạo làm được LÚC NÀY — kể cả đọc danh bạ: người tạo không còn
         // `auth.scim.manage` (bị gỡ quyền, khoá, xoá, hay điều kiện membership không thoả ở request này) thì mọi thao tác
         // bằng token bị từ chối. Thao tác ghi còn kiểm quyền người tạo trên từng tài khoản / role (`authority`).

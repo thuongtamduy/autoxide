@@ -1,5 +1,5 @@
 //! Hạn mức `kernel.api_requests` của MCP: `resources/read` và `prompts/get` đi chung đường tính với `tools/call`
-//! — khách hết lượng của kỳ thì cả ba lệnh trả `quota_exhausted`; module ngoài gói vẫn trả `module_not_enabled`.
+//! — khách hết lượng của kỳ thì cả ba lệnh trả `quota_exhausted`.
 //! Cùng file: lỗi tạm của tool (giới hạn, máy chủ lỗi) không bị lớp idempotency giữ như kết quả cuối.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -76,15 +76,15 @@ impl Module for Shop {
     }
 }
 
-/// Gói của mọi khách: bật `shop`; `record_usage` lỗi nếu `exhausted` (hết lượng request của kỳ).
-struct Plan {
+/// Sổ lượng dùng: `record_usage` lỗi nếu `exhausted` (hết lượng request của kỳ).
+struct Ledger {
     exhausted: bool,
 }
 
 #[async_trait::async_trait]
-impl Entitlements for Plan {
+impl Entitlements for Ledger {
     async fn snapshot(&self, _tenant: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
-        Ok(Arc::new(TenantEntitlements::default().enable_module("shop")))
+        Ok(Arc::new(TenantEntitlements::default()))
     }
 
     async fn reserve(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
@@ -109,11 +109,11 @@ impl Entitlements for Plan {
 }
 
 async fn app(test: &TestDatabase, exhausted: bool) -> TestApp {
-    let plan: Arc<dyn Entitlements> = Arc::new(Plan { exhausted });
+    let ledger: Arc<dyn Entitlements> = Arc::new(Ledger { exhausted });
     TestApp::builder(test)
         .tenant("acme")
         .user_in("acme", "clerk", 2, &["shop.read"])
-        .provide::<dyn Entitlements>(plan)
+        .provide::<dyn Entitlements>(ledger)
         .module(Shop)
         .build()
         .await
@@ -202,11 +202,11 @@ async fn gioi_han_theo_khach_tinh_ca_resources_read_va_prompts_get() {
 async fn loi_tam_cua_tool_khong_bi_giu_theo_idempotency_key() {
     TestDatabase::run(async |test| {
         FLAKY_RUNS.store(0, Ordering::SeqCst);
-        let plan: Arc<dyn Entitlements> = Arc::new(Plan { exhausted: false });
+        let ledger: Arc<dyn Entitlements> = Arc::new(Ledger { exhausted: false });
         let app = TestApp::builder(test)
             .tenant("acme")
             .user_in("acme", "clerk", 2, &["shop.read"])
-            .provide::<dyn Entitlements>(plan)
+            .provide::<dyn Entitlements>(ledger)
             .provide::<dyn IdempotencyStore>(Arc::new(
                 autoxide_testkit::MemoryIdempotencyStore::default(),
             ))

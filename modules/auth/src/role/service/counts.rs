@@ -143,7 +143,7 @@ pub(crate) fn member_reference(user_id: Uuid) -> String {
 pub(crate) async fn has_membership(tenant: &TenantContext, user_id: Uuid) -> Result<bool, Error> {
     // `read_latest()`, không `read()`: kết quả quyết định giữ hay trả chỗ trong hạn mức số nhân sự ngay sau một lần
     // ghi; `read()` có thể là read replica trễ hơn bản chính — đọc ở đó thì vừa gán role xong vẫn thấy "chưa giữ" và
-    // trả chỗ (gói bị vượt hạn mức). Một câu, không mở transaction: hàm này chạy ba lần cho mỗi người đổi role.
+    // trả chỗ (khách vượt được hạn mức). Một câu, không mở transaction: hàm này chạy ba lần cho mỗi người đổi role.
     tenant
         .db()
         .read_latest()
@@ -173,7 +173,7 @@ pub(crate) async fn holds_any_role(
         .await
 }
 
-/// Bộ đếm thật cho job đối soát của `plans`: số người khác nhau giữ role ở khách. Đọc bản vừa commit: kernel đếm lại
+/// Bộ đếm thật cho job đối soát hạn mức: số người khác nhau giữ role ở khách. Đọc bản vừa commit: kernel đếm lại
 /// ngay sau khi gộp khách hay đổi ghế, bản sao trễ thì đếm thiếu và sổ hạn mức nhận số sai.
 pub(crate) struct MemberCounter;
 

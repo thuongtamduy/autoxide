@@ -155,7 +155,7 @@ async fn rao_khong_chan_quan_tri_tac_dong_len_quan_tri_khac() {
         let body = json!({"email": "ada@child.example", "role_ids": [reader["data"]["id"]]});
         let (status, invited) = call(&app, "POST", "/invitations", &young, Some(body)).await;
         assert_eq!(status, StatusCode::CREATED, "{invited}");
-        let worker = app.modules().worker(4).unwrap().blocked_delay(std::time::Duration::ZERO);
+        let worker = app.modules().worker(4).unwrap();
         while worker.run_once().await.unwrap() > 0 {}
         let invitation = crate::read_only_tests::link_token(&services);
 

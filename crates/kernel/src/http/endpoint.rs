@@ -316,19 +316,16 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
         self
     }
 
-    /// Lets every route added so far write while the tenant is read-only, whether an operator set it or its plan did
-    /// (a suspended subscription): the kernel then does not answer `403 tenant_read_only` for them. Everything else
-    /// still applies: sign-in, permissions, limits, a suspended tenant, a module the plan does not include. Routes
-    /// added after this call are not marked.
+    /// Lets every route added so far write while an operator keeps the tenant read-only: the kernel then does
+    /// not answer `403 tenant_read_only` for them. Everything else still applies: sign-in, permissions, limits, a
+    /// suspended tenant. Routes added after this call are not marked.
     ///
     /// Only for what the law or a person's access to their own account requires at any time: withdrawing consent,
     /// unsubscribing, erasing or taking down on request, a link in a mail that confirms an address, a record or notice
     /// the law sets a deadline for (a data breach). Never for the ordinary work of the module: read-only is how a tenant is kept from changing data. The route may do only that
     /// work; for one that also does more (give or withdraw), check the rest with
-    /// [`TenantDirectory::ensure_writable`](crate::tenancy::TenantDirectory::ensure_writable). Jobs and event handlers
-    /// that finish the work, and the MCP tool that calls the same service, are marked too:
-    /// [`JobRegistration::allowed_while_read_only`](crate::job::JobRegistration::allowed_while_read_only),
-    /// [`Subscription::allowed_while_read_only`](crate::event::Subscription::allowed_while_read_only),
+    /// [`TenantDirectory::ensure_writable`](crate::tenancy::TenantDirectory::ensure_writable). The MCP
+    /// tool that calls the same service is marked too:
     /// [`Tool::allowed_while_read_only`](crate::mcp::Tool::allowed_while_read_only).
     #[must_use]
     pub fn allowed_while_read_only(mut self) -> Self {

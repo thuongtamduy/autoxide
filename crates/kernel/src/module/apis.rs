@@ -5,7 +5,6 @@ use std::any::{Any, TypeId};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use crate::entitlement::EntitlementsHandle;
 use crate::error::Error;
 
 use super::{Later, LaterContributions};
@@ -38,7 +37,7 @@ pub(super) struct Apis {
     // có kiểm tra (`downcast_ref`) — sai kiểu trả `None` chứ không hỏng bộ nhớ.
     provided: HashMap<TypeId, (&'static str, Box<dyn Any + Send + Sync>)>,
     /// `(module, providing module)` each time a module `require`s a trait of another module: the module
-    /// registry and `plans` learn which module needs which. A `Mutex` because `require` only
+    /// registry learns which module needs which. A `Mutex` because `require` only
     /// borrows `&self`.
     required: std::sync::Mutex<BTreeSet<(&'static str, &'static str)>>,
     /// Traits that many parties contribute to (`contribute`): by type, a list of `(module, Arc<T>)` in
@@ -60,7 +59,7 @@ struct Miss {
 }
 
 /// One filling of a [`Later`] handle: receives the complete trait registry.
-type PendingFill = Box<dyn FnOnce(&Apis, &EntitlementsHandle) + Send + Sync>;
+type PendingFill = Box<dyn FnOnce(&Apis) + Send + Sync>;
 
 impl Apis {
     pub(super) fn provide<T>(&mut self, module: &'static str, api: Arc<T>) -> Result<(), Error>
@@ -102,9 +101,7 @@ impl Apis {
     {
         let later = Later::empty();
         let slot = later.clone();
-        self.pending.push(Box::new(move |apis: &Apis, entitlements| {
-            slot.fill(apis.provider_of::<T>().zip(apis.get::<T>()), entitlements);
-        }));
+        self.pending.push(Box::new(move |apis: &Apis| slot.fill(apis.get::<T>().as_ref())));
         later
     }
 
@@ -114,17 +111,14 @@ impl Apis {
     {
         let later = LaterContributions::empty();
         let slot = later.clone();
-        self.pending.push(Box::new(move |apis: &Apis, entitlements| {
-            slot.fill(&apis.contributions_named::<T>(), entitlements);
-        }));
+        self.pending.push(Box::new(move |apis: &Apis| slot.fill(&apis.contributions_named::<T>())));
         later
     }
 
     /// Fills every [`Later`] and [`LaterContributions`] handle that was handed out (called after every module has started).
-    /// `entitlements`: whom the handles ask whether a tenant's plan includes the module behind a trait.
-    pub(super) fn fill_later(&mut self, entitlements: &EntitlementsHandle) {
+    pub(super) fn fill_later(&mut self) {
         for fill in std::mem::take(&mut self.pending) {
-            fill(self, entitlements);
+            fill(self);
         }
     }
 

@@ -124,8 +124,6 @@ impl Module for FilesModule {
             "files",
             "File storage for every module, on disk or on S3-compatible storage.",
         )
-        // Module nền: không gói nào tắt được.
-        .always_enabled()
         // Máy quét virus do module khác cắm vào (`api::Scanner`): có thì dùng, không có thì như cũ.
         .optional::<dyn api::Scanner>()
         .limits([service::STORAGE_LIMIT])
@@ -259,11 +257,7 @@ impl Module for FilesModule {
             // Một event có thể báo `Removed` cho nhiều loại: đăng ký một lần, bên nghe tự xét từng loại.
             if !subscribed.contains(&removal.event) {
                 subscribed.push(removal.event);
-                // Cả khi gói của khách chỉ đọc: bản ghi đã xoá rồi (việc luật bắt buộc vẫn xoá được), event bị bỏ qua thì
-                // không giao lại và file của nó công khai mãi.
-                context.subscribe(
-                    Subscription::new(removal.event, removed.clone()).allowed_while_read_only(),
-                )?;
+                context.subscribe(Subscription::new(removal.event, removed.clone()))?;
             }
         }
         context.routes(http::routes(service.clone(), tenants.clone()))?;

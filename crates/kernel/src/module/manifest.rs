@@ -47,7 +47,6 @@ pub struct Manifest {
     pub(crate) description: &'static str,
     pub(crate) stability: Stability,
     pub(crate) essential: bool,
-    pub(crate) always_enabled: bool,
     pub(crate) depends_on: Vec<&'static str>,
     /// Traits this module publishes that others may use "if present" (`Manifest::provides`).
     pub(crate) provides: Vec<super::apis::Contract>,
@@ -65,7 +64,6 @@ pub struct Manifest {
     pub(crate) retention: Vec<crate::privacy::RetentionPolicy>,
     pub(crate) control_plane_tables: Vec<&'static str>,
     pub(crate) cross_tenant: Vec<crate::tenancy::CrossTenant>,
-    pub(crate) features: Vec<crate::entitlement::Feature>,
     pub(crate) limits: Vec<crate::entitlement::Limit>,
     pub(crate) flags: Vec<crate::ops::flags::Flag>,
     pub(crate) importers: Vec<crate::ops::imports::Importer>,
@@ -97,7 +95,6 @@ impl Manifest {
             description,
             stability: Stability::Official,
             essential: false,
-            always_enabled: false,
             depends_on: Vec::new(),
             provides: Vec::new(),
             optional: Vec::new(),
@@ -113,7 +110,6 @@ impl Manifest {
             retention: Vec::new(),
             control_plane_tables: Vec::new(),
             cross_tenant: Vec::new(),
-            features: Vec::new(),
             limits: Vec::new(),
             flags: Vec::new(),
             importers: Vec::new(),
@@ -209,17 +205,9 @@ impl Manifest {
     }
 
     /// The core cannot run without this module (login, idempotency...): always enabled, `-name` in
-    /// `AUTOXIDE_MODULES` is rejected, and so are the modules it depends on. About the whole installation, unlike
-    /// [`always_enabled`](Self::always_enabled).
+    /// `AUTOXIDE_MODULES` is rejected, and so are the modules it depends on.
     pub fn essential(mut self) -> Self {
         self.essential = true;
-        self
-    }
-
-    /// A foundation module that a tenant's plan never blocks (login, files, audit...). Without it the module is
-    /// governed by plans: while not enabled for a tenant, its routes, MCP tools, jobs and events are blocked.
-    pub fn always_enabled(mut self) -> Self {
-        self.always_enabled = true;
         self
     }
 
@@ -388,17 +376,7 @@ impl Manifest {
         self
     }
 
-    /// Plan-based on / off features (`<module>.<name>`).
-    #[cfg(feature = "unstable")]
-    pub fn features(
-        mut self,
-        features: impl IntoIterator<Item = crate::entitlement::Feature>,
-    ) -> Self {
-        self.features.extend(features);
-        self
-    }
-
-    /// Plan-based quotas (`<module>.<name>`). A real counter for a quota is registered at start with
+    /// What each tenant may use at most (`<module>.<name>`); the operator sets the levels. A real counter for a limit is registered at start with
     /// [`StartContext::usage_counter`](super::StartContext::usage_counter).
     #[cfg(feature = "unstable")]
     pub fn limits(mut self, limits: impl IntoIterator<Item = crate::entitlement::Limit>) -> Self {
@@ -422,8 +400,8 @@ impl Manifest {
     }
 
     /// Feature flags (`<module>.<name>`): a new feature turned on for a few tenants or a share of users first, then
-    /// widened (`FeatureFlags::enabled`). Asking about a flag no module declares is an error. Not a plan feature:
-    /// what a tenant buys is [`features`](Self::features).
+    /// widened (`FeatureFlags::enabled`). Asking about a flag no module declares is an error. How much a
+    /// tenant may use is a [limit](Self::limits).
     #[autoxide_macros::unstable_pub]
     pub fn flags(mut self, flags: impl IntoIterator<Item = crate::ops::flags::Flag>) -> Self {
         self.flags.extend(flags);
@@ -491,14 +469,14 @@ impl Manifest {
     /// brings the module back in line after events it was not handed: the kernel queues one job of it, with a `null`
     /// payload, for each tenant concerned. For a module that keeps a copy of other modules' state through events.
     ///
-    /// A module gets no event while it is off for a tenant — turned off on the server (`AUTOXIDE_MODULES`), not in the
-    /// tenant's plan, or held read-only by it — and the events are not delivered later.
+    /// A module gets no event while it is turned off on the server (`AUTOXIDE_MODULES`), and the events are not delivered
+    /// later.
     ///
     /// **Promised**: when at least one event was not handed to the module for that reason, the job runs for that tenant
     /// once the module is on again (at least once, like every job), however long it was off. It starts after the changes
     /// behind those events were committed, so reading the current state through the other modules' traits (as of now:
     /// `read_latest()` in the module's own tables) covers them. The job comes soon after a server starts with the
-    /// module, and within `AUTOXIDE_JOBS_BLOCKED_DELAY_SECONDS` (an hour by default) after a plan includes it again.
+    /// module.
     ///
     /// **Not promised**: which events were missed, how many, or the states in between (the outbox deletes them on its
     /// usual schedule); that events recorded from now on wait for the job to finish (compare `occurred_at`, as every
@@ -507,8 +485,8 @@ impl Manifest {
     /// and a delivery that failed for good is in the dead-letter queue instead.
     ///
     /// When a tenant is split, a waiting job goes to both tenants; on a merge, to the receiving one. Say nothing about the
-    /// kind in [`relocation`](Self::relocation). The kind is neither `allowed_while_read_only` nor a retention job of the
-    /// module's dormant part: it would run while the module is off.
+    /// kind in [`relocation`](Self::relocation). The kind is not a retention job of the module's dormant
+    /// part: it would run while the module is off.
     pub fn after_missed_events(mut self, kind: &'static str) -> Self {
         self.after_missed_events = Some(kind);
         self

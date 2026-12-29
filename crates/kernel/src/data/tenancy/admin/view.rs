@@ -35,7 +35,7 @@ pub struct Tenant {
     pub expanded: Option<TenantExpanded>,
 }
 
-/// Related records of a tenant, asked for with `expand`. All three fields are always present
+/// Related records of a tenant, asked for with `expand`. Both fields are always present
 /// (`null` when not asked for or when there is nothing).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[non_exhaustive]
@@ -43,14 +43,8 @@ pub struct TenantExpanded {
     /// The placement that keeps the tenant's data (`expand=placement`); `null` when not asked for.
     #[schema(required = true)]
     pub placement: Option<Placement>,
-    /// The tenant's plan (`expand=subscription`): with the built-in plans, `source` (`assigned`,
-    /// `default`, `none`), `plan` (`id`, `code`, `name`) and `overrides`; a billing module of your own
-    /// describes its subscription its own way. `null` when not asked for.
-    #[schema(value_type = Option<Object>, required = true)]
-    pub subscription: Option<serde_json::Value>,
-    /// The tenant's use of every limit (`expand=usage`): with the built-in plans, the list of limits
-    /// with `key`, `max` and `used`, as `GET /api/v1/kernel/tenants/{id}/plan` gives it. `null` when not
-    /// asked for.
+    /// The tenant's use of every limit (`expand=usage`): the list of limits with `key`,
+    /// `max` and `used`, as `GET /api/v1/kernel/tenants/{id}/limits` gives it. `null` when not asked for.
     #[schema(value_type = Option<Vec<Object>>, required = true)]
     pub usage: Option<serde_json::Value>,
 }
@@ -289,17 +283,12 @@ pub struct TenantFilter {
     /// `migrating`.
     #[param(example = "behind")]
     pub schema_state: Option<String>,
-    /// Only tenants whose subscription is in this state: `trialing`, `active`, `past_due`,
-    /// `suspended`, `canceled` or `deleted`. Subscriptions come with a billing module of your own;
-    /// the built-in plans have none, so without such a module the page is empty.
-    #[param(example = "past_due")]
-    pub subscription_status: Option<String>,
-    /// `true`: only tenants using 80% or more of a limit of their plan (`count`, `amount`, or this
+    /// `true`: only tenants using 80% or more of one of their limits (`count`, `amount`, or this
     /// month's `metered`). `false` filters nothing.
     pub near_limit: Option<bool>,
     /// Related records to add to each tenant under `expanded`, comma-separated: `placement`,
-    /// `subscription`, `usage`. Fetched for the whole page at once.
-    #[param(example = "placement,subscription")]
+    /// `usage`. Fetched for the whole page at once.
+    #[param(example = "placement,usage")]
     pub expand: Option<String>,
 }
 
@@ -342,13 +331,6 @@ impl TenantFilter {
     #[must_use]
     pub fn schema_state(mut self, schema_state: impl Into<String>) -> Self {
         self.schema_state = Some(schema_state.into());
-        self
-    }
-
-    /// Sets [`subscription_status`](Self::subscription_status).
-    #[must_use]
-    pub fn subscription_status(mut self, subscription_status: impl Into<String>) -> Self {
-        self.subscription_status = Some(subscription_status.into());
         self
     }
 

@@ -126,7 +126,7 @@ impl Module for NotesModule {
             Keep::UntilDeleted,
         )])
         .limits([service::NOTES_LIMIT])
-        // Feature flag: tính năng thử nghiệm bật cho vài khách hay một phần người dùng trước (khác gói ở `limits`).
+        // Feature flag: tính năng thử nghiệm bật cho vài khách hay một phần người dùng trước (khác hạn mức ở `limits`).
         .flags([service::NOTE_STATS])
         // Nhập hàng loạt từ CSV / Excel qua `/api/v1/kernel/imports`: khai cột ở đây, phần kiểm và ghi đăng ký ở `start`.
         .importers([import::NOTES_IMPORT])

@@ -6,7 +6,7 @@
 //! again, which field holds it, and which states mean "still working", "done" or "cancelled" (anything else
 //! means "failed"). A client that declares the tasks extension then gets a task instead of the state:
 //! `tasks/get` calls the status tool, `tasks/cancel` the cancel tool, both as the caller, through the same
-//! permission and plan checks as `tools/call` — a task can do nothing the caller could not do with the tools.
+//! permission and quota checks as `tools/call` — a task can do nothing the caller could not do with the tools.
 
 use serde_json::Value;
 

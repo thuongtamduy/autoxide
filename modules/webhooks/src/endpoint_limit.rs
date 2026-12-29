@@ -1,10 +1,9 @@
-//! Hạn mức số endpoint webhook của một khách (`webhooks.endpoints`), theo gói của khách.
+//! Hạn mức số endpoint webhook của một khách (`webhooks.endpoints`).
 //!
 //! Cơ chế giống hạn mức số nhân sự của `auth`: GIỮ chỗ trước (ngoài transaction ghi — SQLite chỉ có một
 //! writer), ghi endpoint, rồi XÁC NHẬN chỗ; ghi hỏng thì trả chỗ; xoá endpoint thì trả chỗ. Mọi endpoint đều tính,
 //! kể cả endpoint đang tắt hay tạm dừng (chúng vẫn nằm trong database và có thể bật lại). Việc giữ chỗ nguyên tử
-//! nằm ở sổ của kernel nên hai lần tạo đồng thời không vượt trần. Khách không có gói (hay không đặt mức cho khóa
-//! này) thì không bị giới hạn — đúng quy ước chung của `plans`.
+//! nằm ở sổ của kernel nên hai lần tạo đồng thời không vượt trần. Khách không có mức cho khoá này thì không bị giới hạn.
 
 use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::Error;
@@ -36,8 +35,8 @@ fn endpoint_limit_exceeded(error: Error) -> Error {
     };
     Error::forbidden(
         "webhooks.endpoint_limit_exceeded",
-        "The tenant already keeps {max} webhook endpoints, the most its plan allows. Delete one (paused and \
-         turned-off endpoints count too) or move to a bigger plan.",
+        "The tenant already keeps {max} webhook endpoints, the most its limit allows. Delete one (paused and \
+         turned-off endpoints count too) or ask platform staff to raise the limit.",
     )
     .with_param("limit", ENDPOINTS_LIMIT.key())
     .with_param("used", param("used").unwrap_or_default())
@@ -45,7 +44,7 @@ fn endpoint_limit_exceeded(error: Error) -> Error {
 }
 
 impl WebhookService {
-    /// Khách còn dưới trần của máy chủ (`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`, áp cho mọi khách, có gói hay không): mỗi
+    /// Khách còn dưới trần của máy chủ (`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`, áp cho mọi khách, có hạn mức hay không): mỗi
     /// event được xét với mọi endpoint của khách, nên trần này chặn việc một event tốn. Đếm-rồi-chèn TRONG transaction
     /// ghi tạo endpoint, dưới khoá theo tên của khách (`lock_key`): Postgres (READ COMMITTED) không có khoá thì hai lần
     /// tạo đồng thời cùng đếm số cũ và cùng vượt trần; có khoá thì lần sau chờ lần trước commit rồi mới đếm, và câu
@@ -116,13 +115,13 @@ impl WebhookService {
     }
 }
 
-/// Bộ đếm thật cho job đối soát của `plans`: số endpoint của khách.
+/// Bộ đếm thật cho job đối soát hạn mức: số endpoint của khách.
 pub(crate) struct EndpointCounter;
 
 #[autoxide_kernel::async_trait]
 impl UsageCounter for EndpointCounter {
     async fn count(&self, tenant: &TenantContext) -> Result<i64, Error> {
-        // `read_latest`, không `read`: số này được GHI vào sổ của gói. Bản sao đọc trễ (chưa thấy endpoint vừa tạo)
+        // `read_latest`, không `read`: số này được GHI vào sổ hạn mức. Bản sao đọc trễ (chưa thấy endpoint vừa tạo)
         // đếm thiếu thì sổ bị hạ dưới số endpoint thật và khách tạo được quá trần.
         Ok(tenant.db().read_latest().find::<EndpointRow>().count().await?)
     }

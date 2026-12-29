@@ -1,5 +1,5 @@
 //! The navigation registry: a module declares its sub-area groups and menu items; the
-//! kernel collects them, checks for conflicts at startup and filters by the caller's tenant, plan and
+//! kernel collects them, checks for conflicts at startup and filters by the caller's
 //! permissions (`GET /api/v1/kernel/navigation`). The kernel has no hard-coded list of sub-areas: the
 //! `home` and `settings` groups are just groups the kernel declares itself like any module.
 //!
@@ -103,8 +103,6 @@ pub struct NavItem {
     /// The item shows if the caller has ONE of these permissions (at the selected node); empty: anyone
     /// signed in.
     pub permissions: Vec<Permission>,
-    /// The plan feature the item needs: if missing, the item shows as locked, not hidden.
-    pub feature: Option<&'static str>,
     /// The source of the work inbox count to show next to the item name.
     pub counter: Option<&'static str>,
     pub order: u16,
@@ -120,7 +118,6 @@ impl NavItem {
             section: None,
             label,
             permissions: Vec::new(),
-            feature: None,
             counter: None,
             order,
             mobile: MobileHint { placement: MobilePlacement::Secondary, order },
@@ -130,11 +127,6 @@ impl NavItem {
     /// Shown when the caller has one of `permissions`.
     pub fn permissions(mut self, permissions: &[Permission]) -> Self {
         self.permissions = permissions.to_vec();
-        self
-    }
-
-    pub fn feature(mut self, feature: &'static str) -> Self {
-        self.feature = Some(feature);
         self
     }
 

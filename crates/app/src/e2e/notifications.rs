@@ -82,7 +82,7 @@ pub(super) async fn account(
 
 /// Chạy job và phát event tới khi hết việc.
 pub(super) async fn settle(app: &TestApp) {
-    let worker = app.modules().worker(4).unwrap().blocked_delay(std::time::Duration::ZERO);
+    let worker = app.modules().worker(4).unwrap();
     let dispatcher = app.modules().dispatcher().unwrap();
     for _ in 0..8 {
         let jobs = worker.run_once().await.unwrap();

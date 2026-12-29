@@ -1,6 +1,6 @@
 //! Nhãn số đo không được theo khách hay người (luật code về số đo): mỗi giá trị nhãn là
 //! một chuỗi số đo sống mãi trong bộ nhớ của tiến trình và của Prometheus — nhãn `tenant_id` làm số
-//! chuỗi tăng theo số khách. Tra theo khách đi qua log, trace, CLI và số đo dùng (`plans`).
+//! chuỗi tăng theo số khách. Tra theo khách đi qua log, trace, CLI và sổ lượng dùng của kernel.
 //!
 //! Luật `metric-labels`: trong lời gọi `metrics::counter!` / `gauge!` / `histogram!` (gồm cả các dòng
 //! sau dòng mở, tới dấu `;`), không có khoá nhãn nào trong [`FORBIDDEN`].

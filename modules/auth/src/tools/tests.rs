@@ -38,7 +38,6 @@ fn state(services: &crate::testing::Services) -> Arc<HttpState> {
                 &crate::testing::manifest(),
             ),
             outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
-            entitlements: Default::default(),
             users: services.users.clone(),
             roles: services.roles.clone(),
             guardrails: guardrails.clone(),

@@ -111,17 +111,14 @@ impl Schedule {
     ///
     /// - Who gets one: every `active` tenant created no later than the start of the turn. A tenant created during a
     ///   turn starts with the next one.
-    /// - Skipped for the turn: a tenant whose plan does not include the module or holds it read-only (unless the kind is
-    ///   [`allowed_while_read_only`](super::JobRegistration::allowed_while_read_only) or
-    ///   [`allowed_outside_plan`](super::JobRegistration::allowed_outside_plan)), and a tenant that is suspended,
-    ///   deleted or merged.
+    /// - Skipped for the turn: a tenant that is suspended, deleted or merged.
     /// - Asked again every few minutes until the turn ends: a tenant in maintenance, being provisioned or moved to
     ///   another database, or whose database does not answer. It gets the job once it is active, wherever it lives
     ///   then.
     /// - Tenants are queued in batches, not in one go; [`spread_over`](Self::spread_over) spreads the runs too.
     ///
     /// Each tenant has at most one job per turn, however many servers run; one of an earlier turn that never ran (the
-    /// servers were down, the plan held it back) does not run any more. A runner that puts its
+    /// servers were down) does not run any more. A runner that puts its
     /// job off (`Deferred`) past the end of the turn leaves the work to the next one. A split leaves a waiting job with the source
     /// tenant and a merge takes it to the receiving one, unless `Manifest::relocation` says otherwise for the kind.
     #[must_use]

@@ -4,7 +4,7 @@
 //!
 //! Ghi nhóm và thành viên trong một transaction; sau khi commit, membership của từng người có thành
 //! viên đổi được đồng bộ ([`ScimService::sync_users`]) — mỗi người một transaction, vì hạn mức số
-//! nhân sự của gói giữ chỗ ngoài transaction. Đồng bộ lỗi (vượt hạn mức, gỡ admin cuối cùng) thì
+//! nhân sự giữ chỗ ngoài transaction. Đồng bộ lỗi (vượt hạn mức, gỡ admin cuối cùng) thì
 //! trả lỗi để hệ thống danh tính gửi lại; gửi lại không đổi nhóm thêm lần nữa, chỉ đồng bộ lại.
 
 use autoxide_kernel::time::Timestamp;

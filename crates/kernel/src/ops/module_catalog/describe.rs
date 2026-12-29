@@ -180,15 +180,6 @@ impl ModuleInfo {
                 .into_iter()
                 .map(|name| ModuleMigration { name, applied: None })
                 .collect(),
-            features: module
-                .manifest()
-                .features
-                .into_iter()
-                .map(|feature| ModuleFeature {
-                    key: feature.key().to_owned(),
-                    description: feature.description().to_owned(),
-                })
-                .collect(),
             limits: module
                 .manifest()
                 .limits
@@ -213,7 +204,6 @@ impl ModuleInfo {
                     }
                 })
                 .collect(),
-            always_enabled: false,
             requires: Vec::new(),
             stability: module.manifest().stability.as_str().to_owned(),
         }

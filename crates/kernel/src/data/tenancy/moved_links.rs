@@ -227,7 +227,7 @@ mod tests {
     #[tokio::test]
     async fn trang_cua_khach_khac_chi_mo_khach_cua_no() {
         let registry = DatabaseRegistry::single(Database::detached());
-        let directory = TenantDirectory::new(registry, "notes", [LINKS], Default::default());
+        let directory = TenantDirectory::new(registry, "notes", [LINKS]);
         let other = TenantContext::new(
             TenantId::from_uuid(uuid::Uuid::now_v7()),
             "other",

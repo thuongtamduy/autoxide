@@ -336,8 +336,7 @@ async fn khong_duyet_loi_moi_cho_chinh_minh() {
                 call_with(&shop.app, "POST", path, &headers, Some(invite)).await;
             assert_eq!(status, StatusCode::CREATED, "{made}");
             assert_eq!(made["data"]["invited_by"], json!(eve), "{made}");
-            let worker =
-                shop.app.modules().worker(4).unwrap().blocked_delay(std::time::Duration::ZERO);
+            let worker = shop.app.modules().worker(4).unwrap();
             while worker.run_once().await.unwrap() > 0 {}
             let token = json!({"token": crate::testing::last_token(&shop.services)});
             let (status, _, answer) =

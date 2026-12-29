@@ -1,6 +1,5 @@
-//! Giải thích quyền: `POST /api/v1/me/can` trả lý do khớp đúng lỗi mà endpoint thật
-//! trả cho cùng người gọi — module ngoài gói (`module_not_enabled`), thiếu permission
-//! (`missing_permission`) — và `unknown_permission` cho tên lạ.
+//! Giải thích quyền: `POST /api/v1/me/can` trả lý do khớp đúng lỗi mà endpoint thật trả cho cùng người gọi — thiếu
+//! permission (`missing_permission`) — và `unknown_permission` cho tên lạ.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -14,12 +13,11 @@ use autoxide_kernel::module::Module;
 use autoxide_kernel::response::Data;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::entitlement::{Entitlements, Limit, TenantEntitlements};
-use autoxide_testkit::http::StatusCode;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::json;
 
 const SHOP_READ: Permission = Permission::new("shop.read", "See the shop.");
-const OFF_READ: Permission = Permission::new("off.read", "See the module that is off.");
 
 /// Read the shop.
 #[autoxide_kernel::http::endpoint(get, path = "/", permission = "shop.read", responses(
@@ -30,12 +28,12 @@ async fn read_shop(principal: Principal) -> Result<Data<bool>, Error> {
     Ok(Data { data: true })
 }
 
-/// Read the module that is off.
-#[autoxide_kernel::http::endpoint(get, path = "/", permission = "off.read", responses(
-    (status = 200, description = "Read.", body = Data<bool>),
+/// Change the shop.
+#[autoxide_kernel::http::endpoint(post, path = "/", permission = "shop.read", responses(
+    (status = 200, description = "Changed.", body = Data<bool>),
 ))]
-async fn read_off(principal: Principal) -> Result<Data<bool>, Error> {
-    principal.require(&OFF_READ)?;
+async fn change_shop(principal: Principal) -> Result<Data<bool>, Error> {
+    principal.require(&SHOP_READ)?;
     Ok(Data { data: true })
 }
 
@@ -50,74 +48,30 @@ impl Module for Shop {
         &mut self,
         context: &mut autoxide_kernel::module::StartContext<'_>,
     ) -> Result<(), Error> {
-        context.routes(autoxide_kernel::routes![read_shop])?;
-        context.tools([peek().requires(SHOP_READ)])?;
+        context.routes(autoxide_kernel::routes![read_shop, change_shop])?;
+        context.tools([
+            tool("peek").requires(SHOP_READ).read_only(),
+            tool("poke").requires(SHOP_READ),
+        ])?;
         Ok(())
     }
 }
 
-/// Tool đọc rỗng của module (chỉ để kiểm các chốt trước khi tool chạy).
-fn peek() -> Tool {
-    Tool::new("peek", "Do nothing.", |_: TenantContext, _: Principal, _: NoInput| async move {
+/// Tool rỗng của module (chỉ để kiểm các chốt trước khi tool chạy).
+fn tool(name: &'static str) -> Tool {
+    Tool::new(name, "Do nothing.", |_: TenantContext, _: Principal, _: NoInput| async move {
         Ok::<_, Error>(true)
     })
-    .read_only()
-}
-
-struct Off;
-
-impl Module for Off {
-    fn manifest(&self) -> Manifest {
-        Manifest::new("off", "").permissions([OFF_READ])
-    }
-
-    fn start(
-        &mut self,
-        context: &mut autoxide_kernel::module::StartContext<'_>,
-    ) -> Result<(), Error> {
-        context.routes(autoxide_kernel::routes![read_off])?;
-        context.tools([peek().requires(OFF_READ)])?;
-        Ok(())
-    }
-}
-
-/// Gói của mọi khách: chỉ bật `shop`.
-struct Plan;
-
-#[async_trait::async_trait]
-impl Entitlements for Plan {
-    async fn snapshot(&self, _tenant: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
-        Ok(Arc::new(TenantEntitlements::default().enable_module("shop")))
-    }
-
-    async fn reserve(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn confirm(&self, _: TenantId, _: &Limit, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn release(&self, _: TenantId, _: &Limit, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn record_usage(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
 }
 
 #[tokio::test]
 async fn ly_do_khop_loi_that_cua_endpoint() {
     TestDatabase::run(async |test| {
-        let plan: Arc<dyn Entitlements> = Arc::new(Plan);
         let app = TestApp::builder(test)
             .tenant("acme")
-            .user_in("acme", "clerk", 2, &["shop.read", "off.read"])
+            .user_in("acme", "clerk", 2, &["shop.read"])
             .user_in("acme", "nobody", 3, &[])
-            .provide::<dyn Entitlements>(plan)
             .module(Shop)
-            .module(Off)
             .build()
             .await
             .unwrap();
@@ -127,7 +81,6 @@ async fn ly_do_khop_loi_that_cua_endpoint() {
                 .header("autoxide-tenant", "acme")
                 .json(json!({"checks": [
                     {"permission": "shop.read"},
-                    {"permission": "off.read"},
                     {"permission": "nope.read"},
                 ]}))
                 .send()
@@ -143,13 +96,7 @@ async fn ly_do_khop_loi_that_cua_endpoint() {
         let answers = clerk.json()["data"].clone();
         assert_eq!(answers[0]["allowed"], true);
         assert_eq!(call("clerk", "/api/v1/shop").await.status_code(), StatusCode::OK);
-        assert_eq!(
-            (answers[1]["reason"].as_str(), answers[1]["required_module"].as_str()),
-            (Some("module_not_enabled"), Some("off"))
-        );
-        let off = call("clerk", "/api/v1/off").await;
-        assert_eq!(off.json()["code"], "module_not_enabled", "{}", off.json());
-        assert_eq!(answers[2]["reason"], "unknown_permission");
+        assert_eq!(answers[1]["reason"], "unknown_permission");
 
         let nobody = ask("nobody").await.json()["data"].clone();
         assert_eq!(nobody[0]["reason"], "missing_permission");
@@ -170,13 +117,13 @@ async fn ly_do_khop_loi_that_cua_endpoint() {
     .unwrap();
 }
 
-/// Như `Plan`, nhưng lượng request của kỳ đã hết: ghi lượng dùng trả `quota_exhausted`.
+/// Lượng request của kỳ đã hết: ghi lượng dùng trả `quota_exhausted`.
 struct Exhausted;
 
 #[async_trait::async_trait]
 impl Entitlements for Exhausted {
-    async fn snapshot(&self, tenant: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
-        Plan.snapshot(tenant).await
+    async fn snapshot(&self, _: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
+        Ok(Arc::new(TenantEntitlements::default()))
     }
 
     async fn reserve(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
@@ -196,25 +143,24 @@ impl Entitlements for Exhausted {
     }
 }
 
-/// Thứ tự lỗi thống nhất giữa REST và MCP: lỗi không tự hết (`module_not_enabled`, `tenant_read_only`) trước
-/// `quota_exhausted` (429, "thử lại sau"). Trước bản vá, REST trả `quota_exhausted` cho module ngoài gói, còn MCP
-/// trả `module_not_enabled` — agent chờ hết kỳ rồi vẫn bị từ chối.
+/// Thứ tự lỗi thống nhất giữa REST và MCP: lỗi không tự hết (`tenant_read_only`) trước `quota_exhausted` (429, "thử
+/// lại sau"), để agent không chờ hết kỳ rồi vẫn bị từ chối.
 #[tokio::test]
 async fn loi_khong_tu_het_dung_truoc_het_han_muc_o_rest_va_mcp() {
     TestDatabase::run(async |test| {
-        let plan: Arc<dyn Entitlements> = Arc::new(Exhausted);
+        let ledger: Arc<dyn Entitlements> = Arc::new(Exhausted);
         let app = TestApp::builder(test)
             .tenant("acme")
-            .user_in("acme", "clerk", 2, &["shop.read", "off.read"])
-            .provide::<dyn Entitlements>(plan)
+            .user("platform", 1, &["kernel.tenants.manage", "kernel.tenants.read"])
+            .user_in("acme", "clerk", 2, &["shop.read"])
+            .provide::<dyn Entitlements>(ledger)
             .module(Shop)
-            .module(Off)
             .build()
             .await
             .unwrap();
-        let call = async |path: &str| {
+        let call = async |method: Method| {
             let answer = app
-                .get(path)
+                .request(method, "/api/v1/shop")
                 .token("clerk")
                 .header("autoxide-tenant", "acme")
                 .send()
@@ -223,11 +169,14 @@ async fn loi_khong_tu_het_dung_truoc_het_han_muc_o_rest_va_mcp() {
             answer.json()["code"].as_str().map(str::to_owned)
         };
         // Một request được đếm, rồi ghi lượng dùng: khách hết lượng của kỳ.
-        assert_eq!(call("/api/v1/shop").await, None);
+        assert_eq!(call(Method::GET).await, None);
         app.modules().entitlements().flush_usage("test", 1).await;
+        let path = format!("/api/v1/kernel/tenants/{}", app.tenant("acme").await.unwrap().id());
+        let locked = app.patch(&path).token("platform").json(json!({"read_only": true}));
+        assert_eq!(locked.send().await.unwrap().status_code(), StatusCode::OK);
 
-        assert_eq!(call("/api/v1/shop").await.as_deref(), Some("quota_exhausted"));
-        assert_eq!(call("/api/v1/off").await.as_deref(), Some("module_not_enabled"));
+        assert_eq!(call(Method::GET).await.as_deref(), Some("quota_exhausted"));
+        assert_eq!(call(Method::POST).await.as_deref(), Some("tenant_read_only"));
 
         let mcp = app.mcp("clerk").await.unwrap();
         let code = async |name: &str| {
@@ -236,13 +185,13 @@ async fn loi_khong_tu_het_dung_truoc_het_han_muc_o_rest_va_mcp() {
                 Ok(result) => result.to_string(),
                 Err(error) => format!("{:?}", error.error),
             };
-            ["module_not_enabled", "quota_exhausted", "tenant_read_only"]
+            ["quota_exhausted", "tenant_read_only"]
                 .into_iter()
                 .find(|code| text.contains(code))
                 .map(str::to_owned)
         };
         assert_eq!(code("shop.peek").await.as_deref(), Some("quota_exhausted"));
-        assert_eq!(code("off.peek").await.as_deref(), Some("module_not_enabled"));
+        assert_eq!(code("shop.poke").await.as_deref(), Some("tenant_read_only"));
     })
     .await
     .unwrap();

@@ -42,8 +42,6 @@ pub(crate) struct KernelModule {
     catalog: ModuleCatalog,
     /// The kernel's outbox; available after `start` (event `kernel.job_retried`).
     outbox: Option<crate::event::Outbox>,
-    /// Plan-based entitlements; available after `start` (the navigation registry filters by it).
-    entitlements: Option<crate::entitlement::EntitlementsHandle>,
     /// Operational alerts (the checks of all modules, results kept for one minute).
     alerts: Arc<crate::ops::alerts::Alerts>,
     /// Configuration for the UI of all modules, filled together with the module registry.
@@ -82,8 +80,8 @@ pub(crate) struct KernelModule {
     relocations: crate::tenancy::relocate::Wiring,
     /// Test tenants (sandbox).
     sandboxes: crate::tenancy::sandbox::Wiring,
-    /// Plans kept as data: the default entitlements provider, its routes, tools and upkeep job.
-    plans: crate::entitlement::plans::Wiring,
+    /// Limits per tenant: the default provider, its routes, tools and upkeep job.
+    limits: crate::entitlement::provider::Wiring,
     /// Bulk import of CSV / Excel files: settings, service, routes, tools, jobs.
     imports: crate::ops::imports::Wiring,
     /// Bulk export of modules' rows to CSV files: settings, service, routes, tools, jobs.
@@ -153,7 +151,7 @@ impl KernelModule {
             moves: None,
             relocations: Default::default(),
             sandboxes: Default::default(),
-            plans: Default::default(),
+            limits: Default::default(),
             imports: Default::default(),
             row_exports: Default::default(),
             exports: None,
@@ -174,7 +172,6 @@ impl KernelModule {
             admin: None,
             public_url: PublicUrl::default(),
             alerts: Arc::new(crate::ops::alerts::Alerts::new(catalog.clone())),
-            entitlements: None,
             outbox: None,
             catalog,
             client_configs,
@@ -217,11 +214,10 @@ impl KernelModule {
         })
     }
 
-    /// Available after `start` (needs plan entitlements).
+    /// Available after `start`.
     fn navigation_state(&self) -> Option<crate::ops::navigation::NavigationState> {
         Some(crate::ops::navigation::NavigationState {
             catalog: self.catalog.clone(),
-            entitlements: self.entitlements.clone()?,
             translations: self.translations.clone(),
         })
     }
@@ -261,11 +257,10 @@ impl Module for KernelModule {
             crate::db::RecordInfo::of::<crate::access::share::ShareRow>(),
             crate::db::RecordInfo::of::<crate::tenancy::admin::TenantRow>(),
             crate::db::RecordInfo::of::<crate::tenancy::admin::PlacementRow>(),
-            crate::db::RecordInfo::of::<crate::entitlement::plans::rows::PlanRow>(),
-            crate::db::RecordInfo::of::<crate::entitlement::plans::rows::TenantPlanRow>(),
-            crate::db::RecordInfo::of::<crate::entitlement::plans::rows::UsageRow>(),
-            crate::db::RecordInfo::of::<crate::entitlement::plans::rows::HoldRow>(),
-            crate::db::RecordInfo::of::<crate::entitlement::plans::rows::UsageRecordRow>(),
+            crate::db::RecordInfo::of::<crate::entitlement::provider::rows::TenantLimitsRow>(),
+            crate::db::RecordInfo::of::<crate::entitlement::provider::rows::UsageRow>(),
+            crate::db::RecordInfo::of::<crate::entitlement::provider::rows::HoldRow>(),
+            crate::db::RecordInfo::of::<crate::entitlement::provider::rows::UsageRecordRow>(),
             crate::db::RecordInfo::of::<crate::ops::flags::rows::SystemFlagRow>(),
             crate::db::RecordInfo::of::<crate::ops::flags::rows::TenantFlagRow>(),
             crate::db::RecordInfo::of::<crate::ops::imports::rows::ImportRunRow>(),
@@ -289,8 +284,7 @@ impl Module for KernelModule {
                 "kernel_relocations",
                 "kernel_backups",
                 "kernel_dormant_seeds",
-                "kernel_plans",
-                "kernel_tenant_plans",
+                "kernel_tenant_limits",
                 "kernel_usage",
                 "kernel_usage_holds",
                 "kernel_usage_records",
@@ -317,9 +311,9 @@ impl Module for KernelModule {
             crate::ops::request_log::DEVTOOLS_READ,
             crate::ops::request_log::DEVTOOLS_MANAGE,
             crate::job::backlog_api::OPS_READ,
-            crate::entitlement::plans::PLANS_READ,
-            crate::entitlement::plans::PLANS_MANAGE,
-            crate::entitlement::plans::USAGE_READ,
+            crate::entitlement::provider::LIMITS_READ,
+            crate::entitlement::provider::LIMITS_MANAGE,
+            crate::entitlement::provider::USAGE_READ,
             crate::ops::flags::FLAGS_READ,
             crate::ops::flags::FLAGS_MANAGE,
             crate::ops::flags::FLAGS_ROLLOUT,
@@ -354,8 +348,7 @@ impl Module for KernelModule {
             crate::tenancy::exports::TENANT_EXPORT_REQUESTED,
             crate::tenancy::exports::TENANT_EXPORT_ACCESSED,
             crate::tenancy::exports::TENANT_EXPORT_CANCELLED,
-            crate::entitlement::plans::PLAN_CHANGED,
-            crate::entitlement::plans::TENANT_PLAN_CHANGED,
+            crate::entitlement::provider::LIMITS_CHANGED,
             crate::ops::flags::FLAG_CHANGED,
             crate::ops::flags::TENANT_FLAG_CHANGED,
             crate::ops::imports::IMPORT_CREATED,
@@ -450,7 +443,6 @@ impl Module for KernelModule {
         self.resources = Some((context.resources(), context.permissions().clone()));
         self.database = Some(context.database().clone());
         self.translations = context.translations().clone();
-        self.entitlements = Some(context.entitlements());
         self.outbox = Some(context.outbox()?);
         let shares = crate::access::Shares::new(context.shareables(), context.outbox()?);
         context.provide::<crate::access::Shares>(Arc::new(shares.clone()))?;
@@ -520,7 +512,6 @@ impl Module for KernelModule {
         context.provide::<crate::provider::ProviderAccounts>(Arc::new(accounts))?;
         let inbound = crate::inbound::InboundWebhooks::new(
             context.tenancy().clone(),
-            context.entitlements(),
             key.clone(),
             self.public_url.clone(),
         );
@@ -538,7 +529,7 @@ impl Module for KernelModule {
         );
         self.admin = Some(admin.clone());
         self.sandboxes.start(context, admin.clone())?;
-        self.plans.start(context)?;
+        self.limits.start(context)?;
         self.imports.start(context)?;
         self.row_exports.start(context)?;
         context.provide::<crate::tenancy::TenantAdmin>(admin)?;
@@ -694,6 +685,7 @@ pub(crate) fn migrations() -> Vec<Box<dyn crate::migration::Migration>> {
         Box::new(schema::RowExports),
         Box::new(schema::RowExportFilters),
         Box::new(crate::inbound::InboundDeliveries),
+        Box::new(schema::TenantLimits),
     ]
 }
 

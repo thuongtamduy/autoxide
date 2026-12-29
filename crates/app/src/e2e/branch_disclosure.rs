@@ -57,7 +57,7 @@ async fn call(
 
 /// Giao hết event đang chờ (audit ghi dòng khi nhận event).
 async fn drain(app: &TestApp) {
-    let worker = app.modules().worker(4).unwrap().blocked_delay(std::time::Duration::ZERO);
+    let worker = app.modules().worker(4).unwrap();
     let dispatcher = app.modules().dispatcher().unwrap();
     for _ in 0..10 {
         let events = dispatcher.run_once().await.unwrap();

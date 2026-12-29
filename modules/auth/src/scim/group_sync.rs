@@ -15,7 +15,7 @@ use super::owners::{Owners, SyncBatch};
 use super::{ScimCaller, ScimService};
 
 /// Nhiều thành viên "chờ" nhất được đồng bộ lại sau một lần ghi nhóm: nhóm có hàng nghìn người chờ
-/// (vd gói hết chỗ) không làm mỗi request chậm theo số người đó.
+/// (vd hết hạn mức nhân sự) không làm mỗi request chậm theo số người đó.
 const PENDING_MAX: usize = 100;
 
 /// Số người đọc trước trong một lô khi đồng bộ ([`SyncBatch`]). Lô càng lớn thì ảnh chụp càng cũ khi tới người cuối (cũ

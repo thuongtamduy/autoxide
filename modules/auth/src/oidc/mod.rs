@@ -505,7 +505,7 @@ impl OidcService {
                 }
                 // Tự liên kết là ghi dữ liệu của khách (liên kết mới): khách chỉ đọc thì không, như tạo tài khoản bên
                 // dưới. Đăng nhập bằng liên kết đã có vẫn được.
-                self.tenants.ensure_writable(tenant).await?;
+                self.tenants.ensure_writable(tenant)?;
                 let linked = self.link_by_email(tenant, &user, provider, external).await?;
                 // Role của tài khoản hay quyền của người bảo lãnh có thể vừa đổi giữa lần xét trên và lúc ghi liên kết.
                 self.require_opens(tenant, provider, &linked).await?;
@@ -519,7 +519,7 @@ impl OidcService {
                     .ok_or_else(email_unverified)?;
                 // Đăng nhập vẫn được ở khách chỉ đọc; tạo tài khoản mới thì không. Khách lấy từ `state` (request không
                 // nêu khách) không qua chốt của kernel: kiểm ở đây.
-                self.tenants.ensure_writable(tenant).await?;
+                self.tenants.ensure_writable(tenant)?;
                 self.signup(tenant, provider, external, realm, email).await
             }
         }

@@ -94,16 +94,16 @@ pub(crate) const MESSAGE_RETENTION_DAYS: Setting = Setting::new(
 pub(crate) const TENANT_PER_MINUTE: Setting = Setting::new(
     "AUTOXIDE_MAIL_TENANT_PER_MINUTE",
     "Mails one tenant may send per minute, 0 to 1000000 (`0`: no limit per minute). More wait in the queue and go \
-     out when the minute is over: they are not dropped and do not count as failed attempts. A tenant's plan may set \
-     its own level (limit `mail.rate_per_minute`); a tenant may lower its own (setting `mail.rate.per_minute`).",
+     out when the minute is over: they are not dropped and do not count as failed attempts. Platform staff may set a \
+     tenant's level (limit `mail.rate_per_minute`); a tenant may lower its own (setting `mail.rate.per_minute`).",
 )
 .with_default("60");
 
 pub(crate) const TENANT_PER_HOUR: Setting = Setting::new(
     "AUTOXIDE_MAIL_TENANT_PER_HOUR",
     "Mails one tenant may send per hour, 0 to 1000000 (`0`: no limit per hour). More wait in the queue and go out \
-     when the hour is over: they are not dropped and do not count as failed attempts. A tenant's plan may set its \
-     own level (limit `mail.rate_per_hour`); a tenant may lower its own (setting `mail.rate.per_hour`).",
+     when the hour is over: they are not dropped and do not count as failed attempts. Platform staff may set a \
+     tenant's level (limit `mail.rate_per_hour`); a tenant may lower its own (setting `mail.rate.per_hour`).",
 )
 .with_default("1000");
 

@@ -60,7 +60,7 @@ pub(crate) const ENDPOINT_CONCURRENCY: Setting = Setting::new(
 pub(crate) const MAX_ENDPOINTS: Setting = Setting::new(
     "AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS",
     "The most webhook endpoints one tenant keeps at once, at every unit, turned off or not (1 to 10000). Applies to \
-     every tenant, with or without a plan; a plan's `webhooks.endpoints` limit can only be lower. Each event is checked \
+     every tenant, with or without its own limit; a tenant's `webhooks.endpoints` limit can only be lower. Each event is checked \
      against every endpoint of its tenant, so this bounds the work one event costs.",
 )
 .with_default("1000");
@@ -79,7 +79,7 @@ pub(crate) struct WebhooksConfig {
     pub keep_bodies_days: i64,
     /// Số lần gửi tối đa cùng lúc tới một endpoint (`load`).
     pub endpoint_concurrency: i32,
-    /// Số endpoint tối đa của một khách, mọi gói.
+    /// Số endpoint tối đa của một khách.
     pub max_endpoints: i64,
 }
 

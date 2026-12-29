@@ -140,7 +140,7 @@ async fn get_phone(
         (status = 409, description = "You already verified this number yourself (code `auth.phone_already_verified`), or the account is a service account (code `auth.not_a_person`).", body = Problem),
         (status = 422, description = "The number is not a phone number, or the SMS provider refused it; `errors` names the field `phone`.", body = Problem),
         (status = 429, description = "Too many codes for this account, to this number (in this tenant or across the server), or from this tenant; code `auth.phone_code_throttled`. Wait the number of seconds in the `Retry-After` header.", body = Problem),
-        (status = 503, description = "SMS cannot be sent for this tenant (no SMS provider installed, or not in its plan; code `auth.sms_unavailable`), or the SMS provider failed (its own code): nothing was kept, try again later.", body = Problem),
+        (status = 503, description = "SMS cannot be sent for this tenant (no SMS provider installed; code `auth.sms_unavailable`), or the SMS provider failed (its own code): nothing was kept, try again later.", body = Problem),
     )
 )]
 async fn start_phone(

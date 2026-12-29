@@ -14,7 +14,7 @@ fn id(text: &str) -> Uuid {
     Uuid::parse_str(text).unwrap()
 }
 
-/// Các service đọc hạn mức của gói giả, như app.
+/// Các service đọc hạn mức giả, như app.
 fn limited_roles(setup: &Setup) -> crate::role::RoleService {
     crate::role::RoleService::new(
         setup.services.roles.catalog().clone(),
@@ -62,7 +62,7 @@ async fn khong_go_role_ma_nhom_vua_cap_lai() {
 }
 
 /// Ảnh chụp nói người đó đang giữ role (không cần giữ chỗ); lúc ghi họ đã mất hết role. Thêm role lúc này mà gói hết
-/// chỗ thì không được vượt gói.
+/// chỗ thì không được vượt hạn mức.
 #[tokio::test]
 async fn anh_chup_cu_khong_lam_vuot_han_muc() {
     TestDatabase::run(async |test| {
@@ -73,7 +73,7 @@ async fn anh_chup_cu_khong_lam_vuot_han_muc() {
         let roles = limited_roles(&setup);
         let authority = boss(&setup).await;
         let mut batch = roles.scim_batch(&setup.tenant, &[id(&person)]).await.unwrap();
-        // Người quản trị gỡ tay mọi role của họ, gói vừa đầy.
+        // Người quản trị gỡ tay mọi role của họ, hạn mức vừa đầy.
         roles.set_user_roles(&setup.tenant, Actor::system(), id(&person), vec![]).await.unwrap();
         assert!(!setup.plan.used().contains(&reference(&person)));
         setup.plan.set_max(setup.plan.used().len());

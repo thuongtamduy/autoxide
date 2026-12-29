@@ -109,7 +109,7 @@ impl TenantStatus {
         }
     }
     /// A status the tenant never leaves except to be deleted for good: `deleted`, `merged` and `abandoned`. Such a
-    /// tenant is never reopened, changed by hand, provisioned again or put on a plan.
+    /// tenant is never reopened, changed by hand, provisioned again or given limits.
     pub fn is_final(self) -> bool {
         matches!(self, TenantStatus::Deleted | TenantStatus::Merged | TenantStatus::Abandoned)
     }

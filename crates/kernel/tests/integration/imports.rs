@@ -644,111 +644,18 @@ async fn xlsx_giai_nen_qua_lon_bi_tu_choi() {
     .unwrap();
 }
 
-/// Gói đổi được giữa chừng: `missing` → gói chưa có module `lab`; `locked` → thuê bao chỉ đọc.
-#[derive(Default)]
-struct Plan {
-    missing: std::sync::atomic::AtomicBool,
-    locked: std::sync::atomic::AtomicBool,
-}
-
-#[async_trait::async_trait]
-impl autoxide_kernel::unstable::entitlement::Entitlements for Plan {
-    async fn snapshot(
-        &self,
-        _: autoxide_kernel::tenancy::TenantId,
-    ) -> Result<Arc<autoxide_kernel::unstable::entitlement::TenantEntitlements>, Error> {
-        use std::sync::atomic::Ordering;
-        let mut plan = autoxide_kernel::unstable::entitlement::TenantEntitlements::default();
-        if !self.missing.load(Ordering::SeqCst) {
-            plan = plan.enable_module("lab");
-        }
-        if self.locked.load(Ordering::SeqCst) {
-            plan.access = autoxide_kernel::unstable::entitlement::TenantAccess::ReadOnly;
-        }
-        Ok(Arc::new(plan))
-    }
-
-    async fn reserve(
-        &self,
-        _: autoxide_kernel::tenancy::TenantId,
-        _: &autoxide_kernel::unstable::entitlement::Limit,
-        _: i64,
-        _: &str,
-    ) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn confirm(
-        &self,
-        _: autoxide_kernel::tenancy::TenantId,
-        _: &autoxide_kernel::unstable::entitlement::Limit,
-        _: &str,
-    ) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn release(
-        &self,
-        _: autoxide_kernel::tenancy::TenantId,
-        _: &autoxide_kernel::unstable::entitlement::Limit,
-        _: &str,
-    ) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn record_usage(
-        &self,
-        _: autoxide_kernel::tenancy::TenantId,
-        _: &autoxide_kernel::unstable::entitlement::Limit,
-        _: i64,
-        _: &str,
-    ) -> Result<(), Error> {
-        Ok(())
-    }
-}
-
+/// Khách chỉ đọc (người vận hành đặt): không nhận lượt nhập mới như mọi lệnh ghi; lượt đã xếp là việc nền nên chạy tiếp.
 #[tokio::test]
-async fn goi_khong_co_module_hay_chi_doc_thi_khong_nhap() {
+async fn khach_chi_doc_thi_khong_nhan_luot_nhap_moi() {
     TestDatabase::run(async |test| {
-        use std::sync::atomic::Ordering;
-        let plan = Arc::new(Plan::default());
-        let entitlements: Arc<dyn autoxide_kernel::unstable::entitlement::Entitlements> = plan.clone();
-        let app = TestApp::builder(test)
-            .module(Lab { trace: Arc::default(), importers: vec![LAB_ITEMS] })
-            .tenant("acme")
-            .user_in("acme", "ada", 2, &["lab.write"])
-            .provide::<dyn autoxide_kernel::unstable::entitlement::Entitlements>(entitlements)
-            .publish_users()
-            .build()
-            .await
-            .unwrap();
-        autoxide_testkit::register_tenant_tables(&["kernel_t_lab_items"]);
-        let all = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
-        all.sql("CREATE TABLE kernel_t_lab_items (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, name varchar(100) NOT NULL, qty bigint)").execute().await.unwrap();
-        all.commit().await.unwrap();
-
-        // Gói không có module `lab`: như `POST /api/v1/lab/…`, nhập vào `lab` bị từ chối, importer không hiện.
-        plan.missing.store(true, Ordering::SeqCst);
-        assert_eq!(get(&app, "ada", "/importers").await.1["data"], json!([]));
-        let (status, refused) = create(&app, "ada", "", "name\nx\n").await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
-        assert_eq!(refused["code"], "module_not_enabled");
-        plan.missing.store(false, Ordering::SeqCst);
-        plan.locked.store(true, Ordering::SeqCst);
-        let (status, refused) = create(&app, "ada", "", "name\nx\n").await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
-        assert_eq!(refused["code"], "tenant_read_only");
-
-        // Gói đổi sau khi lượt đã xếp: job hoãn, không ghi; gói mở lại thì lượt chạy tiếp.
-        plan.locked.store(false, Ordering::SeqCst);
+        let (app, _) = app(test).await;
         let (_, created) = create(&app, "ada", "", "name\nx\n").await;
         let id = created["data"]["id"].as_str().unwrap().to_owned();
-        plan.locked.store(true, Ordering::SeqCst);
-        drain(&app).await;
-        assert_eq!(get(&app, "ada", &format!("/{id}")).await.1["data"]["status"], "running");
-        assert!(items(&app, "acme").await.is_empty());
-        plan.locked.store(false, Ordering::SeqCst);
-        time_passes(&app).await;
+        app.set_read_only("acme", true).await.unwrap();
+
+        let (status, refused) = create(&app, "ada", "", "name\ny\n").await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        assert_eq!(refused["code"], "tenant_read_only");
         drain(&app).await;
         let (_, import) = get(&app, "ada", &format!("/{id}")).await;
         assert_eq!(import["data"]["status"], "succeeded", "{import}");

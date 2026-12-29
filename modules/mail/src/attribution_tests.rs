@@ -340,82 +340,16 @@ async fn doi_cung_neu_thu_khong_khop_dia_chi_thi_bo_qua() {
     .unwrap();
 }
 
-/// Gói giả: `locked` → khách chỉ đọc.
-#[derive(Default)]
-struct Plan {
-    locked: std::sync::atomic::AtomicBool,
-}
-
-#[autoxide_kernel::async_trait]
-impl autoxide_kernel::unstable::entitlement::Entitlements for Plan {
-    async fn snapshot(
-        &self,
-        _: autoxide_kernel::tenancy::TenantId,
-    ) -> Result<
-        std::sync::Arc<autoxide_kernel::unstable::entitlement::TenantEntitlements>,
-        autoxide_kernel::error::Error,
-    > {
-        let mut plan = autoxide_kernel::unstable::entitlement::TenantEntitlements::default();
-        if self.locked.load(std::sync::atomic::Ordering::SeqCst) {
-            plan.access = autoxide_kernel::unstable::entitlement::TenantAccess::ReadOnly;
-        }
-        Ok(std::sync::Arc::new(plan))
-    }
-
-    async fn reserve(
-        &self,
-        _: autoxide_kernel::tenancy::TenantId,
-        _: &autoxide_kernel::unstable::entitlement::Limit,
-        _: i64,
-        _: &str,
-    ) -> Result<(), autoxide_kernel::error::Error> {
-        Ok(())
-    }
-
-    async fn confirm(
-        &self,
-        _: autoxide_kernel::tenancy::TenantId,
-        _: &autoxide_kernel::unstable::entitlement::Limit,
-        _: &str,
-    ) -> Result<(), autoxide_kernel::error::Error> {
-        Ok(())
-    }
-
-    async fn release(
-        &self,
-        _: autoxide_kernel::tenancy::TenantId,
-        _: &autoxide_kernel::unstable::entitlement::Limit,
-        _: &str,
-    ) -> Result<(), autoxide_kernel::error::Error> {
-        Ok(())
-    }
-
-    async fn record_usage(
-        &self,
-        _: autoxide_kernel::tenancy::TenantId,
-        _: &autoxide_kernel::unstable::entitlement::Limit,
-        _: i64,
-        _: &str,
-    ) -> Result<(), autoxide_kernel::error::Error> {
-        Ok(())
-    }
-}
-
 #[tokio::test]
 async fn khach_chi_doc_van_nhan_khieu_nai_qua_smtp_chung() {
-    use std::sync::atomic::Ordering;
     TestDatabase::run(async |test| {
         let outbox = Outbox::new();
-        let plan = std::sync::Arc::new(Plan::default());
-        let provider: std::sync::Arc<dyn autoxide_kernel::unstable::entitlement::Entitlements> =
-            plan.clone();
         let app = TestApp::builder(test)
             .setting("AUTOXIDE_MAIL_FILE_DIR", outbox.0.to_str().unwrap())
             .setting("AUTOXIDE_MAIL_TENANT_PER_MINUTE", "0")
             .setting("AUTOXIDE_MAIL_TENANT_PER_HOUR", "0")
             .tenant("a")
             .user_in("a", "connector-a", 1, READ)
-            .provide::<dyn autoxide_kernel::unstable::entitlement::Entitlements>(provider)
             .module(crate::module())
             .build()
             .await
@@ -426,7 +360,7 @@ async fn khach_chi_doc_van_nhan_khieu_nai_qua_smtp_chung() {
         let report =
             || Feedback::new("ada@example.com", FeedbackKind::Complaint).message_id(sent.clone());
         // Khách chỉ đọc: khiếu nại vẫn chặn địa chỉ ngay — người nhận từ chối được bất cứ lúc nào.
-        plan.locked.store(true, Ordering::SeqCst);
+        app.set_read_only("a", true).await.unwrap();
         assert!(
             feedback.record_for_message(report()).await.unwrap().expect("attributed").suppressed
         );

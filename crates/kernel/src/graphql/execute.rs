@@ -1,6 +1,6 @@
 // Chạy một field GraphQL bằng chính handler REST: dựng request HTTP nội bộ (danh tính, khách, ngôn ngữ của request
 // GraphQL; đối số thành path / query / header / thân) rồi gửi vào router con — các route của module cùng mọi lớp mà
-// một request REST đi qua bên trong (giới hạn theo địa chỉ, theo khách, permission, duyệt của agent, gói,
+// một request REST đi qua bên trong (giới hạn theo địa chỉ, theo khách, permission, duyệt của agent, hạn mức,
 // idempotency, ngôn ngữ, chuẩn hoá lỗi). Không có đường ghi thứ hai (luật kiến trúc 8).
 
 use std::collections::{BTreeMap, HashMap};

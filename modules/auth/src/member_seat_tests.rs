@@ -60,7 +60,7 @@ impl Entitlements for Ledger {
     }
 }
 
-/// Gọi `method /api/v1/auth{path}` ở khách `alpha` (khách mặc định không chịu gói), với `authorization`.
+/// Gọi `method /api/v1/auth{path}` ở khách `alpha` (khách mặc định không chịu hạn mức), với `authorization`.
 async fn at_alpha(
     app: &TestApp,
     method: &str,
@@ -133,7 +133,7 @@ async fn nhan_loi_moi_doi_chieu_cho_theo_role_that() {
         let body = json!({"email": "ada@example.com", "role_ids": [roles[1]]});
         let (status, invited) = at_alpha(&app, "POST", "/invitations", &admin, Some(body)).await;
         assert_eq!(status, StatusCode::CREATED, "{invited}");
-        let worker = app.modules().worker(4).unwrap().blocked_delay(std::time::Duration::ZERO);
+        let worker = app.modules().worker(4).unwrap();
         while worker.run_once().await.unwrap() > 0 {}
         let token = crate::read_only_tests::link_token(&services);
 
@@ -192,7 +192,7 @@ async fn nhan_loi_moi_hai_lan_cung_luc_giu_dung_cho() {
             let (status, invited) =
                 at_alpha(&app, "POST", "/invitations", &admin, Some(body)).await;
             assert_eq!(status, StatusCode::CREATED, "{invited}");
-            let worker = app.modules().worker(4).unwrap().blocked_delay(std::time::Duration::ZERO);
+            let worker = app.modules().worker(4).unwrap();
             while worker.run_once().await.unwrap() > 0 {}
             let body = json!({"token": crate::read_only_tests::link_token(&services)});
             let session = sign_in(&app, &email).await;

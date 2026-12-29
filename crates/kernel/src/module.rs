@@ -210,7 +210,6 @@ impl StartContext<'_> {
             self.tenancy.clone(),
             self.module,
             self.cross_tenant.iter().copied(),
-            self.entitlements.clone(),
         )
     }
 
@@ -220,9 +219,8 @@ impl StartContext<'_> {
         self.org_settings.clone()
     }
 
-    /// Per-tenant entitlements: ask whether a module / feature is enabled, reserve quota.
-    /// Available from the first module's start; before `plans` (or another provider) starts it means "no
-    /// limit".
+    /// The limits per tenant: ask how much is left, reserve.
+    /// Available from the first module's start; before the provider starts it means "no limit".
     pub(crate) fn entitlements(&self) -> crate::entitlement::EntitlementsHandle {
         self.entitlements.clone()
     }

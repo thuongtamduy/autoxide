@@ -8,7 +8,6 @@ use autoxide_kernel::time::{Duration as Span, Timestamp};
 use autoxide_testkit::FakeMailer;
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Duration;
 
 use autoxide_auth::api::{TenantAdmins, User, Users};
 use autoxide_kernel::access::Realm;
@@ -47,14 +46,14 @@ mod links;
 mod list_plan;
 mod listeners;
 mod mobile;
-mod plan_read_only;
+mod outside_senders;
 mod privacy_outcome;
 mod private_mail;
 mod purge;
+mod read_only;
 mod request_links;
 mod responsible;
 mod schedule;
-mod sender_plan;
 mod support_requests;
 mod templates;
 mod tools;
@@ -238,11 +237,10 @@ async fn fixture_site(
     fixture_extra(test, per_hour, consents, other_tenant, site, Extra::default()).await
 }
 
-/// Khoá gốc (site `https`: chuỗi đặc biệt chỉ dùng trong test, không phải secret thật) và gói của khách.
+/// Khoá gốc (site `https`: chuỗi đặc biệt chỉ dùng trong test, không phải secret thật) và phần tuỳ chọn khác.
 pub(crate) struct Extra {
     pub secret_key: &'static str,
     pub previous_key: Option<&'static str>,
-    pub entitlements: Option<Arc<dyn autoxide_kernel::unstable::entitlement::Entitlements>>,
     /// `AUTOXIDE_NOTIFICATIONS_PUSH_HOSTS`; `None`: mặc định.
     pub push_hosts: Option<&'static str>,
     /// Bên tra người giữ quyền (gửi theo nhóm); `None`: máy chủ không có.
@@ -256,7 +254,6 @@ impl Default for Extra {
         Extra {
             secret_key: "a-configured-secret-that-is-long-enough-0123",
             previous_key: None,
-            entitlements: None,
             push_hosts: None,
             holders: None,
             viewer: None,
@@ -264,7 +261,7 @@ impl Default for Extra {
     }
 }
 
-/// Như [`fixture_site`], với khoá gốc và gói của khách tuỳ chọn.
+/// Như [`fixture_site`], với khoá gốc và các phần tuỳ chọn.
 async fn fixture_extra(
     test: &TestDatabase,
     per_hour: &str,
@@ -314,10 +311,6 @@ async fn fixture_extra(
     if let Some(holders) = extra.holders {
         builder =
             builder.provide::<dyn autoxide_kernel::unstable::access::PermissionHolders>(holders);
-    }
-    if let Some(entitlements) = extra.entitlements {
-        builder = builder
-            .provide::<dyn autoxide_kernel::unstable::entitlement::Entitlements>(entitlements);
     }
     if let Some(viewer) = extra.viewer {
         builder = builder.principal("viewer", viewer);
@@ -372,7 +365,7 @@ async fn call(
 
 async fn run_jobs(app: &TestApp) {
     for _ in 0..3 {
-        app.modules().worker(4).unwrap().blocked_delay(Duration::ZERO).run_once().await.unwrap();
+        app.modules().worker(4).unwrap().run_once().await.unwrap();
     }
 }
 

@@ -43,11 +43,11 @@
   "webhooks.delivery_skipped": "Lần gửi `{id}` bị bỏ qua khi endpoint đang tắt; gửi lại các lần bị bỏ qua bằng `POST /api/v1/webhooks/{endpoint_id}/replay-skipped`.",
   "webhooks.endpoint_cap_reached": "Khách đã có {max} webhook, mức tối đa máy chủ cho phép (`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`). Hãy xoá bớt một webhook (webhook đang tắt hay tạm dừng cũng được tính).",
   "webhooks.endpoint_disabled": "Webhook `{id}` đang tắt; hãy bật nó trước (`PATCH` với `disabled: false`).",
-  "webhooks.endpoint_limit_exceeded": "Khách đã có {max} webhook, mức tối đa của gói. Hãy xoá bớt một webhook (webhook đang tắt hay tạm dừng cũng được tính) hoặc nâng gói.",
+  "webhooks.endpoint_limit_exceeded": "Khách đã có {max} webhook, mức tối đa của hạn mức. Hãy xoá bớt một webhook (webhook đang tắt hay tạm dừng cũng được tính) hoặc nhờ nhân sự nền tảng nâng hạn mức.",
   "webhooks.endpoint_not_found": "Không có webhook `{id}`.",
   "webhooks.event_not_found": "Không có event tên `{name}`; xem `GET /api/v1/webhooks/events`.",
   "webhooks.merge_endpoint_cap": "Sau khi gộp, khách nhận sẽ có {total} webhook, quá mức {max} máy chủ cho phép (`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`). Hãy xoá bớt {excess} webhook ở một trong hai khách trước (webhook đang tắt hay tạm dừng cũng được tính), rồi lập lại kế hoạch gộp.",
-  "webhooks.merge_endpoint_limit": "Sau khi gộp, khách nhận sẽ có {total} webhook, quá mức {max} gói của khách cho phép (hạn mức `webhooks.endpoints`). Hãy xoá bớt {excess} webhook ở một trong hai khách trước (webhook đang tắt hay tạm dừng cũng được tính) hoặc chuyển khách nhận sang gói lớn hơn, rồi lập lại kế hoạch gộp.",
+  "webhooks.merge_endpoint_limit": "Sau khi gộp, khách nhận sẽ có {total} webhook, quá mức {max} của hạn mức `webhooks.endpoints`. Hãy xoá bớt {excess} webhook ở một trong hai khách trước (webhook đang tắt hay tạm dừng cũng được tính) hoặc nâng hạn mức của khách nhận, rồi lập lại kế hoạch gộp.",
   "webhooks.owner_outside_tenant": "Webhook của một nút do một người của khách này chịu trách nhiệm, mà bạn vào từ khách khác. Hãy nhờ một người của khách này quản lý webhook ở nút đó tạo hay sửa nó, hoặc dùng webhook cho cả khách.",
   "webhooks.rate_limited": "Quá nhiều lời gọi `{action}` cho các webhook gửi tới `{address}`. Đợi {seconds} giây rồi thử lại.",
   "text:Addresses, secret headers and notes of integrations, seen only by the administrators who set them up.": "Địa chỉ, header bí mật và ghi chú của các tích hợp, chỉ người quản trị cài đặt chúng thấy."

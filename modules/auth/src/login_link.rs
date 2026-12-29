@@ -244,9 +244,8 @@ impl LoginLinks {
         // transaction, link còn nguyên để dùng lại khi khách ghi được. Khoá dòng người dùng TRƯỚC dòng token (thứ tự
         // khoá chung: đổi mật khẩu, khoá tài khoản khoá người dùng rồi mới thu hồi token của họ); xem token (không khoá)
         // để biết là ai.
-        // Khách ghi được không (gói / trạng thái khách) đọc TRƯỚC transaction ghi (không đọc gói khi đang giữ khoá); chỉ
-        // dùng khi link nhận tài khoản chưa xác minh.
-        let read_only = self.tenants.ensure_writable(&tenant).await.err();
+        // Khách ghi được không (trạng thái khách) đọc trước transaction ghi; chỉ dùng khi link nhận tài khoản chưa xác minh.
+        let read_only = self.tenants.ensure_writable(&tenant).err();
         let transaction = tenant.db().begin_write().await?;
         let peeked = tokens().peek(&transaction, &tenant, PURPOSE, raw).await?;
         if let Some(user_id) = peeked.and_then(|token| token.subject.parse::<Uuid>().ok()) {
@@ -354,7 +353,7 @@ impl LoginLinks {
             return Ok(Claim::Unchanged);
         }
         // Nhận tài khoản đổi dữ liệu của khách (email đã xác minh, gỡ mọi cửa vào cũ): khách chỉ đọc (dời database,
-        // sao lưu, gói chỉ đọc) thì không — khách lấy từ token (request không nêu khách) không qua chốt của kernel.
+        // sao lưu, nhân sự nền tảng đặt) thì không — khách lấy từ token (request không nêu khách) không qua chốt của kernel.
         // Đăng nhập thường (tài khoản đã xác minh) vẫn được, như `/login`. Lỗi ở đây: bên gọi huỷ transaction, token
         // còn nguyên. `read_only`: kết quả kiểm bên gọi làm trước transaction.
         claim_unverified_in(&self.users, tenant, transaction, user_id, read_only).await

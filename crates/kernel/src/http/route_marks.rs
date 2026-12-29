@@ -26,7 +26,7 @@ pub(crate) struct RouteMarks {
     pub(crate) no_index: bool,
     /// Largest request body in bytes; `None`: the shared limit.
     pub(crate) body_limit: Option<usize>,
-    /// Runs while the tenant is read-only, by its status or by its plan.
+    /// Runs while the tenant is read-only.
     pub(crate) while_read_only: bool,
     /// Changes nothing, whatever its method: a caller with read-only access may call it, and it runs while the tenant
     /// is read-only.
@@ -112,8 +112,7 @@ pub(super) async fn apply(marked: Arc<Marked>, request: Request, next: Next) -> 
 
 /// Module layer, outside every layer that looks at the request's tenant: puts [`AllowedWhileReadOnly`] on a request to
 /// a route marked with `Routes::allowed_while_read_only` or `Routes::reads_only`, and [`ReadsOnly`] on one marked with the
-/// latter. The one place the marks are applied; the tenant's status (`tenancy::ensure_writable`), its plan
-/// (`entitlement::gate`) and the caller's read-only access (the `Principal` extractor) read them from the request.
+/// latter. The one place the marks are applied; the tenant's status (`tenancy::ensure_writable`) and the caller's read-only access (the `Principal` extractor) read them from the request.
 //
 // Lớp của module (không phải lớp ngoài cùng của app): lệnh GraphQL và lệnh trong lô đồng bộ chạy thẳng router của module.
 pub(super) async fn allow_while_read_only(

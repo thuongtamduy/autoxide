@@ -1,4 +1,4 @@
-//! Hạn mức số endpoint theo gói (`webhooks.endpoints`): vượt trần bị từ chối bằng mã của module, xoá trả chỗ, endpoint
+//! Hạn mức số endpoint (`webhooks.endpoints`): vượt trần bị từ chối bằng mã của module, xoá trả chỗ, endpoint
 //! tắt vẫn tính, tạo đồng thời không vượt trần, ghi hỏng trả chỗ. Chạy trên SQLite và Postgres.
 
 use std::collections::BTreeSet;
@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 const TENANT: &str = "alpha";
 
-/// Gói giả thật sự giữ chỗ (như sổ của kernel, nhưng trong bộ nhớ): quá `max` thì `limit_exceeded`.
+/// Sổ giả thật sự giữ chỗ (như sổ của kernel, nhưng trong bộ nhớ): quá `max` thì `limit_exceeded`.
 struct Ledger {
     max: i64,
     /// Mã chỗ → đã xác nhận chưa.
@@ -221,7 +221,7 @@ async fn cho_giu_het_han_truoc_khi_xac_nhan() {
     .unwrap();
 }
 
-/// Bộ đếm thật cho job đối soát của `plans` đọc bản mới nhất: bản sao đọc trễ (chưa thấy endpoint vừa tạo) mà đếm thiếu
+/// Bộ đếm thật cho job đối soát hạn mức đọc bản mới nhất: bản sao đọc trễ (chưa thấy endpoint vừa tạo) mà đếm thiếu
 /// thì job đối soát hạ số đã dùng xuống dưới số endpoint thật — khách tạo được quá trần.
 #[tokio::test]
 async fn bo_dem_doi_soat_khong_doc_ban_sao_tre() {
@@ -246,16 +246,16 @@ async fn bo_dem_doi_soat_khong_doc_ban_sao_tre() {
     .unwrap();
 }
 
-/// Gói thật của kernel (không phải sổ giả): tám lần tạo đồng thời với trần 3 — đúng 3 endpoint được tạo, bộ đếm đối
-/// soát thấy đúng 3, và sổ của gói ghi đúng 3 đã dùng.
+/// Sổ thật của kernel (không phải sổ giả): tám lần tạo đồng thời với trần 3 — đúng 3 endpoint được tạo, bộ đếm đối
+/// soát thấy đúng 3, và sổ ghi đúng 3 đã dùng.
 #[tokio::test]
-async fn goi_that_tao_dong_thoi_khong_vuot_tran() {
+async fn so_that_tao_dong_thoi_khong_vuot_tran() {
     use autoxide_kernel::unstable::entitlement::UsageCounter as _;
 
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test)
-            // Nhân sự nền tảng (khách mặc định) gán gói.
-            .user("platform", 9, &["kernel.plans.manage", "kernel.plans.read"])
+            // Nhân sự nền tảng (khách mặc định) đặt hạn mức.
+            .user("platform", 9, &["kernel.limits.manage", "kernel.limits.read"])
             .principal_in(TENANT, "admin", admin())
             .tenant(TENANT)
             .module(crate::module())
@@ -268,11 +268,9 @@ async fn goi_that_tao_dong_thoi_khong_vuot_tran() {
                 .json(body)
                 .send()
         };
-        let plan = json!({"code": "small", "name": "Small", "limits": {"webhooks.endpoints": 3}});
-        let answer = platform("POST", "/api/v1/kernel/plans", plan).await.unwrap();
-        assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.text());
-        let path = format!("/api/v1/kernel/tenants/{TENANT}/plan");
-        let answer = platform("PUT", &path, json!({"plan": "small"})).await.unwrap();
+        let three = json!({"limits": {"webhooks.endpoints": 3}});
+        let path = format!("/api/v1/kernel/tenants/{TENANT}/limits");
+        let answer = platform("PUT", &path, three).await.unwrap();
         assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
 
         let (a, b, c, d, e, f, g, h) = tokio::join!(
@@ -312,13 +310,13 @@ async fn goi_that_tao_dong_thoi_khong_vuot_tran() {
     .unwrap();
 }
 
-/// Từ đầu tới cuối với gói thật: bản sao đọc dừng sau endpoint đầu, tạo thêm tới trần, rồi đối soát chạy (gán lại gói
+/// Từ đầu tới cuối với sổ thật: bản sao đọc dừng sau endpoint đầu, tạo thêm tới trần, rồi đối soát chạy (đặt lại hạn mức
 /// đối soát khách ngay). Đối soát đếm trên bản sao trễ thì hạ số đã dùng xuống 1 và lần tạo kế được — vượt trần.
 #[tokio::test]
 async fn doi_soat_tren_ban_sao_tre_khong_mo_them_cho() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test)
-            .user("platform", 9, &["kernel.plans.manage", "kernel.plans.read"])
+            .user("platform", 9, &["kernel.limits.manage", "kernel.limits.read"])
             .principal_in(TENANT, "admin", admin())
             .tenant(TENANT)
             .module(crate::module())
@@ -331,11 +329,9 @@ async fn doi_soat_tren_ban_sao_tre_khong_mo_them_cho() {
                 .json(body)
                 .send()
         };
-        let plan = json!({"code": "small", "name": "Small", "limits": {"webhooks.endpoints": 3}});
-        let answer = platform("POST", "/api/v1/kernel/plans", plan).await.unwrap();
-        assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.text());
-        let path = format!("/api/v1/kernel/tenants/{TENANT}/plan");
-        let answer = platform("PUT", &path, json!({"plan": "small"})).await.unwrap();
+        let three = || json!({"limits": {"webhooks.endpoints": 3}});
+        let path = format!("/api/v1/kernel/tenants/{TENANT}/limits");
+        let answer = platform("PUT", &path, three()).await.unwrap();
         assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
 
         let (status, created) = call(&app, "POST", "", endpoint(1)).await;
@@ -345,8 +341,8 @@ async fn doi_soat_tren_ban_sao_tre_khong_mo_them_cho() {
             let (status, created) = call(&app, "POST", "", endpoint(n)).await;
             assert_eq!(status, StatusCode::CREATED, "{created}");
         }
-        // Gán lại gói: kernel đối soát khách này ngay bằng bộ đếm của module.
-        let answer = platform("PUT", &path, json!({"plan": "small"})).await.unwrap();
+        // Đặt lại hạn mức: kernel đối soát khách này ngay bằng bộ đếm của module.
+        let answer = platform("PUT", &path, three()).await.unwrap();
         assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
 
         let (status, refused) = call(&app, "POST", "", endpoint(4)).await;

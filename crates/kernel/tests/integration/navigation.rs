@@ -1,16 +1,10 @@
-//! Sổ điều hướng: lọc theo module đã bật, permission ở nút, tính năng của gói
-//! (thiếu thì khoá, không ẩn); nhóm nền tảng chỉ cho nhân sự nền tảng; nhãn theo ngôn ngữ; ETag.
+//! Sổ điều hướng: lọc theo permission ở nút; nhóm nền tảng chỉ cho nhân sự nền tảng; nhãn theo ngôn ngữ; ETag.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::sync::Arc;
-
 use autoxide_kernel::access::Permission;
-use autoxide_kernel::error::Error;
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::Module;
-use autoxide_kernel::tenancy::TenantId;
-use autoxide_kernel::unstable::entitlement::{Entitlements, Limit, TenantEntitlements};
 use autoxide_kernel::unstable::module::navigation::{
     MobilePlacement, NavGroup, NavItem, Navigation,
 };
@@ -19,41 +13,22 @@ use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::Value;
 
 const SHOP_READ: Permission = Permission::new("shop.read", "See the shop.");
-const OFF_READ: Permission = Permission::new("off.read", "See the module that is off.");
 
 struct Shop;
 
 impl Module for Shop {
     fn manifest(&self) -> Manifest {
         Manifest::new("shop", "").permissions([SHOP_READ]).navigation(
-            Navigation::default()
-                .group(NavGroup::new("sales", "Sales", "cart", 20))
-                .item(NavItem::new("sales.orders", "sales", "Orders", 10).permissions(&[SHOP_READ]))
-                .item(
-                    NavItem::new("sales.pos", "sales", "Point of sale", 20)
-                        .permissions(&[SHOP_READ])
-                        .feature("shop.pos"),
-                ),
-        )
-    }
-}
-
-/// Module chưa được bật cho khách: mục của nó không hiện.
-struct Off;
-
-impl Module for Off {
-    fn manifest(&self) -> Manifest {
-        Manifest::new("off", "").permissions([OFF_READ]).navigation(
-            Navigation::default()
-                .group(NavGroup::new("sales", "Sales", "cart", 20))
-                .item(NavItem::new("sales.off", "sales", "Off", 30).permissions(&[OFF_READ])),
+            Navigation::default().group(NavGroup::new("sales", "Sales", "cart", 20)).item(
+                NavItem::new("sales.orders", "sales", "Orders", 10).permissions(&[SHOP_READ]),
+            ),
         )
     }
 }
 
 const SECRET_READ: Permission = Permission::new("shop.secret", "See the secret screen.");
 
-/// Module khai nhiều mục cho thanh đáy hơn mức cho phép: một mục khoá, một mục ẩn trên điện
+/// Module khai nhiều mục cho thanh đáy hơn mức cho phép: một mục ẩn trên điện
 /// thoại, một mục người dùng không có quyền.
 struct Phone;
 
@@ -73,12 +48,6 @@ impl Module for Phone {
             }
             navigation
                 .item(
-                    NavItem::new("ops.locked", "ops", "Locked", 1)
-                        .permissions(&[SHOP_READ])
-                        .feature("shop.pos")
-                        .mobile(MobilePlacement::Primary, 0),
-                )
-                .item(
                     NavItem::new("ops.secret", "ops", "Secret", 2)
                         .permissions(&[SECRET_READ])
                         .mobile(MobilePlacement::Primary, 0),
@@ -93,32 +62,6 @@ impl Module for Phone {
     }
 }
 
-/// Gói của mọi khách: bật `shop`, không bật `off`, không có tính năng `shop.pos`.
-struct Plan;
-
-#[async_trait::async_trait]
-impl Entitlements for Plan {
-    async fn snapshot(&self, _tenant: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
-        Ok(Arc::new(TenantEntitlements::default().enable_module("shop")))
-    }
-
-    async fn reserve(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn confirm(&self, _: TenantId, _: &Limit, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn release(&self, _: TenantId, _: &Limit, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn record_usage(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-}
-
 fn ids(view: &Value) -> Vec<String> {
     view["data"]["groups"]
         .as_array()
@@ -130,17 +73,14 @@ fn ids(view: &Value) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn so_dieu_huong_loc_theo_goi_quyen_va_khong_gian() {
+async fn so_dieu_huong_loc_theo_quyen_va_khong_gian() {
     TestDatabase::run(async |test| {
-        let plan: Arc<dyn Entitlements> = Arc::new(Plan);
         let app = TestApp::builder(test)
             .tenant("acme")
-            .user("platform", 1, &["shop.read", "off.read", "kernel.tenants.read"])
-            .user_in("acme", "clerk", 2, &["shop.read", "off.read", "kernel.tenants.read"])
+            .user("platform", 1, &["shop.read", "kernel.tenants.read"])
+            .user_in("acme", "clerk", 2, &["shop.read", "kernel.tenants.read"])
             .user_in("acme", "nobody", 3, &[])
-            .provide::<dyn Entitlements>(plan)
             .module(Shop)
-            .module(Off)
             .build()
             .await
             .unwrap();
@@ -160,23 +100,9 @@ async fn so_dieu_huong_loc_theo_goi_quyen_va_khong_gian() {
         let view = clerk.json();
         let items = ids(&view);
         assert!(items.contains(&"sales.orders".to_owned()), "{items:?}");
-        assert!(!items.contains(&"sales.off".to_owned()), "module chưa bật thì ẩn: {items:?}");
         assert!(
             !items.iter().any(|id| id.starts_with("platform.")),
             "khách thường không thấy nền tảng"
-        );
-        let sales = view["data"]["groups"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|group| group["id"] == "sales")
-            .unwrap()
-            .clone();
-        assert_eq!(sales["items"][0]["state"], "available");
-        assert_eq!(
-            (sales["items"][1]["state"].as_str(), sales["items"][1]["required_feature"].as_str()),
-            (Some("locked"), Some("shop.pos")),
-            "thiếu tính năng thì khoá, không ẩn"
         );
 
         // Không có permission nào của mục: mục ẩn, nhóm không còn mục thì bỏ.
@@ -217,11 +143,9 @@ fn items_of(view: &Value) -> Vec<Value> {
 #[tokio::test]
 async fn dieu_huong_mobile_toi_da_5_muc_primary() {
     TestDatabase::run(async |test| {
-        let plan: Arc<dyn Entitlements> = Arc::new(Plan);
         let app = TestApp::builder(test)
             .tenant("acme")
             .user_in("acme", "clerk", 1, &["shop.read"])
-            .provide::<dyn Entitlements>(plan)
             .module(Phone)
             .build()
             .await
@@ -242,7 +166,7 @@ async fn dieu_huong_mobile_toi_da_5_muc_primary() {
             .filter(|item| item["mobile"]["placement"] == "primary")
             .map(|item| item["id"].as_str().unwrap())
             .collect();
-        // Năm mục `primary` có thứ tự nhỏ nhất trong số mục hiện và `available`.
+        // Năm mục `primary` có thứ tự nhỏ nhất trong số mục hiện.
         assert_eq!(primary, ["ops.a", "ops.b", "ops.c", "ops.d", "ops.e"]);
         let placement = |id: &str| {
             items
@@ -251,7 +175,6 @@ async fn dieu_huong_mobile_toi_da_5_muc_primary() {
                 .map(|item| item["mobile"]["placement"].clone())
         };
         assert_eq!(placement("ops.f").unwrap(), "secondary", "dư thì thành secondary");
-        assert_eq!(placement("ops.locked").unwrap(), "secondary", "mục khoá không lên thanh đáy");
         assert_eq!(placement("ops.more").unwrap(), "secondary", "không khai thì secondary");
         assert_eq!(placement("ops.secret"), None, "vẫn lọc permission");
         assert_eq!(placement("ops.desk"), None, "mục hidden bị bỏ");

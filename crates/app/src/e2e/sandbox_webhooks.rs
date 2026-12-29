@@ -15,7 +15,6 @@ use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::ExprTrait as _;
 use serde_json::{Value, json};
 use sha2::Sha256;
-use std::time::Duration;
 
 const PASSWORD: &str = "correct horse battery staple";
 const EMAIL: &str = "owner@shop.example";
@@ -84,7 +83,7 @@ async fn owner(app: &TestApp, shop: &TenantContext) -> String {
 
 /// Chạy job và dispatcher tới khi hết việc (event → lần giao → job gửi → máy nhận).
 async fn settle(app: &TestApp) {
-    let worker = app.modules().worker(8).unwrap().blocked_delay(Duration::ZERO);
+    let worker = app.modules().worker(8).unwrap();
     let dispatcher = app.modules().dispatcher().unwrap();
     for _ in 0..8 {
         let ran = worker.run_once().await.unwrap();

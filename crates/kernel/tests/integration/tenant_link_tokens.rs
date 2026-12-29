@@ -87,7 +87,7 @@ async fn confirm(
         .one()
         .await?
         .ok_or_else(invalid)?;
-    tenants.ensure_writable(&tenant).await?;
+    tenants.ensure_writable(&tenant)?;
     let transaction = tenant.db().begin_write().await?;
     let used = transaction
         .update::<TokenRow>()

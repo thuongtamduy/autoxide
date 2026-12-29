@@ -1,4 +1,4 @@
-//! Đồ thử ổn định cho test của module: tên miền gắn nút, gói chỉ đọc, giao event tay, sổ dữ liệu cá nhân, job hẹn giờ
+//! Đồ thử ổn định cho test của module: tên miền gắn nút, khách chỉ đọc, giao event tay, sổ dữ liệu cá nhân, job hẹn giờ
 //! và job định kỳ theo đồng hồ giả. Chỉ dùng API ổn định của kernel và testkit (module ngoài không cần `unstable`).
 
 use std::sync::{Arc, Mutex};
@@ -16,7 +16,7 @@ use autoxide_kernel::response::Data;
 use autoxide_kernel::tenancy::{OrgId, RequestDomain, TenantContext};
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_testkit::http::StatusCode;
-use autoxide_testkit::{FakePlans, TestApp, TestDatabase};
+use autoxide_testkit::{TestApp, TestDatabase};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
@@ -172,16 +172,14 @@ async fn ten_mien_gan_nut_va_giao_event_tay() {
 }
 
 #[tokio::test]
-async fn goi_chi_doc_chan_lenh_ghi_cua_dung_khach_do() {
+async fn khach_chi_doc_chan_lenh_ghi_cua_dung_khach_do() {
     TestDatabase::run(async |test| {
-        let plans = FakePlans::default();
         let app = TestApp::builder(test)
             .module(Diary(Seen::default()))
             .tenant("acme")
             .tenant("other")
             .user_in("acme", "ada", 1, &[])
             .user_in("other", "bob", 2, &[])
-            .plans(&plans)
             .build()
             .await
             .unwrap();
@@ -189,14 +187,13 @@ async fn goi_chi_doc_chan_lenh_ghi_cua_dung_khach_do() {
             let answer = app.post("/api/v1/diary/entries").token(token).send().await.unwrap();
             (answer.status_code(), answer.json()["code"].as_str().map(str::to_owned))
         };
-        let acme = app.tenant("acme").await.unwrap().id();
 
         assert_eq!(write("ada").await, (StatusCode::OK, None));
-        plans.set_read_only(acme, true);
+        app.set_read_only("acme", true).await.unwrap();
         let refused = (StatusCode::FORBIDDEN, Some("tenant_read_only".to_owned()));
         assert_eq!(write("ada").await, refused);
         assert_eq!(write("bob").await, (StatusCode::OK, None), "khách khác không bị chặn");
-        plans.set_read_only(acme, false);
+        app.set_read_only("acme", false).await.unwrap();
         assert_eq!(write("ada").await, (StatusCode::OK, None));
     })
     .await

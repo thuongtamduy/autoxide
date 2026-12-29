@@ -47,17 +47,6 @@ impl TenantAdmin {
                 "must be one of ready, behind, migrating",
             ));
         }
-        if filter
-            .subscription_status
-            .as_deref()
-            .is_some_and(|state| !SUBSCRIPTION_STATES.contains(&state))
-        {
-            problems.push(FieldError::new(
-                "subscription_status",
-                "invalid",
-                "must be one of trialing, active, past_due, suspended, canceled, deleted",
-            ));
-        }
         let mut expand = Vec::new();
         for item in filter.expand.as_deref().unwrap_or_default().split(',').map(str::trim) {
             if item.is_empty() || expand.contains(&item) {
@@ -69,7 +58,7 @@ impl TenantAdmin {
                 problems.push(FieldError::new(
                     "expand",
                     "invalid",
-                    "can only list placement, subscription and usage",
+                    "can only list placement and usage",
                 ));
                 break;
             }
@@ -92,12 +81,6 @@ impl TenantAdmin {
                 .collect();
             select = select.filter(TenantRow::PLACEMENT_ID.is_in(ids));
         }
-        // Thuê bao và hạn mức là của bên cung cấp quyền dùng (gói có sẵn của kernel, hay module tính tiền), hỏi qua
-        // tay cầm: gói có sẵn không có thuê bao, nên lọc theo trạng thái thuê bao ra trang rỗng.
-        if let Some(status) = &filter.subscription_status {
-            let ids = self.entitlements.tenants_with_status(status).await?;
-            select = select.filter(TenantRow::ID.is_in(ids.into_iter().map(|id| id.as_uuid())));
-        }
         if filter.near_limit == Some(true) {
             let ids = self.entitlements.tenants_near_limit().await?;
             select = select.filter(TenantRow::ID.is_in(ids.into_iter().map(|id| id.as_uuid())));
@@ -118,22 +101,19 @@ impl TenantAdmin {
                 }
             }
         }
-        // Gói và lượng dùng: hỏi bên cung cấp quyền dùng (qua tay cầm) cho cả trang một lần.
+        // Hạn mức và lượng dùng: hỏi bên cung cấp (qua tay cầm) cho cả trang một lần.
         let ids: Vec<TenantId> = rows.data.iter().map(|row| TenantId::from_uuid(row.id)).collect();
-        let mut plans = self
-            .entitlements
-            .describe_tenants(&ids, expand.contains(&"subscription"), expand.contains(&"usage"))
-            .await?;
+        let mut usage = if expand.contains(&"usage") {
+            self.entitlements.describe_usage(&ids).await?
+        } else {
+            Default::default()
+        };
         Ok(rows.map(|row| {
             let placement = described.get(&row.placement_id).cloned();
-            let view = plans.remove(&TenantId::from_uuid(row.id)).unwrap_or_default();
+            let usage = usage.remove(&TenantId::from_uuid(row.id));
             let mut tenant = describe(row, &placements);
             if !expand.is_empty() {
-                tenant.expanded = Some(TenantExpanded {
-                    placement,
-                    subscription: view.subscription,
-                    usage: view.usage,
-                });
+                tenant.expanded = Some(TenantExpanded { placement, usage });
             }
             tenant
         }))

@@ -39,7 +39,7 @@ branch, or only what the caller made ([`ACCESS.md`](ACCESS.md)); other modules t
 `409 organizations.invalid_transition`; the root never changes (`409 org_root_immutable`).
 
 - A unit created by someone without `organizations.units.manage` at the parent starts `pending` (approval needed);
-  otherwise `active`. **Reject** it with `{"status": "archived", "reason": "…"}`: its place in the plan's limit is freed,
+  otherwise `active`. **Reject** it with `{"status": "archived", "reason": "…"}`: its place in the limit is freed,
   and it can still be reactivated later.
 - Only an `active` unit whose parents are all `active` can be written to: suspending or archiving a unit stops writes
   to its whole branch (`403 org_frozen`).
@@ -78,7 +78,7 @@ its members; the version of a setting is that of the value set on the unit itsel
 
 ## Limits
 
-A plan can cap the number of units (`organizations.units`, every unit but the root, archived units not counted) and
+Platform staff can cap the number of units ([limits](guides/limits.md): `organizations.units`, every unit but the root, archived units not counted) and
 the number per type (`organizations.units.<type>`). Creating, reactivating or retyping a unit over the cap answers
 `403 limit_exceeded`. Archiving frees a place.
 

@@ -378,7 +378,7 @@ pub trait Mailer: Send + Sync {
     ) -> Result<(), Error>;
 
     /// The sending limits in force for the ordinary mail of `tenant` right now: a module that sends to many people hands
-    /// over about as much as leaves the queue, instead of filling it for hours. The result only: not whether the plan, the
+    /// over about as much as leaves the queue, instead of filling it for hours. The result only: not whether a limit, the
     /// tenant's settings or the server set it. Every module of the tenant shares these limits, and they can change at any
     /// time, so read them again for each batch. Mail beyond them waits; nothing is lost. A sender without limits keeps this
     /// default answer, no limit.

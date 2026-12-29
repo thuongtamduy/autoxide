@@ -48,8 +48,6 @@ impl Module for IdempotencyModule {
         )
         // Core không chạy được nếu thiếu module này: `AUTOXIDE_MODULES` không tắt được nó.
         .essential()
-        // Module nền: không gói nào tắt được.
-        .always_enabled()
         .migrations(migration::all)
         .records([RecordInfo::of::<entity::IdempotencyRecord>()])
         .translation("vi", include_str!("../locales/vi.json"))

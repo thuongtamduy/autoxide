@@ -1,8 +1,7 @@
 //! Test của `api::RecordFiles` trên app thật (cả hai database), với một module `blog` dựng nó từ context như module ở
-//! repo riêng: qua HTTP bởi người không có quyền gì ở `files`, khách chỉ đọc (người vận hành đặt hay do gói), trong job,
+//! repo riêng: qua HTTP bởi người không có quyền gì ở `files`, khách chỉ đọc, trong job,
 //! khi module chủ tắt và khi cả `files` cũng tắt.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::access::Principal;
@@ -14,11 +13,8 @@ use autoxide_kernel::job::{
 };
 use autoxide_kernel::migration::{HelperTable, drop_helper_tables, helper_tables};
 use autoxide_kernel::module::{DormantContext, Manifest, Module, StartContext};
-use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::db::SqlQueries as _;
-use autoxide_kernel::unstable::entitlement::{
-    Entitlements, Limit, TenantAccess, TenantEntitlements,
-};
 use autoxide_kernel::unstable::module::Modules;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase, TestResponse};
@@ -136,46 +132,13 @@ impl Module for Blog {
             Erase::KIND,
             Arc::new(EraseHandler { files: files.clone(), flaky: self.0.flaky }),
         );
-        context.job(erase.allowed_while_read_only())?;
+        context.job(erase)?;
         let routes = autoxide_kernel::routes![withdraw_article, hide_article].with_state(files);
         context.routes(routes.allowed_while_read_only())
     }
 
     fn dormant(&self, context: &mut DormantContext<'_>) -> Result<(), Error> {
         *self.0.files.lock().unwrap() = Some(RecordFiles::dormant(context));
-        Ok(())
-    }
-}
-
-/// Gói bật `blog`, chuyển sang chỉ đọc được giữa chừng.
-#[derive(Default)]
-struct Plan {
-    locked: AtomicBool,
-}
-
-#[autoxide_kernel::async_trait]
-impl Entitlements for Plan {
-    async fn snapshot(&self, _: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
-        let mut plan = TenantEntitlements::default().enable_module("blog");
-        if self.locked.load(Ordering::SeqCst) {
-            plan.access = TenantAccess::ReadOnly;
-        }
-        Ok(Arc::new(plan))
-    }
-
-    async fn reserve(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn confirm(&self, _: TenantId, _: &Limit, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn release(&self, _: TenantId, _: &Limit, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn record_usage(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
         Ok(())
     }
 }
@@ -310,57 +273,35 @@ async fn mo_bang_http_bi_tu_choi_sau_khi_bo() {
     .unwrap();
 }
 
-/// Khách chỉ đọc, do người vận hành đặt hay do gói: route và job module đánh dấu vẫn gỡ được (job không có người gọi).
+/// Khách chỉ đọc: route module đánh dấu và job vẫn gỡ được (job không có người gọi).
 #[tokio::test]
 async fn khach_chi_doc_van_bo_va_an_duoc() {
     TestDatabase::run(async |test| {
-        let (slot, plan) = (Slot::default(), Arc::new(Plan::default()));
-        let app = builder(test)
-            .provide::<dyn Entitlements>(plan.clone())
-            .module(crate::module())
-            .module(Blog(slot.clone()))
-            .build()
-            .await
-            .unwrap();
+        let slot = Slot::default();
+        let app =
+            builder(test).module(crate::module()).module(Blog(slot.clone())).build().await.unwrap();
         let tenant = app.tenant("acme").await.unwrap();
-        let read_only = async |on: bool| {
-            let path = format!("/api/v1/kernel/tenants/{}", tenant.id());
-            let body = json!({"read_only": on});
-            let answer = app.patch(&path).token("platform").json(body).send().await.unwrap();
-            assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
-        };
-        for by_plan in [false, true] {
-            let ids = [Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7()];
-            let mut urls = Vec::new();
-            for id in ids {
-                urls.push(published(&app, id).await.1);
-            }
-            if by_plan {
-                plan.locked.store(true, Ordering::SeqCst);
-            } else {
-                read_only(true).await;
-            }
-            let withdraw = format!("/api/v1/blog/articles/{}", ids[0]);
-            let hide = format!("/api/v1/blog/articles/{}/hidden", ids[1]);
-            for request in [app.delete(&withdraw), app.put(&hide)] {
-                let answer = request.token("clerk").send().await.unwrap();
-                assert_eq!(answer.status_code(), StatusCode::NO_CONTENT, "{}", answer.text());
-            }
-            let queue = slot.queue.lock().unwrap().clone().unwrap();
-            let transaction = tenant.db().begin_write().await.unwrap();
-            let job = Erase { article: ids[2] };
-            queue.enqueue(&transaction, &tenant, &job, EnqueueOptions::default()).await.unwrap();
-            transaction.commit().await.unwrap();
-            drain(&app).await;
-            for url in &urls {
-                let refused = app.get(url).send().await.unwrap();
-                assert_eq!(code(&refused), not_public(), "by plan: {by_plan}");
-            }
-            if by_plan {
-                plan.locked.store(false, Ordering::SeqCst);
-            } else {
-                read_only(false).await;
-            }
+        let ids = [Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7()];
+        let mut urls = Vec::new();
+        for id in ids {
+            urls.push(published(&app, id).await.1);
+        }
+        app.set_read_only("acme", true).await.unwrap();
+        let withdraw = format!("/api/v1/blog/articles/{}", ids[0]);
+        let hide = format!("/api/v1/blog/articles/{}/hidden", ids[1]);
+        for request in [app.delete(&withdraw), app.put(&hide)] {
+            let answer = request.token("clerk").send().await.unwrap();
+            assert_eq!(answer.status_code(), StatusCode::NO_CONTENT, "{}", answer.text());
+        }
+        let queue = slot.queue.lock().unwrap().clone().unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
+        let job = Erase { article: ids[2] };
+        queue.enqueue(&transaction, &tenant, &job, EnqueueOptions::default()).await.unwrap();
+        transaction.commit().await.unwrap();
+        drain(&app).await;
+        for url in &urls {
+            let refused = app.get(url).send().await.unwrap();
+            assert_eq!(code(&refused), not_public());
         }
     })
     .await

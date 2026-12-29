@@ -99,7 +99,7 @@ pub(crate) struct NotificationsService {
     pub permissions: autoxide_kernel::unstable::access::PermissionCatalog,
     pub tenants: Option<Arc<TenantAdmin>>,
     pub mailer: Option<Arc<dyn Mailer>>,
-    /// Bên gửi của các kênh ngoài email là module cắm thêm: đọc theo gói của khách (`Later::for_tenant`).
+    /// Bên gửi của các kênh ngoài email là module cắm thêm: `None` khi máy chủ không cắm.
     pub sms: Later<dyn SmsSender>,
     pub web_push: Later<dyn WebPushSender>,
     pub mobile_push: Later<dyn MobilePushSender>,
@@ -412,17 +412,13 @@ impl NotificationsService {
             .collect())
     }
 
-    /// Kênh `channel` có bên gửi cho khách `tenant` không: máy chủ có cắm, và gói của khách gồm module đó.
-    pub(crate) async fn channel_available(
-        &self,
-        tenant: &TenantContext,
-        channel: Channel,
-    ) -> Result<bool, Error> {
+    /// Kênh `channel` có bên gửi không (máy chủ có cắm module gửi kênh đó).
+    pub(crate) fn channel_available(&self, channel: Channel) -> Result<bool, Error> {
         Ok(match channel {
             Channel::Email => self.mailer.is_some(),
-            Channel::Sms => self.sms.for_tenant(tenant).await?.is_some(),
-            Channel::WebPush => self.web_push.for_tenant(tenant).await?.is_some(),
-            Channel::MobilePush => self.mobile_push.for_tenant(tenant).await?.is_some(),
+            Channel::Sms => self.sms.get()?.is_some(),
+            Channel::WebPush => self.web_push.get()?.is_some(),
+            Channel::MobilePush => self.mobile_push.get()?.is_some(),
             Channel::InApp => true,
         })
     }
@@ -557,7 +553,7 @@ impl NotificationsService {
             kind.channels.iter().copied().filter(|c| extras.is_none() || *c == Channel::Email)
         {
             // Kênh có thể gửi nếu có địa chỉ: đã đồng ý, tuỳ chọn không tắt, có bên gửi cho khách này.
-            let available = self.channel_available(tenant, channel).await?;
+            let available = self.channel_available(channel)?;
             let may_send =
                 consented && preferences.get(channel.as_str()) != Some(&false) && available;
             // Số của tài khoản: số đã xác minh ở `auth`, chỉ tra khi kênh SMS thật sự sẽ gửi (không tốn query, không

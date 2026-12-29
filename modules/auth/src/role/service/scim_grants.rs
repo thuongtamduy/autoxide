@@ -123,7 +123,7 @@ impl RoleService {
     }
 
     /// Đặt membership do SCIM cấp của người `user_id` thành đúng `wanted` (nút, role). Trả `true`
-    /// khi có thay đổi. Giữ hạn mức số nhân sự của gói như mọi lần gán role; không gỡ được admin
+    /// khi có thay đổi. Giữ hạn mức số nhân sự như mọi lần gán role; không gỡ được admin
     /// cuối cùng (`auth.last_admin`). Tài khoản không có (vừa bị xoá) hay là người dùng cuối: bỏ qua.
     ///
     /// `authority`: người chịu trách nhiệm cho lần đổi này — người tạo token SCIM (tính lúc dùng
@@ -159,7 +159,7 @@ impl RoleService {
                 self.write_scim_grants(tenant, actor, authority, batch, user_id, target, reserved),
             )
         };
-        // Tài khoản dịch vụ không chiếm ghế của gói (như `with_member_limit`; loại tài khoản không bao giờ đổi).
+        // Tài khoản dịch vụ không chiếm chỗ nhân sự (như `with_member_limit`; loại tài khoản không bao giờ đổi).
         if service {
             return write(true).await;
         }
@@ -319,7 +319,7 @@ impl RoleService {
             // hơn: không ghi gì, xét lại từ đầu.
             let regained = remove.iter().any(|row| current.gives((row.org_id, row.role_id)));
             // Người không giữ role nào sắp có role mà lượt này chưa giữ chỗ hạn mức (lúc xét họ còn role, hay `authority`
-            // chưa cấp được cặp nào): xét lại để giữ chỗ trước, không vượt gói.
+            // chưa cấp được cặp nào): xét lại để giữ chỗ trước, không vượt hạn mức.
             let unreserved = !add.is_empty() && rows.is_empty() && !reserved;
             if regained || unreserved {
                 transaction.rollback().await?;

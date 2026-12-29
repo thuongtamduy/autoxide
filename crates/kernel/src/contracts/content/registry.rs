@@ -12,7 +12,6 @@ use super::declared::ContentDeclaration;
 use super::record::want_of;
 use super::{ContentKind, ContentRecord, ContentSource, Coverage, MAX_IDS, Reading, Verdict, Want};
 use crate::access::{OrgTarget, PermissionCatalog, Principal};
-use crate::entitlement::EntitlementsHandle;
 use crate::error::Error;
 use crate::event::{Delivered, EventCatalog};
 use crate::tenancy::{OrgId, TenantContext};
@@ -22,7 +21,6 @@ use crate::tenancy::{OrgId, TenantContext};
 #[derive(Clone)]
 pub struct Contents {
     inner: Arc<Inner>,
-    entitlements: EntitlementsHandle,
 }
 
 struct Inner {
@@ -56,7 +54,6 @@ impl Contents {
         declared: Vec<(&'static str, Option<ContentDeclaration>)>,
         events: &EventCatalog,
         permissions: &PermissionCatalog,
-        entitlements: EntitlementsHandle,
     ) -> (Self, Vec<String>) {
         let declared: BTreeMap<_, _> = declared
             .into_iter()
@@ -68,7 +65,7 @@ impl Contents {
             .collect();
         let sources = RwLock::default();
         let inner = Arc::new(Inner { declared, sources, released: AtomicBool::new(false) });
-        (Contents { inner, entitlements }, problems)
+        (Contents { inner }, problems)
     }
 
     pub(crate) fn register(
@@ -120,19 +117,6 @@ impl Contents {
         self.inner.declared.values().flat_map(|declared| declared.kinds.iter().copied())
     }
 
-    /// The kinds of the modules `tenant` has: the ones that can be loaded for it.
-    pub async fn kinds_for(&self, tenant: &TenantContext) -> Result<Vec<ContentKind>, Error> {
-        let mut kinds = Vec::new();
-        for (module, declared) in &self.inner.declared {
-            if !declared.kinds.is_empty()
-                && self.entitlements.module_enabled(tenant.id(), module).await?
-            {
-                kinds.extend(declared.kinds.iter().copied());
-            }
-        }
-        Ok(kinds)
-    }
-
     /// The kind `key`; `None`: no installed module declares it.
     pub fn kind(&self, key: &str) -> Option<ContentKind> {
         self.kinds().find(|kind| kind.key() == key)
@@ -161,8 +145,6 @@ impl Contents {
 
     /// The records `ids` of the kind `kind` as they are saved now, in any order; the ones that are gone or in the trash
     /// are left out. Any number of ids: the module is asked for [`MAX_IDS`] at a time.
-    ///
-    /// An error (`module_not_enabled`) when the tenant does not have the module ([`kinds_for`](Self::kinds_for)).
     pub async fn load(
         &self,
         tenant: &TenantContext,
@@ -170,7 +152,7 @@ impl Contents {
         ids: &[Uuid],
         want: Want,
     ) -> Result<Vec<ContentRecord>, Error> {
-        let (found, source) = self.source_for(tenant, kind).await?;
+        let (found, source) = self.source_for(kind)?;
         let mut records = Vec::new();
         for ids in ids.chunks(MAX_IDS) {
             let asked: HashSet<Uuid> = ids.iter().copied().collect();
@@ -215,7 +197,7 @@ impl Contents {
         after: Uuid,
         limit: usize,
     ) -> Result<Vec<Uuid>, Error> {
-        let (_, source) = self.source_for(tenant, kind).await?;
+        let (_, source) = self.source_for(kind)?;
         let limit = limit.clamp(1, MAX_IDS);
         let asked = u64::try_from(limit).map_err(Error::internal)?;
         let mut ids = source.ids_after(tenant, kind, after, asked).await?;
@@ -265,9 +247,7 @@ impl Contents {
         record: &ContentRecord,
     ) -> Result<bool, Error> {
         let Some(found) = self.find(kind) else { return Ok(false) };
-        if principal.tenant_id() != tenant.id()
-            || !self.entitlements.module_enabled(tenant.id(), found.module).await?
-        {
+        if principal.tenant_id() != tenant.id() {
             return Ok(false);
         }
         let org = OrgId::from_uuid(record.org_id);
@@ -318,7 +298,7 @@ impl Contents {
                 verdict.coverage = Coverage::Partial;
             }
         }
-        let (_, source) = self.source_for(tenant, kind).await?;
+        let (_, source) = self.source_for(kind)?;
         source.concluded(tenant, kind, &record, &verdict).await?;
         Ok(true)
     }
@@ -330,16 +310,11 @@ impl Contents {
         })
     }
 
-    async fn source_for(
-        &self,
-        tenant: &TenantContext,
-        kind: &str,
-    ) -> Result<(Found<'_>, Arc<dyn ContentSource>), Error> {
+    fn source_for(&self, kind: &str) -> Result<(Found<'_>, Arc<dyn ContentSource>), Error> {
         if self.inner.released.load(Ordering::SeqCst) {
             return Err(crate::module::stopped());
         }
         let found = self.find(kind).ok_or_else(|| unknown(kind))?;
-        self.entitlements.require_module(tenant.id(), found.module).await?;
         let sources = self.inner.sources.read().unwrap_or_else(PoisonError::into_inner);
         let source = sources.get(found.module).cloned().ok_or_else(|| {
             Error::internal(format!(

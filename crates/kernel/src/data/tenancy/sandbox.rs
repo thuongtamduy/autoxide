@@ -80,11 +80,10 @@ pub const SANDBOXES_MANAGE: Permission = Permission::new(
 )
 .with_risk(crate::access::Risk::Destructive);
 
-/// Number of sandboxes a tenant holds at once. 1 when the plan sets nothing, including tenants with no
-/// subscription (each sandbox costs resources).
+/// Number of sandboxes a tenant holds at once. 1 when no level is set (each sandbox costs resources).
 pub const SANDBOXES_LIMIT: Limit = Limit::count(
     "kernel.sandboxes",
-    "Sandboxes (test copies) a tenant can keep at the same time; 1 when the plan does not say.",
+    "Sandboxes (test copies) a tenant can keep at the same time; 1 when no level is set.",
 );
 
 pub(crate) const SANDBOX_CREATED: EventInfo = EventInfo::of::<service::SandboxCreatedEvent>(

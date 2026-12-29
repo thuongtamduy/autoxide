@@ -18,7 +18,7 @@ const HOME: [(&str, &str); 1] = [("autoxide-tenant", "default")];
 
 /// Chạy các job đang chờ bằng worker của chính app (dịch vụ của app đọc chính sách của khách).
 async fn run_jobs(app: &autoxide_testkit::TestApp) {
-    let worker = app.modules().worker(2).unwrap().blocked_delay(std::time::Duration::ZERO);
+    let worker = app.modules().worker(2).unwrap();
     while worker.run_once().await.unwrap() > 0 {}
 }
 

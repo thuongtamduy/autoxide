@@ -11,11 +11,10 @@ use autoxide_kernel::event::{Delivered, EventHandler, Subscription};
 use autoxide_kernel::job::{JobContext, JobHandler as _};
 use autoxide_kernel::module::{Later, Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{PeoplePage, PersonalData, USER_DELETED, deleted_user};
-use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::accounts::AccountPresence;
 use autoxide_kernel::unstable::db::SqlQueries as _;
-use autoxide_kernel::unstable::entitlement::{Entitlements, Limit, TenantEntitlements};
 use autoxide_kernel::unstable::job::Deferred;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
@@ -98,55 +97,10 @@ impl Module for ShelfModule {
     }
 }
 
-/// Gói của khách: mọi module, cho tới khi `off` thì không còn module nào.
-#[derive(Default)]
-struct NoModules {
-    off: AtomicBool,
-}
-
-#[autoxide_kernel::async_trait]
-impl Entitlements for NoModules {
-    async fn snapshot(&self, _: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
-        let plan = TenantEntitlements::default();
-        let on = plan.clone().enable_module("privacy").enable_module("shelf").enable_module("auth");
-        Ok(Arc::new(if self.off.load(Ordering::SeqCst) { plan } else { on }))
-    }
-
-    async fn reserve(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn confirm(&self, _: TenantId, _: &Limit, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn release(&self, _: TenantId, _: &Limit, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn record_usage(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-}
-
 /// Mỗi người có hai mục ở module kia, một yêu cầu xoá và một yêu cầu hạn chế đang mở; rồi mất tài khoản mà không event nào tới đây.
 async fn start(test: &TestDatabase, shelf: Shelf) -> (TestApp, Arc<Shelf>, Arc<Gate>) {
-    start_with(test, shelf, None).await
-}
-
-async fn start_with(
-    test: &TestDatabase,
-    shelf: Shelf,
-    plan: Option<Arc<NoModules>>,
-) -> (TestApp, Arc<Shelf>, Arc<Gate>) {
     let (gate, shelf) = (Arc::new(Gate::default()), Arc::new(shelf));
-    let mut builder = TestApp::builder(test);
-    if let Some(plan) = plan {
-        let plan: Arc<dyn Entitlements> = plan;
-        builder = builder.provide(plan);
-    }
-    let app = builder
-        // Khách có tên: khách mặc định được miễn mọi gói.
+    let app = TestApp::builder(test)
         .tenant("acme")
         .user_in("acme", "ada", ADA, &[])
         .user_in("acme", "bob", BOB, &[])
@@ -289,21 +243,6 @@ async fn mot_nguoi_loi_khong_chan_nguoi_sau() {
         assert_eq!(requests(&app, BOB).await[0], is("delete", "completed", json!({})));
         shelf.unreadable.lock().unwrap().clear();
         hours(&app, 48).await;
-        assert_eq!(requests(&app, ADA).await[0], is("delete", "completed", json!({})));
-    })
-    .await
-    .unwrap();
-}
-
-/// Gói của khách không còn module này: event xoá vẫn tới, và việc dọn, đóng yêu cầu theo nó cũng không bị gói giữ lại.
-#[tokio::test]
-async fn goi_khong_co_module_van_don_va_dong() {
-    TestDatabase::run(async |test| {
-        let plan = Arc::new(NoModules::default());
-        let (app, shelf, _) = start_with(test, Shelf::default(), Some(plan.clone())).await;
-        plan.off.store(true, Ordering::SeqCst);
-        hours(&app, 48).await;
-        assert_eq!(shelf.items.lock().unwrap()[&Uuid::from_u128(ADA)], 0);
         assert_eq!(requests(&app, ADA).await[0], is("delete", "completed", json!({})));
     })
     .await

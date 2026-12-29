@@ -1,10 +1,9 @@
-//! Registry of the features, limits and enableable modules every module declares (moved out of
-//! `entitlement.rs` unchanged).
+//! Registry of the limits every module declares.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 
-use super::{Feature, Limit, UsageCounter};
+use super::{Limit, UsageCounter};
 
 /// A limit in the registry, with the module that declared it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -14,23 +13,13 @@ pub struct CatalogLimit {
     pub limit: Limit,
 }
 
-/// A feature in the registry, with the module that declared it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct CatalogFeature {
-    pub module: &'static str,
-    pub feature: Feature,
-}
-
 #[derive(Default)]
 struct CatalogData {
     modules: Vec<&'static str>,
-    always_enabled: BTreeSet<&'static str>,
-    features: BTreeMap<&'static str, CatalogFeature>,
     limits: BTreeMap<&'static str, CatalogLimit>,
 }
 
-/// Registry of features, limits and enableable modules of every module: built at registration (static
+/// Registry of the limits of every module: built at registration (static
 /// declarations), with the `requires` part and the counters filled in after every module has started.
 /// Cheap to clone.
 #[derive(Clone, Default)]
@@ -50,23 +39,11 @@ struct Late {
 impl EntitlementCatalog {
     /// Builds the registry from the modules' declarations; also returns the declaration errors (a key that
     /// does not carry the module's prefix, a duplicate key, a malformed key).
-    pub(crate) fn build(
-        declared: Vec<(&'static str, bool, Vec<Feature>, Vec<Limit>)>,
-    ) -> (Self, Vec<String>) {
+    pub(crate) fn build(declared: Vec<(&'static str, Vec<Limit>)>) -> (Self, Vec<String>) {
         let mut problems = Vec::new();
         let mut data = CatalogData::default();
-        for (module, always, features, limits) in declared {
+        for (module, limits) in declared {
             data.modules.push(module);
-            if always {
-                data.always_enabled.insert(module);
-            }
-            for feature in features {
-                problems.extend(key_problem(module, feature.key(), "feature"));
-                if data.features.insert(feature.key(), CatalogFeature { module, feature }).is_some()
-                {
-                    problems.push(format!("feature `{}` is declared twice", feature.key()));
-                }
-            }
             for limit in limits {
                 problems.extend(key_problem(module, limit.key(), "limit"));
                 if data.limits.insert(limit.key(), CatalogLimit { module, limit }).is_some() {
@@ -74,8 +51,6 @@ impl EntitlementCatalog {
                 }
             }
         }
-        // Hai module nội bộ của kernel luôn bật.
-        data.always_enabled.extend([crate::builtin::NAME, crate::antispam::module::NAME]);
         (EntitlementCatalog { data: Arc::new(data), late: Arc::default() }, problems)
     }
 
@@ -90,19 +65,6 @@ impl EntitlementCatalog {
     /// Every registered module, in order.
     pub fn modules(&self) -> &[&'static str] {
         &self.data.modules
-    }
-
-    /// Modules that are never blocked by a plan.
-    pub fn is_always_enabled(&self, module: &str) -> bool {
-        self.data.always_enabled.contains(module)
-    }
-
-    pub fn features(&self) -> impl Iterator<Item = &CatalogFeature> {
-        self.data.features.values()
-    }
-
-    pub fn feature(&self, key: &str) -> Option<&CatalogFeature> {
-        self.data.features.get(key)
     }
 
     pub fn limits(&self) -> impl Iterator<Item = &CatalogLimit> {

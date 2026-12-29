@@ -101,7 +101,7 @@ pub(crate) struct OrgService {
     config: OrganizationsConfig,
     /// Cài đặt theo nút mọi module đã khai.
     pub(crate) catalog: autoxide_kernel::unstable::tenancy::OrgSettingCatalog,
-    /// Hạn mức số nút theo gói.
+    /// Hạn mức số nút của khách.
     pub(crate) entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
     /// Hệ cài đặt của kernel: đọc giá trị hiệu lực qua cache, kiểm luật chéo lúc
     /// lưu. `None` chỉ khi app không có module `kernel` (không xảy ra ở app thật).

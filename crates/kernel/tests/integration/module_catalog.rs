@@ -100,10 +100,6 @@ impl Module for Notes {
                 Duration::from_secs(86_400),
             )])
             .deprecations([Deprecation::get("/{id}", "2026-11-01").successor("/api/v2/notes/{id}")])
-            .features([autoxide_kernel::unstable::entitlement::Feature::new(
-                "notes.sharing",
-                "Share notes by link.",
-            )])
             .limits([
                 autoxide_kernel::unstable::entitlement::Limit::count("notes.notes", "Notes kept."),
                 autoxide_kernel::unstable::entitlement::Limit::amount(
@@ -213,7 +209,6 @@ async fn liet_ke_moi_module_theo_thu_tu_dang_ky_kem_khai_bao() {
         let names: Vec<&str> = modules.iter().map(|m| m["name"].as_str().unwrap()).collect();
         assert_eq!(names, ["kernel", "antispam", "notes"]);
         assert_eq!(modules[0]["internal"], true);
-        assert_eq!(modules[0]["always_enabled"], true, "module nội bộ luôn bật");
         assert_eq!(modules[0]["permissions"][0]["name"], "kernel.modules.read");
         let tools: Vec<&str> =
             modules[0]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
@@ -299,15 +294,11 @@ async fn liet_ke_moi_module_theo_thu_tu_dang_ky_kem_khai_bao() {
                 "kernel.list_shares",
                 "kernel.share_record",
                 "kernel.revoke_share",
-                "kernel.list_plans",
-                "kernel.get_plan",
-                "kernel.create_plan",
-                "kernel.update_plan",
-                "kernel.delete_plan",
-                "kernel.get_tenant_plan",
-                "kernel.set_tenant_plan",
-                "kernel.remove_tenant_plan",
-                "kernel.my_plan"
+                "kernel.get_default_limits",
+                "kernel.set_default_limits",
+                "kernel.get_tenant_limits",
+                "kernel.set_tenant_limits",
+                "kernel.get_my_usage"
             ]
         );
 
@@ -346,12 +337,10 @@ async fn liet_ke_moi_module_theo_thu_tu_dang_ky_kem_khai_bao() {
                 "languages": ["vi"],
                 // Danh sách không đọc database.
                 "migrations": [{ "name": "m0001_create_items", "applied": null }],
-                "features": [{ "key": "notes.sharing", "description": "Share notes by link." }],
                 "limits": [
                     { "key": "notes.notes", "description": "Notes kept.", "kind": "count", "unit": null, "period": null, "parts": null },
                     { "key": "notes.bytes", "description": "Text stored.", "kind": "amount", "unit": "bytes", "period": null, "parts": null },
                 ],
-                "always_enabled": false,
                 "requires": [],
                 "stability": "official",
             })

@@ -225,12 +225,9 @@ impl TenantSandboxes {
         Ok(page.map(|row| describe(&row)))
     }
 
-    /// Number of sandboxes the tenant may hold at once: the plan's level; 1 when the plan sets none (or no subscription).
+    /// Number of sandboxes the tenant may hold at once: its limit `kernel.sandboxes`; 1 when no level is set.
     async fn allowed(&self, source: TenantId) -> Result<Option<i64>, Error> {
         let snapshot = self.entitlements.snapshot(source).await?;
-        if snapshot.unrestricted {
-            return Ok(Some(1));
-        }
         Ok(match snapshot.limits.get(SANDBOXES_LIMIT.key()) {
             None => Some(1),
             Some(limit) => *limit,

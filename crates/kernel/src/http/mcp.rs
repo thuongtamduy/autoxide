@@ -29,7 +29,7 @@ mod tasks;
 mod transport;
 
 use calls::charge_quota;
-pub(crate) use calls::{call_tool, module_allowed, precheck, tool_allowed};
+pub(crate) use calls::{call_tool, precheck};
 pub(super) use replay::{ReusedKey, fingerprint_body, is_tool_call, stored_for_request};
 
 use std::sync::Arc;
@@ -73,7 +73,7 @@ struct McpServer {
     /// The MCP prompts of modules, with full names.
     prompts: Arc<Vec<Prompt>>,
     translations: Arc<Translations>,
-    /// Per-tenant entitlements: tools of a module outside the plan are hidden and blocked.
+    /// The limits per tenant: the `kernel.api_requests` quota.
     entitlements: crate::entitlement::EntitlementsHandle,
     /// The per-tenant request log; `None` when disabled.
     request_log: Option<crate::ops::request_log::RequestLog>,
@@ -271,7 +271,7 @@ impl McpServer {
         }
     }
 
-    /// Runs a tool after checking the plan and the tenant's read-only state; every failure is an `Error`.
+    /// Runs a tool after the checks of [`precheck`]; every failure is an `Error`.
     async fn run(
         &self,
         tool: &Tool,
@@ -281,26 +281,6 @@ impl McpServer {
         budget: Option<crate::tenancy::SignedInTenant>,
     ) -> Result<Value, Error> {
         call_tool(&self.entitlements, tool, tenant, principal, arguments, budget).await
-    }
-
-    /// Whether the tool's module (`<module>.<name>`) may be used by tenant `tenant`, and whether the tenant
-    /// is read-only due to its subscription. `(true, false)` when no plan applies.
-    async fn plan_allows(
-        &self,
-        tool: &Tool,
-        tenant: crate::tenancy::TenantId,
-    ) -> Result<(bool, bool), Error> {
-        tool_allowed(&self.entitlements, tool, tenant).await
-    }
-
-    /// Whether module `module` may be used by tenant `tenant`, and whether the tenant is read-only due to
-    /// its subscription.
-    async fn module_allowed(
-        &self,
-        module: &str,
-        tenant: crate::tenancy::TenantId,
-    ) -> Result<(bool, bool), Error> {
-        module_allowed(&self.entitlements, module, tenant).await
     }
 
     /// The error when reading a resource or building a prompt (there is no "error result" as with tools): a
@@ -323,7 +303,7 @@ impl McpServer {
     /// it; a temporary failure (rate limit, server error) tells the idempotency layer not to keep the answer.
     fn note_failure(&self, caller: &Caller, error: &Error) {
         // Lỗi tool đi ra với HTTP 200 (lỗi nằm trong thân JSON-RPC), nên lớp idempotency không tự thấy đây là lỗi
-        // tạm (giới hạn, máy chủ lỗi, trạng thái gói sẽ qua): báo cho nó, để gửi lại cùng `Idempotency-Key` khi hết giới hạn thì tool chạy thật, như REST.
+        // tạm (giới hạn, máy chủ lỗi, khách tạm chỉ đọc): báo cho nó, để gửi lại cùng `Idempotency-Key` khi hết giới hạn thì tool chạy thật, như REST.
         if super::idempotency::is_retryable(error) {
             caller.retry_later.store(true, Ordering::Relaxed);
         }
@@ -403,14 +383,12 @@ impl McpServer {
                 "ttlMs": 0,
                 "cacheScope": "public",
             }))),
-            "tools/list" => listed("tools", "name", self.list_tools(caller).await, &params),
+            "tools/list" => listed("tools", "name", self.list_tools(caller), &params),
             "tools/call" => self.call(params, caller).await,
-            "resources/list" => {
-                listed("resources", "uri", self.list_resources(caller).await, &params)
-            }
+            "resources/list" => listed("resources", "uri", self.list_resources(caller), &params),
             "resources/read" => self.read_resource(&params, caller).await,
             "resources/templates/list" => Ok(object(json!({"resourceTemplates": []}))),
-            "prompts/list" => listed("prompts", "name", self.list_prompts(caller).await, &params),
+            "prompts/list" => listed("prompts", "name", self.list_prompts(caller), &params),
             "prompts/get" => self.get_prompt(&params, caller).await,
             // Extension tasks chỉ có ở bản mới (bản 2025-11-25 có tasks riêng, hình dạng khác).
             "tasks/get" | "tasks/cancel" | "tasks/update" if caller.modern => {
@@ -420,21 +398,15 @@ impl McpServer {
         }
     }
 
-    async fn list_tools(&self, caller: &Caller) -> Vec<Value> {
-        let mut listed = Vec::new();
-        // Theo quyền thật của người gọi: key chỉ đọc không thấy tool ghi (gọi vẫn bị chặn ở `authorize`).
-        for tool in self.tools.iter().filter(|tool| tool.listed_for(&caller.principal)) {
-            // Tool của module gói không có: không liệt kê (lỗi tra quyền dùng: cũng không).
-            // Khách chỉ đọc (trạng thái, gói): tool ghi bị từ chối khi gọi, nên cũng không liệt kê.
-            if matches!(self.plan_allows(tool, caller.tenant.id()).await,
-                Ok((true, plan_read_only))
-                    if tool.runs_while_read_only()
-                        || !(plan_read_only || caller.tenant.read_only()))
-            {
-                listed.push(describe(tool));
-            }
-        }
-        listed
+    fn list_tools(&self, caller: &Caller) -> Vec<Value> {
+        // Theo quyền thật của người gọi: key chỉ đọc không thấy tool ghi (gọi vẫn bị chặn ở `authorize`). Khách chỉ đọc:
+        // tool ghi bị từ chối khi gọi, nên cũng không liệt kê.
+        self.tools
+            .iter()
+            .filter(|tool| tool.listed_for(&caller.principal))
+            .filter(|tool| tool.runs_while_read_only() || !caller.tenant.read_only())
+            .map(describe)
+            .collect()
     }
 
     async fn call(
@@ -513,7 +485,7 @@ impl McpServer {
         Ok(result)
     }
 
-    /// Runs a tool the caller may use, as `tools/call` does: the tenant's rate limit, the plan and quota checks
+    /// Runs a tool the caller may use, as `tools/call` does: the tenant's rate limit, the checks
     /// of [`call_tool`], the request log. `tasks/get` and `tasks/cancel` go through here too.
     async fn invoke(&self, tool: &Tool, arguments: Value, caller: &Caller) -> Result<Value, Error> {
         metrics::counter!("mcp_tool_calls_total").increment(1);
@@ -522,8 +494,8 @@ impl McpServer {
         let budget = super::tenant_rate_limit::budget_tenant(&caller.principal);
         let started = std::time::Instant::now();
         let limited = self.admit(budget).await.err();
-        // Hạn mức `kernel.api_requests` kiểm và đếm trong `call_tool`: lời gọi bị từ chối (429 ở đây, gói thiếu
-        // module, khách chỉ đọc, cần người duyệt) không tiêu lượng.
+        // Hạn mức `kernel.api_requests` kiểm và đếm trong `call_tool`: lời gọi bị từ chối (429 ở đây, khách
+        // chỉ đọc, cần người duyệt) không tiêu lượng.
         let outcome = match limited {
             Some(error) => Err(error),
             None => {
@@ -559,8 +531,8 @@ impl McpServer {
     }
 
     /// What `resources/read` and `prompts/get` pay before they run, like `tools/call`: the tenant's rate limit,
-    /// then the `kernel.api_requests` quota of the module (`charge_quota`). Called after the plan check, so a
-    /// refused read costs nothing.
+    /// then the `kernel.api_requests` quota of the module (`charge_quota`). Called after the permission check, so
+    /// a refused read costs nothing.
     async fn charge(&self, module: &str, caller: &Caller) -> Result<(), Error> {
         let budget = super::tenant_rate_limit::budget_tenant(&caller.principal);
         self.admit(budget).await?;

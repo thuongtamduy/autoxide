@@ -259,7 +259,7 @@ async fn download_shared(
         }
     };
     // Mỗi lượt tải ghi vào database của khách (đếm lượt, audit): khách chỉ đọc thì không phục vụ. Sau khi token đã đúng.
-    public.tenants.ensure_writable(&tenant).await?;
+    public.tenants.ensure_writable(&tenant)?;
     let range = RangeRequest::from_headers(&request_headers, head);
     let mut matched = None;
     let unchanged = crate::http::none_match(&request_headers, &mut matched);

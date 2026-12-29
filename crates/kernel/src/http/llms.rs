@@ -6,9 +6,7 @@
 //! `llms_txt_co_moi_module_va_link` and `moi_link_trong_llms_txt_khong_404` guarantee that. The same
 //! content is the MCP resource `autoxide://kernel/llms.txt`.
 //!
-//! The page lists the modules of the INSTALLATION, not of a tenant's plan: it is a public page that does not
-//! know the caller; endpoints and tools of a module the plan lacks still return `module_not_enabled` when
-//! called.
+//! It is a public page that does not know the caller: it lists every module of the installation.
 
 use std::fmt::Write as _;
 

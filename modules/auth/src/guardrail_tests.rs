@@ -378,7 +378,7 @@ async fn duyet_kich_hoat_role_theo_quyen_sau_rao() {
                 .unwrap();
             assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
         }
-        let worker = app.modules().worker(4).unwrap().blocked_delay(std::time::Duration::ZERO);
+        let worker = app.modules().worker(4).unwrap();
         let dispatcher = app.modules().dispatcher().unwrap();
         for _ in 0..10 {
             if dispatcher.run_once().await.unwrap() + worker.run_once().await.unwrap() == 0 {
