@@ -135,7 +135,7 @@ pub(crate) async fn claim_unverified_in(
         return Err(error);
     }
     let actor = Actor::user(user_id);
-    users.lock_out_keeping_in(tenant, transaction, actor, user_id, keep_totp).await?;
+    users.lock_out_in(tenant, transaction, actor, user_id, keep_totp).await?;
     let now = Timestamp::now();
     transaction
         .update::<UserRow>()

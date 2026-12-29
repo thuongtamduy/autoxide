@@ -130,7 +130,6 @@ async fn agent_doi_quyen_nguoi_khac_phai_cho_duyet() {
             [
                 "auth.roles.manage",
                 "auth.invitations.manage",
-                "auth.scim.manage",
                 "auth.delegations.manage",
                 "auth.support.grant",
                 "auth.guardrails.manage",
@@ -160,8 +159,6 @@ async fn agent_doi_quyen_nguoi_khac_phai_cho_duyet() {
             ("PUT", format!("/api/v1/auth/users/{user}/memberships")),
             ("PUT", format!("/api/v1/auth/roles/{id}")),
             ("POST", "/api/v1/auth/invitations".to_owned()),
-            ("POST", "/api/v1/auth/scim/group-mappings".to_owned()),
-            ("POST", format!("/api/v1/auth/scim/groups/{id}/members/{user}/approve")),
             ("POST", "/api/v1/auth/delegations".to_owned()),
             ("POST", "/api/v1/auth/support-grants".to_owned()),
             ("PUT", format!("/api/v1/auth/guardrails/{id}")),

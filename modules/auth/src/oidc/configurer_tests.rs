@@ -15,7 +15,7 @@ use crate::user::NewUser;
 #[tokio::test]
 async fn nguoi_cau_hinh_bi_khoa_het_cua_vao_thi_nha_cung_cap_khong_tu_gop() {
     // Tài khoản cắm sẵn P tạm có `auth.oidc.manage`, dựng nhà cung cấp với issuer kẻ tấn công
-    // kiểm soát; sau đó P bị khoá hết cửa vào (đổi email qua SCIM, "không phải tôi"…) rồi được trao
+    // kiểm soát; sau đó P bị khoá hết cửa vào (báo "không phải tôi" sau lần đổi email…) rồi được trao
     // toàn quyền. Issuer đó khai email đã xác minh của admin: không được gộp vào admin.
     TestDatabase::run(async |test| {
         let fake = fake_server().await;
@@ -53,11 +53,11 @@ async fn nguoi_cau_hinh_bi_khoa_het_cua_vao_thi_nha_cung_cap_khong_tu_gop() {
             .unwrap();
         transaction.commit().await.unwrap();
 
-        // Khoá hết cửa vào của P (như khi SCIM đổi email), rồi P được trao toàn quyền.
+        // Khoá hết cửa vào của P (như khi báo "không phải tôi"), rồi P được trao toàn quyền.
         let transaction = tenant.db().begin_write().await.unwrap();
         services
             .users
-            .lock_out_in(&tenant, &transaction, Actor::system(), planted.id)
+            .lock_out_in(&tenant, &transaction, Actor::system(), planted.id, false)
             .await
             .unwrap();
         transaction.commit().await.unwrap();
@@ -243,7 +243,7 @@ async fn tu_dang_ky_voi_role_mac_dinh_kiem_lai_nguoi_cau_hinh() {
 #[tokio::test]
 async fn role_mac_dinh_khong_dua_vao_quyen_tam_cua_nguoi_cau_hinh() {
     // Người cấu hình chỉ có `auth.oidc.manage` qua lần kích hoạt role đủ điều kiện (quyền tạm): nhà cung cấp trao role
-    // mặc định mãi về sau, nên không dựa vào quyền tạm đó — tự đăng ký bị từ chối (như luật nhóm SCIM).
+    // mặc định mãi về sau, nên không dựa vào quyền tạm đó — tự đăng ký bị từ chối.
     TestDatabase::run(async |test| {
         let fake = fake_server().await;
         let (app, services, admin) = app(test, true).await;

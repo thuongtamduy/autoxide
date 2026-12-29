@@ -79,7 +79,6 @@ pub struct Manifest {
     pub(crate) deprecations: Vec<crate::http::Deprecation>,
     pub(crate) cors_request_headers: Vec<&'static str>,
     pub(crate) cors_response_headers: Vec<&'static str>,
-    pub(crate) graphql: Vec<crate::graphql::Relation>,
     pub(crate) translations: Vec<(&'static str, &'static str)>,
     pub(crate) error_docs: Option<&'static str>,
     pub(crate) navigation: Navigation,
@@ -127,7 +126,6 @@ impl Manifest {
             deprecations: Vec::new(),
             cors_request_headers: Vec::new(),
             cors_response_headers: Vec::new(),
-            graphql: Vec::new(),
             translations: Vec::new(),
             error_docs: None,
             navigation: Navigation::default(),
@@ -521,17 +519,6 @@ impl Manifest {
         deprecations: impl IntoIterator<Item = crate::http::Deprecation>,
     ) -> Self {
         self.deprecations.extend(deprecations);
-        self
-    }
-
-    /// GraphQL relations: fields added to the types projected from the module's OpenAPI schemas that
-    /// follow an id to records of a list operation, loaded in batches. Optional: every REST operation is in the
-    /// GraphQL schema without declaring anything.
-    pub fn graphql(
-        mut self,
-        relations: impl IntoIterator<Item = crate::graphql::Relation>,
-    ) -> Self {
-        self.graphql.extend(relations);
         self
     }
 

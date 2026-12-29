@@ -16,7 +16,7 @@
 //!
 //! Only signed-in callers are counted and held to the quota, against the tenant they act in (see
 //! `tenant_rate_limit::budget_tenant`); a request refused by the rate limit per tenant is not counted. Each command of
-//! a sync batch and each GraphQL field goes through these layers itself and counts as one request. The request's tenant
+//! a sync batch goes through these layers itself and counts as one request. The request's tenant
 //! for the plan checks is resolved with the same extractor the handlers use (the result is cached in the
 //! request, so handlers do not resolve it again). If it cannot be resolved (a public route without a
 //! tenant...), the request passes through: the handler returns its own error.

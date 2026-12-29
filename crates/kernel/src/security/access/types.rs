@@ -143,8 +143,6 @@ pub enum ActorKind {
     Support,
     /// An installed app.
     App,
-    /// Provisioning through SCIM.
-    Scim,
 }
 
 impl ActorKind {
@@ -157,7 +155,6 @@ impl ActorKind {
             ActorKind::System => "system",
             ActorKind::Support => "support",
             ActorKind::App => "app",
-            ActorKind::Scim => "scim",
         }
     }
 
@@ -170,7 +167,6 @@ impl ActorKind {
             "system" => ActorKind::System,
             "support" => ActorKind::Support,
             "app" => ActorKind::App,
-            "scim" => ActorKind::Scim,
             _ => return None,
         })
     }

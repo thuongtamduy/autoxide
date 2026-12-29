@@ -1,4 +1,4 @@
-//! Rào quyền của khách cha với những thứ làm việc bằng quyền LÚC NÀY của một người (token SCIM, lời mời) và với việc
+//! Rào quyền của khách cha với những thứ làm việc bằng quyền LÚC NÀY của một người (lời mời) và với việc
 //! quản trị viên của khách bị rào tác động lên người khác, qua REST với module `auth` thật (cả SQLite và Postgres).
 
 use autoxide_kernel::unstable::db::SqlQueries as _;
@@ -13,89 +13,12 @@ use serde_json::json;
 use crate::guardrail_tests::{PASSWORD, admin_of, call};
 use crate::user::NewUser;
 
-/// Token SCIM của khách con làm việc bằng quyền LÚC NÀY của người tạo, trong rào của khách cha: rào đặt sau khi tạo
-/// token chặn ngay mọi lần dùng (tạo, sửa, xoá tài khoản), danh sách token báo `missing_permission`; gỡ rào thì token
-/// dùng lại được.
-#[tokio::test]
-async fn rao_khach_cha_ap_ca_token_scim_cua_khach_con() {
-    use crate::scim::tests::{scim, scim_token, user_body};
-    TestDatabase::run(async |test| {
-        let services = crate::testing::services(test).await;
-        let mailer: Arc<dyn Mailer> = services.mails.clone();
-        let app = TestApp::builder(test)
-            .tenant("parent")
-            .tenant("child")
-            .provide::<dyn Mailer>(mailer)
-            .module(crate::module())
-            .build()
-            .await
-            .unwrap();
-        let parent = app.tenant("parent").await.unwrap();
-        let child = app.tenant("child").await.unwrap();
-        let control = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
-        control
-            .sql("UPDATE kernel_tenants SET parent_id = :up, path = (SELECT above.path FROM kernel_tenants above WHERE above.id = :up_path) || :own WHERE id = :down")
-            .bind("up", parent.id().as_uuid())
-            .bind("up_path", parent.id().as_uuid())
-            .bind("own", child.id().as_uuid().simple().to_string())
-            .bind("down", child.id().as_uuid())
-            .execute()
-            .await
-            .unwrap();
-        control.commit().await.unwrap();
-        let mid = admin_of(&services, &app, &parent, "parent").await;
-        let young = admin_of(&services, &app, &child, "child").await;
-        let token = scim_token(&app, &format!("Bearer {young}"), Some("child")).await;
-        let (status, ada) =
-            scim(&app, "POST", "/Users", &token, Some(user_body("ada@child.example", "ada"))).await;
-        assert_eq!(status, StatusCode::CREATED, "{ada}");
-        let ada = ada["id"].as_str().unwrap().to_owned();
-
-        // Cha rào con chỉ còn quyền đọc: phiên của admin con và token SCIM của họ cùng bị chặn.
-        let rail = format!("/guardrails/{}", child.id().as_uuid());
-        let body = json!({"max_permissions": ["auth.users.read", "auth.scim.read"]});
-        let (status, set) = call(&app, "PUT", &rail, &mid, Some(body)).await;
-        assert_eq!(status, StatusCode::OK, "{set}");
-        let (status, refused) = call(&app, "POST", "/roles", &young, Some(json!({"name": "x", "permissions": []}))).await;
-        assert_eq!((status, refused["reason"].as_str()), (StatusCode::FORBIDDEN, Some("outside_guardrail")));
-        let email = json!({
-            "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
-            "Operations": [{"op": "replace", "path": "emails[type eq \"work\"].value", "value": "evil@child.example"}],
-        });
-        let attempts = [
-            ("POST", "/Users".to_owned(), Some(user_body("bob@child.example", "bob"))),
-            ("PATCH", format!("/Users/{ada}"), Some(email)),
-            ("DELETE", format!("/Users/{ada}"), None),
-            ("GET", "/Users".to_owned(), None),
-        ];
-        for (method, path, body) in attempts {
-            let (status, answer) = scim(&app, method, &path, &token, body).await;
-            assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path}: {answer}");
-        }
-        let (status, tokens) = call(&app, "GET", "/scim/tokens", &young, None).await;
-        assert_eq!(status, StatusCode::OK, "{tokens}");
-        assert_eq!(tokens["data"][0]["creator_status"], "missing_permission", "{tokens}");
-        let (_, user) = scim(&app, "GET", &format!("/Users/{ada}"), &token, None).await;
-        assert_ne!(user["userName"], "evil@child.example");
-
-        // Gỡ rào: token dùng lại được ngay, không cần tạo lại.
-        let (status, _) = call(&app, "DELETE", &rail, &mid, None).await;
-        assert!(status.is_success(), "{status}");
-        let (status, user) = scim(&app, "GET", &format!("/Users/{ada}"), &token, None).await;
-        assert_eq!(status, StatusCode::OK, "{user}");
-        assert_eq!(user["userName"], "ada@child.example");
-    })
-    .await
-    .unwrap();
-}
-
 /// Khách con bị rào: permission ngoài rào chỉ tính là "có" khi quyền lâu dài của chính người làm giữ nó. Quản trị viên
-/// thật vẫn quản được quản trị viên khác (mật khẩu đầu, email qua SCIM, khoá, đăng xuất) và cấp được permission ngoài
+/// thật vẫn quản được quản trị viên khác (mật khẩu đầu, khoá, đăng xuất) và cấp được permission ngoài
 /// rào họ giữ; người hỗ trợ có mọi permission trong rào thì không xoá được quản trị viên, không cấp được permission
 /// ngoài rào hay `admin`. Lời mời gửi trước khi rào bỏ `auth.invitations.manage` thì không nhận được nữa.
 #[tokio::test]
 async fn rao_khong_chan_quan_tri_tac_dong_len_quan_tri_khac() {
-    use crate::scim::tests::{scim, scim_token, user_body};
     TestDatabase::run(async |test| {
         let services = crate::testing::services(test).await;
         let mailer: Arc<dyn Mailer> = services.mails.clone();
@@ -122,17 +45,15 @@ async fn rao_khong_chan_quan_tri_tac_dong_len_quan_tri_khac() {
         control.commit().await.unwrap();
         let mid = admin_of(&services, &app, &parent, "parent").await;
         let young = admin_of(&services, &app, &child, "child").await;
-        let token = scim_token(&app, &format!("Bearer {young}"), Some("child")).await;
-        // Hai tài khoản do SCIM tạo: một thành quản trị viên, một giữ role có `auth.delegations.manage` (rào sẽ bỏ nó).
-        let (_, boss2) =
-            scim(&app, "POST", "/Users", &token, Some(user_body("boss2@child.example", "b2")))
-                .await;
-        let (_, lead) =
-            scim(&app, "POST", "/Users", &token, Some(user_body("lead@child.example", "l"))).await;
-        let boss2 = boss2["id"].as_str().unwrap().to_owned();
-        let lead = lead["id"].as_str().unwrap().to_owned();
+        // Hai tài khoản chưa có mật khẩu: một thành quản trị viên, một giữ role có `auth.delegations.manage` (rào sẽ bỏ nó).
+        let account = async |email: &str| {
+            let input = NewUser { email: email.into(), name: email.into(), password: None };
+            services.users.create(&child, Actor::system(), input).await.unwrap().id
+        };
+        let boss2 = account("boss2@child.example").await;
+        let lead = account("lead@child.example").await;
         let write = child.db().begin_write().await.unwrap();
-        crate::role::grant_admin(&write, &child, boss2.parse().unwrap()).await.unwrap();
+        crate::role::grant_admin(&write, &child, boss2).await.unwrap();
         write.commit().await.unwrap();
         crate::testing::admin_without_mfa(&child).await;
         let role =
@@ -161,8 +82,6 @@ async fn rao_khong_chan_quan_tri_tac_dong_len_quan_tri_khac() {
 
         // Rào bỏ `auth.delegations.manage` và `auth.invitations.manage`, giữ việc quản trị tài khoản và role.
         let kept = [
-            "auth.scim.manage",
-            "auth.scim.read",
             "auth.users.read",
             "auth.users.manage",
             "auth.read_personal",
@@ -219,30 +138,20 @@ async fn rao_khong_chan_quan_tri_tac_dong_len_quan_tri_khac() {
             );
         }
 
-        // Quản trị viên thật (quyền lâu dài toàn quyền) vẫn quản được quản trị viên khác, bằng phiên và bằng token SCIM.
+        // Quản trị viên thật (quyền lâu dài toàn quyền) vẫn quản được quản trị viên khác.
         let body = json!({"password": "a long and unusual passphrase"});
         let (status, answer) =
             call(&app, "PUT", &format!("/users/{boss2}/password"), &young, Some(body)).await;
         assert!(status.is_success(), "{status} {answer}");
-        let email = json!({
-            "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
-            "Operations": [{"op": "replace", "path": "emails[type eq \"work\"].value", "value": "boss2-new@child.example"}],
-        });
-        let (status, answer) =
-            scim(&app, "PATCH", &format!("/Users/{boss2}"), &token, Some(email)).await;
-        assert_eq!(status, StatusCode::OK, "{answer}");
         let body = json!({"role_ids": [outside]});
         let (status, answer) =
             call(&app, "PUT", &format!("/users/{lead}/roles"), &young, Some(body)).await;
         assert_eq!(status, StatusCode::OK, "chính họ giữ lâu dài permission ngoài rào: {answer}");
-        let off = json!({
-            "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
-            "Operations": [{"op": "replace", "path": "active", "value": false}],
-        });
         for user in [&boss2, &lead] {
+            let body = json!({"disabled": true});
             let (status, answer) =
-                scim(&app, "PATCH", &format!("/Users/{user}"), &token, Some(off.clone())).await;
-            assert_eq!(status, StatusCode::OK, "SCIM khoá {user}: {answer}");
+                call(&app, "PATCH", &format!("/users/{user}"), &young, Some(body)).await;
+            assert_eq!(status, StatusCode::OK, "khoá {user}: {answer}");
         }
         let (status, ended) =
             call(&app, "DELETE", &format!("/users/{boss2}/sessions"), &young, None).await;

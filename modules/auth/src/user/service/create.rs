@@ -128,11 +128,8 @@ impl UserService {
         if admin {
             crate::role::grant_admin(transaction, tenant, row.id).await?;
         }
-        let after = events::CreatedUser::Account(events::CreatedAccount {
-            email: row.email.clone(),
-            name: row.name.clone(),
-            admin,
-        });
+        let after =
+            events::CreatedAccount { email: row.email.clone(), name: row.name.clone(), admin };
         let event = events::UserCreated { after };
         self.outbox
             .record(transaction, tenant, actor, events::user_subject(row.id), &event)

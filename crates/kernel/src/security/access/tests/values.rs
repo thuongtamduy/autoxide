@@ -27,7 +27,6 @@ fn ten_on_dinh_cua_loai_nguoi_goi_doc_lai_duoc() {
         (ActorKind::System, "system"),
         (ActorKind::Support, "support"),
         (ActorKind::App, "app"),
-        (ActorKind::Scim, "scim"),
     ] {
         assert_eq!(kind.as_str(), name);
         assert_eq!(ActorKind::parse(name), Some(kind), "{name}");

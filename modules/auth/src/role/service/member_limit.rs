@@ -6,8 +6,7 @@ impl RoleService {
     /// Bọc một lần đổi role của `user_id` bằng hạn mức số nhân sự: người chưa giữ role nào mà có thể
     /// sắp có (`will_hold`) → giữ chỗ TRƯỚC (ngoài transaction của module). `change` trả kết quả kèm
     /// "có đổi gì không". Có đổi: đối chiếu với trạng thái THẬT sau khi đổi (người đó còn giữ role
-    /// nào không, đọc qua kết nối ghi — xem `has_membership`), không với ý định: lần đồng bộ SCIM chỉ
-    /// áp phần mình được phép, nên "muốn giữ" và "đang giữ" có thể khác
+    /// nào không, đọc qua kết nối ghi — xem `has_membership`), không với ý định: một lần đổi role đồng thời của cùng người làm "muốn giữ" và "đang giữ" khác nhau
     /// — giữ role thì xác nhận chỗ, không giữ thì trả chỗ ([`settle_member`](Self::settle_member)). Không đổi gì: không đụng tới chỗ — mã giữ
     /// chỗ (`auth.member:<id>`) dùng chung cho mọi lần đổi role của người đó, một lần chạy đồng thời
     /// khác có thể đang dựa vào nó; chỗ giữ mà không ai xác nhận tự hết hạn.
@@ -34,30 +33,13 @@ impl RoleService {
         if service {
             return change.await.map(|(value, _)| value);
         }
-        self.with_person_limit(tenant, user_id, will_hold, |_| change).await
-    }
-
-    /// Như [`with_member_limit`](Self::with_member_limit) khi bên gọi đã biết `user_id` không phải tài khoản dịch vụ
-    /// (đồng bộ SCIM đọc loại tài khoản theo lô). `change` nhận "lượt này đã giữ chỗ chưa": chưa giữ mà lúc ghi mới thấy
-    /// người đó không còn role nào thì `change` phải từ chối thay vì ghi vượt gói.
-    pub(super) async fn with_person_limit<T, C, F>(
-        &self,
-        tenant: &TenantContext,
-        user_id: Uuid,
-        will_hold: bool,
-        change: C,
-    ) -> Result<T, Error>
-    where
-        C: FnOnce(bool) -> F,
-        F: std::future::Future<Output = Result<(T, bool), Error>>,
-    {
         let held = has_membership(tenant, user_id).await?;
         let reference = member_reference(user_id);
         let joining = !held && will_hold;
         if joining {
             self.entitlements.reserve(tenant.id(), &MEMBERS_LIMIT, 1, &reference).await?;
         }
-        let (value, changed) = match change(joining).await {
+        let (value, changed) = match change.await {
             Ok(done) => done,
             Err(error) => {
                 // Mã giữ chỗ dùng chung cho mọi lượt đổi của người này: lượt đồng thời có thể vừa cấp role và xác nhận

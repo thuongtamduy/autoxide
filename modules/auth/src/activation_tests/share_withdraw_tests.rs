@@ -244,7 +244,7 @@ async fn ket_thuc_quyen_tam_som_rut_chia_se_lam_bang_no() {
         assert_eq!(status, StatusCode::OK, "{changed}");
         let ada = bearer_home(&app, "ada@example.com", PASSWORD).await;
 
-        // Khoá hết cửa vào (báo "không phải tôi", SCIM nhận tài khoản…): như tắt tài khoản.
+        // Khoá hết cửa vào (báo "không phải tôi", chủ hộp thư nhận tài khoản…): như tắt tài khoản.
         activate_and_share(&ada).await;
         let users = crate::user::UserService::new(
             crate::password::Passwords::new(),
@@ -253,7 +253,7 @@ async fn ket_thuc_quyen_tam_som_rut_chia_se_lam_bang_no() {
         .with_shares(app.api::<autoxide_kernel::unstable::access::Shares>());
         let write = tenant.db().begin_write().await.unwrap();
         let actor = autoxide_kernel::event::Actor::system();
-        users.lock_out_in(&tenant, &write, actor, ada_id).await.unwrap();
+        users.lock_out_in(&tenant, &write, actor, ada_id, false).await.unwrap();
         write.commit().await.unwrap();
         assert_eq!(live().await, 0);
         // Mật khẩu đã bị gỡ: đặt lại để đăng nhập tiếp phần sau.
@@ -269,134 +269,6 @@ async fn ket_thuc_quyen_tam_som_rut_chia_se_lam_bang_no() {
             call(&app, "DELETE", &format!("/users/{ada_id}"), Some(&admin), None).await;
         assert!(status.is_success(), "{status}: {deleted}");
         assert_eq!(live().await, 0);
-    })
-    .await
-    .unwrap();
-}
-
-/// Hệ thống danh tính cho nghỉ (SCIM `active: false`): lần kích hoạt kết thúc, chia sẻ làm bằng quyền tạm bị rút.
-#[tokio::test]
-async fn scim_cho_nghi_rut_chia_se_lam_bang_quyen_tam() {
-    scim_cho_nghi(false).await;
-}
-
-/// Cùng một lệnh SCIM vừa đổi email vừa cho nghỉ: nhánh khoá mọi cửa vào chạy trước (và kết thúc quyền tạm), nhánh cho
-/// nghỉ bỏ lần gọi thứ hai — kết quả vẫn là lần kích hoạt kết thúc, chia sẻ bị rút.
-#[tokio::test]
-async fn scim_doi_email_kem_cho_nghi_rut_chia_se_lam_bang_quyen_tam() {
-    scim_cho_nghi(true).await;
-}
-
-async fn scim_cho_nghi(change_email: bool) {
-    use autoxide_kernel::unstable::db::SqlQueries as _;
-
-    use crate::scim::tests::{scim, scim_token, user_body};
-
-    TestDatabase::run(async |test| {
-        let (app, services) = app_built(test, false, |builder| builder.module(Probe)).await;
-        let tenant = services.tenant.clone();
-        let root = NewAccount {
-            email: "root@example.com".to_owned(),
-            name: "Root".to_owned(),
-            password: Some(PASSWORD.to_owned()),
-            admin: true,
-        };
-        Accounts::create(services.users.as_ref(), &tenant, root).await.unwrap();
-        let admin = bearer_home(&app, "root@example.com", PASSWORD).await;
-        let token = scim_token(&app, &admin, None).await;
-        let (status, created) =
-            scim(&app, "POST", "/Users", &token, Some(user_body("grace@example.com", "g-1"))).await;
-        assert_eq!(status, StatusCode::CREATED, "{created}");
-        let grace: Uuid = created["id"].as_str().unwrap().parse().unwrap();
-        services
-            .users
-            .set_initial_password(
-                &tenant,
-                autoxide_kernel::event::Actor::system(),
-                grace,
-                PASSWORD.to_owned(),
-            )
-            .await
-            .unwrap();
-        let body = json!({"name": "sharer", "permissions": ["probe.read", "probe.write"]});
-        let (status, _, role) = call(&app, "POST", "/roles", Some(&admin), Some(body)).await;
-        assert_eq!(status, StatusCode::CREATED, "{role}");
-        let role_id = role["data"]["id"].as_str().unwrap().to_owned();
-        let rule = json!({"max_minutes": 60, "requires_approval": false});
-        let path = format!("/roles/{role_id}/activation");
-        let (status, _, saved) = call(&app, "PUT", &path, Some(&admin), Some(rule)).await;
-        assert_eq!(status, StatusCode::OK, "{saved}");
-        let memberships = json!({"memberships": [{
-            "org_id": tenant.id().as_uuid(), "role_ids": [role_id], "eligible_role_ids": [role_id],
-        }]});
-        let members = format!("/users/{grace}/memberships");
-        let (status, _, saved) = call(&app, "PUT", &members, Some(&admin), Some(memberships)).await;
-        assert_eq!(status, StatusCode::OK, "{saved}");
-        let session = bearer_home(&app, "grace@example.com", PASSWORD).await;
-        let (status, _, active) = call(
-            &app,
-            "POST",
-            "/me/role-activations",
-            Some(&session),
-            Some(activation(&role_id, &tenant, 30)),
-        )
-        .await;
-        assert_eq!(status, StatusCode::CREATED, "{active}");
-        let item = Uuid::now_v7();
-        let body = json!({
-            "object_kind": "probe.item", "object_id": item, "subject_kind": "user",
-            "subject_id": Uuid::now_v7(), "relation": "viewer",
-        });
-        let (status, shared) = shares(&app, "POST", "", &session, Some(body)).await;
-        assert_eq!(status, StatusCode::CREATED, "{shared}");
-        let listing = format!("?object_kind=probe.item&object_id={item}");
-        let (_, listed) = shares(&app, "GET", &listing, &admin, None).await;
-        assert_eq!(listed["data"].as_array().unwrap().len(), 1, "{listed}");
-
-        let (status, body) = if change_email {
-            let mut replaced = user_body("grace.hopper@example.com", "g-1");
-            replaced["active"] = json!(false);
-            scim(&app, "PUT", &format!("/Users/{grace}"), &token, Some(replaced)).await
-        } else {
-            let deactivate = json!({
-                "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
-                "Operations": [{"op": "replace", "value": {"active": false}}],
-            });
-            scim(&app, "PATCH", &format!("/Users/{grace}"), &token, Some(deactivate)).await
-        };
-        assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(body["active"], false, "{body}");
-        if change_email {
-            // Email đổi thật: nhánh khoá mọi cửa vào đã chạy (không lặng lẽ thành nhánh chỉ cho nghỉ).
-            assert_eq!(body["userName"], "grace.hopper@example.com", "{body}");
-        }
-        let (_, listed) = shares(&app, "GET", &listing, &admin, None).await;
-        assert!(listed["data"].as_array().unwrap().is_empty(), "{listed}");
-        let (status, _, mine) = call(&app, "GET", "/role-activations", Some(&admin), None).await;
-        assert_eq!(status, StatusCode::OK, "{mine}");
-        let rows = mine["data"].as_array().unwrap();
-        assert!(!rows.is_empty(), "{mine}");
-        assert!(rows.iter().all(|row| row["status"] != "active"), "{mine}");
-        // Kết thúc đúng một lần (nhánh cho nghỉ không gọi lại sau nhánh khoá mọi cửa vào): một event kết thúc.
-        let ended: Vec<(String,)> = tenant
-            .db()
-            .read_latest()
-            .sql("SELECT payload FROM auth_events WHERE tenant_id = :tenant AND name = 'auth.role_activation_ended'")
-            .all()
-            .await
-            .unwrap();
-        assert_eq!(ended.len(), 1, "{ended:?}");
-        // Một event thu hồi quyền lâu dài, kể cả khi cùng lệnh vừa đổi email vừa cho nghỉ.
-        let revoked: Vec<(String,)> = tenant
-            .db()
-            .read_latest()
-            .sql("SELECT payload FROM auth_events WHERE tenant_id = :tenant AND name = 'auth.access_revoked'")
-            .all()
-            .await
-            .unwrap();
-        assert_eq!(revoked.len(), 1, "{revoked:?}");
-        let reason = serde_json::from_str::<Value>(&revoked[0].0).unwrap()["after"]["reason"].clone();
-        assert_eq!(reason, if change_email { "locked_out" } else { "disabled" });
     })
     .await
     .unwrap();

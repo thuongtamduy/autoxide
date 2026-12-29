@@ -28,12 +28,12 @@
 # LOADTEST_ONLY=find chỉ chạy tìm xuyên module (`GET /kernel/find`) ở 50 kết nối, và đọc thường trong lúc tìm.
 # LOADTEST_ONLY=queries (chỉ PostgreSQL, cần `shared_preload_libraries = 'pg_stat_statements'`) đếm câu SQL mỗi request
 # của các đường nóng bằng `scripts/load-queries.py` — đăng nhập, refresh, xác thực, danh sách, tạo có idempotency,
-# ghi có event, MCP, GraphQL — trên máy chủ chạy lại ở AUTOXIDE_PROCESS_ROLE=api (không worker làm lẫn số).
+# ghi có event, MCP — trên máy chủ chạy lại ở AUTOXIDE_PROCESS_ROLE=api (không worker làm lẫn số).
 #
 # Bộ dữ liệu cỡ thật: LOADTEST_DATASET=small|full|large sinh dữ liệu của mọi module bằng `scripts/bench-seed.sh`
 # (binary build với `--features bench-seed`) trước các bài đo, để danh sách và tìm chạy trên dữ liệu cỡ thật
 # (BENCH_SCALE, BENCH_NEIGHBOURS chuyển thẳng cho script đó). LOADTEST_ONLY=modules đo đường nóng của mọi module
-# (list có lọc / trang sau, đọc một bản ghi, ghi, MCP, GraphQL); LOADTEST_ONLY=plans in kế hoạch truy vấn (EXPLAIN) của
+# (list có lọc / trang sau, đọc một bản ghi, ghi, MCP); LOADTEST_ONLY=plans in kế hoạch truy vấn (EXPLAIN) của
 # các list chính trên database đo.
 #
 # Đo hằng tuần trên CI (`.github/workflows/load.yml`): LOADTEST_ONLY=hot chỉ chạy các đường nóng (đăng nhập,
@@ -224,7 +224,6 @@ sleep 2 # để bộ phát event ghi audit log
 AUTH="authorization: Bearer $TOKEN"
 MCP_BODY='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"auth.whoami","arguments":{}}}'
 
-GRAPHQL_BODY='{"query":"{ auth_list_users(first: 50) { nodes { id email name } } }"}'
 if [ -z "${LOADTEST_ONLY:-}" ] || [ "${LOADTEST_ONLY:-}" = queries ] || [ "${LOADTEST_ONLY:-}" = idempotency ]; then
   # Dữ liệu cho các danh sách còn lại: 60 đơn vị tổ chức, 60 webhook, 60 thông báo trong hộp của admin.
   ROOT="$(curl -sf "$BASE/api/v1/organizations/units?limit=1" -H "$AUTH" | json '["data"][0]["id"]')"
@@ -418,7 +417,7 @@ if [ "${LOADTEST_ONLY:-}" = hot ]; then
 fi
 if [ "${LOADTEST_ONLY:-}" = modules ] || [ "${LOADTEST_ONLY:-}" = plans ]; then
   # Đường nóng của mọi module trên bộ dữ liệu của `scripts/bench-seed.sh` (LOADTEST_DATASET): list trang đầu, list có
-  # lọc, trang sau (cursor của trang đầu), đọc một bản ghi, ghi, MCP tools/call, GraphQL. ID mẫu lấy từ `bench-ids.json`
+  # lọc, trang sau (cursor của trang đầu), đọc một bản ghi, ghi, MCP tools/call. ID mẫu lấy từ `bench-ids.json`
   # mà lệnh gieo ghi. Tên bài đo là khoá của `docs/quality/load-baseline.json`.
   [ -f bench-ids.json ] || { echo "loadtest: LOADTEST_ONLY=$LOADTEST_ONLY needs LOADTEST_DATASET" >&2; exit 1; }
   ids() { python3 -c "import json,sys; d=json.load(open('bench-ids.json')); print(d$1)"; }
@@ -456,7 +455,6 @@ if [ "${LOADTEST_ONLY:-}" = modules ] || [ "${LOADTEST_ONLY:-}" = plans ]; then
   run "start upload (4 KiB)"           "$C" --unique-key -m POST -H "$AUTH" -T application/json -d "$UPLOAD_BODY" "$BASE/api/v1/files/uploads"
   run "mcp tools/call"                 "$C" -m POST -H "$AUTH" -H "$MCP_ACCEPT" -T application/json -d "$MCP_BODY" "$BASE/mcp"
   run "mcp: auth.list_users (50)"      "$C" -m POST -H "$AUTH" -H "$MCP_ACCEPT" -T application/json -d "$(mcp auth.list_users '{"limit":50}')" "$BASE/mcp"
-  run "graphql: auth_list_users (50)"  "$C" -m POST -H "$AUTH" -T application/json -d "$GRAPHQL_BODY" "$BASE/api/v1/graphql"
   run "auth: PATCH user (write + event)" "$C" -m PATCH -H "$AUTH" -T application/json -d '{"name":"Robert"}' "$BASE/api/v1/auth/users/$USER_ID"
   # organizations
   run "organizations: units"           "$C" -H "$AUTH" "$BASE/api/v1/organizations/units?limit=50"
@@ -535,7 +533,6 @@ run "GET /audit?limit=50"                 "$CONNECTIONS" -H "$AUTH" "$BASE/api/v
 run "GET /organizations/units?limit=50"   "$CONNECTIONS" -H "$AUTH" "$BASE/api/v1/organizations/units?limit=50"
 run "GET /webhooks?limit=50"              "$CONNECTIONS" -H "$AUTH" "$BASE/api/v1/webhooks?limit=50"
 run "GET /notifications/me/inbox?limit=50" "$CONNECTIONS" -H "$AUTH" "$BASE/api/v1/notifications/me/inbox?limit=50"
-run "GraphQL auth_list_users(first: 50)"  "$CONNECTIONS" -m POST -H "$AUTH" -T application/json -d "$GRAPHQL_BODY" "$BASE/api/v1/graphql"
 run "GET /files/{id}/content (16 KiB)"    "$CONNECTIONS" -H "$AUTH" "$BASE/api/v1/files/$FILE/content"
 run "MCP tools/call auth.whoami"          "$CONNECTIONS" -m POST -H "$AUTH" -H 'accept: application/json, text/event-stream' -T application/json -d "$MCP_BODY" "$BASE/mcp"
 run "PATCH /auth/users/{id} (ghi + event)" "$CONNECTIONS" -m PATCH -H "$AUTH" -T application/json -d '{"name":"Robert"}' "$BASE/api/v1/auth/users/$BOB"

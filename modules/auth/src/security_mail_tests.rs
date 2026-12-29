@@ -481,7 +481,7 @@ async fn khoa_moi_cua_vao_khong_gui_thu_tat_mfa() {
         let transaction = tenant.db().begin_write().await.unwrap();
         services
             .users
-            .lock_out_keeping_in(tenant, &transaction, Actor::system(), user, false)
+            .lock_out_in(tenant, &transaction, Actor::system(), user, false)
             .await
             .unwrap();
         transaction.commit().await.unwrap();

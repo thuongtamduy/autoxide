@@ -64,7 +64,7 @@ impl Rules {
 
 /// Whether `operation` (one this layer guards: it lists `x-permissions`) with `method` must carry `Idempotency-Key`:
 /// every `POST` (the one method that is not idempotent, RFC 9110 §9.2.2), unless the operation declares the header
-/// itself — then its module decides (e.g. checkout answers its own `428`). Public operations (SCIM, OAuth,
+/// itself — then its module decides (e.g. checkout answers its own `428`). Public operations (OAuth,
 /// webhooks, public forms) are not guarded and keep the key optional. `PUT` and `DELETE` are idempotent by
 /// definition, `PATCH` here sets fields (and takes `If-Match`): the key stays optional for them.
 //
@@ -72,7 +72,7 @@ impl Rules {
 // không quên được. Cùng điều kiện với tham số `Idempotency-Key` bắt buộc mà `openapi::finish` ghi vào tài liệu.
 pub(super) fn key_required(method: &str, operation: &utoipa::openapi::path::Operation) -> bool {
     // Chỉ thao tác lớp này canh (`x-permissions`): endpoint công khai (kể cả công khai mà nhận đăng nhập tuỳ chọn,
-    // SCIM, OAuth, webhook) đứng ngoài — tài liệu và lúc chạy dùng chung điều kiện này.
+    // OAuth, webhook) đứng ngoài — tài liệu và lúc chạy dùng chung điều kiện này.
     let guarded = operation
         .extensions
         .as_ref()

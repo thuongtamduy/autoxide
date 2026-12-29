@@ -150,7 +150,7 @@ pub(crate) struct AuditFilter {
     /// Only changes in this module, e.g. `auth`.
     module: Option<String>,
     /// Only changes made by these kinds of actor, comma-separated: `user` (a person), `agent`,
-    /// `service` (a service account), `support`, `app`, `scim`, `system` or `public` (see `actor_kind`).
+    /// `service` (a service account), `support`, `app`, `scim` (only entries of 0.9 and earlier), `system` or `public` (see `actor_kind`).
     #[param(example = "agent,service")]
     actor_kind: Option<String>,
     /// Only changes that happened at or after this time (RFC 3339).

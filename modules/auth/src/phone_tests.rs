@@ -329,7 +329,7 @@ async fn quan_tri_dat_va_xoa_so_khoa_va_xoa_tai_khoan_bo_so() {
         // Khoá tài khoản (người chiếm tài khoản bị đẩy ra) bỏ số.
         phones.set_verified(tenant, Actor::user(admin), ada, NUMBER, MISSING).await.unwrap();
         let write = tenant.db().begin_write().await.unwrap();
-        services.users.lock_out_in(tenant, &write, Actor::system(), ada).await.unwrap();
+        services.users.lock_out_in(tenant, &write, Actor::system(), ada, false).await.unwrap();
         write.commit().await.unwrap();
         assert!(phones.verified_phone(tenant, ada).await.unwrap().is_none());
 

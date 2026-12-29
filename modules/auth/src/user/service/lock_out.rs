@@ -1,11 +1,11 @@
-//! Khoá hết cửa vào của một tài khoản (báo "không phải tôi", SCIM nhận tài khoản, link đăng nhập nhận tài khoản
+//! Khoá hết cửa vào của một tài khoản (báo "không phải tôi", link đăng nhập nhận tài khoản
 //! chưa xác minh), và thu hồi thứ tài khoản đã dựng để làm thay nó.
 
 use super::*;
 
 impl UserService {
     /// Kết thúc trong `transaction` mọi lần kích hoạt role còn sống của tài khoản `id` và rút chia sẻ người đó làm lúc
-    /// giữ quyền tạm (`Shares::withdraw_temporary`): tài khoản bị xoá, tắt, khoá hết cửa vào hay cho nghỉ qua SCIM thì
+    /// giữ quyền tạm (`Shares::withdraw_temporary`): tài khoản bị xoá, tắt hay khoá hết cửa vào thì
     /// quyền tạm không sống tiếp tới hạn (bật lại tài khoản không làm nó sống lại). Gọi sau khi khoá dòng người dùng,
     /// trước lệnh nào khác đụng dòng chia sẻ (thứ tự khoá: người dùng → lần kích hoạt → khoá ghi chia sẻ).
     pub(crate) async fn end_temporary_access(
@@ -48,30 +48,20 @@ impl UserService {
         .await
     }
 
-    /// Khoá tài khoản `id` trong `transaction` khi chủ của nó báo "không phải tôi" sau một lần
-    /// đổi email (`email_report.rs`): kẻ chiếm đã biết mật khẩu (đổi email cần nó) và có thể đã
-    /// gắn MFA hay passkey của nó. Bỏ mật khẩu (không đăng nhập bằng mật khẩu được nữa; chủ
-    /// tài khoản đặt lại qua mail), thu hồi mọi phiên, refresh token, API key, passkey, mọi
-    /// token xác minh email / đặt lại mật khẩu / link đăng nhập / xác nhận lại, liên kết nhà
-    /// cung cấp ngoài, và tắt TOTP kèm recovery code.
-    pub(crate) async fn lock_out_in(
-        &self,
-        tenant: &TenantContext,
-        transaction: &TenantTx,
-        actor: Actor,
-        id: Uuid,
-    ) -> Result<(), Error> {
-        self.lock_out_keeping_in(tenant, transaction, actor, id, false).await
-    }
-
-    /// Như [`lock_out_in`](Self::lock_out_in); `keep_second_factor` (báo "không phải tôi" sau đổi email) thì KHÔNG
+    /// Khoá hết cửa vào của tài khoản `id` trong `transaction` vì người lạ có thể đã giữ nó: chủ báo "không phải tôi" sau một
+    /// lần đổi email (`email_report.rs`), hay chủ hộp thư nhận tài khoản chưa xác minh (`pending_registration.rs`). Kẻ chiếm
+    /// đã biết mật khẩu và có thể đã gắn MFA hay passkey của nó. Bỏ mật khẩu (chủ tài khoản đặt lại qua mail), thu hồi mọi
+    /// phiên, refresh token, API key, passkey, mọi token xác minh email / đặt lại mật khẩu / link đăng nhập / xác nhận lại,
+    /// liên kết nhà cung cấp ngoài, và tắt TOTP kèm recovery code.
+    ///
+    /// `keep_second_factor` (báo "không phải tôi" sau đổi email) thì KHÔNG
     /// gỡ TOTP, và KHÔNG gỡ passkey khi passkey là yếu tố thứ hai duy nhất của role đòi MFA
     /// (`role::passkey_required_on`) — dù thêm trước hay sau lần đổi. Vì người giữ hộp thư CŨ (có thể chính là lý do
     /// chủ đổi email) cũng báo được: gỡ yếu tố thứ hai thì người đó đặt lại mật khẩu qua mail rồi vào thẳng, không
     /// cần mã. TOTP chỉ là yếu tố thứ hai: không có mật khẩu, passkey hay phiên thì không ai vào được bằng nó; nếu nó
     /// là của kẻ chiếm, chủ nhờ quản trị viên tắt MFA. Passkey giữ lại mà là của kẻ chiếm thì chủ đăng nhập bằng
     /// passkey của mình rồi gỡ nó.
-    pub(crate) async fn lock_out_keeping_in(
+    pub(crate) async fn lock_out_in(
         &self,
         tenant: &TenantContext,
         transaction: &TenantTx,
@@ -132,8 +122,7 @@ impl UserService {
 }
 
 /// Thu hồi các uỷ quyền BỀN tài khoản `id` đã tạo — thứ có sức mạnh đo bằng quyền hiện tại (hay
-/// sau này) của tài khoản: token SCIM nó tạo, và vai "người cấu hình" của nhà cung cấp đăng nhập ngoài
-/// (tự liên kết). Gọi ở mọi đường khoá hết cửa vào (`lock_out_in`, nhận lại tài khoản chưa xác minh)
+/// sau này) của tài khoản: vai "người cấu hình" của nhà cung cấp đăng nhập ngoài (tự liên kết) và client OAuth đã duyệt. Gọi ở mọi đường khoá hết cửa vào (`lock_out_in`, nhận lại tài khoản chưa xác minh)
 /// và khi khoá tài khoản — không thì mở khoá lại làm chúng sống lại.
 ///
 /// Ghi thêm event `auth.access_revoked` (hợp đồng `autoxide_kernel::unstable::accounts::ACCESS_REVOKED`, lý do `reason`):
@@ -147,7 +136,6 @@ pub(crate) async fn revoke_durable_grants_in(
     id: Uuid,
     reason: &'static str,
 ) -> Result<(), Error> {
-    crate::scim::revoke_created_by_in(connection, tenant, outbox, actor, id).await?;
     crate::oidc::provider::forget_configurer_in(connection, tenant, outbox, actor, id).await?;
     // Client MCP người dùng đã duyệt cũng làm thay họ.
     crate::oauth::revoke_user_grants_in(connection, tenant, outbox, actor, id).await?;

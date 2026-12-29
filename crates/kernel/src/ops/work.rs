@@ -133,7 +133,7 @@ impl WorkItem {
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
 #[async_trait::async_trait]
 pub trait WorkSource: Send + Sync {
-    /// `<module>.<work>`, e.g. `auth.scim_unmapped_groups`; also the `counter` of the menu item.
+    /// `<module>.<work>`, e.g. `invoices.overdue`; also the `counter` of the menu item.
     fn id(&self) -> &'static str;
     /// The caller needs this permission (at the selected node) to see the source.
     fn permission(&self) -> Permission;
@@ -196,9 +196,9 @@ impl WorkSources {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub(crate) struct WorkItemView {
     /// Stable key, `<source>:<record id>`.
-    #[schema(example = "auth.scim_unmapped_groups:0190a1b2-…")]
+    #[schema(example = "kernel.approvals:0190a1b2-…")]
     pub key: String,
-    #[schema(example = "auth.scim_unmapped_groups")]
+    #[schema(example = "kernel.approvals")]
     pub source: String,
     pub severity: Severity,
     /// What to do, in the language of `Accept-Language`.

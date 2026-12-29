@@ -64,7 +64,7 @@ serves many tenants from one process: most boundaries, the mode to test.
 | Tenant data | tenant-level tables keyed by `tenant_id` (`org_id` for branch data); files under a tenant prefix | A tenant never sees another tenant's data, a branch never another branch's | B1, B2, B4, B6 |
 | Personal data | accounts and identities (`auth`), notification addresses and inboxes (`notifications`), `files`, `audit` entries; your modules' personal data | Vietnamese personal data law; export and deletion on request (`GET /api/v1/auth/me/export`, `DELETE /api/v1/auth/me`) | B3, B4, B6 |
 | Secrets and keys | `AUTOXIDE_SECRET_KEY` (master key), `AUTOXIDE_AUTH_TOKEN_SECRET`, sealed per-tenant provider secrets, key store `AUTOXIDE_KEY_STORE` (tenant keys), `kernel_data_keys` (audit chain keys) | Forge tokens, open sealed values | B3, B6, B9 |
-| Credentials | passwords (Argon2id), TOTP secrets, passkeys, refresh tokens, API keys `axk1_…`, OAuth tokens `axo1_`/`axr1_`, SCIM tokens, one-time tokens (reset, sign-in link, invitation) | Account takeover | B1, B2, B3 |
+| Credentials | passwords (Argon2id), TOTP secrets, passkeys, refresh tokens, API keys `axk1_…`, OAuth tokens `axo1_`/`axr1_`, one-time tokens (reset, sign-in link, invitation) | Account takeover | B1, B2, B3 |
 | Permission model | roles, memberships with conditions, delegations, support grants, record shares, API key scopes, OAuth grants | Elevation of privilege | B3 |
 | Audit log | `modules/audit` (keyed hash chain, signed checkpoints outside the database) | Repudiation; incident evidence | B3, B6 |
 | Availability | HTTP server, job queue, outbox, database write connection | Shared by every tenant on a server | B1, B2, B6 |
@@ -80,7 +80,6 @@ serves many tenants from one process: most boundaries, the mode to test.
 | Tenant administrator | as staff, with admin-equivalent permissions | all of their tenant; **not** other tenants ([`SECURITY.md`](../.github/SECURITY.md#what-is-not-a-vulnerability)) |
 | Machine / AI agent | API key `axk1_…` (scope ∩ owner's current rights, optional IP fence and record list) | the key's scope; never more than the owner |
 | MCP client (OAuth) | access token `axo1_…` from the built-in authorization server | grant ∩ the user's current rights, for one resource (`/mcp`, `/mcp/<module>`, `/api/v1`) |
-| SCIM client | SCIM token bound to its creator's current rights; refused once the creator cannot manage SCIM | provisioning within its creator's reach |
 | Platform staff | platform-tenant account with `kernel.tenants.*` | operating tenants; entering one only by a time-limited support grant |
 | Parent tenant | delegation | a descendant tenant, at a node, with a role's permissions |
 | Provider | per-tenant webhook URL + provider signature, to a connector of yours | reporting payments, bank credits, shipment status |
@@ -95,7 +94,7 @@ HTTP. B4 runs through every boundary: tenants share one process and, by default,
 | Boundary | From → to | What crosses it |
 | -------- | --------- | --------------- |
 | B1 | client → HTTP layer | REST requests, public requests, event streams, uploads, offline sync batches |
-| B2 | agent / client → MCP, OAuth, GraphQL | JSON-RPC tool calls, OAuth authorization flows, GraphQL queries projected onto REST |
+| B2 | agent / client → MCP, OAuth | JSON-RPC tool calls, OAuth authorization flows |
 | B3 | caller → identity and permissions (kernel + `auth`) | credentials, sessions, keys, grants, step-up, support access |
 | B4 | tenant → tenant, branch → branch | tenant resolution, scoped queries, placements, moves, sandboxes, exports |
 | B5 | module → kernel, module → module | traits, events, tables, external modules compiled in |
@@ -114,8 +113,8 @@ sessions of tenants' websites.
 `/.well-known/api-catalog`, `/`; `/health/*`; `/metrics` (`AUTOXIDE_HTTP_METRICS`, optionally own port
 `AUTOXIDE_HTTP_METRICS_ADDRESS`); `GET /api/v1/kernel/events/stream` (SSE); uploads through the server or straight to
 S3; `POST /api/v1/kernel/sync/batch` (offline sync); public reads (administrative units); the anti-spam service for
-your modules' public forms; signed-link downloads (tenant exports); `GET /api/v1/kernel/domains/allowed`; SCIM routes
-(public in OpenAPI, SCIM-token authenticated); inbound provider webhooks (B7); headers `Host`, `Origin`,
+your modules' public forms; signed-link downloads (tenant exports); `GET /api/v1/kernel/domains/allowed`;
+inbound provider webhooks (B7); headers `Host`, `Origin`,
 `Autoxide-Tenant`, `Authorization`, `Idempotency-Key`, `If-Match`, `traceparent`, the client-address header.
 
 **Trust assumptions:**
@@ -139,18 +138,18 @@ your modules' public forms; signed-link downloads (tenant exports); `GET /api/v1
 | R | A caller denies a request | Request id on every response; per-tenant request log (user, API key, actor kind, route template, status, `Idempotency-Key`; `kernel/ops/request_log.rs`); audit chain of every change (B6) | Log is best effort: rows dropped when its queue is full, successful reads not logged on SQLite tenants by default, 14-day retention, public requests not logged, a sync batch is one row (audit still has each change) | Low |
 | I | Errors, headers or logs leak internals or secrets | RFC 9457 `Problem`, stable `code`, no stack or SQL; logs hold the route template, never raw path, query or body (`kernel/http/log.rs`); security headers incl. CSP `default-src 'none'; sandbox` (`kernel/http/security_headers.rs`) | `/metrics` is unauthenticated; public exposure is a documented misconfiguration (start warning; `AUTOXIDE_HTTP_METRICS_ADDRESS` gives it a port the operator keeps private) | Low |
 | I | Probe which records or fields exist without permission | Shared gate reads `x-permissions`, 403 before body parsing, `If-Match` and lookups (`kernel/http/permission_gate.rs`) | `x-permissions: []` endpoints (any signed-in caller) still validate first | Low |
-| D | Large or deep bodies, compression bombs, long arrays | Per-route body limit (`kernel/http/body_limit.rs`); `Content-Encoding` bodies not inflated; JSON depth by the parser (2026-11 DOS group); every JSON array (items) and object (keys) of a `ValidJson` body ≤ `Validate::MAX_ITEMS` (default 1000), counted on the raw bytes before parsing, values serde skips included; MCP tool arguments get the same cap after the JSON-RPC message is parsed (`kernel/http/item_limit.rs`) | Bodies read as raw bytes (SCIM, imports, provider webhooks) set their own caps; GraphQL `variables` and the MCP envelope are bounded only by their byte limits; per-item work inside the cap is the module's budget ([module checklist](MODULE_GUIDE.md#input-size-and-cost)) | Low |
+| D | Large or deep bodies, compression bombs, long arrays | Per-route body limit (`kernel/http/body_limit.rs`); `Content-Encoding` bodies not inflated; JSON depth by the parser (2026-11 DOS group); every JSON array (items) and object (keys) of a `ValidJson` body ≤ `Validate::MAX_ITEMS` (default 1000), counted on the raw bytes before parsing, values serde skips included; MCP tool arguments get the same cap after the JSON-RPC message is parsed (`kernel/http/item_limit.rs`) | Bodies read as raw bytes (imports, provider webhooks) set their own caps; the MCP envelope is bounded only by its byte limit; per-item work inside the cap is the module's budget ([module checklist](MODULE_GUIDE.md#input-size-and-cost)) | Low |
 | D | Slow or idle connections | First byte within `AUTOXIDE_HTTP_FIRST_BYTE_SECONDS` (10 s), header read timeout 30 s, idle connections closed, `AUTOXIDE_HTTP_MAX_CONNECTIONS` overall and `AUTOXIDE_HTTP_MAX_CONNECTIONS_PER_IP` (256) per IPv4 address or IPv6 /56 by the TCP peer, over it closed at once (`kernel/http/server.rs`, `server/per_ip.rs`) | Behind a proxy the peer is the proxy: trusted proxies are not counted, so the per-address cap then rests on the proxy; many addresses together can still fill the overall cap. Volumetric DoS out of scope | Low |
-| D | Floods by one client, key or tenant | GCRA per client address (`kernel/http/rate_limit.rs`) and per API key; per tenant (`kernel/http/tenant_rate_limit.rs`) **only if** `AUTOXIDE_HTTP_RATE_LIMIT_TENANT_PER_MINUTE` or plan `kernel.api_rate_per_minute` sets one (off by default; platform staff and support access never counted); per-address limit counted per process | A sync batch counts as one request plus one per write against all three limits (writes go through a sub-router with the per-address layer, re-authenticate, and pass the per-tenant layer, like GraphQL fields: `kernel/http/sync.rs`, `kernel/http/inner_call.rs`); a write over a limit gets `429` in its result and does not run. Per-address counting stays per process | Low |
+| D | Floods by one client, key or tenant | GCRA per client address (`kernel/http/rate_limit.rs`) and per API key; per tenant (`kernel/http/tenant_rate_limit.rs`) **only if** `AUTOXIDE_HTTP_RATE_LIMIT_TENANT_PER_MINUTE` or plan `kernel.api_rate_per_minute` sets one (off by default; platform staff and support access never counted); per-address limit counted per process | A sync batch counts as one request plus one per write against all three limits (writes go through a sub-router with the per-address layer, re-authenticate, and pass the per-tenant layer: `kernel/http/sync.rs`, `kernel/http/inner_call.rs`); a write over a limit gets `429` in its result and does not run. Per-address counting stays per process | Low |
 | D | Flood domain lookup with random `Host` | No per-`Host` cache; lookups use the verified-domain snapshot shared with CORS (`kernel/data/tenancy/registry.rs`, `verified_domains.rs`) | Above ~100,000 verified domains, a `Host` outside the snapshot queries the database each time | Low |
 | D | Anti-spam cost on public forms | Honeypot, signed form token, single-use nonce (expired ones deleted hourly by the job worker), limits by hashed address; ALTCHA on a blocking thread (`kernel/security/antispam/`); a form route sets a smaller body limit (`Routes::body_limit`) | None known | Low |
 | E | Call an endpoint without permission | `Principal::require` in every handler (rule 7) + shared `x-permissions` gate | None known | Low |
 | E | See other tenants' or branches' events on the event stream | `StreamHub` filters by tenant, permission and reach (`kernel/event/stream.rs`); limits per user (5), tenant (200), server; SSE re-authenticates and rebuilds the filter every `AUTOXIDE_EVENTS_RECHECK_SECONDS` (10 s): broken credentials or nothing left to receive close it, narrower permissions narrow it (`kernel/http/stream.rs`) | Revocation, removed role or permission, or a failing membership condition takes effect within one re-check interval, not at once; each re-check authenticates once per stream (counted against an API key's rate limit) | Low |
 
-## B2. Agent and query protocols: MCP, OAuth, GraphQL
+## B2. Agent protocols: MCP, OAuth
 
-**Assets:** the same data and actions as REST; the permission model; parity ("an MCP tool or GraphQL field never does
-more than REST with the same permission", CLAUDE.md rule 8); user consent to MCP clients.
+**Assets:** the same data and actions as REST; the permission model; parity ("an MCP tool never does more
+than REST with the same permission", CLAUDE.md rule 8); user consent to MCP clients.
 
 **Entry points:**
 
@@ -158,15 +157,13 @@ more than REST with the same permission", CLAUDE.md rule 8); user consent to MCP
   tasks, elicitation (`kernel/http/mcp.rs`, `kernel/http/mcp/`); manifest `docs/mcp-tools.json`.
 - OAuth 2.1 authorization server for MCP clients (`modules/auth/src/oauth/`, `modules/auth/src/http/oauth.rs`):
   `/api/v1/auth/oauth/authorize|token|revoke|register`, `/.well-known/oauth-*` (`kernel/http/oauth.rs`).
-- `POST /api/v1/graphql` (on by default; `kernel/graphql/`, `kernel/http/graphql.rs`).
 
 **Trust assumptions:**
 
-- MCP and GraphQL authenticate exactly like REST (access token, API key or OAuth token) in a layer before protocol
+- MCP authenticates exactly like REST (access token, API key or OAuth token) in a layer before protocol
   code; OAuth tokens are bound to one resource (RFC 8707 audience).
 - A tool handler is a thin adapter calling the REST handler's service function, passing the `Principal` whenever REST
   limits that permission by scope.
-- A GraphQL field has no resolver: it runs the REST handler in-process through the module router and all its gates.
 
 | STRIDE | Threat | Control | Residual risk | Level |
 | ------ | ------ | ------- | ------------- | ----- |
@@ -179,20 +176,19 @@ more than REST with the same permission", CLAUDE.md rule 8); user consent to MCP
 | I | `tools/list` reveals what the caller may not use | Tools, resources, prompts filtered by permission; a forbidden tool answers like a missing one (`kernel/http/mcp.rs`) | An OAuth token lacking a scope the user holds gets `insufficient_scope` (403), revealing the tool | Low |
 | I | List tools return more rows than REST | Same `limit` / `cursor` / `pagination` as REST | None known | Low |
 | I | Tool results steer the calling agent (indirect prompt injection) | User-written text wrapped in untrusted-text markers (`kernel/untrusted.rs`) | Depends on the agent honouring them | Low |
-| D | One GraphQL request fans out into many REST calls | No batching; nesting checked before parsing; ≤ 20 root fields, depth ≤ 10, complexity ≤ 1,000 after fragment expansion, body ≤ 64 KiB; per request ≤ 50 REST calls, ≤ 4 concurrent, ≤ 32 MiB output (`kernel/graphql/limits.rs`, `settings.rs`, `execute.rs`); each inner call re-authenticates (result not copied, `kernel/graphql/execute.rs`) and counts against per-address, per-key and per-tenant limits (`kernel/http/graphql.rs`) | One 64 KiB request can still cost 50 authentications and handler runs and 32 MiB output; new code, no outside test yet | Low |
 | D | Mass dynamic client registration | Off by default (`AUTOXIDE_AUTH_OAUTH_DYNAMIC_REGISTRATION`); when on, per-address hourly cap and body limits on `POST /oauth/register` (`modules/auth/src/oauth/mod.rs`) | Clients stored in the platform tenant; hourly `auth.cleanup` removes a client never used within 30 days or unused for 90 (`modules/auth/src/cleanup.rs`) | Low |
-| E | A tool or GraphQL field exceeds REST with the same permission | Rule 8; `mcp-principal` gate; GraphQL fields re-authenticate and run the REST router with permission gate, tenant limit, approvals, plan checks (`kernel/http/mod.rs`, `kernel/graphql/execute.rs`) | Tools not yet linked to REST `operationId` one by one: parity checked by review and tests, not mechanically | Low |
+| E | A tool exceeds REST with the same permission | Rule 8; `mcp-principal` gate | Tools not yet linked to REST `operationId` one by one: parity checked by review and tests, not mechanically | Low |
 
 ## B3. Identity, sessions and permissions
 
 `auth` is a module, but its guarantees are kernel-level here; covered with the kernel access layer
 (`kernel/security/access/`).
 
-**Assets:** accounts, passwords, second factors, sessions, API keys, OAuth grants, SCIM tokens; permission catalog,
+**Assets:** accounts, passwords, second factors, sessions, API keys, OAuth grants; permission catalog,
 role assignments and conditions; delegations and support grants; the organization tree.
 
 **Entry points:** `/api/v1/auth/*` (sign-in, refresh, logout, MFA, passkeys, sign-in links, reset, invitations, OIDC,
-SCIM, API keys, roles, delegations, support grants and requests, view-as); `/api/v1/kernel/*` (settings, shares,
+API keys, roles, delegations, support grants and requests, view-as); `/api/v1/kernel/*` (settings, shares,
 approvals); jobs and automations acting as a user.
 
 **Trust assumptions:**
@@ -207,9 +203,9 @@ approvals); jobs and automations acting as a user.
 | S | Password guessing | Argon2id, OWASP parameters (`modules/auth/src/password.rs`); breached-password check (`modules/auth/src/breached.rs`); throttling per email + address with a wider per-email cap, counted in the database (`modules/auth/src/session/throttle.rs`) | The per-email cap lets a stranger lock one account out of password sign-in for a while | Low |
 | S | Second-factor bypass | TOTP codes single-use per step, recovery codes (`modules/auth/src/mfa/`); consecutive wrong codes capped per account across every path, with a growing pause (`mfa/guard.rs`); roles requiring two-step sign-in also apply in delegations and support access; passkey-only accounts must use the passkey; passkeys via `webauthn_rp`, single-use ceremonies | Passkeys and OIDC not tested end to end in a browser | Low |
 | S | One-time tokens (reset, verify, sign-in link) reused or moved between tenants | 32 random bytes, SHA-256 stored, purpose- and tenant-scoped, consumed atomically (`kernel/security/tokens.rs`); link tokens carry the tenant (`kernel/data/tenancy/link_token.rs`) | The tenant in a link token is chosen by whoever writes it: an external module that skips checking the raw part would open that tenant (declared reason, counted)  | Low |
-| S | API keys used elsewhere or beyond their owner | Key = scope ∩ owner's current rights, optional record list and IP / CIDR fence, SHA-256 at rest, rotation (`modules/auth/src/api_key/`); keys cannot create keys, SCIM tokens or sign-in providers (P-1, `auth.session_required`); a key lists and revokes only itself; revoking another person's key needs covering its owner's permissions (#572) | None known | Low |
+| S | API keys used elsewhere or beyond their owner | Key = scope ∩ owner's current rights, optional record list and IP / CIDR fence, SHA-256 at rest, rotation (`modules/auth/src/api_key/`); keys cannot create keys or sign-in providers (P-1, `auth.session_required`); a key lists and revokes only itself; revoking another person's key needs covering its owner's permissions (#572) | None known | Low |
 | S | "View as" used to act as another user | Read-only, short-lived, viewer in `act`, no refresh token, separately derived signing key; the viewed user gets a mail naming the session, every request is in the request log under `view_session_id` and answers with `Autoxide-View-As` (`modules/auth/src/view_as.rs`, `token.rs`) | None known | Low |
-| T | Grant more than one holds, to others or oneself | "Only grant what you hold", also to oneself, scope compared everywhere, one 403 code; SCIM changes judged by the token creator's rights, SCIM group members wait for approval, a raised account loses its old ways in | None known | Low |
+| T | Grant more than one holds, to others or oneself | "Only grant what you hold", also to oneself, scope compared everywhere, one 403 code | None known | Low |
 | T | Decide on an organization unit outside the tenant | `OrgTree::contains` / `ensure_exists`; closure table (`kernel/data/tenancy/org_tree.rs`) | Rows that point at unknown units (made before this check existed) still show to tenant-wide readers | Low |
 | T | Change configuration at runtime | `Setting` + `ConfigReader` (gate `env-access`); per-tenant secret settings write-only and sealed (`kernel/contracts/provider.rs`, `kernel/data/tenancy/settings.rs`); tenant settings changes audited | An API key with `kernel.settings.manage` can turn step-up off for the tenant (by design: keys get no step-up) | Low |
 | R | Security actions leave no trace | Sign-in, role changes, grants, delegations, support access, key changes go to the audit chain; support access needs a reason; the tenant sees support grants in its own audit (`modules/auth/src/support/`) | `legal_request` support grants can be withheld from the tenant's audit (`withhold_notice`) until the platform lifts the flag, and remain possible when the tenant set support access to `disabled` — by design for lawful requests | Low |
@@ -217,7 +213,7 @@ approvals); jobs and automations acting as a user.
 | D | Limiter tables grow without bound | The job worker's hourly clean-up (same pass that deletes old jobs) runs on every database and deletes, in every `<module>_throttle` table (from the catalog, turned-off modules included), unblocked rows whose window started over 25 hours ago; windows ≤ 1 day (`kernel/security/throttle/purge.rs`); idempotency rows expire after 24 h | A blocked key keeps its row until the block ends | Low |
 | D | Outbox / job poll load | Idle pass = one `EXISTS` per database; graceful stop between batches | None known | Low |
 | T | Jobs or events processed twice or by two workers | Jobs claimed with `SKIP LOCKED` (PostgreSQL) or one atomic statement (SQLite) behind `Claim` (`kernel/job/claim.rs`); events written in the business transaction, claimed with a conditional update (`kernel/event/outbox.rs`, `dispatcher.rs`); subscribers tolerate redelivery | No multi-server CI test yet | Low |
-| E | A narrow principal reaches admin actions | Permissions `<module>.<action>`, scopes per organization unit, membership conditions (IP range, time window) checked every request, `Principal::only` and `bounded_by` for automations (scope snapshot) (`kernel/security/access/bound.rs`) | Paths without a request have no client address: IP-range conditions cannot apply there. Work that writes later as a person (`PrincipalSnapshot::recheck`, `Rights::Acting`) applies time-window conditions at run time; standing checks (`principal_of`, `Rights::Standing`: inviter, SCIM owner, a unit's webhook) treat conditions as met. Work that writes as a person (`Rights::Acting`) started from a sign-in session stops at its next recheck once that session ends, through `Authenticator::session_active` (module `auth`: signing out, signing out everywhere, a password change or a lock ends the session; an expired session still counts as live). Support access ignores conditions | Low |
+| E | A narrow principal reaches admin actions | Permissions `<module>.<action>`, scopes per organization unit, membership conditions (IP range, time window) checked every request, `Principal::only` and `bounded_by` for automations (scope snapshot) (`kernel/security/access/bound.rs`) | Paths without a request have no client address: IP-range conditions cannot apply there. Work that writes later as a person (`PrincipalSnapshot::recheck`, `Rights::Acting`) applies time-window conditions at run time; standing checks (`principal_of`, `Rights::Standing`: inviter, a unit's webhook) treat conditions as met. Work that writes as a person (`Rights::Acting`) started from a sign-in session stops at its next recheck once that session ends, through `Authenticator::session_active` (module `auth`: signing out, signing out everywhere, a password change or a lock ends the session; an expired session still counts as live). Support access ignores conditions | Low |
 | E | Re-sent approved agent commands run wider than approved | The agent's reach is kept with the request; the approved run is bounded by it and by what the person who approved may do (`Principal::bounded_by`, key fence included), and that person must still cover the command's permissions (`kernel/ops/approvals/who.rs`) | An approver who came in from another tenant (delegation, support, platform staff) is not asked again at the run | Low |
 | E | Money or destructive actions with a stolen old session | Step-up: `destructive` / `money` permissions only within `AUTOXIDE_AUTH_STEP_UP_MINUTES` of sign-in or `POST /me/reauth`; tenant may require a second factor (`acr`, RFC 9470) (`modules/auth/src/step_up.rs`) | API keys exempt (approval path instead) | Low |
 | S | Design trade-offs in account recovery and sign-in (reviewed 2026-12) | After an email change the old address gets a "this was not me" link valid 7 days; confirming a new address does not lock out an account that registered with it first; removing a passkey needs a session, not a fresh sign-in; a client may opt out of OIDC browser binding (`bind_browser: false`) | Deliberate, for usability; an operator needing more has users sign in again before removing a passkey | Low |
@@ -434,14 +430,14 @@ only your own installation.
 
 **Focus, most value first:**
 
-1. **New since November:** GraphQL (permission parity with REST per field, fan-out within limits, fragments and
-   aliases), the OAuth server for MCP clients (consent, PKCE, redirect URIs, dynamic registration, audience binding,
-   revocation), offline sync batches (limits, idempotency, permissions per command), outbound webhooks created by
-   branch-scoped staff, the structural tenant filter of `tenant.db()` and its escape hatches (`db.sql`, `sweep_all_tenants`).
+1. **New since November:** the OAuth server for MCP clients (consent, PKCE, redirect URIs, dynamic registration,
+   audience binding, revocation), offline sync batches (limits, idempotency, permissions per command), outbound
+   webhooks created by branch-scoped staff, the structural tenant filter of `tenant.db()` and its escape hatches
+   (`db.sql`, `sweep_all_tenants`).
 2. **Not covered before:** passkeys and OIDC end to end in a browser; tenant move, split and merge between databases
    under load; tenants on their own database; uploads at size limits and with HTML / SVG content.
 3. **Grant and scope logic (B3):** roles, membership conditions, delegations, support grants and requests, record
-   shares, SCIM, API key scope ∩ owner, OAuth grants, step-up, approvals — any path where a principal gets more than
+   shares, API key scope ∩ owner, OAuth grants, step-up, approvals — any path where a principal gets more than
    its creator or holder, or keeps rights after revocation.
 4. **Tenant and branch isolation (B4):** hand-written SQL and cross-tenant sweeps; MCP tools against their REST
    endpoints one by one; exports, sandboxes, moves.

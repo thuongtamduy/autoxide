@@ -98,8 +98,6 @@ pub(crate) struct KernelModule {
     source_timeout: std::time::Duration,
     /// Event stream settings; filled at `configure`.
     stream_config: crate::event::stream::StreamConfig,
-    /// `AUTOXIDE_GRAPHQL_*`; filled at `configure`, published at `start` for the HTTP layer.
-    graphql: crate::graphql::GraphqlConfig,
     /// SSE event stream hub; available after `start`.
     stream: Option<crate::event::StreamHub>,
     /// Object registry and permission registry (activity of records); available after `start`.
@@ -161,7 +159,6 @@ impl KernelModule {
             export_days: 30,
             source_timeout: crate::ops::work::SOURCE_TIMEOUT,
             stream_config: Default::default(),
-            graphql: Default::default(),
             stream: None,
             resources: None,
             request_timeout: std::time::Duration::from_secs(30),
@@ -416,7 +413,6 @@ impl Module for KernelModule {
             crate::config::parse_in_range(raw, 1i64, 365)
         });
         let stream_config = crate::event::stream::StreamConfig::read(reader);
-        let graphql = crate::graphql::read_settings(reader);
         let relocation_drain = crate::tenancy::relocate::Wiring::read(reader);
         let sandbox = crate::tenancy::sandbox::Wiring::read(reader);
         let imports = crate::ops::imports::ImportSettings::read(reader);
@@ -438,7 +434,6 @@ impl Module for KernelModule {
         self.export_days = export_days?;
         self.source_timeout = source_timeout?;
         self.stream_config = stream_config?;
-        self.graphql = graphql?;
         self.relocations.set(relocation_drain?);
         self.sandboxes.set(sandbox?);
         self.imports.set(imports?);
@@ -463,7 +458,6 @@ impl Module for KernelModule {
         let hub = crate::event::StreamHub::new(self.stream_config.clone(), context.event_catalog());
         self.stream = Some(hub.clone());
         context.provide::<crate::event::StreamHub>(Arc::new(hub))?;
-        context.provide::<crate::graphql::GraphqlConfig>(Arc::new(self.graphql.clone()))?;
         // Yêu cầu duyệt của agent vào hộp việc của người quyết được.
         context.contribute::<dyn crate::ops::work::WorkSource>(Arc::new(
             crate::ops::approvals::ApprovalsWork(crate::ops::approvals::ApprovalsState {

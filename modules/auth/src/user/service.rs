@@ -669,8 +669,8 @@ fn snapshot(row: &UserRow) -> events::UserSnapshot {
         email: row.email.clone(),
         name: row.name.clone(),
         disabled_at: row.disabled_at,
-        locale: Some(row.locale.clone()),
-        time_zone: Some(row.time_zone.clone()),
+        locale: row.locale.clone(),
+        time_zone: row.time_zone.clone(),
     }
 }
 

@@ -271,7 +271,7 @@ pub(crate) async fn any_unmet<H: Handle<Access = InTenant>>(
 }
 
 /// Điều kiện (cột `conditions`) đang áp cho membership của người dùng `user_id` ở nút `org_id`: mọi dòng ở một
-/// nút mang cùng điều kiện, nên role thêm vào nút đó (lời mời, SCIM, `PUT /users/{id}/roles`) nhận đúng điều kiện
+/// nút mang cùng điều kiện, nên role thêm vào nút đó (lời mời, `PUT /users/{id}/roles`) nhận đúng điều kiện
 /// ấy — thêm role không âm thầm bỏ điều kiện của nút.
 pub(crate) async fn unit_conditions<H: Handle<Access = InTenant>>(
     connection: &H,

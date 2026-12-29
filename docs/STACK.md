@@ -11,7 +11,7 @@ sự thật**. Thêm / đổi thư viện: kiểm bản mới nhất và độ t
 | ------------ | -------------------------------------------------------------------------------------------- |
 | Ngôn ngữ     | Rust edition 2024, toolchain ghim ở `rust-toolchain.toml`                                     |
 | Kiến trúc    | Một binary, mỗi module một crate, ranh giới chặt (luật ở `CLAUDE.md`; phụ thuộc một chiều, `cargo xtask check` kiểm chiều phụ thuộc và import vào phần trong module khác) để tách service sau chỉ cần thêm network layer |
-| API          | REST `/api/v1` + OpenAPI; MCP endpoint; GraphQL `/api/v1/graphql` chiếu từ OpenAPI; CLI       |
+| API          | REST `/api/v1` + OpenAPI; MCP endpoint; CLI                                            |
 | Database     | SQLite và Postgres, đổi bằng `DATABASE_URL`                                                   |
 | ID / tiền / giờ | UUIDv7 sinh trong ứng dụng (thứ tự ID = thứ tự tạo, dùng cho pagination); số nguyên đơn vị nhỏ nhất + mã tiền tệ (VND 0, USD 2 chữ số lẻ); lưu UTC, một múi giờ cấu hình để hiển thị |
 | Multi-tenant | Mặt điều khiển + `tenant_id`; dữ liệu chung hay riêng theo khách                               |
@@ -86,7 +86,6 @@ Rust không có sẵn HTTP server, async runtime hay driver database trong thư 
 | i18n | Tự viết: `locales/<ngôn ngữ>.json` mỗi crate | Dịch theo `code` lỗi, chọn theo `Accept-Language`; không `rust-i18n` |
 | Dữ liệu cá nhân | Tự viết: trait `PersonalData` để xuất, event `auth.user_deleted` để mọi module xoá | |
 | MCP endpoint | Tự viết trong kernel (`http/mcp/`, JSON-RPC 2.0 + Streamable HTTP, bản `2026-07-28` và bản cũ còn `initialize`) | `rmcp` bắt buộc `chrono`; client test: `autoxide_testkit::mcp` |
-| GraphQL | `async-graphql` 7.2, chỉ `dynamic-schema` | Chỉ kernel khai; MIT / Apache-2.0; schema chiếu từ OpenAPI lúc chạy, field chạy handler REST; parser có `psm` nên query lồng sâu không tràn stack (license build-time `ar_archive_writer` ngoại lệ ở `deny.toml`); 8.0 còn rc |
 | Lưu file | Ổ đĩa tự viết (`tokio::fs`: file tạm, `fsync`, đổi tên); S3 qua `rusty-s3` 0.12 (chỉ ký SigV4) + `reqwest` 0.13 (`rustls`, `stream`), `rustls` 0.23 (`aws-lc-rs`); credential tạm (IMDSv2, STS web identity, tác tử container ECS / EKS) tự viết | Sau trait `Storage`; không `object_store` (kéo `humantime` bị bỏ hoang); test S3 trên `moto` |
 | Loại thật của file | `infer` 0.22 (MIT) | Đọc magic bytes: khác nhóm với loại khai (vd ảnh mà là file chạy) thì từ chối |
 | Ảnh thu nhỏ | `image` 0.25 (`gif`, `jpeg`, `png`, `webp`) | Job nền, trần pixel / bộ nhớ / thời gian; ảnh động bỏ qua |

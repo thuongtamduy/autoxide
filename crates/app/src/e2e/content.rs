@@ -18,7 +18,7 @@ async fn moi_module_khai_du_va_khong_gui_gi_ra_ngoai() {
         let contents = app.modules().contents();
         let mut read = Vec::new();
         for module in app.module_names() {
-            // `kernel` phục vụ cả `/graphql`, `/me`: lệnh chuyển tiếp, không phải nội dung.
+            // `kernel` phục vụ cả `/me`: không phải nội dung.
             assert_eq!(app.undeclared_content(module), Vec::<String>::new(), "{module}");
             for field in contents.fields_of(module).unwrap() {
                 assert_ne!(field.reading(), Reading::Outside, "{module}: {}", field.name());

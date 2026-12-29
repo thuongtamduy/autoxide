@@ -40,7 +40,6 @@ use crate::policy::TenantPolicy;
 use crate::role::activation::ActivationRuleRow;
 use crate::role::entity::{RolePermissionRow, RoleRow, UserRoleRow};
 use crate::role::service::DENY;
-use crate::scim::entity::{ScimMappingRow, ScimTokenRow};
 use crate::service_account::merge_cap::MergeCap;
 use crate::split_access::denied_to;
 use crate::user::entity::{PERSON, UserRow, realm_str};
@@ -404,22 +403,19 @@ impl RelocationCheck for MergeAccess {
                 .leave_out("auth_invitation", "id", ids(pending));
         }
 
-        // Ba bảng này khai `ephemeral`: không dòng nào sang; ở đây chỉ báo người vận hành.
+        // Bảng này khai `ephemeral`: không dòng nào sang; ở đây chỉ báo người vận hành.
         let delegations = merged
             .find::<DelegationRow>()
             .filter(DelegationRow::REVOKED_AT.is_null())
             .count()
             .await?;
-        let tokens = merged.find::<ScimTokenRow>().count().await?;
-        let mappings = merged.find::<ScimMappingRow>().count().await?;
-        if delegations + tokens + mappings > 0 {
+        if delegations > 0 {
             narrowed = narrowed.warn(
                 "auth_delegation",
                 "auth.merge_connections_left_out",
                 format!(
                     "Access the merged tenant gave from outside does not come: {delegations} delegation(s) to child \
-                     tenants, {tokens} SCIM token(s), {mappings} SCIM group rule(s). Set up again at the receiving \
-                     tenant what is still needed."
+                     tenants. Set up again at the receiving tenant what is still needed."
                 ),
             );
         }

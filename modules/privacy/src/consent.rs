@@ -307,7 +307,7 @@ impl PrivacyService {
     ) -> Result<CurrentConsent, Error> {
         let agent = by.agent();
         let approval = agent.and_then(Principal::approval).cloned();
-        // Chốt chung cho mọi đường (REST, MCP, GraphQL): agent không tự ghi "đồng ý" cho ai, kể cả cho chủ của nó — sự đồng
+        // Chốt chung cho mọi đường (REST, MCP): agent không tự ghi "đồng ý" cho ai, kể cả cho chủ của nó — sự đồng
         // ý phải là ý chí của chính người đó (Luật 91/2025/QH15 Điều 9 khoản 2), nên một người phải duyệt. RÚT thì không bao giờ chờ.
         if input.granted && agent.is_some() && approval.is_none() {
             return Err(approval_required());

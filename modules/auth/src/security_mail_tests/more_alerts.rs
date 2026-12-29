@@ -1,5 +1,5 @@
-//! Thư cảnh báo cho: duyệt client OAuth / MCP, khoá mã MFA, khoá đăng nhập vì sai mật khẩu, tạo token SCIM (tới người
-//! tạo), đăng nhập từ quốc gia mới. Mỗi việc một thư có khoá chống trùng; việc kẻ gian kích hoạt lặp lại được thì tối đa
+//! Thư cảnh báo cho: duyệt client OAuth / MCP, khoá mã MFA, khoá đăng nhập vì sai mật khẩu,
+//! đăng nhập từ quốc gia mới. Mỗi việc một thư có khoá chống trùng; việc kẻ gian kích hoạt lặp lại được thì tối đa
 //! một thư mỗi giờ. SQLite và Postgres.
 
 use super::*;
@@ -80,29 +80,6 @@ async fn sai_mat_khau_den_khoa_thi_chu_nhan_thu() {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
         one(&mails, "Sign-in to your account was paused after wrong passwords");
-    })
-    .await
-    .unwrap();
-}
-
-/// Token SCIM làm việc bằng quyền của người tạo: thư tới người tạo.
-#[tokio::test]
-async fn tao_token_scim_bao_nguoi_tao() {
-    TestDatabase::run(async |test| {
-        let (app, services) = app(test).await;
-        settle(&app).await;
-        services.mails.clear();
-        let created = crate::events::ScimTokenCreated(autoxide_kernel::event::Change::created(
-            crate::events::ScimTokenSnapshot {
-                id: Uuid::now_v7(),
-                name: "Okta".to_owned(),
-                prefix: "axscim1_abcd".to_owned(),
-            },
-        ));
-        record(&app, &services, &created).await;
-        let mail = one(&take(&services), "You created a SCIM token");
-        assert!(mail.text.contains("\"Okta\""), "{}", mail.text);
-        assert!(!mail.text.contains("axscim1_abcd"), "thư không mang phần đầu token");
     })
     .await
     .unwrap();

@@ -35,7 +35,7 @@ Read when: pushing events to another system's `https://` endpoint, building the 
   (default 7, 1–30) days after the delivery ended (succeeded, failed, sandboxed or skipped); status, HTTP status and
   times stay. A delivery without its body cannot be sent again (`409 webhooks.delivery_body_removed`).
 - **Personal data:** an event that lists a `personal_permission` in `GET /api/v1/kernel/modules` carries personal data.
-  Without that permission at the event's unit, `…/deliveries/{id}` (REST, MCP `webhooks.get_delivery`, GraphQL) answers
+  Without that permission at the event's unit, `…/deliveries/{id}` (REST, MCP `webhooks.get_delivery`) answers
   `payload` and `response_body` as `null`, and `withheld` says why: `personal_data` with the `permission`, or
   `event_not_declared` when the event's module is turned off (nobody sees that payload). Status, times, HTTP status and
   event name stay. Subscribing to such an event (by name, `<module>.*` or `*`), changing the `url` or `events` of an

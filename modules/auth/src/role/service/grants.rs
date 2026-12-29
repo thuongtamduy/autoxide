@@ -1,4 +1,4 @@
-//! Kiểm "chỉ cấp được quyền mình có" khi gán role (membership, lời mời, SCIM, OIDC): so cả tên
+//! Kiểm "chỉ cấp được quyền mình có" khi gán role (membership, lời mời, OIDC): so cả tên
 //! permission LẪN phạm vi mà role sẽ phủ ở nút được gán.
 
 use autoxide_kernel::access::Grant;
@@ -28,7 +28,7 @@ pub(crate) fn acts_for(actor: &Principal, user_id: Uuid) -> bool {
 /// trong khách và trong phạm vi của người gán, role phải có, `admin` chỉ ở gốc, và người gán phải
 /// có mọi permission của role với phạm vi bao được phạm vi role sẽ phủ khi gán ở `org_id` (không
 /// tự nâng quyền — cả về tên lẫn về độ rộng). `field`: tiền tố tên ô (`memberships[0].`).
-/// Dùng cho membership, lời mời, luật nhóm SCIM và role mặc định của nhà cung cấp OIDC.
+/// Dùng cho membership, lời mời và role mặc định của nhà cung cấp OIDC.
 pub(crate) async fn grant_problems<H: Handle<Access = InTenant> + autoxide_kernel::db::Executor>(
     connection: &H,
     tenant: &TenantContext,
@@ -129,8 +129,8 @@ impl RoleService {
     /// Chỗ kiểm chung "trao quyền rủi ro cao đòi người trao vừa xác nhận lại danh tính" cho các đường
     /// một NGƯỜI trao role dưới permission không rủi ro cao (`auth.roles.manage`, `auth.invitations.manage`):
     /// `PUT /users/{id}/roles`, membership (kể cả role đủ điều kiện, đổi điều kiện), lời mời, luật kích hoạt, sửa / xoá
-    /// role. Đường dưới permission `destructive` (luật nhóm SCIM, duyệt thành viên SCIM, role mặc định OIDC, uỷ quyền
-    /// xuống khách con — `auth.scim.manage`, `auth.oidc.manage`, `auth.delegations.manage`) đã bị đòi step-up ngay ở
+    /// role. Đường dưới permission `destructive` (role mặc định OIDC, uỷ quyền
+    /// xuống khách con — `auth.oidc.manage`, `auth.delegations.manage`) đã bị đòi step-up ngay ở
     /// `require` của handler / tool, không kiểm lại ở đây.
     ///
     /// `give`: role được trao (hay nới: bỏ điều kiện, bỏ "đủ điều kiện", bỏ đòi MFA); rủi ro cao khi là `admin`
@@ -139,7 +139,7 @@ impl RoleService {
     /// cấm một permission nhạy cảm.
     ///
     /// Vì sao cần: phiên cũ (bị lấy cắp) của quản trị viên không được tạo tài khoản đồng phạm có quyền cao rồi dùng
-    /// phiên MỚI của tài khoản đó. Người gọi không gắn `StepUp` (API key, job, token SCIM, đăng nhập OIDC chạy theo luật
+    /// phiên MỚI của tài khoản đó. Người gọi không gắn `StepUp` (API key, job, đăng nhập OIDC chạy theo luật
     /// đã lưu) không bị hỏi — luật đó đã được một người vừa xác nhận lại lưu; luật tự động thì bị chặn
     /// (`step_up_not_automatable`) khi role rủi ro cao. Kiểm `require_fresh_named` TRƯỚC: phiên mới đi tiếp không tốn
     /// câu truy vấn nào.
@@ -157,7 +157,7 @@ impl RoleService {
     }
 
     /// Như [`require_fresh_grant`](Self::require_fresh_grant) cho việc SỬA luật một role (`replace_role`): sửa có hiệu
-    /// lực ngay với mọi người đang giữ role và mọi luật nhóm SCIM / role mặc định OIDC trỏ tới nó, nên THÊM hay NỚI
+    /// lực ngay với mọi người đang giữ role và mọi nhà cung cấp OIDC lấy nó làm role mặc định, nên THÊM hay NỚI
     /// rộng một permission nhạy cảm, hay BỎ CẤM nó, là trao nó — dù role đang chưa ai giữ.
     pub(crate) fn require_fresh_rules(
         &self,
@@ -381,7 +381,7 @@ pub(crate) fn changed_pairs(
 /// Mã của ô lỗi "role vượt quyền người gán" trong [`grant_problems`].
 pub(crate) const MORE_THAN_YOU_HAVE: &str = "more_than_you_have";
 
-/// Kết quả của [`grant_problems`] cho đường tạo (membership, lời mời, luật nhóm SCIM, role mặc định OIDC): còn lỗi
+/// Kết quả của [`grant_problems`] cho đường tạo (membership, lời mời, role mặc định OIDC): còn lỗi
 /// đầu vào (nút / role không có, ngoài phạm vi…) thì 422 với các lỗi đó; chỉ còn role vượt quyền người gán thì 403
 /// `auth.role_beyond_you` — cùng mã với gỡ vượt quyền và `PUT /users/{id}/roles`, ô lỗi giữ trong `errors`
 /// (P16 (iii)). Không vượt quyền khi đầu vào sai: lỗi đầu vào báo trước.
@@ -403,10 +403,8 @@ pub(crate) fn refuse_grants(problems: Vec<FieldError>) -> Result<(), Error> {
     Err(error)
 }
 
-/// Chỗ kiểm chung cho mọi đường đổi membership mà người làm không trực tiếp chọn từng role (nhóm
-/// SCIM, luật ánh xạ, đồng bộ SCIM): `authority` phải cấp được từng
-/// cặp (nút, role) trong `give` và trong `take` ("chỉ cấp, giữ hay gỡ cái mình có"); không thì 403
-/// `auth.role_beyond_you`. Token SCIM: `authority` là người tạo token, tính lúc dùng token.
+/// Chỗ kiểm chung cho mọi đường đổi role của một người: `authority` phải cấp được từng cặp (nút, role) trong `give` và gỡ được
+/// từng cặp trong `take` ("chỉ cấp, giữ hay gỡ cái mình có"); không thì 403 `auth.role_beyond_you`.
 pub(crate) async fn require_grantable<
     H: Handle<Access = InTenant> + autoxide_kernel::db::Executor,
 >(
@@ -439,7 +437,7 @@ pub(crate) async fn require_grantable<
 /// không còn trong khách được coi là gỡ được (không còn quyền gì để gỡ).
 ///
 /// Gỡ một role (khỏi một người, hay xoá hẳn role) còn bỏ các permission CẤM của nó — cấm thắng mọi role khác, nên
-/// bỏ cấm là mở thêm quyền: người gỡ phải có mọi permission role cấm (cùng luật với [`rules_beyond`] khi sửa role). Một luật dùng chung cho `PUT /users/{id}/roles`, membership, xoá role và SCIM.
+/// bỏ cấm là mở thêm quyền: người gỡ phải có mọi permission role cấm (cùng luật với [`rules_beyond`] khi sửa role). Một luật dùng chung cho `PUT /users/{id}/roles`, membership và xoá role.
 pub(crate) async fn grantable<H: Handle<Access = InTenant> + autoxide_kernel::db::Executor>(
     connection: &H,
     tenant: &TenantContext,
@@ -536,9 +534,8 @@ fn lifts_ban(covering: Covering<'_>, root: OrgId, permission: &str) -> bool {
 pub(crate) fn role_beyond_you(org_id: impl ToString, role_id: impl ToString) -> Error {
     Error::forbidden(
         "auth.role_beyond_you",
-        "Role `{role_id}` at unit `{org_id}` has permissions that you do not have (for a SCIM \
-         token: that the person who created the token does not have now), or has them more \
-         widely; you cannot give it or take it away this way. Ask someone who holds every \
+        "Role `{role_id}` at unit `{org_id}` has permissions that you do not have, or has them \
+         more widely; you cannot give it or take it away this way. Ask someone who holds every \
          permission of that role at that unit.",
     )
     .with_reason(autoxide_kernel::unstable::access::BEYOND_CALLER)

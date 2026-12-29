@@ -84,7 +84,6 @@ pub mod exports {
         ExportValue, Exporter, FilterKind,
     };
 }
-pub mod graphql;
 #[cfg(feature = "host")]
 pub mod host;
 pub mod http;

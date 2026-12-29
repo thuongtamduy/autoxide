@@ -5,6 +5,9 @@ pub(crate) use entity::realm_of;
 mod service;
 pub(crate) use service::labels;
 
+pub(crate) use service::lock_row_in;
+#[cfg(test)]
+pub(crate) use service::revoke_pending_in;
 pub(crate) use service::{AccountFacts, UserStatus};
 pub(crate) use service::{NewUser, PreparedUser, display_name};
 pub(crate) use service::{
@@ -13,7 +16,6 @@ pub(crate) use service::{
     not_a_person, search_text, service_account_snapshot, user_disabled, user_not_found,
     wrong_password,
 };
-pub(crate) use service::{lock_row_in, revoke_durable_grants_in, revoke_pending_in};
 
 #[cfg(test)]
 pub(crate) mod entity_for_tests {

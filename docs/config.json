@@ -757,60 +757,6 @@
       "tier": "advanced"
     },
     {
-      "default": "true",
-      "description": "`true`: serve the GraphQL endpoint `POST /api/v1/graphql`, a projection of the REST API (same permissions, limits and errors). `false`: it answers 404 `graphql_disabled`.",
-      "name": "AUTOXIDE_GRAPHQL",
-      "old_names": [],
-      "required": false,
-      "secret": false,
-      "tier": "advanced"
-    },
-    {
-      "default": "true",
-      "description": "`true`: GraphQL clients may ask for the schema (`__schema`, `__type`). It shows only what the public OpenAPI document at /api/v1/openapi.json already shows; `false` hides it anyway.",
-      "name": "AUTOXIDE_GRAPHQL_INTROSPECTION",
-      "old_names": [],
-      "required": false,
-      "secret": false,
-      "tier": "advanced"
-    },
-    {
-      "default": "65536",
-      "description": "Largest GraphQL request body in bytes (1024 to 1048576, and never more than AUTOXIDE_HTTP_BODY_LIMIT_BYTES allows); larger ones get 413. A query also stops at 65,536 names, values and punctuation marks, whatever the body size (graphql_too_many_tokens).",
-      "name": "AUTOXIDE_GRAPHQL_MAX_BODY_BYTES",
-      "old_names": [],
-      "required": false,
-      "secret": false,
-      "tier": "advanced"
-    },
-    {
-      "default": "1000",
-      "description": "Most fields one GraphQL query may select in total, counting every nested field once (1 to 100000).",
-      "name": "AUTOXIDE_GRAPHQL_MAX_COMPLEXITY",
-      "old_names": [],
-      "required": false,
-      "secret": false,
-      "tier": "advanced"
-    },
-    {
-      "default": "10",
-      "description": "Deepest nesting of fields one GraphQL query may select (1 to 50).",
-      "name": "AUTOXIDE_GRAPHQL_MAX_DEPTH",
-      "old_names": [],
-      "required": false,
-      "secret": false,
-      "tier": "advanced"
-    },
-    {
-      "default": "20",
-      "description": "Most top-level fields in one GraphQL query (1 to 50). Each one runs one REST request and is counted by the rate limits like one.",
-      "name": "AUTOXIDE_GRAPHQL_MAX_ROOT_FIELDS",
-      "old_names": [],
-      "required": false,
-      "secret": false,
-      "tier": "advanced"
-    },
-    {
       "default": "127.0.0.1:8080",
       "description": "Address and port the HTTP server listens on. Use `0.0.0.0:8080` to accept connections from other machines (for example inside Docker).",
       "name": "AUTOXIDE_HTTP_ADDRESS",

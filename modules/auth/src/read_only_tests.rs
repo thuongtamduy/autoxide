@@ -1,4 +1,4 @@
-//! Khách chỉ đọc (theo gói) mà khách của request lấy từ token (token SCIM, token trong link lời mời): ghi bị từ chối
+//! Khách chỉ đọc (theo gói) mà khách của request lấy từ token (token trong link lời mời, link đăng nhập): ghi bị từ chối
 //! `tenant_read_only` như khi request nêu khách; đọc vẫn được. Khách riêng `alpha` (khách mặc định không chịu gói).
 //! Cả SQLite và Postgres.
 
@@ -16,12 +16,11 @@ use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
 
 use crate::http::test_support::PASSWORD;
-use crate::scim::tests::{scim, scim_token, user_body};
 use crate::user::NewUser;
 
 pub(crate) const TENANT: &str = "alpha";
 
-/// Gói giả: có SCIM, không hạn số nhân sự; `locked` → khách chỉ đọc.
+/// Gói giả: không hạn số nhân sự; `locked` → khách chỉ đọc.
 #[derive(Default)]
 pub(crate) struct Plan {
     pub locked: AtomicBool,
@@ -30,9 +29,7 @@ pub(crate) struct Plan {
 #[autoxide_kernel::async_trait]
 impl Entitlements for Plan {
     async fn snapshot(&self, _: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
-        let mut plan = TenantEntitlements::default()
-            .enable_feature("auth.scim")
-            .set_limit("auth.members", None);
+        let mut plan = TenantEntitlements::default().set_limit("auth.members", None);
         if self.locked.load(Ordering::SeqCst) {
             plan.access = TenantAccess::ReadOnly;
         }
@@ -92,38 +89,6 @@ async fn setup(
         .unwrap();
     let admin = format!("Bearer {}", response.json()["data"]["access_token"].as_str().unwrap());
     (app, services, admin)
-}
-
-#[tokio::test]
-async fn scim_khach_chi_doc_doc_duoc_khong_ghi_duoc() {
-    TestDatabase::run(async |test| {
-        let plan = Arc::new(Plan::default());
-        let (app, _, admin) = setup(test, plan.clone()).await;
-        let token = scim_token(&app, &admin, Some(TENANT)).await;
-        let (status, created) =
-            scim(&app, "POST", "/Users", &token, Some(user_body("one@example.com", "one"))).await;
-        assert_eq!(status, StatusCode::CREATED, "{created}");
-        let id = created["id"].as_str().unwrap().to_owned();
-
-        plan.locked.store(true, Ordering::SeqCst);
-        let (status, list) = scim(&app, "GET", "/Users", &token, None).await;
-        assert_eq!(status, StatusCode::OK, "{list}");
-        let (status, body) =
-            scim(&app, "POST", "/Users", &token, Some(user_body("two@example.com", "two"))).await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
-        let (status, body) = scim(&app, "DELETE", &format!("/Users/{id}"), &token, None).await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
-        let group =
-            json!({"schemas": ["urn:ietf:params:scim:schemas:core:2.0:Group"], "displayName": "G"});
-        let (status, body) = scim(&app, "POST", "/Groups", &token, Some(group)).await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
-
-        plan.locked.store(false, Ordering::SeqCst);
-        let (status, list) = scim(&app, "GET", "/Users", &token, None).await;
-        assert_eq!((status, list["totalResults"].clone()), (StatusCode::OK, json!(1)), "{list}");
-    })
-    .await
-    .unwrap();
 }
 
 /// Token trong mail cuối (dạng `t<khách>.<phần thô>` của khách không mặc định).

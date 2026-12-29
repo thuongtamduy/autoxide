@@ -23,7 +23,7 @@ pub(crate) async fn remove_in(
     let enabled = delete_all(transaction, user_id).await?;
     super::recovery::remove(transaction, user_id).await?;
     if enabled {
-        // Gỡ trong lúc khoá mọi cửa vào (chủ hộp thư nhận tài khoản chưa xác minh, SCIM nhận / đổi địa chỉ): không gửi
+        // Gỡ trong lúc khoá mọi cửa vào (chủ hộp thư nhận tài khoản chưa xác minh): không gửi
         // thư "đã tắt MFA" (`locked_out`) — chủ không tự làm, và mật khẩu cũng đã bị gỡ.
         let event = disabled(by_admin, true);
         outbox.record(transaction, tenant, actor, events::user_subject(user_id), &event).await?;

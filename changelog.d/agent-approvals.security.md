@@ -21,7 +21,7 @@
   asked, and stays inside the unit its API key was bound to then. When the agent holds now what falls outside, the answer is
   403 `kernel.approval_too_narrow` and nothing is done. A 403 of an approved command is not kept for its
   `Idempotency-Key`: the agent asks again with the same one.
-- Inviting people, vouching for a SCIM group member and setting a tenant's guardrail for a child tenant are approved by someone
+- Inviting people and setting a tenant's guardrail for a child tenant are approved by someone
   of that tenant. A file is handled by an agent when its owner approved, or someone who may handle it with
   `files.manage`.
 - `invited_by` of an invitation an AI agent sent is the person who approved it: their permissions count again when it is

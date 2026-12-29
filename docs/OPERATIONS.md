@@ -836,8 +836,8 @@ The dry run lists the first two as warnings.
   agreement the law asks for says who answers these people (Decree 356/2025/ND-CP, Article 7, clause 1, point e); a request
   that reaches the new tenant is carried out there even for someone without an account
   ([how](PRIVACY.md#people-whose-account-is-gone)).
-- API keys of the branch stop working (a key names its tenant), and webhooks, record shares, delegations and SCIM
-  connections stay with the old tenant: set up again what the new one needs.
+- API keys of the branch stop working (a key names its tenant), and webhooks, record shares and delegations
+  stay with the old tenant: set up again what the new one needs.
 
 #### Before a merge
 
@@ -858,7 +858,7 @@ names all of it:
 | `auth.merge_sign_in_kept` | Accounts both tenants have keep the receiving tenant's password, passkeys, authenticator app, linked sign-ins and phone |
 | `auth.merge_accounts_locked` | Such an account turned off at the merged tenant comes without its roles there; one turned off at the receiving tenant stays off: turn it on if the person should work there |
 | `auth.merge_invitations_left_out` | Invite again |
-| `auth.merge_connections_left_out`, `relocation_shares_left_out` | Delegations, SCIM connections and record shares end: set up again what is still needed |
+| `auth.merge_connections_left_out`, `relocation_shares_left_out` | Delegations and record shares end: set up again what is still needed |
 | `files.merge_publications_left_out` | Files both tenants have (copied by an earlier split) that are public at the merged tenant only stay private: publish them at the receiving tenant if wanted. A file its record keeps hidden there, or a virus found there, counts here too |
 | `relocation_unit_shares_ended` | Shares of the receiving tenant with units that come back end: share again if wanted |
 | `notifications.merge_templates_left_out`, `…_branding_left_out` | Notification templates and branding do not come (they would apply to everyone of the receiving tenant): copy what is still needed before the merge, publish it again after |

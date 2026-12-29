@@ -215,9 +215,6 @@
   "notifications.api_key_expiring.title": "Một API key của tài khoản dịch vụ sắp hết hạn",
   "notifications.api_key_expiring.body": "API key \"{name}\" ({prefix}) của một tài khoản dịch vụ ngừng hoạt động lúc {expires_at} (UTC). Chương trình đang dùng key này sẽ dừng theo. Tạo key mới cho tài khoản dịch vụ, chuyển chương trình sang key mới, rồi thu hồi key này.",
   "notifications.api_key_expiring.short": "Một API key sắp hết hạn",
-  "notifications.scim_token_expiring.title": "Một token SCIM sắp hết hạn",
-  "notifications.scim_token_expiring.body": "Token SCIM \"{name}\" ({prefix}) ngừng hoạt động lúc {expires_at} (UTC). Sau đó nhà cung cấp danh tính không tạo, sửa hay khoá tài khoản ở đây được nữa. Tạo token mới, nhập vào nhà cung cấp danh tính, rồi thu hồi token này.",
-  "notifications.scim_token_expiring.short": "Một token SCIM sắp hết hạn",
   "notifications.message_expired": "Nội dung của tin này đã bị xoá sau hạn lưu nên không gửi lại được; hãy gửi một thông báo mới.",
   "text:Message templates written by staff with permission, and messages to one person with their personal data: nothing people publish for others to see.": "Mẫu tin do người có quyền soạn, và tin gửi riêng từng người kèm dữ liệu cá nhân của họ: không phải thứ đăng cho người khác xem."
 }

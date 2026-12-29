@@ -1,4 +1,4 @@
-//! Thu hồi có hiệu lực ngay dù bản đọc trễ: kiểm phiên, API key, token SCIM, tài khoản bị khoá đọc bản vừa commit,
+//! Thu hồi có hiệu lực ngay dù bản đọc trễ: kiểm phiên, API key, tài khoản bị khoá đọc bản vừa commit,
 //! không bản sao (`TestDatabase::freeze_reads` đóng băng `read()` như bản sao ngừng đồng bộ). Cả SQLite và Postgres.
 //! Token OAuth: `oauth/tests/grant_revoke.rs`.
 
@@ -96,29 +96,6 @@ async fn thu_hoi_api_key_roi_dung_ngay_bi_tu_choi() {
         assert!(status.is_success(), "{revoked}");
 
         let (status, _, refused) = call(&app, "GET", "/users", Some(&key), None).await;
-        assert_eq!(status, StatusCode::UNAUTHORIZED, "{refused}");
-    })
-    .await
-    .unwrap();
-}
-
-/// Thu hồi token SCIM: token bị từ chối ngay ở request kế tiếp.
-#[tokio::test]
-async fn thu_hoi_token_scim_roi_dung_ngay_bi_tu_choi() {
-    TestDatabase::run(async |test| {
-        let (app, _, admin, token) = crate::scim::tests::setup(test).await;
-        let (status, _) = crate::scim::tests::scim(&app, "GET", "/Users", &token, None).await;
-        assert_eq!(status, StatusCode::OK);
-        let (status, _, tokens) = call(&app, "GET", "/scim/tokens", Some(&admin), None).await;
-        assert_eq!(status, StatusCode::OK, "{tokens}");
-        let id = tokens["data"][0]["id"].as_str().unwrap().to_owned();
-
-        test.freeze_reads(app.database()).await.unwrap();
-        let path = format!("/scim/tokens/{id}");
-        let (status, _, revoked) = call(&app, "DELETE", &path, Some(&admin), None).await;
-        assert!(status.is_success(), "{revoked}");
-
-        let (status, refused) = crate::scim::tests::scim(&app, "GET", "/Users", &token, None).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{refused}");
     })
     .await

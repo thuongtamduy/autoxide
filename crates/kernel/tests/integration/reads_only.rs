@@ -106,17 +106,7 @@ async fn post_chi_doc_chay_khi_chi_duoc_doc_con_ghi_that_thi_khong() {
                 assert_eq!(refused.json()["code"], code, "{label}");
             }
 
-            // GraphQL và lô đồng bộ chạy thẳng router của module: cùng luật.
-            let field = async |name: &str| {
-                let query = json!({"query": format!("mutation {{ {name} }}")});
-                let answer = app.post("/api/v1/graphql").token(who).json(query).send().await;
-                answer.unwrap().json()
-            };
-            let checked = field("sheets_check").await;
-            assert_eq!(checked["data"]["sheets_check"], true, "{label}: {checked}");
-            let refused = field("sheets_save").await;
-            assert_eq!(refused["errors"][0]["extensions"]["code"], code, "{label}: {refused}");
-
+            // Lô đồng bộ chạy thẳng router của module: cùng luật.
             let write = |name: &str, method: &str| {
                 json!({"id": format!("{method} {name}"), "method": method,
                        "path": format!("/api/v1/sheets/{name}"), "idempotency_key": name})

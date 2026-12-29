@@ -248,7 +248,8 @@ async fn nguoi_tao_co_dieu_kien_khong_tao_duoc_key() {
             .await
             .unwrap();
         // Quyền của phiên Eve ở văn phòng (điều kiện coi như thoả): kiểm trước giao dịch qua được, kiểm dưới khoá thì không.
-        let eve_now = services.roles.lasting_principal(&tenant, eve.id).await.unwrap().unwrap();
+        let read = tenant.db().read_latest();
+        let eve_now = services.roles.lasting_principal_on(&read, &tenant, eve.id).await.unwrap();
         let refused = services
             .api_keys
             .create_for_service_account(

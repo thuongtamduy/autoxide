@@ -1,6 +1,6 @@
 //! Đồng ý do người khác đặt trên tài khoản của chủ thể: module tài khoản gọi vào đây (hợp đồng
 //! `autoxide_kernel::unstable::accounts::AccountLockOut`) khi tài khoản bị khoá hết cửa vào vì người lạ có thể đã giữ nó
-//! (chủ hộp thư nhận lại tài khoản kẻ khác tự đăng ký bằng email của mình, báo "không phải tôi", SCIM đổi email).
+//! (chủ hộp thư nhận lại tài khoản kẻ khác tự đăng ký bằng email của mình, báo "không phải tôi").
 //!
 //! Đồng ý chỉ có hiệu lực khi do chủ thể tự nguyện đưa ra, biết rõ nội dung (Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15
 //! Điều 9 khoản 1, 2): đồng ý ghi trên tài khoản trước lúc khoá có thể là của người đã giữ tài khoản, không phải ý chí

@@ -1,6 +1,6 @@
 # Đo tải hằng tuần: chạy `autoxide serve` thật (binary release, TCP thật) trên bộ dữ liệu lớn của `scripts/bench-seed.sh`
 # (`large` thu nhỏ, có khách hàng xóm) và đo p95 đường nóng của mọi module — đăng nhập, đọc, list có lọc / trang sau,
-# ghi, MCP tools/call, GraphQL — trên SQLite và PostgreSQL, rồi
+# ghi, MCP tools/call — trên SQLite và PostgreSQL, rồi
 # so với số đo gốc `docs/quality/load-baseline.json`. Đỏ khi p95 tệ hơn gốc × 1.5 (+ 2 ms sàn) sau khi đã đo lại một
 # lần (runner dùng chung nhiễu), hoặc khi đo ra lỗi. Công cụ: `oha` + `scripts/loadtest.sh` (docs/BENCHMARKS.md).
 # Job `micro` chạy benchmark vi mô của kernel (divan) và chỉ báo số, chưa chặn: số đo ns trên runner chung quá nhiễu để

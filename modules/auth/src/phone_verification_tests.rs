@@ -160,7 +160,7 @@ async fn khoa_hay_xoa_tai_khoan_thi_het_xac_thuc() {
         let ada = person(&services, tenant, "ada@example.com").await;
         prove(&phones, &sms, tenant, ada, MOBILE).await;
         let write = tenant.db().begin_write().await.unwrap();
-        services.users.lock_out_in(tenant, &write, Actor::system(), ada).await.unwrap();
+        services.users.lock_out_in(tenant, &write, Actor::system(), ada, false).await.unwrap();
         write.commit().await.unwrap();
         assert_eq!(ask(&phones, tenant, ada).await, None);
 

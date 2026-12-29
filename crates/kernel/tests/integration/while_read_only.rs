@@ -381,17 +381,6 @@ impl Setup {
         (answer.status_code(), body["code"].as_str().map(str::to_owned))
     }
 
-    /// Field GraphQL của route đánh dấu và route thường: mã lỗi của từng field (`None`: chạy được).
-    async fn graphql(&self, field: &str) -> Option<String> {
-        let key = uuid::Uuid::now_v7();
-        let query = format!("mutation {{ comments_{field}(idempotency_key: \"{key}\") }}");
-        let query = json!({"query": query});
-        let request = self.app.post("/api/v1/graphql").token("clerk").json(query).unchecked();
-        let body = request.send().await.unwrap().json();
-        assert_ne!(body["errors"][0]["extensions"]["code"], "graphql_invalid_query", "{body}");
-        body["errors"][0]["extensions"]["code"].as_str().map(str::to_owned)
-    }
-
     /// Lô ghi đồng bộ gọi `questions/1/answer` bằng từng method; trả kết quả từng lệnh.
     async fn batch(&self, methods: &[&str]) -> Value {
         let path = "/api/v1/comments/questions/1/answer";
@@ -469,21 +458,15 @@ async fn route_danh_dau_qua_ca_hai_lop_chi_doc() {
         let done = (StatusCode::NO_CONTENT, None);
         assert_eq!(setup.post("write", None).await, done);
 
-        // Từng lớp một, rồi cả hai cùng lúc: route đánh dấu chạy, route thường bị chặn, REST và GraphQL như nhau.
+        // Từng lớp một, rồi cả hai cùng lúc: route đánh dấu chạy, route thường bị chặn.
         for (by_plan, by_status) in [(true, false), (false, true), (true, true)] {
             let label = format!("plan {by_plan}, status {by_status}");
             setup.plan.locked.store(by_plan, Ordering::SeqCst);
             setup.change_tenant(json!({"read_only": by_status})).await;
             setup.ran.take();
             assert_eq!(setup.post("take-down", None).await, done, "{label}");
-            assert_eq!(setup.graphql("take_down").await, None, "{label}");
             assert_eq!(setup.post("write", None).await, refused("tenant_read_only"), "{label}");
-            assert_eq!(
-                setup.graphql("write").await.as_deref(),
-                Some("tenant_read_only"),
-                "{label}"
-            );
-            assert_eq!(setup.ran.take(), ["take-down", "take-down"], "{label}");
+            assert_eq!(setup.ran.take(), ["take-down"], "{label}");
             // MCP: tool đánh dấu hiện và chạy, tool ghi khác thì không.
             let (listed, answers) = setup.mcp().await;
             assert_eq!(listed, ["comments.take_down"], "{label}");

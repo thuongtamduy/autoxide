@@ -1,5 +1,5 @@
 //! Người quản lý webhook không có quyền xem dữ liệu cá nhân của một event thì không đọc được thân đã gửi (và thân phản hồi, có
-//! thể chép lại thân) ở REST, MCP, GraphQL — như nhật ký kiểm toán; trạng thái, thời điểm, mã phản hồi, loại event và lý do che
+//! thể chép lại thân) ở REST, MCP — như nhật ký kiểm toán; trạng thái, thời điểm, mã phản hồi, loại event và lý do che
 //! vẫn thấy. Chạy trên SQLite và Postgres.
 
 use autoxide_kernel::access::Principal;
@@ -146,7 +146,7 @@ async fn khong_co_quyen_du_lieu_ca_nhan_thi_khong_doc_duoc_than() {
             assert!(!body.to_string().contains(EMAIL), "{path}: {body}");
         }
 
-        // MCP và GraphQL: cùng câu trả lời. Gửi lại: chỉ trả trạng thái.
+        // MCP: cùng câu trả lời. Gửi lại: chỉ trả trạng thái.
         for (who, seen) in [("clerk", false), ("officer", true)] {
             let mcp = app.mcp(who).await.unwrap();
             let got = mcp
@@ -158,21 +158,6 @@ async fn khong_co_quyen_du_lieu_ca_nhan_thi_khong_doc_duoc_than() {
             assert_eq!(got.to_string().contains(EMAIL), seen, "{who}: {got}");
             assert_eq!(got["data"]["withheld"].is_null(), seen, "{who}: {got}");
             mcp.cancel().await.unwrap();
-            let query = format!("{{ webhooks_get_webhook_delivery(id: \"{personal}\") }}");
-            let answer = app
-                .post("/api/v1/graphql")
-                .token(who)
-                .without_idempotency_key()
-                .json(json!({"query": query}))
-                .send()
-                .await
-                .unwrap()
-                .json();
-            assert!(answer.get("errors").is_none(), "{who}: {answer}");
-            assert_eq!(answer.to_string().contains(EMAIL), seen, "{who}: {answer}");
-            let detail = &answer["data"]["webhooks_get_webhook_delivery"];
-            assert_eq!(detail["event_name"], PERSONAL_EVENT, "{who}: {answer}");
-            assert_eq!(detail["withheld"].is_null(), seen, "{who}: {answer}");
         }
         let path = format!("/api/v1/webhooks/deliveries/{personal}/redeliver");
         let again = app.post(&path).token("clerk").send().await.unwrap();

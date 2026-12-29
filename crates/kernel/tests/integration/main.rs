@@ -70,7 +70,6 @@ mod feature_flags;
 mod figures;
 mod find_limits;
 mod find_scope;
-mod graphql;
 mod health;
 mod http;
 mod http_headers;

@@ -106,7 +106,7 @@ pub struct Translations {
     // `Arc`: dựng một lần lúc khởi động, mọi request dùng chung.
     vi: Arc<HashMap<String, String>>,
     // Tên module → URL trang tài liệu lỗi của nó. Ở đây vì cùng là cách trình bày lỗi theo `code`, và mọi lớp dựng
-    // lại thân Problem (REST, GraphQL, lô đồng bộ) đã giữ sẵn `Translations`.
+    // lại thân Problem (REST, lô đồng bộ) đã giữ sẵn `Translations`.
     error_docs: Arc<HashMap<&'static str, &'static str>>,
     // Tiêu đề (`title`) của Problem theo mã trạng thái HTTP: file riêng của kernel (`locales/vi.status.json`), vì
     // khoá là mã trạng thái chứ không phải `code` lỗi hay câu mô tả trong source.

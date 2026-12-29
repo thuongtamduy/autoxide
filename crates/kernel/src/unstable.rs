@@ -81,12 +81,6 @@ pub mod telemetry {
     pub use crate::ops::telemetry::propagate;
 }
 
-/// What the GraphQL endpoint is built from ([`graphql::GraphqlSetup`]): the binary passes it from the module registry
-/// to the HTTP app. Declaring relations stays in [`crate::graphql`].
-pub mod graphql {
-    pub use crate::graphql::setup::GraphqlSetup;
-}
-
 /// Answers whose status is chosen at run time ([`response::WithStatus`]), and the `type` URI of an error code
 /// ([`response::problem_type`]). The fixed-status answers stay in [`crate::response`].
 pub mod response {

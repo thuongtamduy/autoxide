@@ -304,7 +304,7 @@ async fn khoa_hay_xoa_tai_khoan_thi_het_xac_thuc() {
         record(&service, tenant, ada, &identity).await;
         record(&service, tenant, ada, &owner(IdentityMethod::IdCardChip, 1)).await;
         let write = tenant.db().begin_write().await.unwrap();
-        services.users.lock_out_in(tenant, &write, Actor::system(), ada).await.unwrap();
+        services.users.lock_out_in(tenant, &write, Actor::system(), ada, false).await.unwrap();
         write.commit().await.unwrap();
         assert_eq!(ask(&services, tenant, ada).await, []);
         let removed = payloads(&services, "auth.identity_verification_removed").await;
@@ -545,7 +545,7 @@ async fn cau_tra_loi_toi_sau_khi_khoa_tai_khoan_bi_tu_choi() {
         assert_eq!(ask(&services, tenant, ada).await, std::slice::from_ref(&identity));
 
         let write = tenant.db().begin_write().await.unwrap();
-        services.users.lock_out_in(tenant, &write, Actor::system(), ada).await.unwrap();
+        services.users.lock_out_in(tenant, &write, Actor::system(), ada, false).await.unwrap();
         write.commit().await.unwrap();
         let refused = record(ada, later()).await.unwrap_err();
         assert_eq!(refused.code(), "auth.session_ended");

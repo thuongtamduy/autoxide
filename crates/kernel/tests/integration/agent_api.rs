@@ -1,4 +1,4 @@
-//! Những chỗ agent gọi API hay đoán sai: tham số query lạ bị từ chối (REST, GraphQL chiếu từ REST), `title` của
+//! Những chỗ agent gọi API hay đoán sai: tham số query lạ bị từ chối (REST), `title` của
 //! Problem dịch theo `Accept-Language`, module khai trang tài liệu lỗi riêng (`Manifest::error_docs`), và
 //! `tools/list` chỉ liệt kê tool người gọi thật sự gọi được (quyền chỉ đọc không thấy tool ghi).
 
@@ -183,26 +183,6 @@ async fn tham_so_query_la_bi_tu_choi_va_neu_ten_hop_le() {
         // Endpoint công khai (OAuth, callback của nhà cung cấp…) theo chuẩn khác: không kiểm.
         let public = app.get("/api/v1/probe/callback?utm_source=x").send().await.unwrap();
         assert_eq!(public.status_code(), StatusCode::OK, "{}", public.text());
-    })
-    .await
-    .unwrap();
-}
-
-#[tokio::test]
-async fn graphql_chay_route_rest_nen_cung_bi_kiem() {
-    TestDatabase::run(async |test| {
-        let app = app(test, None).await;
-        // Field GraphQL chiếu từ REST chỉ có đối số khai trong OpenAPI: đối số lạ bị GraphQL từ chối trước.
-        let response = app
-            .post("/api/v1/graphql")
-            .without_idempotency_key()
-            .token("reader")
-            .json(json!({"query": "{ probe { items(stauts: \"open\") } }"}))
-            .send()
-            .await
-            .unwrap();
-        let answer = response.json();
-        assert!(answer["errors"].as_array().is_some_and(|errors| !errors.is_empty()), "{answer}");
     })
     .await
     .unwrap();

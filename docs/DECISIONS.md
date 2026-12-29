@@ -38,6 +38,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (`Site`, `?site=`; tên miền vẫn gắn được vào nút để đi theo nhánh khi tách khách), `SearchIndex` (`TextSearch` có),
   phân phối dữ liệu khách cha xuống con, gợi ý tìm, `kernel.business_model`, kiểu `Money` (`currency::Currency` có),
   `SampleData`, WebSocket (SSE có), mẫu SMS của khách. Cần lại thì viết mới khi có module thật cần.
+- **Không có GraphQL và SCIM** (chủ dự án, 29/12/2026). GraphQL chỉ chạy lại handler REST nên không làm thêm được gì;
+  agent đã có MCP + OpenAPI; không module nào cần. SCIM (đồng bộ tài khoản từ danh bạ doanh nghiệp) quá hẹp cho sản
+  phẩm ai cũng tự cài: tài khoản nhân sự vào bằng lời mời, API hay nhà cung cấp OIDC.
 - **Người dùng cuối của `auth`** gọi là "end user" (realm `end_user`), không dùng chữ bán lẻ; không đăng nhập bằng số
   điện thoại / mã SMS vì không còn bên gửi SMS (chủ dự án, 09/12/2026).
 - **Thêm vào core** (chủ dự án, 09/12/2026): chống spam endpoint công khai của `auth`, nguồn gói / hạn mức tối thiểu,
@@ -48,7 +51,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Cam kết ổn định hẹp** (chủ dự án 05/12), từ `1.x`, chỉ core và module official: ổn định (SemVer) là giao thức ngoài
   (REST + OpenAPI, mã lỗi, tool MCP, event / webhook, CLI, định dạng backup / export, migration không phá bản đang chạy,
   biến cấu hình ổn định) cộng tập nhỏ API Rust cho module; thử nghiệm (đổi ở minor): module experimental, mục gắn
-  `experimental`, GraphQL; còn lại không cam kết. Danh sách: `docs/COMPATIBILITY.md`.
+  `experimental`; còn lại không cam kết. Danh sách: `docs/COMPATIBILITY.md`.
   Vì: hứa giữ mọi mục `pub` của kernel thì bản ổn định không đổi được gì bên trong; dự án mã nguồn mở thường chỉ hứa
   giao thức ngoài và một API mở rộng nhỏ.
 - **Biến cấu hình** (chủ dự án 05/12): biến ổn định (≈60) giữ tên và mặc định như REST; biến "advanced" không hứa giữ
@@ -91,11 +94,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Module sinh ra từ `notes` bắt đầu bằng MỘT migration tạo mọi bảng và index ở dạng cuối (không migration sửa chữa, không
   SQL tay rẽ nhánh theo database): `notes` chưa phát hành, nên gộp được ở 0.x. `notes` có một `Setting`
   (`AUTOXIDE_NOTES_BODY_MAX_CHARS`, hạ được giới hạn nội dung xuống dưới trần 10000 của schema). Khuôn cố ý KHÔNG minh hoạ
-  `context.require` và quan hệ GraphQL: `require` cần một thứ ghi chú thật sự dùng, quan hệ GraphQL cần operation của module
-  thứ hai — không thêm đồ trang trí vào khuôn; `docs/MODULE_GUIDE.md` chỉ sang ví dụ thật ở module khác.
+  `context.require`: nó cần một thứ ghi chú thật sự dùng — không thêm đồ trang trí vào khuôn; `docs/MODULE_GUIDE.md` chỉ sang
+  ví dụ thật ở module khác.
   `notes` MINH HOẠ phân loại trường: tiêu đề và nội dung (người dùng tự viết) mang `x-data-class = personal`. Người chỉ tới
   ghi chú của người khác qua PHẠM VI của `notes.read` mà thiếu `notes.read_personal` thấy hai trường đó là `•••` (service
-  che, nên REST, MCP, GraphQL như nhau; `ETag` riêng `…-masked`; bản hiện tại trong lỗi 412 cũng che). Không bao giờ che với
+  che, nên REST, MCP như nhau; `ETag` riêng `…-masked`; bản hiện tại trong lỗi 412 cũng che). Không bao giờ che với
   chủ, và không che với người được chia sẻ (chủ chủ động mở): nguồn quyền đọc lấy bằng `Principal::access_on_many`
   (số câu cố định cho cả trang, mục Role, permission, phạm vi). Người vừa có phạm vi vừa được chia sẻ tính là được chia sẻ (thấy đủ: chủ đã chọn mở cho họ; `access_on` / `access_on_many` trả `Share`, `check_on` không tốn thêm câu). `notes.read_personal` là quyền toàn khách, không theo nút. Chia sẻ mở bản đủ cho người nhận, nên chia sẻ ghi chú KHÔNG phải của mình (hay chọn nó cho API key "chỉ bản ghi đã chọn") đòi thêm `notes.read_personal` (`ShareKind::guarded_by`); chủ luôn chia được: người chỉ thấy bản che không được trao bản đủ cho người khác. `q` và `sort=title` làm
   lộ tiêu đề nên, với người thiếu quyền mà có grant `notes.read` sâu hơn `own`, chỉ chạy trên ghi chú của chính họ (người chỉ
@@ -269,9 +272,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Xếp hạng mục `pub` cũ (17/12/2026, do AI chọn)** theo tiêu chí mục trên. Lên ổn định: kernel `privacy::{DataCategory, Keep,
   RetentionPolicy, MASK, mask_*, SensitiveReads}`, `pagination::{PageRequest, Pagination, Order, MAX_LIMIT, page_of}`, `response::{Accepted, AcceptedAt}`, `version::Masked`, `time::{TimeOfDay, Precision, TimeUnit,
   ParseError}`, `secret::{Sealer, is_sealed}`, `database::Database` (chỉ `backend()`; hàm khác sau feature `host`),
-  `graphql::Relation`; testkit client MCP (`mcp::McpClient` và kiểu vào / ra), `FakeTenantSettings`, `leak_check` /
+  testkit client MCP (`mcp::McpClient` và kiểu vào / ra), `FakeTenantSettings`, `leak_check` /
   `branch_` / `cursor_`, `schema_snapshot*` + kiểu, `schema_*_violations`, `relocation_violations`, `module_openapi`, `check_openapi_snapshot`,
-  `TEST_DATABASE_URL`. Còn lại sang `unstable::{privacy, telemetry, tls, graphql, response, db::is_transient}`,
+  `TEST_DATABASE_URL`. Còn lại sang `unstable::{privacy, telemetry, tls, response, db::is_transient}`,
   `host::{database, telemetry}`, feature `unstable` của testkit (fake hợp đồng thử nghiệm, công cụ của repo) hay
   `pub(crate)`. `notes` giữ `unstable` cho tính năng nâng cao cố ý làm mẫu (bảng ở `docs/MODULE_GUIDE.md`).
   Vì: bề mặt ổn định nhỏ; không đưa lên ổn định chỉ để `notes` sạch (`text_key_cursor` / `text_key_after` ở thử nghiệm).
@@ -597,9 +600,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   schema payload (`EventInfo::of`); `api-diff` cảnh báo khi bỏ một trường khỏi `hashed`. Bên nhận ngắn hạn (webhook,
   stream) vẫn nhận nguyên payload — chặn bằng `personal`.
 - **Nguồn request** `Delivered::origin: Option<RequestOrigin>` (`request_id`, `client_ip`, `client_port`; kiểu thuộc
-  bề mặt ổn định, `xtask/stable-surface.txt`): lớp HTTP (`client::attach`, chung cho REST, GraphQL, MCP) đặt
+  bề mặt ổn định, `xtask/stable-surface.txt`): lớp HTTP (`client::attach`, chung cho REST, MCP) đặt
   task-local mỗi request, `Outbox::record` ghi vào ba cột NULL `request_id VARCHAR(64)`, `client_ip VARCHAR(45)`, `client_port INTEGER` của `<module>_events` (bước nâng cấp bảng
-  phụ `h0002_events_request_origin`). Lệnh idempotency chạy tách vẫn mang nguồn; lời gọi trong (GraphQL, lô sync) giữ
+  phụ `h0002_events_request_origin`). Lệnh idempotency chạy tách vẫn mang nguồn; lời gọi trong (lô sync) giữ
   nguồn request ngoài; job, CLI, handler event → `None`. IP theo cấu hình proxy tin cậy hiện có. Cổng: cổng kết nối khi
   client nối thẳng; sau proxy chỉ từ CHÍNH phần tử header đã cho ra IP (`AUTOXIDE_HTTP_CLIENT_IP_HEADER=Forwarded` →
   `for="ip:port"`; `X-Forwarded-For` → `ip:port`), không có cổng thì `None`, không bao giờ đọc header khác.
@@ -919,20 +922,20 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   module ngoài repo khai trang riêng bằng `Manifest::error_docs`.
   Vì: URI tuyệt đối, giống nhau trên mọi bản cài (agent nhận ra cùng lỗi), không cần `AUTOXIDE_HTTP_PUBLIC_URL`.
 - **Thân request là object đóng** (`#[serde(deny_unknown_fields)]`, gate `api-closed-body`): trường lạ → 422
-  `invalid_body` nêu tên trường, vì gõ sai tên mà bị bỏ qua thì agent không thấy. Ngoại lệ: SCIM 2.0, thân dùng
-  `#[serde(flatten)]`, JSON Merge Patch. SCIM và endpoint giao thức OAuth cũng là ngoại lệ của ba hình dạng response.
+  `invalid_body` nêu tên trường, vì gõ sai tên mà bị bỏ qua thì agent không thấy. Ngoại lệ: thân dùng
+  `#[serde(flatten)]`, JSON Merge Patch. Endpoint giao thức OAuth là ngoại lệ của ba hình dạng response.
 - **Trần số phần tử mảng / khoá object của đầu vào.** Mọi mảng JSON (số phần tử) và object (số khoá), kể cả lồng nhau,
   trong giá trị JSON tự do và map, của thân `ValidJson<T>` và tham số tool MCP kiểu `T` tối đa `Validate::MAX_ITEMS`,
   mặc định `DEFAULT_MAX_ITEMS` = 1 000; vượt → 422 `too_many_items` nêu chỗ vượt. Tool MCP ghi trần vào `inputSchema`
   (`maxItems`, `maxProperties`). Đếm trên byte trước khi serde đọc (`kernel/http/item_limit.rs`), không dựng cây giá
   trị. Ngoại lệ khai trên kiểu: `#[validate(max_items = N)]` kèm comment lý do; `#[endpoint]` thêm `x-max-items` vào
   operation, mặc định nêu một lần ở phần Conventions của OpenAPI. `DEFAULT_MAX_ITEMS` thuộc bề mặt ổn định
-  (`xtask/stable-surface.txt`). (chủ dự án duyệt, 13/12/2026)
-  Vì: trần byte 1 MiB vẫn chứa hàng chục nghìn phần tử; mặc định an toàn ở kernel để module không phải tự nhớ. 1 000
-  khớp trần lớn nhất đang có (quyền của một role; cột import ≤ 1 000); chưa endpoint hay tool nào cần ngoại lệ.
-  Giới hạn: không ghi `maxItems` vào schema OpenAPI (component dùng chung giữa request và response; `inputSchema` của
-  tool là cây inline riêng nên ghi được). Thân đọc thô (`Body`, `RawBody`: SCIM, import, webhook nhà cung cấp) tự đặt
-  trần; `variables` GraphQL và phong bì MCP chỉ có trần byte; tool MCP kiểm sau khi message đã thành cây. Thân lệnh trong `sync/batch` chịu trần của lô (1 000).
+  (`xtask/stable-surface.txt`). (chủ dự án duyệt, 13/12/2026) Vì: trần byte 1 MiB vẫn chứa hàng chục nghìn phần tử;
+  mặc định an toàn ở kernel để module không phải tự nhớ. 1 000 khớp trần lớn nhất đang có (quyền của một role; cột
+  import ≤ 1 000); chưa endpoint hay tool nào cần ngoại lệ. Giới hạn: không ghi `maxItems` vào schema OpenAPI
+  (component dùng chung giữa request và response; `inputSchema` của tool là cây inline riêng nên ghi được). Thân đọc
+  thô (`Body`, `RawBody`: import, webhook nhà cung cấp) tự đặt trần; phong bì MCP chỉ có trần byte; tool MCP kiểm sau
+  khi message đã thành cây. Thân lệnh trong `sync/batch` chịu trần của lô (1 000).
 - **i18n: `en`, `vi`** (chủ dự án). Bản dịch tra theo `code` (khoá i18n), dịch ở lớp HTTP theo `Accept-Language`;
   thiếu giá trị chỗ điền thì rơi về tiếng Anh. `title` và `errors[].detail` luôn tiếng Anh — giao diện tự dịch theo
   cặp `field` + `code`. Module chỉ dịch `code` có tiền tố của mình; file dịch sai là lỗi khởi động.
@@ -1000,7 +1003,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   người gọi (user, API key) + key; giữ 24 giờ qua trait `IdempotencyStore` của module `idempotency`. 5xx, 429 / 408, lệnh agent đang chờ duyệt, response
   `no-store` và lời từ chối vì trạng thái khách sẽ qua (`tenant_read_only`, `module_not_enabled`) không lưu; lỗi 4xx được lưu và phát lại 24 giờ (sửa nguyên nhân thì dùng key mới). Chi tiết: `http/idempotency.rs`, `docs/guides/web-app.md#saving-errors-retries`.
 - **Key bắt buộc với `POST` của người đã đăng nhập** (`400 idempotency_key_required`) ở thao tác có `x-permissions`;
-  endpoint công khai (SCIM, OAuth, webhook…) giữ key tuỳ chọn. SDK tự sinh key cho mỗi `POST`.
+  endpoint công khai (OAuth, webhook…) giữ key tuỳ chọn. SDK tự sinh key cho mỗi `POST`.
   Vì: `POST` là method duy nhất không idempotent (RFC 9110 §9.2.2); `PATCH` ở đây đặt giá trị và nhận `If-Match`.
 - **MCP không bắt buộc key** (đặc tả MCP không có): `/mcp` vẫn nhận `Idempotency-Key` tuỳ chọn; tool tạo mới chỉ `idempotent` khi `reference` bắt buộc.
 - **Upload dùng lại key đã có kết quả → 409 `idempotency_key_used_streamed`,** không phát lại: thân luồng không giữ để so
@@ -1017,7 +1020,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **`no-store` cho lệnh ghi:** chỉ route trả secret / token mang `Cache-Control: no-store`, để lớp idempotency không lưu
   thứ đó mà vẫn phát lại được response của mọi route ghi khác. (Mọi `GET` có `Authorization` / cookie mà handler không
   đặt header đã nhận `private, no-store`, xem mục Cache ở Vận hành.)
-- **Response của lô `/kernel/sync/batch` không lưu** (luôn `no-store`, như GraphQL): gửi lại thì từng lệnh trả lời theo
+- **Response của lô `/kernel/sync/batch` không lưu** (luôn `no-store`): gửi lại thì từng lệnh trả lời theo
   `idempotency_key` riêng. Vì: lô gộp thân của nhiều route, mỗi route có luật lưu riêng; lưu cả lô còn giữ luôn lỗi tạm
   (429, chưa chạy, chờ duyệt) nên gửi lại không chạy. Giới hạn: lô bị cắt vì hết giờ vẫn giữ "không rõ kết quả" theo
   header của lô, nên tài liệu bảo client dùng header mới mỗi lần gửi.
@@ -1133,22 +1136,6 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   không hiểu ngoặc kép của ta, cắt ô ở đó thành ô mới) — mọi chuỗi, kể cả chữ vốn có sẵn `'=`, nhập lại ra đúng nó. Chỉ áp cho cột chữ: số âm vẫn là số. Nhập gỡ dấu ở
   mọi file, cả `.xlsx`: người dùng hay mở file xuất bằng Excel rồi lưu lại dạng đó.
 
-### GraphQL
-- **GraphQL là lớp thứ hai gọi cùng service như MCP; REST + OpenAPI vẫn là hợp đồng chính và nguồn sinh SDK**
-  (chủ dự án). Schema chiếu từ OpenAPI lúc chạy bằng `async-graphql` (API `dynamic`, chỉ kernel khai); mỗi field chạy
-  chính handler REST qua router con. Không subscriptions, không batch. Giới hạn, mã lỗi: `docs/guides/graphql.md`.
-- **Mỗi field gốc / lô quan hệ là một request REST,** đếm ở cả ba giới hạn tốc độ. Extension chép sang field theo danh
-  sách trắng (`http::kept_extensions`): mỗi field xác thực lại; thân, điều kiện, `Idempotency-Key`, duyệt là đối số
-  của từng field; đối số path mã hoá chặt để không đổi được route.
-- **Chống DoS ngoài giới hạn của `async-graphql`** (kiểm độc lập). Vì: parser đệ quy không giới hạn (tràn stack = cả
-  tiến trình chết), "fragment bomb" nổ lũy thừa khi kiểm hợp lệ, thư viện không có trần số lỗi, alias / introspection
-  nhân giá trị mà độ phức tạp không thấy, dựng introspection tốn CPU mà không cần đăng nhập. Nên: quét, đếm trước khi
-  parse / kiểm (`graphql/limits.rs`, `graphql/prune.rs`, `http/graphql.rs`); ngân sách byte đầu ra, số lời gọi REST
-  (`graphql/execute.rs`, `graphql/introspection.rs`); cache introspection và tính thêm lượt rate limit
-  (`graphql/introspection_cache.rs`). Lý do từng trần ghi tại code.
-  Giới hạn: chi phí dựng introspection (~170 ms) là ước lượng, chưa đo bằng bản release.
-- **Introspection bật mặc định:** schema chỉ chiếu lại `/api/v1/openapi.json` vốn công khai, tắt không giấu thêm gì.
-
 ## MCP và agent dùng API
 
 ### Bề mặt cho agent
@@ -1227,7 +1214,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   khách vẫn là tham số tường minh. Module đọc nó bằng `autoxide_kernel::mcp::language()` (đường ổn định trong
   `xtask/stable-surface.txt`): tool trả câu chữ theo ngôn ngữ người gọi như REST cùng việc.
 - **Gate `mcp-parity`** (`crates/cli/src/mcp_parity.rs`; `cargo xtask check` đọc `docs/openapi.json` và `docs/mcp-tools.json`): mỗi operation REST
-  (không công khai, không phải SCIM của IdP) có tool cùng việc, và tool với operation nhận ĐÚNG cùng tập permission
+  (không công khai) có tool cùng việc, và tool với operation nhận ĐÚNG cùng tập permission
   (`x-permissions` và `Tool::requires` + `or_requires` — `or_requires` gọi được nhiều lần, mỗi lần một permission thay thế — đều nghĩa "bất kỳ một"; `also_requires` không thuộc tập này). "Cùng việc" theo tên (`<module>_<tên>` ↔
   `<module>.<tên>`) hay cặp khai tay ở `xtask/mcp-parity-pairs.txt` khi tên khác nhau. Ngoại lệ ở
   `xtask/mcp-parity-allow.txt` (`rest-only`, `permission`), chỉ giảm. Tool được hẹp hơn REST, không bao giờ rộng hơn.
@@ -1556,7 +1543,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   tạo và tài khoản sang khi gộp khách (23/12/2026, do AI chọn). Vì: người tạo tài khoản biết mật khẩu mà chủ hộp thư
   không đặt, và email đã xác minh là điều kiện để nhà cung cấp đăng nhập tự liên kết. Một luật cho mọi tài khoản thì
   không cần cột đánh dấu nguồn gốc. Giá: mở link khi chưa đăng nhập thì đặt lại mật khẩu qua thư, và mất cả API key, client
-  OAuth, token SCIM người đó tạo, vai người cấu hình nhà cung cấp, số điện thoại, xác thực danh tính, quyền tạm — nên thư
+  OAuth, vai người cấu hình nhà cung cấp, số điện thoại, xác thực danh tính, quyền tạm — nên thư
   xác minh khuyên mở link khi đang đăng nhập. Đặt lại mật khẩu của tài khoản không tự đăng ký giữ như cũ.
   Yếu tố thứ hai: của tài khoản tự đăng ký thì gỡ hết; của tài khoản khác thì giữ TOTP, và passkey là yếu tố thứ hai duy
   nhất của role đòi MFA thì từ chối, đòi đăng nhập (`auth.verification_sign_in_required`) — cùng lý do với mục trên. Cũng
@@ -1573,13 +1560,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Vì: đổi mật khẩu / đăng xuất / khoá xen giữa thì không cấp được gì.
   Giới hạn (giữ có chủ ý): duyệt API key của người vào từ khách khác (nhân sự nền tảng, uỷ quyền) chỉ dựa lần kiểm phiên
   lúc xác thực request (phiên ở khách nhà, `read_latest`), không kiểm lại dưới khoá trong transaction ghi; các cửa vào
-  bền khác (OAuth, SCIM, lời mời) đã từ chối họ. Vì: phiên nằm ở khách nhà, transaction duyệt ở khách được vào; kiểm dưới
+  bền khác (OAuth, lời mời) đã từ chối họ. Vì: phiên nằm ở khách nhà, transaction duyệt ở khách được vào; kiểm dưới
   khoá phải giữ hai transaction ghi cùng lúc — trên SQLite mặc định (hai khách chung một file) là hai writer trên cùng
   database: lệnh thứ hai chờ `busy_timeout` rồi lỗi. Khoảng hở chỉ là vài ms giữa lúc xác thực request và lúc commit.
-- **Credential tự mang khách** (token SCIM, link token, state OIDC) qua `TenantDirectory::ensure_writable` trước khi ghi. Token
-  SCIM và lời mời dùng quyền của người tạo / người mời LÚC DÙNG (mất quyền hay bị khoá → từ chối).
+- **Credential tự mang khách** (link token, state OIDC) qua `TenantDirectory::ensure_writable` trước khi ghi. Lời mời dùng
+  quyền của người mời LÚC DÙNG (mất quyền hay bị khoá → từ chối).
 - **Khách chỉ đọc vẫn cho đăng nhập** theo mọi đường (kể cả ghi sổ của credential: phiên, `last_used_at`…), xác nhận
-  email, đặt lại mật khẩu, báo "không phải tôi"; chặn việc đổi dữ liệu khách (tạo / nhận tài khoản, liên kết OIDC, nhận lời mời, SCIM).
+  email, đặt lại mật khẩu, báo "không phải tôi"; chặn việc đổi dữ liệu khách (tạo / nhận tài khoản, liên kết OIDC, nhận lời mời).
   Vì: chặn đăng nhập thì người dùng không đọc hay xuất được dữ liệu — đúng điều chế độ chỉ đọc phải giữ.
 - **Tự đổi quyền của chính mình** (kích hoạt role, nhận uỷ quyền, tự gán role) kiểm quyền LÂU DÀI trong transaction ghi:
   quyền tạm không dùng để tự nâng lên quyền lâu dài.
@@ -1587,17 +1574,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Phiên lưu `country`** từ header proxy tin cậy; không lưu IP, không GeoIP.
 - **CLI** chạy với quyền người vận hành, không nhận mật khẩu qua tham số, từ chối chạy khi còn migration chưa áp.
 - **Tài khoản tự đăng ký chưa xác minh email không tạo được thông tin truy cập lâu dài:** API key (tạo, xoay), key tài khoản
-  dịch vụ, duyệt client OAuth / MCP, TOTP, passkey, liên kết OIDC, token SCIM → 403 `auth.email_verification_required`.
+  dịch vụ, duyệt client OAuth / MCP, TOTP, passkey, liên kết OIDC → 403 `auth.email_verification_required`.
   Kiểm sớm bằng `read_latest` TRƯỚC bước xác nhận lại (không tiêu reauth token, không mở nghi thức passkey); lần kiểm trong
   transaction ghi giữ làm lớp phòng thủ (trạng thái chờ chỉ đi một chiều). Chặn đua với việc chủ hộp thư nhận lại tài khoản:
   khoá dòng người tạo (`lock_grant`) rồi mới xét phiên khi ghi, cùng thứ tự khoá với đổi mật khẩu / khoá tài khoản; nhận lại
   chen giữa đã kết thúc phiên thì không tạo gì, đến sau thì chờ rồi thu hồi cả thứ vừa tạo.
-- **Token SCIM cần xác thực gần đây** (`step_up_required` nếu không): nó là quyền bền làm thay người tạo như API key.
-- **Token SCIM có hạn và dải IP như API key:** `expires_in_days` 1–365 (mặc định 365), `allowed_ips` tuỳ chọn (≤ 50 dải,
-  cùng luật đọc với API key); quá hạn hay gọi từ ngoài dải → 401 SCIM như token lạ, log nêu lý do. Token có trước
-  (`m0013_scim_token_limits`) được hạn 365 ngày tính từ lúc tạo, nhưng không sớm hơn 30 ngày sau lúc nâng cấp; dòng
-  không có hạn coi như đã hết hạn; token hết hạn không tính vào trần 5 token. Vì: token lộ ra
-  (cấu hình IdP, log) không được sống mãi hay dùng được từ bất kỳ đâu.
 
 ### Token và phiên
 
@@ -1612,7 +1593,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   đổi `tid` thì chữ ký không khớp. Xoay khoá qua `…_PREVIOUS` (một vòng sống access token); khoá bị lộ thì không đưa vào.
 - **Quyền không nằm trong token:** mỗi request nạp người dùng + role + permission + "phiên còn sống" bằng MỘT câu, nên đổi
   role / khoá / đăng xuất có hiệu lực ở request kế. `GET /me` tổng 3 câu (chủ dự án). Cache quyền chỉ khi đo thấy đáng.
-- **Đường xác thực đọc `read_latest()`**, không `read()`: phiên, API key, token OAuth / SCIM, uỷ quyền, lần cấp hỗ trợ,
+- **Đường xác thực đọc `read_latest()`**, không `read()`: phiên, API key, token OAuth, uỷ quyền, lần cấp hỗ trợ,
   mật khẩu hiện tại. Vì: thu hồi phải có hiệu lực ngay cả khi bản sao đọc trễ; cùng số câu, chỉ khác kết nối.
   Giới hạn (giữ có chủ ý): đường xác thực không giảm tải được sang bản sao đọc. Vì: bản sao trễ thì phiên / API key vừa
   thu hồi còn dùng được tới hết độ trễ (giây tới phút khi bản sao tụt), trong khi chuẩn thu hồi (OWASP ASVS V7) đòi hiệu
@@ -1656,7 +1637,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (key của tài khoản dịch vụ: thư tới người tạo), liên kết OIDC (trừ lúc tự đăng ký bằng chính nhà cung cấp đó), dùng
   lại refresh token, gửi lại refresh token của phiên đã kết thúc, duyệt client OAuth / MCP (quyền bền tới 90 ngày mà kẻ
   chiếm phiên tự duyệt được), khoá mã MFA (`auth.mfa_locked`), khoá đăng nhập vì sai mật khẩu (`auth.login_throttled`),
-  tạo token SCIM (thư tới người tạo: token làm việc bằng quyền của họ), đăng nhập từ quốc gia chưa phiên nào còn lưu
+  đăng nhập từ quốc gia chưa phiên nào còn lưu
   từng có (`auth.new_country_sign_in`, ghi khi proxy tin cậy báo quốc gia; lần đầu, hay chưa phiên nào có quốc gia, thì
   không). Khoá MFA, khoá đăng nhập, quốc gia mới: tối đa một thư mỗi loại mỗi người mỗi giờ (người khác kích hoạt lặp
   lại được). Không báo "thiết bị mới": `User-Agent` do client tự khai, kẻ gian giả được, còn thư chèn chữ đó thì thành
@@ -1794,13 +1775,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Vào khách khác** (uỷ quyền, hỗ trợ) áp chính sách chặt hơn của hai khách (`StepUp::strictest`).
 - **Permission khách đánh dấu còn được đòi ở lớp `x-permissions` của HTTP**, vì nhiều service quyết bằng `has`.
 - **Trao quyền rủi ro cao đòi step-up** (`RoleService::require_fresh_grant`) ở mọi đường một NGƯỜI trao role (gán, lời
-  mời, sửa role — kể cả role chưa ai giữ, vì luật SCIM / OIDC trỏ tới nó trao tự động —, gỡ role cấm, luật kích hoạt).
+  mời, sửa role — kể cả role chưa ai giữ, vì nhà cung cấp OIDC trỏ tới nó trao tự động —, gỡ role cấm, luật kích hoạt).
   Rủi ro cao khi trao rộng hơn khi dùng: `admin`, `destructive` / `money` / `sensitive_data` / khách đánh dấu / duyệt
-  lệnh hai người. Đường dưới permission `destructive` (SCIM, OIDC, uỷ quyền, hỗ trợ, guardrail) đã đòi ở `require`.
+  lệnh hai người. Đường dưới permission `destructive` (OIDC, uỷ quyền, hỗ trợ, guardrail) đã đòi ở `require`.
   Vì: phiên cũ bị lấy cắp không được tạo tài khoản đồng phạm quyền cao rồi dùng phiên MỚI của nó (luôn qua step-up).
 - **Tác động lên cửa vào tài khoản người khác đòi step-up** (đặt mật khẩu đầu, gỡ MFA, mở lại tài khoản, đổi
   `kernel.public_url` và cài đặt nhóm `link` / `domain` / `connection`), vì phiên cũ không được mở cửa vào tài khoản quản
-  trị viên (vd chỉ đăng nhập bằng OIDC / SCIM) rồi dùng phiên mới.
+  trị viên (vd chỉ đăng nhập bằng OIDC) rồi dùng phiên mới.
 - **Webhook:** `webhooks.manage` là `sensitive_data` (điểm nhận là chương trình nhận dữ liệu cá nhân); tạo, đổi `url` /
   `events`, bật lại đòi step-up.
 - **Cài đặt theo nút nới kiểm soát** (`OrgSetting::needs_step_up`) đòi step-up khi đổi, xoá, hay dời nút làm đổi giá
@@ -1863,8 +1844,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **"Chỉ cấp cái mình có"** (chủ dự án): một chỗ quyết (`grant_problems`) cho mọi đường gán role, kể cả cho chính mình —
   so cả tên permission lẫn độ sâu; vượt quyền → 403 `auth.role_beyond_you`.
 - **Gỡ / xoá role là bỏ lệnh cấm** nên cần mọi permission role cấm, ở độ sâu `tenant`, không rào nút (`lifts_ban`).
-- **Tạo role mới không kiểm vượt quyền, không đòi step-up:** role chưa trao cho ai; mọi đường trao (gán, lời mời, luật
-  SCIM / OIDC) qua `grant_problems` và step-up.
+- **Tạo role mới không kiểm vượt quyền, không đòi step-up:** role chưa trao cho ai; mọi đường trao (gán, lời mời, role mặc
+  định của OIDC) qua `grant_problems` và step-up.
 - **Không tác động lên người quyền cao hơn** (`require_covers`, `auth.target_has_more_permissions`).
 - **Role có permission độ sâu `tenant` gán ở nhánh: cảnh báo, không chặn** — `MembershipResponse.tenant_wide_permissions`
   liệt kê permission có hiệu lực cho cả khách. Vì: role trộn permission theo nút và không theo nút là cách dùng hợp lệ;
@@ -1872,7 +1853,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Giải thích quyền** (`POST /me/can`) không nêu gói nào mở được việc: mã / tên gói là nội bộ của nền tảng.
 - **Guardrail cho khách con:** quyền thật = quyền theo role ∩ mọi rào từ gốc, áp mọi role kể cả `admin` và người vào từ
   khách khác; chỉ tài khoản của chính khách đặt (không qua uỷ quyền / hỗ trợ). Tách khách: khách mới nhận bản sao rào
-  TRƯỚC khi mở. Áp cả cho thứ làm việc bằng quyền LÚC NÀY của một người (token SCIM, nhận lời mời, nhà cung cấp OIDC
+  TRƯỚC khi mở. Áp cả cho thứ làm việc bằng quyền LÚC NÀY của một người (nhận lời mời, nhà cung cấp OIDC
   tự liên kết, duyệt kích hoạt role), đọc rào trước transaction ghi.
   Giới hạn: cache 30 s — máy khác thấy rào mới trễ tới 30 s.
 - **Permission bị rào cắt khi xét "bao được"** (cấp, sửa, uỷ quyền role, bỏ cấm, tác động lên tài khoản khác —
@@ -1889,7 +1870,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   permission riêng: người đó đã trao được role KHÔNG kèm điều kiện, permission riêng không chặn thêm được gì. Việc chạy
   thay (luật tự động): khung giờ xét theo lúc chạy, IP coi là thoả — job không có địa chỉ client, coi là không thoả thì
   mọi luật tự động của người có điều kiện IP chết hẳn; IP đã được kiểm lúc lưu luật. Việc xét VỀ một người (người mời,
-  chủ token SCIM, `require_covers`) tính là thoả.
+  `require_covers`) tính là thoả.
   `PUT` membership thiếu `conditions` giữ điều kiện đang có ở nút đó (nút mới: không điều kiện); chỉ `null` mới gỡ. Vì:
   client đọc rồi gửi lại danh sách mà quên trường này không được lặng lẽ gỡ rào.
 - **Role đủ điều kiện (`eligible`, nâng quyền đúng lúc):** chỉ có hiệu lực trong lần kích hoạt còn hạn (phiên, step-up,
@@ -1905,7 +1886,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Chia sẻ lúc đang giữ quyền tạm** (role kích hoạt có hạn): MỌI chia sẻ (cho mình, người khác, key "chỉ bản ghi đã
   chọn") có hạn không vượt hạn quyền tạm và mang dấu `kernel_shares.temporary_until`; quyền tạm kết thúc sớm thì module
   xác thực gọi `Shares::withdraw_temporary` trong transaction kết thúc đó — người giữ tự kết thúc, gỡ membership / luật
-  kích hoạt, xoá role, xoá / tắt / khoá hết cửa vào tài khoản, SCIM cho nghỉ, mất yếu tố thứ hai cuối cùng (tự tắt
+  kích hoạt, xoá role, xoá / tắt / khoá hết cửa vào tài khoản, mất yếu tố thứ hai cuối cùng (tự tắt
   TOTP, quản trị tắt MFA, gỡ passkey cuối, đổi mật khẩu kèm gỡ mọi cách vào, đặt lại mật khẩu gỡ passkey — mọi lần
   kích hoạt, vì chia sẻ không gắn với lần kích hoạt nào): rút mọi
   chia sẻ có dấu của người đó
@@ -2022,7 +2003,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   đúng, tuyến tính).
 - **Quy ước permission danh sách quản trị:** `<module>.<việc>.read` (vd `auth.users.read`) riêng cho danh sách / xem của
   quản trị; `manage` không đủ để đọc (người chỉ có `manage` bị 403) ở users, end-users, roles, memberships. Chỗ module
-  nhận cả hai (`require_any(read, manage)`: OAuth grants, SCIM, delegations, passkeys, guardrails) thì nêu ở tài liệu
+  nhận cả hai (`require_any(read, manage)`: OAuth grants, delegations, passkeys, guardrails) thì nêu ở tài liệu
   handler.
 - **Phân quyền quản trị người dùng chốt ở service `UserAdmin`**; REST và MCP gọi chung, không kiểm riêng ở handler.
 - **Nhân sự xoá được tài khoản người dùng cuối** (22/12/2026, do AI chọn): `DELETE /auth/end-users/{id}`, tool
@@ -2080,8 +2061,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `AUTOXIDE_HTTP_RATE_LIMIT_STORE=database` đếm chung qua `kernel_throttle`, database lỗi thì cho qua. Chi tiết: doc
   `crates/kernel/src/http/rate_limit*.rs`, `tenant_rate_limit.rs`.
   Vì: tầng khách chỉ đếm người đã xác thực, nên người ngoài không rút cạn hạn mức của khách; nhân sự nền tảng / quyền
-  hỗ trợ không tính, để còn hỗ trợ khách đang chạm trần. Lô ghi `/kernel/sync/batch` và GraphQL tính từng lệnh / field
-  ở cả ba tầng (mô hình mối đe doạ 04/12).
+  hỗ trợ không tính, để còn hỗ trợ khách đang chạm trần. Lô ghi `/kernel/sync/batch` tính từng lệnh ở cả ba
+  tầng (mô hình mối đe doạ 04/12).
 - **Bộ đếm `Throttle`** (`autoxide_kernel::throttle`, bảng `<module>_throttle`): một câu `INSERT … ON CONFLICT DO UPDATE …
   RETURNING count` (chủ dự án); đếm trước rồi xét; lượt bị chặn chỉ một `SELECT` không khoá dòng. Khoá đếm lưu HMAC
   theo khách (bản sao bảng không dò ngược IPv4 / số điện thoại); job worker tự dọn mọi bảng `*_throttle`.
@@ -2267,7 +2248,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   đã xác thực của phiên xem mang `Autoxide-View-As: <phiên>`. Client OAuth ghi `direct`, grant ở `api_key_id`.
   Vì: khách truy được từng thao tác của từng lần cấp / phiên xem; hai cột vì nhân sự "xem như" qua lần cấp `support`
   có cả hai.
-  Mỗi field GraphQL và mỗi lệnh của lô `/kernel/sync/batch` có một dòng của riêng nó (đường dẫn, trạng thái, mã lỗi của
+  Mỗi lệnh của lô `/kernel/sync/batch` có một dòng của riêng nó (đường dẫn, trạng thái, mã lỗi của
   lệnh), ngoài dòng của request ngoài. Lệnh của lô bị từ chối trước khi xác thực (giới hạn theo địa chỉ, theo API key) hay
   không chạy được (key hay `if_match` không gửi được thành header, lô hết giờ trước khi tới lượt) ghi theo người gọi lô.
   Hàng đầy: dòng thường bỏ ngay (`kernel_request_log_dropped_total`); dòng có đường vào khác `direct` / đang xem như
@@ -2294,7 +2275,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   xuất được. Link tải của khách tạm khoá bị chặn ngay từ bước tạo link (nhân sự vẫn tải bằng endpoint `content` có đăng
   nhập).
 
-### OIDC và SCIM
+### OIDC
 
 - **OIDC trong `auth`, không thêm thư viện** (thư viện JWT kéo `rsa`, RUSTSEC mở): `id_token` chỉ `RS256` / `ES256`,
   không bao giờ `none` / `HS*`; gọi qua bộ lọc SSRF. `bind_browser` mặc định bật (callback phải gửi `browser_secret`);
@@ -2326,30 +2307,18 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: phiên đang mở và API key, client OAuth đã duyệt vẫn chạy tới khi hết hạn / bị thu hồi; lượt chờ mã MFA mở
   ngay trước lúc bật chính sách vẫn hoàn tất được trong hạn của nó (vài phút); tắt IdP mà chưa đánh dấu tài khoản khẩn
   cấp thì chỉ người vận hành (CLI) gỡ được.
-- **Đơn vị đã ngừng không nhận role mới**, bằng đường nào cũng vậy: gán tay, role mặc định của OIDC, luật ánh xạ SCIM.
-  Lưu cấu hình trỏ vào đó: 403 `org_frozen`; lúc đồng bộ SCIM thì bỏ qua, role đã có giữ nguyên.
-  Giới hạn: đơn vị mở lại thì role SCIM bị bỏ qua chỉ được thêm ở lần đồng bộ kế.
-- **Báo trước khi hết hạn** (job `auth.expiry_notices`): key của tài khoản dịch vụ và token SCIM ra event
-  `auth.api_key_expiring` / `auth.scim_token_expiring` một lần, trước 14 ngày (nửa đời nếu sống dưới 28 ngày). Key của
-  người không báo: họ thấy hạn ở màn hình của mình, còn key dịch vụ và token SCIM hỏng thì hỏng cả hệ thống nối vào.
-- **SCIM 2.0** với token riêng `axscim1_…`; lệch envelope chung có chủ đích (`application/scim+json`, OFFSET, lỗi SCIM)
-  để tương thích Entra / Okta. SCIM không bao giờ ghi mật khẩu, MFA, passkey.
-- **SCIM không mạnh hơn người chịu trách nhiệm:** token mạnh đúng bằng quyền HIỆN TẠI của người tạo; luật nhóm chỉ cấp
-  khi cả người đưa vào nhóm lẫn người bảo lãnh tài khoản cấp được, còn lại chờ duyệt; người tạo luật ánh xạ phải cấp được
-  role bằng quyền LÂU DÀI (quyền tạm, lần cấp hỗ trợ không đặt được). Chi tiết: doc `modules/auth/src/scim/`.
-- **Uỷ quyền bền không sống lâu hơn quyền người tạo:** token SCIM, vai `configured_by` của OIDC thu hồi cùng
-  transaction ở mọi đường khoá / lấy lại / xoá tài khoản (`user::revoke_durable_grants_in`); mở khoá không làm sống lại.
+- **Đơn vị đã ngừng không nhận role mới**, bằng đường nào cũng vậy: gán tay, role mặc định của OIDC. Lưu cấu
+  hình trỏ vào đó: 403 `org_frozen`; role đã có giữ nguyên.
+- **Báo trước khi hết hạn** (job `auth.expiry_notices`): key của tài khoản dịch vụ ra event `auth.api_key_expiring` một
+  lần, trước 14 ngày (nửa đời nếu sống dưới 28 ngày). Key của người không báo: họ thấy hạn ở màn hình của mình, còn key
+  dịch vụ hỏng thì hỏng cả hệ thống nối vào.
+- **Uỷ quyền bền không sống lâu hơn quyền người tạo:** vai `configured_by` của OIDC thu hồi cùng transaction
+  ở mọi đường khoá / lấy lại / xoá tài khoản (`user::revoke_durable_grants_in`); mở khoá không làm sống lại.
   Kết thúc mọi phiên (`DELETE /users/{id}/sessions`) giữ chúng, như API key: nó không khoá cửa vào (mật khẩu còn dùng
   được); cắt hết thì khoá tài khoản.
-- **Chỉ tài khoản của chính khách tạo thứ sống bằng quyền của mình ở đó** (token SCIM, lời mời, bảo lãnh thành viên
-  SCIM, nhà cung cấp OIDC): người vào bằng uỷ quyền / hỗ trợ nhận 403 `auth.home_account_required`. Vì: họ không có tài
-  khoản ở khách đó, thứ họ tạo không bao giờ dùng được.
-- **Trần SCIM PATCH** (`scim/patch.rs`): ≤ 1000 lệnh; mỗi request ≤ 1000 `members`, ≤ 100 `emails` và phần tử danh sách
-  khác; kết quả ≤ 10 000 thành viên, ≤ 100 email; ngân sách duyệt 2 000 000 đơn vị (phần tử × mệnh đề bộ lọc, có trọng
-  số theo byte chuỗi của phần tử và chuỗi hằng: đổi chữ thường Unicode tốn theo độ dài) và byte chép vào phần tử
-  2 000 000; kiểm thân trước khi đọc database, áp ngoài transaction ghi (lần thử thứ ba dưới khoá). Vượt:
-  `400 invalidValue`. Vì: thân 1 MiB đủ để một request giữ khoá / CPU hàng chục giây; Entra / Okta gửi vài trăm phần tử
-  mỗi lệnh.
+- **Chỉ tài khoản của chính khách tạo thứ sống bằng quyền của mình ở đó** (lời mời, nhà cung cấp OIDC): người vào bằng uỷ
+  quyền / hỗ trợ nhận 403 `auth.home_account_required`. Vì: họ không có tài khoản ở khách đó, thứ họ tạo không bao giờ
+  dùng được.
 
 ### OAuth cho MCP
 
@@ -2937,7 +2906,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   và theo cây (chính sách theo cửa hàng, kế thừa nút gần nhất). Biến môi trường là mặc định; giá trị lưu mà sai thì dùng
   giá trị chung. Module đọc `SettingSystem`, không phụ thuộc `organizations`.
 - **Kiểm cài đặt bằng dữ liệu của khách** (trait ổn định `tenancy::SettingGuard`, module `contribute` trong `start` cho cài
-  đặt của CHÍNH nó, cấp khách hay theo nút): chạy ở mọi đường đặt / gỡ (REST, GraphQL, nhân sự nền tảng, MCP, cài đặt theo nút),
+  đặt của CHÍNH nó, cấp khách hay theo nút): chạy ở mọi đường đặt / gỡ (REST, nhân sự nền tảng, MCP, cài đặt theo nút),
   sau quyền và step-up, trong transaction ghi sau khoá cài đặt của khách; thấy giá trị sắp lưu và cài đặt khác của
   khách; lỗi của module tới người gọi nguyên vẹn. Cả nhóm bộ kiểm của một lần lưu có 2 giây, quá thì 503 và không lưu.
   Vì: giá trị đúng dạng vẫn có thể sai cho khách này lúc này (chuyên mục mặc định không tồn tại, `auth.sso_only` khi chưa có tài
@@ -3019,8 +2988,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Căn cứ: Luật 91/2025/QH15 Điều 4 khoản 1 (rút đồng ý, xoá, phản đối), khoản 4 (không cản trở việc thực hiện quyền),
   Điều 23 khoản 1, 3 (báo vi phạm trong 72 giờ); NĐ 91/2020/NĐ-CP Điều 13 khoản 4 (người nhận từ chối thì ngừng gửi). Do
   AI rà, nguồn ở mục "Căn cứ và phạm vi" (chương Dữ liệu cá nhân) và "Căn cứ chống thư rác" (`mail`).
-  Giới hạn: vẫn chặn, người vận hành phải mở ghi để làm: tool MCP ghi khác (dùng REST), duyệt lệnh của AI agent, lệnh
-  xoá qua SCIM, xoá bản ghi dội (cũng là gỡ chặn), ghi ngày sinh của chủ thể, hồ sơ của `privacy`. Lệnh của agent cần
+  Giới hạn: vẫn chặn, người vận hành phải mở ghi để làm: tool MCP ghi khác (dùng REST), duyệt lệnh của AI agent,
+  xoá bản ghi dội (cũng là gỡ chặn), ghi ngày sinh của chủ thể, hồ sơ của `privacy`. Lệnh của agent cần
   duyệt vẫn được nhận (202) nhưng hết hạn nếu khách không được mở ghi kịp. Kernel không biết nhân sự xoá tài khoản vì lý do
   gì, nên lệnh xoá nào cũng chạy (vẫn đòi permission và xác nhận lại).
 - **Tạm khoá tách khỏi chỉ đọc**: khách chỉ đọc vẫn cho đăng nhập, đặt lại mật khẩu, link trong thư, rút đồng ý.
@@ -3150,7 +3119,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/356-nd.signed.pdf.
 - **Người nhận riêng tư** (`Mail::private_recipient()`, bên gửi đánh dấu lúc gửi; `mail` không biết thư là gì — không
   phụ thuộc module gửi): người quản trị của khách không được biết thư có được gửi hay không. Thư KHÔNG có dòng ở
-  `mail_messages` (nhật ký chung mà API REST / MCP / GraphQL, bản xuất dữ liệu khách và bản xuất dữ liệu cá nhân đều
+  `mail_messages` (nhật ký chung mà API REST / MCP, bản xuất dữ liệu khách và bản xuất dữ liệu cá nhân đều
   đọc) mà ở nhật ký riêng `mail_private_recipients` (trạng thái, mã lỗi, `Message-ID`, mã băm người nhận theo khoá dẫn
   xuất khác gồm mã thư, `user_id` của `Mail::to_user`; không API nào đọc), chỉ để bộ gửi theo dõi thư và phản hồi dội
   nêu `Message-ID` tìm đúng thư ở mọi trạng thái. `mail_private_recipients` và `mail_private_blocks` khai
@@ -3793,7 +3762,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   tra bằng `unstable::access::PermissionHolders`, `Manifest::optional` — không phụ thuộc `auth`): người gọi cần
   `notifications.send` và `notifications.send_group` (theo nút) **tại đơn vị nhắm tới**; tính cả nhánh dưới
   (`include_below`) thì phải giữ nó ở gốc khách (`require_at_root`) — vì nhánh dưới có thể ngoài phạm vi người gọi và
-  kernel chưa có cách hỏi "quyền này phủ cả cây con không". REST / MCP / GraphQL chỉ trả `queued`, không danh sách
+  kernel chưa có cách hỏi "quyền này phủ cả cây con không". REST / MCP chỉ trả `queued`, không danh sách
   hay số người (chủ dự án, 16/12/2026); lỗi vượt trần chỉ nêu trần. Giới hạn: 422 vượt trần vẫn cho biết nhóm có hơn
   `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` người (một ngưỡng do máy chủ đặt, không dò dần được); phản hồi có
   `Idempotency-Key` lưu trước bản này vẫn phát lại `recipients` tới khi khoá hết hạn giữ. Vì: nhóm mặc định tính cả người thừa kế quyền từ đơn vị cha / gốc — ngoài
@@ -4204,7 +4173,7 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   người xử lý, lọc chủ thể + trạng thái. Lọc `kind` (8 giá trị) và các tổ hợp hiếm khác chạy trong thứ tự của index
   đã chọn, không thêm index riêng: bảng ít dòng mỗi khách, thêm index cho mọi tổ hợp chỉ làm chậm lần ghi.
 - **Agent ghi "đồng ý" thay người khác phải có người duyệt; rút thì không bao giờ chờ** (chủ dự án, 25/12/2026). Chốt ở
-  `PrivacyService::append`, một chỗ cho REST, MCP, GraphQL: `granted: true` của agent, hay của bất kỳ lời gọi nào qua MCP, mà không
+  `PrivacyService::append`, một chỗ cho REST, MCP: `granted: true` của agent, hay của bất kỳ lời gọi nào qua MCP, mà không
   kèm lượt duyệt thì từ chối. `/me/consents` cũng vậy (agent không phải là chủ của nó; chính chủ duyệt). Sổ đồng ý ghi credential
   của agent, yêu cầu duyệt, người duyệt; chủ thể chỉ thấy là có agent ghi. Người đó rút, phản đối, hay gửi yêu cầu rút sau lúc
   agent xin (yêu cầu rút lúc xin còn mở cũng tính, dù sau đó đã đóng) thì lượt duyệt không ghi được (`privacy.refused_since_asked`): ý chí mới
@@ -4513,7 +4482,7 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **Đọc `sensitive` không che ghi event** `kernel.sensitive_data_read`; ghi hỏng thì đọc hỏng. Đo 05/12/2026 thêm
   ~0,2–0,5 ms/lần trên cả hai database — giữ.
 - **Tên hiển thị của NHÂN SỰ không che** (đồng nghiệp cần tên để làm việc cùng), nên tên hiển thị không bao giờ là
-  email. Duyệt thành viên SCIM đòi quyền đọc email vì người duyệt bảo lãnh email.
+  email.
 - **Event mang dữ liệu cá nhân** khai `EventInfo::personal(…)`: bên nhận ngoài module (webhook, audit) đòi thêm quyền
   đó; không bao giờ qua luồng thời gian thực. Bản xuất cho chính chủ không che (cố ý).
 - **Căn cứ của quyền theo trường.**

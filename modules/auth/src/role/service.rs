@@ -37,14 +37,12 @@ pub(crate) use members::MembershipWrite;
 mod principal;
 mod reach;
 pub(crate) use reach::reach;
-mod scim_grants;
 mod service_accounts;
 pub(crate) use admins::*;
 pub(crate) use counts::*;
 pub(crate) use grants::*;
 pub(crate) use members::*;
 pub(crate) use principal::*;
-pub(crate) use scim_grants::{ScimBatch, ScimLink, ScimTarget, forget_scim_grants};
 
 /// Role đã kiểm: tên, mô tả, permission cấp (kèm độ sâu) và permission cấm.
 type CheckedRole = (String, String, RoleRules);
@@ -406,7 +404,7 @@ impl RoleService {
                 return Err(error);
             }
             // Thêm / nới / bỏ cấm permission nhạy cảm, hay bỏ đòi MFA của role rủi ro cao: là trao quyền cho mọi người
-            // giữ role (và mọi luật SCIM / OIDC trỏ tới nó) — người sửa vừa xác nhận lại (step-up).
+            // giữ role (và mọi nhà cung cấp OIDC lấy nó làm role mặc định) — người sửa vừa xác nhận lại (step-up).
             let mut fresh = self.require_fresh_rules(authority, &held, &permissions);
             if fresh.is_ok() && current.requires_mfa && !requires_mfa {
                 fresh = self.require_fresh_grant(&transaction, authority, [id], []).await;
@@ -533,9 +531,6 @@ impl RoleService {
         }
         let before = role_snapshot(&transaction, &current).await?;
         transaction.delete::<RoleRow>().filter(RoleRow::ID.eq(id)).exec().await?;
-        // Luật ánh xạ nhóm SCIM trỏ tới role này và dấu "do SCIM cấp" của nó: không có
-        // foreign key, xoá cùng transaction (membership xoá theo foreign key của `auth_user_role`).
-        scim_grants::forget_role(&transaction, tenant, id).await?;
         // Lần kích hoạt role này (đang chờ / đang chạy) kết thúc cùng role. Trước khi đụng dòng chia sẻ: như người tự kết
         // thúc kích hoạt (khoá lần kích hoạt rồi mới tới khoá ghi chia sẻ của khách), không khoá chéo trên Postgres.
         self.end_unbacked(&transaction, tenant, actor, Some(id), None, true).await?;

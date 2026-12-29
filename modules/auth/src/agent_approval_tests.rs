@@ -187,13 +187,13 @@ async fn khong_duyet_trao_role_rong_hon_minh() {
         let shop = shop(test).await;
         let hr = shop.role("hr", &["auth.roles.manage"], json!([])).await;
         let strong = shop
-            .role("strong", &["auth.support_access.manage", "auth.scim.manage"], json!([]))
+            .role("strong", &["auth.support_access.manage", "auth.oidc.manage"], json!([]))
             .await;
         let hr_id = shop.person("hr", shop.root, &hr).await;
         let agent = shop
             .agent(
                 &shop.admin,
-                &["auth.roles.manage", "auth.support_access.manage", "auth.scim.manage"],
+                &["auth.roles.manage", "auth.support_access.manage", "auth.oidc.manage"],
             )
             .await;
         let body = json!({"role_ids": [hr, strong]});
@@ -229,12 +229,12 @@ async fn moi_nguoi_theo_quyen_cua_nguoi_duyet() {
         let invite = |who: &str, org: OrgId, role: &str| {
             json!({"email": format!("{who}@new.example"), "org_id": org.as_uuid(), "role_ids": [role]})
         };
-        let agent = shop.agent(&shop.admin, &[INVITE, "auth.service_accounts.manage", "auth.scim.manage"]).await;
+        let agent = shop.agent(&shop.admin, &[INVITE, "auth.service_accounts.manage", "auth.oidc.manage"]).await;
         let chief = shop.sign_in("chief").await;
         let refused = (StatusCode::FORBIDDEN, StatusCode::OK, StatusCode::FORBIDDEN);
         let body = invite("x1", shop.root, &whole);
         assert_eq!(shop.both_ways("", &agent, &chief, "POST", "/invitations", Some(body)).await, refused);
-        // Tạo tài khoản dịch vụ không trao quyền gì: thiếu `auth.scim.manage` của agent không cản người duyệt.
+        // Tạo tài khoản dịch vụ không trao quyền gì: thiếu `auth.oidc.manage` của agent không cản người duyệt.
         let account = json!({"name": "svc"});
         let (alone, decided, through) =
             shop.both_ways("", &agent, &chief, "POST", "/service-accounts", Some(account)).await;

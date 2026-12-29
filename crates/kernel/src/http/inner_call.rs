@@ -1,5 +1,5 @@
-//! What a call the server makes to its own routes, inside one request, keeps of that request: a GraphQL field and a
-//! write of an offline sync batch each run like a REST request of their own.
+//! What a call the server makes to its own routes, inside one request, keeps of that request: each
+//! write of an offline sync batch runs like a REST request of its own.
 
 use std::sync::Arc;
 

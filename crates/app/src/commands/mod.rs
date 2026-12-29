@@ -10,7 +10,6 @@ pub mod copy;
 pub mod demo;
 pub mod doctor;
 pub mod events_manifest;
-pub mod graphql_schema;
 pub mod healthcheck;
 pub mod initial_password;
 pub mod jobs;

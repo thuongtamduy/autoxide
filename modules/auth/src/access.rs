@@ -27,7 +27,7 @@ use crate::role::conditions::RequestFacts;
 use crate::session::{SessionService, bearer_token};
 
 /// Việc chỉ làm được trong phiên đăng nhập, không bằng API key: key bị lộ không được dùng để chiếm
-/// tài khoản hay tạo credential mới (API key, token SCIM, nhà cung cấp đăng nhập). Kiểm ở service
+/// tài khoản hay tạo credential mới (API key, nhà cung cấp đăng nhập). Kiểm ở service
 /// layer để REST và MCP cùng chặn.
 pub(crate) fn require_session(principal: &Principal) -> Result<(), Error> {
     if !principal.is_session() {
@@ -43,8 +43,8 @@ pub(crate) fn session_required() -> Error {
     )
 }
 
-/// Việc tạo ra thứ sống bằng quyền LÚC NÀY của chính người làm ở khách này (token SCIM, lời mời, bảo lãnh thành viên
-/// SCIM): người vào khách bằng uỷ quyền của khách cha hay lần cấp hỗ trợ không có tài khoản ở đây, nên thứ họ tạo không
+/// Việc tạo ra thứ sống bằng quyền LÚC NÀY của chính người làm ở khách này (vd lời mời):
+/// người vào khách bằng uỷ quyền của khách cha hay lần cấp hỗ trợ không có tài khoản ở đây, nên thứ họ tạo không
 /// bao giờ dùng được — từ chối ngay với lý do rõ. Lệnh của agent: người duyệt cũng phải là người của khách này. Kiểm ở
 /// service layer để REST và MCP cùng chặn.
 pub(crate) fn require_home_account(principal: &Principal) -> Result<(), Error> {

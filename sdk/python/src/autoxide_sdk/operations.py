@@ -407,35 +407,6 @@ class Operations:
             self._call('post', '/api/v1/auth/oauth/requests/{token}/approve', path_params={'token': token}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
-    def auth_approve_scim_group_member(
-        self,
-        id: str,
-        user_id: str,
-        *,
-        body: ApproveScimMemberRequest,
-        idempotency_key: str | None = None,
-    ) -> ApprovedScimMemberResponse | dict[str, Any]:
-        """`POST /api/v1/auth/scim/groups/{id}/members/{user_id}/approve`: Approve a member of a SCIM group.
-
-        Requires `auth.scim.manage`, and you must be able to give every role the group's rules give
-        (`auth.role_beyond_you` otherwise). A group's rules give a role only when both the SCIM token that
-        added the member (its creator, as of now) and the account's voucher (whoever's SCIM token created
-        it, last changed its email, or approved it) could give it; the others wait (`waiting_user_ids`
-        when a rule is created). Approving makes you the one the rules judge this membership by — also for
-        rules added later, as long as you can give their roles — and, when the account's voucher could not
-        give the group's roles, makes you its voucher: its passwords, sessions, API keys and other ways in
-        are revoked first, in the same step. Send the account's email as you saw it: you vouch for that
-        email, and the approval is refused (`409`) if it changed since. Becoming the voucher counts for the
-        account's other groups too: even approving it in a group with a low role lets rules give it any role
-        you could give. Safe to repeat.
-
-        An AI agent's call waits for a person's approval (202, see `x-approval`).
-        """
-        return cast(
-            'ApprovedScimMemberResponse | dict[str, Any]',
-            self._call('post', '/api/v1/auth/scim/groups/{id}/members/{user_id}/approve', path_params={'id': id, 'user_id': user_id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
     def auth_cancel_email_change(
         self,
         *,
@@ -526,7 +497,7 @@ class Operations:
         - A token sent for a new address (`POST /api/v1/auth/me/email`) needs that sign-in; then the account's email
           becomes that address (sign in with it from now on).
         - The first confirmation of an account works without it, but then the mailbox owner takes the account over: the
-          password, sessions, passkeys, API keys, linked providers, approved apps, SCIM tokens, phone number and identity
+          password, sessions, passkeys, API keys, linked providers, approved apps, phone number and identity
           check set up before are removed, and active temporary roles end (`has_password` is `false` in the answer). A
           mail to choose a password goes to the address (in the language of `Accept-Language`). Two-step sign-in with TOTP
           stays, except on an account created with `POST /api/v1/auth/registrations`. The sign-in is needed when a passkey
@@ -713,46 +684,6 @@ class Operations:
             self._call('post', '/api/v1/auth/roles', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
-    def auth_create_scim_group_mapping(
-        self,
-        *,
-        body: CreateScimGroupMappingRequest,
-        idempotency_key: str | None = None,
-    ) -> CreatedScimGroupMappingResponse | dict[str, Any]:
-        """`POST /api/v1/auth/scim/group-mappings`: Map a SCIM group to a role at a unit.
-
-        Requires `auth.scim.manage`, and you must be able to give that role at that unit yourself (the
-        unit is in your scope, you hold every permission of the role; `admin` only at the root). Every
-        current member of the group gets the role at once if the SCIM token that added them could give it
-        too (`granted_user_ids`); the others wait for approval (`waiting_user_ids`), so a low-rights token
-        cannot add people to a group with no rules and have an administrator's rule raise them later.
-        Later members get the role when they join, if the SCIM token's creator can give it.
-
-        An AI agent's call waits for a person's approval (202, see `x-approval`).
-        """
-        return cast(
-            'CreatedScimGroupMappingResponse | dict[str, Any]',
-            self._call('post', '/api/v1/auth/scim/group-mappings', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
-    def auth_create_scim_token(
-        self,
-        *,
-        body: CreateScimTokenRequest,
-        idempotency_key: str | None = None,
-    ) -> CreatedScimTokenResponse:
-        """`POST /api/v1/auth/scim/tokens`: Create a SCIM token for the tenant's identity provider.
-
-        Requires `auth.scim.manage`, the plan feature `auth.scim` and a recent sign-in (a session, not an API key; `POST /api/v1/auth/me/reauth` after a while). The identity provider (Entra ID,
-        Okta, Google Workspace) calls the SCIM endpoint (`scim_base_path`) with it to create, change
-        and disable staff accounts and groups. The secret is in the response only. Rotate by creating a
-        new token, switching the provider to it, then revoking the old one; a tenant has at most 5.
-        """
-        return cast(
-            'CreatedScimTokenResponse',
-            self._call('post', '/api/v1/auth/scim/tokens', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
     def auth_create_service_account(
         self,
         *,
@@ -919,25 +850,6 @@ class Operations:
             self._call('delete', '/api/v1/auth/roles/{id}', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}),
         )
 
-    def auth_delete_scim_group_mapping(
-        self,
-        id: str,
-        *,
-        idempotency_key: str | None = None,
-    ) -> dict[str, Any] | None:
-        """`DELETE /api/v1/auth/scim/group-mappings/{id}`: Remove a mapping rule.
-
-        Requires `auth.scim.manage`, and you must be able to give the rule's role at its unit yourself.
-        Members of the group lose the role at once, unless another group or a hand-made membership gives
-        it too.
-
-        An AI agent's call waits for a person's approval (202, see `x-approval`).
-        """
-        return cast(
-            'dict[str, Any] | None',
-            self._call('delete', '/api/v1/auth/scim/group-mappings/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
-        )
-
     def auth_delete_service_account(
         self,
         id: str,
@@ -1102,7 +1014,7 @@ class Operations:
 
         Requires `auth.users.manage`, and every permission the user has. Ends all their
         sessions and their approvals of apps (MCP / OAuth clients); access tokens issued for them
-        are refused at once. Their API keys and the SCIM tokens they created stay, like other credentials meant to outlive
+        are refused at once. Their API keys stay, like other credentials meant to outlive
         a session; to cut those too, disable the account (or revoke them one by one).
         """
         return cast(
@@ -1850,61 +1762,6 @@ class Operations:
         return cast(
             'Page_RoleResponse',
             self._call('get', '/api/v1/auth/roles', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
-        )
-
-    def auth_list_scim_group_mappings(
-        self,
-        *,
-        limit: int | None = None,
-        cursor: str | None = None,
-        order: Literal["asc", "desc"] | None = None,
-        count: bool | None = None,
-    ) -> Page_ScimGroupMappingResponse:
-        """`GET /api/v1/auth/scim/group-mappings`: List the mapping rules from SCIM groups to roles.
-
-        Requires `auth.scim.read` or `auth.scim.manage`. Newest first unless `order=asc`; paged with `limit` / `cursor`.
-        """
-        return cast(
-            'Page_ScimGroupMappingResponse',
-            self._call('get', '/api/v1/auth/scim/group-mappings', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
-        )
-
-    def auth_list_scim_groups(
-        self,
-        *,
-        limit: int | None = None,
-        cursor: str | None = None,
-        order: Literal["asc", "desc"] | None = None,
-        count: bool | None = None,
-    ) -> Page_ScimGroupSummaryResponse:
-        """`GET /api/v1/auth/scim/groups`: List the groups the identity provider pushed.
-
-        Requires `auth.scim.read` or `auth.scim.manage`. With member and mapping-rule counts, oldest first unless
-        `order=desc`.
-        """
-        return cast(
-            'Page_ScimGroupSummaryResponse',
-            self._call('get', '/api/v1/auth/scim/groups', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
-        )
-
-    def auth_list_scim_tokens(
-        self,
-        *,
-        limit: int | None = None,
-        cursor: str | None = None,
-        order: Literal["asc", "desc"] | None = None,
-        count: bool | None = None,
-    ) -> Page_ScimTokenResponse:
-        """`GET /api/v1/auth/scim/tokens`: List the SCIM tokens of the tenant.
-
-        Requires `auth.scim.read` or `auth.scim.manage`. Newest first unless `order=asc`; paged with `limit` / `cursor`;
-        secrets are never listed. `creator_status` tells whether a token's creator was disabled,
-        deleted or lost `auth.scim.manage`: such a token must be rotated, or the provider's changes are
-        refused.
-        """
-        return cast(
-            'Page_ScimTokenResponse',
-            self._call('get', '/api/v1/auth/scim/tokens', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def auth_list_service_account_api_keys(
@@ -2767,21 +2624,6 @@ class Operations:
             self._call('delete', '/api/v1/auth/oauth-grants/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
-    def auth_revoke_scim_token(
-        self,
-        id: str,
-        *,
-        idempotency_key: str | None = None,
-    ) -> None:
-        """`DELETE /api/v1/auth/scim/tokens/{id}`: Revoke a SCIM token.
-
-        Requires `auth.scim.manage`. The identity provider using it is refused at once.
-        """
-        return cast(
-            'None',
-            self._call('delete', '/api/v1/auth/scim/tokens/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
-        )
-
     def auth_revoke_support_access(
         self,
         id: str,
@@ -2847,250 +2689,6 @@ class Operations:
         return cast(
             'CreatedApiKeyResponse',
             self._call('post', '/api/v1/auth/api-keys/{id}/rotate', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
-    def auth_scim_create_group(
-        self,
-        *,
-        body: ScimGroup,
-        idempotency_key: str | None = None,
-    ) -> ScimGroup:
-        """`POST /api/v1/auth/scim/v2/Groups`: Create a SCIM Group.
-
-        Members must be SCIM Users of the tenant. Members get the roles the tenant's mapping rules give
-        for this group.
-        """
-        return cast(
-            'ScimGroup',
-            self._call('post', '/api/v1/auth/scim/v2/Groups', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/scim+json'),
-        )
-
-    def auth_scim_create_user(
-        self,
-        *,
-        body: ScimUser,
-        idempotency_key: str | None = None,
-    ) -> ScimUser:
-        """`POST /api/v1/auth/scim/v2/Users`: Create a SCIM User (provision a staff account).
-
-        Creates the staff account without a password (the person signs in through the tenant's sign-in
-        provider, or sets a password by reset). An existing staff account with the same email and no
-        SCIM link is taken over instead of duplicated. Unknown attributes are ignored.
-        """
-        return cast(
-            'ScimUser',
-            self._call('post', '/api/v1/auth/scim/v2/Users', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/scim+json'),
-        )
-
-    def auth_scim_delete_group(
-        self,
-        id: str,
-        *,
-        idempotency_key: str | None = None,
-    ) -> None:
-        """`DELETE /api/v1/auth/scim/v2/Groups/{id}`: Delete a SCIM Group.
-
-        Its mapping rules go with it; its members lose the roles it gave them. The token's creator must be
-        able to take away every role the Group's mapping rules give.
-        """
-        return cast(
-            'None',
-            self._call('delete', '/api/v1/auth/scim/v2/Groups/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
-        )
-
-    def auth_scim_delete_user(
-        self,
-        id: str,
-        *,
-        idempotency_key: str | None = None,
-    ) -> None:
-        """`DELETE /api/v1/auth/scim/v2/Users/{id}`: Delete a SCIM User.
-
-        Deletes the account the same way as any account deletion: other modules are told to delete
-        what they keep about the person. To only block access, PATCH `active` to `false` instead. The
-        token's creator must hold every permission the account has.
-        """
-        return cast(
-            'None',
-            self._call('delete', '/api/v1/auth/scim/v2/Users/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
-        )
-
-    def auth_scim_get_group(
-        self,
-        id: str,
-        *,
-        filter: str | None = None,
-        startIndex: int | None = None,
-        count: int | None = None,
-        attributes: str | None = None,
-        excludedAttributes: str | None = None,
-    ) -> ScimGroup:
-        """`GET /api/v1/auth/scim/v2/Groups/{id}`: Get a SCIM Group.
-
-        For the identity provider of the tenant, with a SCIM token (`Authorization: Bearer axscim1_…`).
-        Only Groups of this tenant are found.
-        """
-        return cast(
-            'ScimGroup',
-            self._call('get', '/api/v1/auth/scim/v2/Groups/{id}', path_params={'id': id}, query={'filter': filter, 'startIndex': startIndex, 'count': count, 'attributes': attributes, 'excludedAttributes': excludedAttributes}),
-        )
-
-    def auth_scim_get_user(
-        self,
-        id: str,
-    ) -> ScimUser:
-        """`GET /api/v1/auth/scim/v2/Users/{id}`: Get a SCIM User.
-
-        For the identity provider of the tenant, with a SCIM token (`Authorization: Bearer axscim1_…`).
-        Only staff accounts of this tenant are Users; the id is the account id.
-        """
-        return cast(
-            'ScimUser',
-            self._call('get', '/api/v1/auth/scim/v2/Users/{id}', path_params={'id': id}),
-        )
-
-    def auth_scim_list_groups(
-        self,
-        *,
-        filter: str | None = None,
-        startIndex: int | None = None,
-        count: int | None = None,
-        attributes: str | None = None,
-        excludedAttributes: str | None = None,
-    ) -> ScimListResponse:
-        """`GET /api/v1/auth/scim/v2/Groups`: List or find SCIM Groups.
-
-        Filter by `displayName`, `externalId`, `id` or `members` (`eq` only). `excludedAttributes=members`
-        leaves the members out, as Entra ID asks.
-        """
-        return cast(
-            'ScimListResponse',
-            self._call('get', '/api/v1/auth/scim/v2/Groups', query={'filter': filter, 'startIndex': startIndex, 'count': count, 'attributes': attributes, 'excludedAttributes': excludedAttributes}),
-        )
-
-    def auth_scim_list_users(
-        self,
-        *,
-        filter: str | None = None,
-        startIndex: int | None = None,
-        count: int | None = None,
-        attributes: str | None = None,
-        excludedAttributes: str | None = None,
-    ) -> ScimListResponse:
-        """`GET /api/v1/auth/scim/v2/Users`: List or find SCIM Users.
-
-        For the identity provider of the tenant, with a SCIM token (`Authorization: Bearer axscim1_…`).
-        Entra ID and Okta look a person up with `filter=userName eq "…"` before creating them.
-        """
-        return cast(
-            'ScimListResponse',
-            self._call('get', '/api/v1/auth/scim/v2/Users', query={'filter': filter, 'startIndex': startIndex, 'count': count, 'attributes': attributes, 'excludedAttributes': excludedAttributes}),
-        )
-
-    def auth_scim_patch_group(
-        self,
-        id: str,
-        *,
-        body: ScimPatch,
-        idempotency_key: str | None = None,
-    ) -> ScimGroup:
-        """`PATCH /api/v1/auth/scim/v2/Groups/{id}`: Change a SCIM Group with PATCH operations.
-
-        RFC 7644 §3.5.2, e.g. `add` / `remove` `members`, `remove` `members[value eq "…"]`, `replace`
-        `displayName`. Membership changes reach the members' roles at once; the token's creator must be
-        able to give (adding) or take away (removing) every role the Group's mapping rules give.
-        """
-        return cast(
-            'ScimGroup',
-            self._call('patch', '/api/v1/auth/scim/v2/Groups/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/scim+json'),
-        )
-
-    def auth_scim_patch_user(
-        self,
-        id: str,
-        *,
-        body: ScimPatch,
-        idempotency_key: str | None = None,
-    ) -> ScimUser:
-        """`PATCH /api/v1/auth/scim/v2/Users/{id}`: Change a SCIM User with PATCH operations.
-
-        RFC 7644 §3.5.2: `add`, `replace`, `remove`, with or without `path`. `replace` of `active`
-        with `false` (how Entra ID and Okta deprovision) disables the account and revokes its sessions
-        and API keys at once.
-        """
-        return cast(
-            'ScimUser',
-            self._call('patch', '/api/v1/auth/scim/v2/Users/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/scim+json'),
-        )
-
-    def auth_scim_replace_group(
-        self,
-        id: str,
-        *,
-        body: ScimGroup,
-        idempotency_key: str | None = None,
-    ) -> ScimGroup:
-        """`PUT /api/v1/auth/scim/v2/Groups/{id}`: Replace a SCIM Group.
-
-        The name, `externalId` and the whole member list are replaced; members who leave lose the
-        roles the group gave them.
-        """
-        return cast(
-            'ScimGroup',
-            self._call('put', '/api/v1/auth/scim/v2/Groups/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/scim+json'),
-        )
-
-    def auth_scim_replace_user(
-        self,
-        id: str,
-        *,
-        body: ScimUser,
-        idempotency_key: str | None = None,
-    ) -> ScimUser:
-        """`PUT /api/v1/auth/scim/v2/Users/{id}`: Replace a SCIM User.
-
-        Every attribute is replaced; one left out is cleared (e.g. `externalId`). `active: false`
-        disables the account and revokes its sessions and API keys at once.
-        """
-        return cast(
-            'ScimUser',
-            self._call('put', '/api/v1/auth/scim/v2/Users/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/scim+json'),
-        )
-
-    def auth_scim_resource_types(
-        self,
-    ) -> ScimListResponse:
-        """`GET /api/v1/auth/scim/v2/ResourceTypes`: List the SCIM resource types (`User`, `Group`).
-
-        No token needed.
-        """
-        return cast(
-            'ScimListResponse',
-            self._call('get', '/api/v1/auth/scim/v2/ResourceTypes'),
-        )
-
-    def auth_scim_schemas(
-        self,
-    ) -> ScimListResponse:
-        """`GET /api/v1/auth/scim/v2/Schemas`: List the SCIM schemas, with the attributes Autoxide keeps.
-
-        No token needed.
-        """
-        return cast(
-            'ScimListResponse',
-            self._call('get', '/api/v1/auth/scim/v2/Schemas'),
-        )
-
-    def auth_scim_service_provider_config(
-        self,
-    ) -> dict[str, Any]:
-        """`GET /api/v1/auth/scim/v2/ServiceProviderConfig`: Describe what this SCIM server supports.
-
-        RFC 7644 §4: PATCH and filters yes; bulk, sort, ETags and password change no. No token needed.
-        """
-        return cast(
-            'dict[str, Any]',
-            self._call('get', '/api/v1/auth/scim/v2/ServiceProviderConfig'),
         )
 
     def auth_set_guardrail(
@@ -3952,29 +3550,6 @@ class Operations:
         return cast(
             'FileResponse',
             self._call('patch', '/api/v1/files/{id}', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
-    def graphql(
-        self,
-        *,
-        body: GraphqlRequest,
-        idempotency_key: str | None = None,
-    ) -> GraphqlResponse:
-        """`POST /api/v1/graphql`: Run a GraphQL query or mutation.
-
-        The schema mirrors the REST API: each `GET` operation is a `Query` field and each other JSON operation a
-        `Mutation` field, named by its `operationId`, with its path, query and body (`input`) as arguments. Lists are
-        Relay connections (`first` / `after`). Each field runs the REST endpoint with your credentials (send them as
-        for REST): the same permissions, tenant, rate limits (one request per root field), idempotency
-        (`idempotency_key`) and agent approval (`approval`). A failed field is `null` with an error whose
-        `extensions.code` is the REST `code`. A root field's REST `ETag` comes back in `extensions.etags` (keyed by
-        alias or name): send it as `if_match`. At most 20 root fields, depth 10, complexity 1000, a 64 KiB body;
-        no batching, no subscriptions (`AUTOXIDE_GRAPHQL_*` settings). The schema is at `docs/schema.graphql`, or ask
-        for it (introspection).
-        """
-        return cast(
-            'GraphqlResponse',
-            self._call('post', '/api/v1/graphql', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def health_live(

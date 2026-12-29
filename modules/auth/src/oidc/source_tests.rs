@@ -185,7 +185,7 @@ async fn nguoi_cau_hinh_bi_khoa_giua_chung_thi_khong_tu_lien_ket() {
         let users = &setup.services.users;
         let (tenant, boss) = (&setup.services.tenant, setup.boss.user_id());
         let transaction = tenant.db().begin_write().await.unwrap();
-        users.lock_out_in(tenant, &transaction, Actor::system(), boss).await.unwrap();
+        users.lock_out_in(tenant, &transaction, Actor::system(), boss, false).await.unwrap();
         transaction.commit().await.unwrap();
         let invalid = Err("auth.oidc_state_invalid".to_owned());
         assert_eq!(setup.link(&setup.before, "s-1").await, invalid);
@@ -228,7 +228,10 @@ async fn luu_nha_cung_cap_va_khoa_nguoi_luu_cung_luc() {
             let locked = async {
                 let transaction = tenant.db().begin_write().await.unwrap();
                 let users = &setup.services.users;
-                users.lock_out_in(&tenant, &transaction, Actor::system(), saver.id).await.unwrap();
+                users
+                    .lock_out_in(&tenant, &transaction, Actor::system(), saver.id, false)
+                    .await
+                    .unwrap();
                 transaction.commit().await.unwrap();
             };
             let (saved, ()) = tokio::join!(saved, locked);

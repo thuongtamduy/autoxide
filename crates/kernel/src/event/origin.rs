@@ -1,4 +1,4 @@
-//! Where the request that recorded an event came from ([`RequestOrigin`]): the HTTP layer (REST, GraphQL, MCP)
+//! Where the request that recorded an event came from ([`RequestOrigin`]): the HTTP layer (REST, MCP)
 //! sets it for the whole handling of each request, [`Outbox::record`](super::Outbox::record) stores it with the event,
 //! and the dispatcher hands it back in [`Delivered::origin`](super::Delivered::origin).
 
@@ -53,8 +53,8 @@ tokio::task_local! {
     static CURRENT: RequestOrigin;
 }
 
-/// Runs `future` with `origin` as the current request's origin. An inner call of the same request (a GraphQL field,
-/// a command of a sync batch) keeps the outer origin: the outer request is the one the client sent.
+/// Runs `future` with `origin` as the current request's origin. An inner call of the same request (a command
+/// of a sync batch) keeps the outer origin: the outer request is the one the client sent.
 pub(crate) async fn scope<F: Future>(origin: RequestOrigin, future: F) -> F::Output {
     if current().is_some() { future.await } else { CURRENT.scope(origin, future).await }
 }

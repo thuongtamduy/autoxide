@@ -32,7 +32,7 @@ it): with `--all-targets` it reuses what a `--workspace` build compiled.
    the tests you touch on SQLite; CI of the `develop` → `main` pull request runs PostgreSQL, and nothing reaches `main`
    before it is green.
 2. **Layers.** A handler only reads input, calls a service and returns an envelope; logic lives in the service layer.
-   REST, MCP tools and GraphQL (which runs the REST handlers) share the service.
+   REST and MCP tools share the service.
 3. **Modules own their tables.** No reading, writing or joining another module's tables, no cross-module foreign key
    (keep the id). Call another module through the trait it publishes in `api`.
 4. **Permissions, not role names:** `principal.require(&NOTES_WRITE)?`. Tenant tables carry `tenant_id`; every query

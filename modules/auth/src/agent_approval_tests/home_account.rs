@@ -1,10 +1,9 @@
-//! Việc chỉ người của CHÍNH khách này làm (mời người, bảo lãnh thành viên nhóm SCIM): người vào bằng uỷ quyền không tự làm được thì
+//! Việc chỉ người của CHÍNH khách này làm (như mời người): người vào bằng uỷ quyền không tự làm được thì
 //! cũng không duyệt cho agent làm. Và quyền người duyệt chỉ có lúc khác, nơi khác thì lần duyệt không mở ra.
 
 use super::*;
 use crate::delegation_tests::{person, sign_in};
 use crate::role::RoleInput;
-use crate::scim::tests::{scim, scim_token};
 use autoxide_testkit::http::Method;
 
 async fn send(
@@ -52,13 +51,8 @@ async fn only_home(app: &TestApp, agent: &str, guest: &str, boss: &str, path: &s
 
 #[tokio::test]
 async fn nguoi_tu_khach_khac_khong_duyet_viec_cua_nguoi_trong_khach() {
-    const PERMISSIONS: [&str; 5] = [
-        "auth.invitations.manage",
-        "auth.roles.manage",
-        "auth.scim.manage",
-        "auth.read_personal",
-        "auth.users.read",
-    ];
+    const PERMISSIONS: [&str; 4] =
+        ["auth.invitations.manage", "auth.roles.manage", "auth.read_personal", "auth.users.read"];
     TestDatabase::run(async |test| {
         let services = crate::testing::services(test).await;
         let mailer: std::sync::Arc<dyn autoxide_kernel::mail::Mailer> = services.mails.clone();
@@ -109,21 +103,6 @@ async fn nguoi_tu_khach_khac_khong_duyet_viec_cua_nguoi_trong_khach() {
 
         let invite = json!({"email": "new@parent.example", "org_id": root, "role_ids": [seer]});
         only_home(&app, agent, &guest, &boss, "/api/v1/auth/invitations", invite).await;
-
-        let token = scim_token(&app, &format!("Bearer {boss}"), None).await;
-        let group = json!({"schemas": ["urn:ietf:params:scim:schemas:core:2.0:Group"], "displayName": "Ops"});
-        let (status, group) = scim(&app, "POST", "/Groups", &token, Some(group)).await;
-        assert_eq!(status, StatusCode::CREATED, "{group}");
-        let user = json!({"schemas": ["urn:ietf:params:scim:schemas:core:2.0:User"], "userName": "w@parent.example", "active": true, "emails": [{"value": "w@parent.example", "primary": true}]});
-        let (status, user) = scim(&app, "POST", "/Users", &token, Some(user)).await;
-        assert_eq!(status, StatusCode::CREATED, "{user}");
-        let (group, user) = (group["id"].as_str().unwrap(), user["id"].as_str().unwrap());
-        let add = json!({"schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"], "Operations": [{"op": "add", "path": "members", "value": [{"value": user}]}]});
-        let (status, body) =
-            scim(&app, "PATCH", &format!("/Groups/{group}"), &token, Some(add)).await;
-        assert!(status.is_success(), "{body}");
-        let path = format!("/api/v1/auth/scim/groups/{group}/members/{user}/approve");
-        only_home(&app, agent, &guest, &boss, &path, json!({"email": "w@parent.example"})).await;
     })
     .await
     .unwrap();
@@ -134,7 +113,7 @@ async fn nguoi_tu_khach_khac_khong_duyet_viec_cua_nguoi_trong_khach() {
 #[tokio::test]
 async fn quyen_co_dieu_kien_khong_mo_qua_lan_duyet() {
     const MANAGE: [&str; 2] = ["auth.roles.manage", "auth.users.read"];
-    const STRONG: [&str; 2] = ["auth.support_access.manage", "auth.scim.manage"];
+    const STRONG: [&str; 2] = ["auth.support_access.manage", "auth.oidc.manage"];
     TestDatabase::run(async |test| {
         let shop = shop(test).await;
         let hr = shop.role("hr", &MANAGE, json!([])).await;

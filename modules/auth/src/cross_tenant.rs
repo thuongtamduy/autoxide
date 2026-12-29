@@ -10,7 +10,7 @@ pub(crate) const CLEANUP: CrossTenant = CrossTenant::new(
     "The cleanup schedule (one job per database) deletes expired sign-in data of every tenant: refresh tokens, \
      sign-in challenges, one-time tokens of password resets and email checks, invitations, passkey ceremonies, \
      OAuth tokens, clients and exchanged grants, view-as consents and sessions. The expiry notice schedule finds the \
-     service keys and SCIM tokens of every tenant that stop working soon, and records each in its own tenant.",
+     service keys of every tenant that stop working soon, and records each in its own tenant.",
 );
 
 /// Job quét lần kích hoạt role hết hạn của mọi khách trên một database, rồi ghi ở khách của từng lần.
@@ -33,7 +33,7 @@ pub(crate) const GUARDRAILS: CrossTenant = CrossTenant::new(
 pub(crate) const CREDENTIAL_TENANT: CrossTenant = CrossTenant::new(
     "auth.credential_tenant",
     "A sign-in credential names its tenant (access token, API key, refresh token, two-step sign-in token, token in \
-     an email link, OAuth code or token, SCIM token): when the request does not name the tenant, the tenant is opened from \
+     an email link, OAuth code or token): when the request does not name the tenant, the tenant is opened from \
      the credential, which is then checked in that tenant only.",
 );
 

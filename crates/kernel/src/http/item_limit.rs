@@ -22,7 +22,7 @@
 //! - Order: a `ValidJson` body without a JSON `content-type` is not scanned (`415` as before). Malformed JSON is
 //!   not judged here, but an over-cap array that comes before the syntax error is reported as `too_many_items`.
 //! - MCP tool arguments are checked the same way after the JSON-RPC message is parsed (the tree already exists).
-//! - Bodies read as raw bytes (`Body`, `RawBody`) and the GraphQL and MCP envelopes are outside this check; they
+//! - Bodies read as raw bytes (`Body`, `RawBody`) and the MCP envelope are outside this check; they
 //!   have their own caps.
 
 use serde_json::Value;

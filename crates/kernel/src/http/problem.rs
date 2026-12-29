@@ -19,11 +19,11 @@ use crate::response::{PROBLEM_CONTENT_TYPE, Problem};
 /// A text error body longer than this is not copied into `detail`.
 const MAX_DETAIL_BYTES: usize = 4096;
 
-/// Marker for an error response whose body follows another standard on purpose (e.g. SCIM
-/// errors, RFC 7644 §3.12): put it in the response extensions and the error is passed through
+/// Marker for an error response whose body follows another standard on purpose (e.g. OAuth
+/// errors, RFC 6749 §5.2): put it in the response extensions and the error is passed through
 /// unchanged instead of being turned into Problem Details.
 //
-// Endpoint theo chuẩn ngành khác (SCIM) tự định dạng lỗi; lớp này chỉ chuẩn hoá lỗi do thư viện
+// Endpoint theo chuẩn ngành khác (OAuth) tự định dạng lỗi; lớp này chỉ chuẩn hoá lỗi do thư viện
 // trả. Cộng thêm, không phá vỡ: response không mang marker vẫn như cũ.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct StandardErrorBody;
@@ -218,14 +218,14 @@ mod standard_error_body_tests {
 
     #[tokio::test]
     async fn loi_mang_marker_giu_nguyen_than() {
-        // Lỗi theo chuẩn khác (SCIM): giữ nguyên thân và content-type.
+        // Lỗi theo chuẩn khác: giữ nguyên thân và content-type.
         let mut response = (StatusCode::BAD_REQUEST, "{\"status\":\"400\"}").into_response();
         response
             .headers_mut()
-            .insert(header::CONTENT_TYPE, HeaderValue::from_static("application/scim+json"));
+            .insert(header::CONTENT_TYPE, HeaderValue::from_static("application/vnd.example+json"));
         response.extensions_mut().insert(StandardErrorBody);
         let kept = normalize(response).await;
-        assert_eq!(kept.headers()[header::CONTENT_TYPE], "application/scim+json");
+        assert_eq!(kept.headers()[header::CONTENT_TYPE], "application/vnd.example+json");
         let body = axum::body::to_bytes(kept.into_body(), 1024).await.unwrap();
         assert_eq!(&body[..], b"{\"status\":\"400\"}");
 

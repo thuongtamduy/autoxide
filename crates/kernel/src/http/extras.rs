@@ -60,8 +60,6 @@ pub struct Extras {
     pub(super) sync: Vec<(&'static str, crate::sync::SyncResource)>,
     // Chỉ bật được qua `without_permission_gate` (feature `permission-audit`, testkit); riêng tư để không ai đặt thẳng.
     pub(super) without_permission_gate: bool,
-    // Cấu hình và quan hệ của GraphQL, đặt qua `graphql`.
-    pub(super) graphql: crate::graphql::GraphqlSetup,
     // Danh mục permission của mọi module, đặt qua `permissions`: lệnh agent đã duyệt chạy lại với phạm vi lúc xin.
     pub(super) permissions: Option<crate::access::PermissionCatalog>,
 }
@@ -153,12 +151,6 @@ impl Extras {
     #[cfg(feature = "unstable")]
     pub fn sync(mut self, sync: Vec<(&'static str, crate::sync::SyncResource)>) -> Self {
         self.sync = sync;
-        self
-    }
-
-    /// Sets the GraphQL configuration and the relations modules declared ([`Modules::graphql`](crate::module::Modules::graphql)).
-    pub fn graphql(mut self, setup: crate::graphql::GraphqlSetup) -> Self {
-        self.graphql = setup;
         self
     }
 

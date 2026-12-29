@@ -2,7 +2,7 @@
 //!
 //! Đây là KHUÔN cho module về sau, dùng các phần của hợp đồng module mà một module ghi chú cần: migration,
 //! cấu hình (`config.rs`), permission, service, REST + OpenAPI, event (vào audit log), tool MCP, bản dịch, và
-//! trait công bố cho module khác. Phần khuôn không minh hoạ (`require`, quan hệ GraphQL) nằm ở mục
+//! trait công bố cho module khác. Phần khuôn không minh hoạ (`require`) nằm ở mục
 //! "What `notes` leaves out" của `docs/MODULE_GUIDE.md`. Không đăng ký sẵn trong binary — core trung lập với
 //! nghiệp vụ. Cách tạo module mới từ khuôn này: `docs/MODULE_GUIDE.md`.
 

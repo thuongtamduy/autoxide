@@ -115,7 +115,7 @@ pub(super) async fn apply(marked: Arc<Marked>, request: Request, next: Next) -> 
 /// latter. The one place the marks are applied; the tenant's status (`tenancy::ensure_writable`), its plan
 /// (`entitlement::gate`) and the caller's read-only access (the `Principal` extractor) read them from the request.
 //
-// Lớp của module (không phải lớp ngoài cùng của app): lệnh GraphQL và lệnh trong lô đồng bộ chạy thẳng router của module.
+// Lớp của module (không phải lớp ngoài cùng của app): lệnh trong lô đồng bộ chạy thẳng router của module.
 pub(super) async fn allow_while_read_only(
     marked: Arc<Marked>,
     mut request: Request,

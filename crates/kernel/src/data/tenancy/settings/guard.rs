@@ -25,7 +25,7 @@ pub(super) const TIME_LIMIT: Duration =
 ///
 /// Contract:
 ///
-/// - It runs on every save and removal of the settings it names: per tenant (REST, GraphQL, the platform staff routes,
+/// - It runs on every save and removal of the settings it names: per tenant (REST, the platform staff routes,
 ///   the MCP tools) and, for a setting inherited down the organization tree, on every unit. It runs after the value
 ///   passed the setting's own checker and the caller's permission checks, inside the write transaction that saves it,
 ///   after the tenant's settings lock: two saves of one tenant run one after the other.

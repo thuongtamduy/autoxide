@@ -159,7 +159,7 @@ async fn cat_cua_vao_tai_khoan_ghi_event_access_revoked() {
             .await
             .unwrap();
         let transaction = tenant.db().begin_write().await.unwrap();
-        users.lock_out_in(&tenant, &transaction, Actor::system(), ada.id).await.unwrap();
+        users.lock_out_in(&tenant, &transaction, Actor::system(), ada.id, false).await.unwrap();
         transaction.commit().await.unwrap();
         users.update(&tenant, Actor::system(), ada.id, disable(true), None).await.unwrap();
 

@@ -28,7 +28,7 @@ unchanged.
 | Tier | What | Promise |
 | ---- | ---- | ------- |
 | **Stable** | Of the core and official modules ([`docs/MODULES.md`](MODULES.md)): REST `/api/v1` and `docs/openapi.json` (extensions, generated SDKs), error codes, MCP tools, events and webhooks, the CLI (`docs/cli.json`), backup and export files, migrations that never break a running installation, [stable settings](#configuration), the [stable Rust API for modules](#rust-api-for-modules) | Breaks only in a major release |
-| **Experimental** | Experimental modules (none ships with the core today), operations, tools and events marked experimental, GraphQL | May change in a minor release; every change in the changelog |
+| **Experimental** | Experimental modules (none ships with the core today), operations, tools and events marked experimental | May change in a minor release; every change in the changelog |
 | **Unstable** | The rest of the kernel and test kit (`autoxide_kernel::unstable::…`), the Rust `api` of every module but `files` and `notifications`, advanced settings | May change in a minor release; user-visible changes in the changelog |
 | **Internal** | `autoxide-host`, database tables, log lines, text for people | None |
 
@@ -230,7 +230,7 @@ public Rust API — what a module needs to declare itself, serve endpoints, stor
 | `autoxide_kernel::{privacy, version, time, currency, secret}` | `PersonalData`, people without an account (`Subject`, `SubjectData`, `SubjectConsents` and the types it takes), `DataProcessors` (`Processor`), retention (`RetentionPolicy`, `DataCategory`, `Keep`), masking personal fields (`MASK`, `mask_email`, `mask_phone`, `mask_text`, `mask_url`, `SensitiveReads`); ETags (`IfMatch`, `Masked`) and the version of a record in a body or a tool (`text`, `expected`, `require`); `Timestamp`, `Date`, `Duration`, `TimeZone`, `DateTime`, `TimeOfDay`, `Weekday`, `TimeUnit`, `Precision`, `ParseError`; `Currency`, `CURRENCIES`; `SecretKey`, `Sealer`, `is_sealed`, and for signatures `hmac_sha256`, `hex`, `constant_time_eq` |
 | `autoxide_kernel::antispam` | `SpamGuard` (`check`), `Submission`, `Limits`, `Checked` (`claim`, `retry_after`), `Verdict`, `Claim`: spam protection of a public form |
 | `autoxide_kernel::throttle` | `Throttle` (`new`, `with_lock`, `hit`, `refund`, `clear`), `Outcome`, `address_key`: limits counted per key |
-| `autoxide_kernel::{database, graphql}` | `Database` (the handle a test gets from `TestDatabase::connect`; opening one is internal); `Relation` (`Manifest::graphql`) |
+| `autoxide_kernel::database` | `Database` (the handle a test gets from `TestDatabase::connect`; opening one is internal) |
 | `autoxide_testkit` | `TestDatabase`, `TestApp`, the request builders, the MCP client (`mcp::McpClient` and its request / result types), the fake users (`FakeUsers`), the fakes of stable contracts (`FakeTenantSettings`, `FakeMailer`, `FakeAccountVerification`), the test-only handles `all_tenants` and `control_plane`, the module checks (`leak_check`, `branch_leak_check`, `cursor_leak_check`, `schema_snapshot`, `schema_ownership_violations`, `schema_tenancy_violations`, `relocation_violations`, `module_openapi`, `check_openapi_snapshot`), `TEST_DATABASE_URL` |
 | `autoxide` | `Autoxide` |
 | `autoxide_files` | `module`; in `api`: `Files` (`find`, `open`, `public_files`, `public_now`), `FileInfo`, `OpenedFile`, `PublicFile`, `PublicThumbnail`, `Attachments` (`attach`, `detach`, `list`, `open`), `RecordKey`, `RecordFiles` (`new`, `dormant`, `store` with `NewFile`, `withdraw`, `hide`, `show`, `keep`, `unkeep`, `hold_evidence`, `evidence`, `open_evidence`, `release_evidence`) with `Which`, `Stopped`, `Shown`, `Kept`, `Held`, `Evidence`, `Scanner`, `ScanVerdict`, `ScanError` |
@@ -293,10 +293,10 @@ The unstable tier holds:
   `storage`, `provider`, `resource`, `entitlement`, `tokens`, `net`,
   `ip_hash`, `idempotency`, `upload`, `task`, `doctor`, `tls`, and value helpers `template`, `email`, `phone`;
 - registries and helpers only the binary or a few foundation modules use: `unstable::privacy` (`PersonalDataExport`,
-  `RetentionCatalog`), `unstable::search` (recognising a text index in a schema), `unstable::telemetry::propagate`, `unstable::graphql::GraphqlSetup`, `unstable::response`
-  (`WithStatus`, `problem_type`), `unstable::version` (`Precondition`: `If-Match` or `If-None-Match: *` of a command that
-  creates or replaces), `unstable::db::is_transient`, `unstable::pagination::text_key_cursor` (with
-  `PageRequest::text_key_after`: lists ordered by an aggregate);
+  `RetentionCatalog`), `unstable::search` (recognising a text index in a schema), `unstable::telemetry::propagate`,
+  `unstable::response` (`WithStatus`, `problem_type`), `unstable::version` (`Precondition`: `If-Match` or
+  `If-None-Match: *` of a command that creates or replaces), `unstable::db::is_transient`,
+  `unstable::pagination::text_key_cursor` (with `PageRequest::text_key_after`: lists ordered by an aggregate);
 - the non-stable parts of `antispam` and `throttle`: `unstable::antispam` (building a `SpamGuard` by hand, issuing a
   token, replacing the challenge, a content classifier), `Throttle::{check, record, take, purge}` with
   `unstable::throttle::Taken`;
@@ -404,8 +404,6 @@ May change in any release, including a patch release that fixes a bug:
 - The unstable and internal Rust tiers, and the Rust `api` of every module crate but `autoxide_files::api`,
   `autoxide_notifications::api` and `autoxide_address::api`.
 - **Advanced settings** (not in the [stable list](#configuration)).
-- **GraphQL** (`/api/v1/graphql`): projects REST, but field names and limits may change in a minor release; use REST
-  for the promise.
 - Non-public Rust items: `pub(crate)`, private and `#[doc(hidden)]` items, everything in a module crate outside `api`
   and `module(…)`. The sample module `notes` and the `xtask` crate are not part of the contract at all.
 - Log lines (format, messages, fields). Metric names and labels follow the changelog but are not frozen.

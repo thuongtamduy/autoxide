@@ -391,7 +391,7 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
     /// Sets the largest request body, in bytes, the routes added so far accept, instead of the shared limit
     /// (`AUTOXIDE_HTTP_BODY_LIMIT_BYTES`, 1 MiB by default): smaller for a public form, larger for a file upload. A
     /// longer body gets 413 `payload_too_large`: before the handler runs when `Content-Length` says so, otherwise as
-    /// soon as reading passes the limit. The limit also applies to the GraphQL field of the same endpoint. The number
+    /// soon as reading passes the limit. The number
     /// may come from the module's configuration. Calling it again replaces the limit; routes added after this call keep
     /// the shared one, so give a route its own limit before merging it with the others:
     ///
@@ -417,7 +417,7 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
         self
     }
 
-    // Gắn header ở ngay route (lệnh chạy trong tiến trình của GraphQL / đồng bộ không qua lớp ngoài, và lớp
+    // Gắn header ở ngay route (lệnh chạy trong tiến trình của lô đồng bộ không qua lớp ngoài, và lớp
     // idempotency đọc `no-store` từ đây để không lưu secret) và ghi lại cho lớp ngoài cùng.
     fn mark(mut self, mark: RouteMarks) -> Self {
         self.record(mark);

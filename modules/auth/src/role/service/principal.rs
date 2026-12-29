@@ -107,18 +107,6 @@ impl RoleService {
         self.user_principal_in(tenant, user_id, Some(session), Some(facts)).await
     }
 
-    /// Quyền LÂU DÀI của người dùng `user_id`: bỏ role đủ điều kiện (kể cả đang kích hoạt — quyền tạm); permission cấm
-    /// vẫn áp. Membership có điều kiện IP / giờ vẫn tính (lâu dài, chỉ giới hạn nơi / lúc dùng; ngoài request coi như
-    /// thoả). Cho việc tạo ra thứ sống lâu hơn quyền tạm của người làm (luật nhóm SCIM cấp role mãi).
-    pub(crate) async fn lasting_principal(
-        &self,
-        tenant: &TenantContext,
-        user_id: Uuid,
-    ) -> Result<Option<Principal>, Error> {
-        let found = self.user_principal_rows(tenant, user_id, None, None, true).await?;
-        Ok(found.map(|(_, principal, _)| principal))
-    }
-
     /// Như [`Self::user_principal`] (`facts` `None`) / [`Self::user_principal_at`]: cho quyền của việc chạy thay
     /// người dùng ngoài request (job nền, luật tự động) — khoá tài khoản, gỡ role, gỡ MFA ngay trước khi job chạy có
     /// hiệu lực ở chính lần chạy đó.
@@ -140,7 +128,7 @@ impl RoleService {
         tenant: &TenantContext,
         user_id: Uuid,
     ) -> Result<Option<(User, Principal)>, Error> {
-        let found = self.user_principal_on(handle, tenant, user_id, None, None, false).await?;
+        let found = self.user_principal_on(handle, tenant, user_id, None, None).await?;
         Ok(found.map(|(user, principal, _)| (user, principal)))
     }
 
@@ -151,19 +139,8 @@ impl RoleService {
         session: Option<Uuid>,
         facts: Option<&RequestFacts>,
     ) -> Result<Option<(User, Principal, bool)>, Error> {
-        self.user_principal_rows(tenant, user_id, session, facts, false).await
-    }
-
-    async fn user_principal_rows(
-        &self,
-        tenant: &TenantContext,
-        user_id: Uuid,
-        session: Option<Uuid>,
-        facts: Option<&RequestFacts>,
-        lasting: bool,
-    ) -> Result<Option<(User, Principal, bool)>, Error> {
         let latest = tenant.db().read_latest();
-        self.user_principal_on(&latest, tenant, user_id, session, facts, lasting).await
+        self.user_principal_on(&latest, tenant, user_id, session, facts).await
     }
 
     // Câu chung của mọi biến thể, trên `read`: bản vừa commit (`read_latest()`) hay transaction ghi của bên gọi.
@@ -175,7 +152,6 @@ impl RoleService {
         user_id: Uuid,
         session: Option<Uuid>,
         facts: Option<&RequestFacts>,
-        lasting: bool,
     ) -> Result<Option<(User, Principal, bool)>, Error> {
         let all_staff = self.mfa_policy.all_staff(tenant).await?;
         // Hạn hiện tại của khách (qua cache cài đặt: thường không thêm câu nào), chỉ khi có phiên.
@@ -193,14 +169,15 @@ impl RoleService {
             user_id,
             (session, limits),
             facts,
-            lasting,
+            false,
             all_staff,
         )
         .await
     }
 
-    /// Quyền LÂU DÀI (như [`Self::lasting_principal`]) của người dùng `user_id`, đọc trên `connection` — transaction ghi
-    /// đang khoá dòng người dùng đó. Cho việc người gọi tự đổi quyền của CHÍNH mình (tự gán role, sửa role mình giữ, uỷ
+    /// Quyền LÂU DÀI của người dùng `user_id`: bỏ role đủ điều kiện (kể cả đang kích hoạt — quyền tạm); permission cấm vẫn áp;
+    /// membership có điều kiện IP / giờ vẫn tính (lâu dài, chỉ giới hạn nơi / lúc dùng; ngoài request coi như thoả). Đọc trên
+    /// `connection` — transaction ghi đang khoá dòng người dùng đó. Cho việc người gọi tự đổi quyền của CHÍNH mình (tự gán role, sửa role mình giữ, uỷ
     /// quyền role mình giữ): quyền nạp lúc xác thực request có thể đã cũ (một lần gỡ role, kết thúc kích hoạt vừa commit
     /// giữa lúc xác thực và lúc ghi) và còn gồm quyền tạm; dựa vào nó là biến quyền tạm / quyền vừa bị gỡ thành thường
     /// trực. Không có người dùng: không quyền gì.

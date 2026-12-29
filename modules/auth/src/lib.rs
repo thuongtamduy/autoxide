@@ -2,7 +2,7 @@
 //!
 //! Đây là module của core, không phải module nghiệp vụ: mọi bản cài Autoxide đều
 //! cần nó: người dùng với mật khẩu hash bằng Argon2id, đăng nhập bằng access
-//! token và refresh token xoay vòng, role, permission, API key, MFA, passkey, OIDC, SCIM.
+//! token và refresh token xoay vòng, role, permission, API key, MFA, passkey, OIDC.
 //!
 //! Module khác KHÔNG đọc bảng `auth_…`; chúng lấy người dùng qua trait
 //! [`api::Users`] mà module này công bố lúc khởi động.
@@ -150,7 +150,6 @@ mod role;
 mod sandbox;
 #[cfg(test)]
 mod sandbox_recipients_tests;
-mod scim;
 mod security_mail;
 #[cfg(test)]
 mod security_mail_tests;
@@ -244,7 +243,7 @@ impl Module for AuthModule {
         .depends_on(["mail"])
         // Module dùng "nếu có" (`Manifest::optional`) khởi động sau module này, đăng ký theo thứ tự nào cũng vậy.
         .provides::<dyn autoxide_kernel::unstable::access::PermissionHolders>()
-        .features([api_key::API_KEYS_FEATURE, scim::SCIM_FEATURE])
+        .features([api_key::API_KEYS_FEATURE])
         .limits([crate::role::MEMBERS_LIMIT])
         .migrations(migration::all)
         .records(records::all())
@@ -624,23 +623,9 @@ impl Module for AuthModule {
             forms: forms.clone(),
         });
         context.provide::<dyn api::Invitations>(invitations.clone())?;
-        // Đồng bộ nhân viên qua SCIM: khách lấy từ token SCIM qua sổ database.
-        let scim = Arc::new(scim::ScimService {
-            tenants: tenants.clone(),
-            outbox: outbox.clone(),
-            entitlements: entitlements.clone(),
-            users: users.clone(),
-            roles: roles.clone(),
-            guardrails: guardrails.clone(),
-        });
-        // Nhóm SCIM chưa có luật ánh xạ vào hộp việc.
-        context.contribute::<dyn autoxide_kernel::unstable::work::WorkSource>(Arc::new(
-            scim::UnmappedGroups,
-        ))?;
         let state = http::HttpState {
             view_as,
             oauth,
-            scim,
             oidc,
             support,
             invitations: invitations.clone(),
@@ -669,6 +654,7 @@ impl Module for AuthModule {
             &config,
             state,
             administrator,
+            outbox,
             oauth_issuer,
             login_links,
             invitations,

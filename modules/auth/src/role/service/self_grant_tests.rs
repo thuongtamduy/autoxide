@@ -261,9 +261,9 @@ async fn thu_hep_role_nguoi_khac_doi_co_permission_do() {
             .await
             .unwrap_err();
         assert_eq!(error.code(), "auth.permission_beyond_you", "{error:?}");
-        // Cấm thêm `auth.scim.manage` (ann không có): cũng là gỡ nó ở cả khách khỏi người giữ role.
+        // Cấm thêm `auth.oidc.manage` (ann không có): cũng là gỡ nó ở cả khách khỏi người giữ role.
         let mut banned = input("deleter", &["auth.users.read", "auth.users.manage"]);
-        banned.denies = vec!["auth.scim.manage".to_owned()];
+        banned.denies = vec!["auth.oidc.manage".to_owned()];
         let error = roles.update_as(&tenant, &ann_p, deleter.id, banned, None).await.unwrap_err();
         assert_eq!(error.code(), "auth.permission_beyond_you");
         let kept = roles.get(&tenant, deleter.id).await.unwrap();

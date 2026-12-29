@@ -76,7 +76,7 @@ pub(crate) async fn count_active_admins(transaction: &TenantTx) -> Result<u64, E
 /// cùng lúc thì mỗi bên vẫn đếm thấy người kia còn và cả hai cùng thành công. SQLite chỉ có một bên ghi nên vốn đã nối
 /// đuôi.
 ///
-/// Thứ tự khoá chung của module (tránh deadlock trên Postgres): nhóm SCIM → dòng người dùng → role toàn quyền (hàm
+/// Thứ tự khoá chung của module (tránh deadlock trên Postgres): dòng người dùng → role toàn quyền (hàm
 /// này) → dòng role cụ thể → membership, permission của role → lần kích hoạt role. Token một lần của một người (link
 /// đăng nhập, xác minh email, đặt lại mật khẩu) khoá SAU dòng người dùng đó: bên tiêu token khoá người dùng trước
 /// (xem token bằng `peek`, không khoá, để biết là ai). Việc nào cần nhiều thứ thì khoá theo đúng thứ tự đó; không khoá

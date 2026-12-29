@@ -125,7 +125,7 @@ impl Outbox {
     /// `<kind>:<id>`, if any). Call it with the transaction that writes the change: the event exists only
     /// when the transaction commits.
     ///
-    /// Inside an HTTP request (REST, GraphQL, MCP) the event also records where the request came from
+    /// Inside an HTTP request (REST, MCP) the event also records where the request came from
     /// ([`Delivered::origin`](super::Delivered::origin)): its id, the client's address and source port.
     pub async fn record<C, E>(
         &self,

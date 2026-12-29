@@ -114,9 +114,6 @@ mcp_list = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
             "params": {"name": "auth.list_users", "arguments": {"limit": 50}}}
 measure("MCP tools/call auth.list_users (50)", lambda *_: call("POST", "/mcp", mcp_list,
         headers={"accept": "application/json, text/event-stream"}))
-for first in (5, 50):
-    query = {"query": f"{{ auth_list_users(first: {first}) {{ nodes {{ id email }} }} }}"}
-    measure(f"GraphQL auth_list_users(first: {first})", lambda *_, q=query: call("POST", "/api/v1/graphql", q))
 
 print("\nCâu chạy nhiều nhất của mỗi đường (lần / request):")
 for name, rows in detail:

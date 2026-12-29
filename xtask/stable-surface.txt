@@ -380,8 +380,6 @@ autoxide_kernel::throttle::address_key
 # Kiểu của test: `TestDatabase::connect` trả nó, `all_tenants` / `control_plane` / `schema_snapshot` nhận nó. Ở bản dựng
 # mặc định chỉ còn `backend()`; mở database và các hàm của binary ở sau feature `host`.
 autoxide_kernel::database::Database
-# Quan hệ GraphQL module khai (`Manifest::graphql`).
-autoxide_kernel::graphql::Relation
 
 # ---- autoxide-testkit: đồ dùng test cho module ----
 autoxide_testkit::TestDatabase

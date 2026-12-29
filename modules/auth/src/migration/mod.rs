@@ -19,6 +19,9 @@ mod m0016_identity_by_owner;
 mod m0017_deleted_account_leftovers;
 mod m0018_expiry_notices;
 mod m0019_deleted_accounts;
+mod m0020_drop_scim;
+#[cfg(test)]
+mod scim_upgrade_tests;
 #[cfg(test)]
 mod upgrade_tests;
 
@@ -45,5 +48,6 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         Box::new(m0017_deleted_account_leftovers::Migration),
         Box::new(m0018_expiry_notices::Migration),
         Box::new(m0019_deleted_accounts::Migration),
+        Box::new(m0020_drop_scim::Migration),
     ]
 }

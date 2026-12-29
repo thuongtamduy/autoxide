@@ -608,7 +608,7 @@ impl Principal {
     /// a resource or a prompt, or work running later from the snapshot of such a call or from the actor of its event
     /// ([`from_actor`](Self::from_actor)). An AI agent or an MCP client
     /// made it, whatever the credential: a person's own session calling a tool is [`ActorKind::Human`] here and
-    /// `via_mcp`. Set by the kernel; a client can neither claim nor drop it. `false` for REST and GraphQL, so an
+    /// `via_mcp`. Set by the kernel; a client can neither claim nor drop it. `false` for REST, so an
     /// agent calling those is told by [`actor_kind`](Self::actor_kind): ask both to know that a person acted
     /// directly.
     pub fn via_mcp(&self) -> bool {

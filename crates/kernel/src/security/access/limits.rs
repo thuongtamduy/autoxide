@@ -54,8 +54,8 @@ impl Principal {
     /// 403 `read_only_access` for a change (any method but `GET`, `HEAD`, `OPTIONS`) by a caller with read-only
     /// access: also endpoints that need only a permission to view (a note on a record, a saved view) refuse it.
     //
-    // Gọi ở extractor `Principal`, không ở `authenticate`: GraphQL gửi truy vấn bằng POST rồi chạy từng handler bên
-    // trong theo method của chính nó, nên chỉ method của handler mới nói đúng là đọc hay ghi.
+    // Gọi ở extractor `Principal`, không ở `authenticate`: `/mcp` nhận mọi lời gọi (cả tool chỉ đọc) bằng `POST`, nên chỉ method
+    // của handler REST mới nói đúng là đọc hay ghi.
     pub(crate) fn ensure_may_write(
         &self,
         method: &axum::http::Method,

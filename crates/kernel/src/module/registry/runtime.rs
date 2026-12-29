@@ -551,26 +551,6 @@ impl Modules {
         Ok(found)
     }
 
-    /// What the GraphQL endpoint is built from: the `AUTOXIDE_GRAPHQL_*` configuration the `kernel`
-    /// module read and the relations every module declared. Call after [`start`](Self::start); pass it to
-    /// `unstable::http::Extras::graphql`.
-    pub fn graphql(&self) -> crate::graphql::GraphqlSetup {
-        crate::graphql::GraphqlSetup {
-            config: self
-                .api::<crate::graphql::GraphqlConfig>()
-                .map(|config| (*config).clone())
-                .unwrap_or_default(),
-            relations: self
-                .modules
-                .iter()
-                .flat_map(|module| {
-                    let name = module.name();
-                    module.manifest().graphql.into_iter().map(move |relation| (name, relation))
-                })
-                .collect(),
-        }
-    }
-
     /// Syncable record kinds of every module: `(module name, declaration)`, in
     /// registration order.
     #[cfg(feature = "unstable")]

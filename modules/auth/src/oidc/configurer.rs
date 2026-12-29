@@ -87,7 +87,7 @@ impl OidcService {
         }
         let actor = self.guardrails.apply(lasting).await?;
         // So cả phạm vi (nút, độ sâu) của từng grant, không chỉ tên permission: người có `orders.read` ở một chi nhánh
-        // không "bao" người có nó ở cả khách. Thêm luật "giữ được" của membership như SCIM (`require_creator_covers`):
+        // không "bao" người có nó ở cả khách. Thêm luật "cấp được" của membership:
         // người cấu hình phải cấp được từng (nút, role) tài khoản đang giữ — luật đó còn kiểm role `admin` chỉ người toàn
         // quyền mới cấp được. Lệnh cấm của tài khoản đích chỉ làm nó yếu đi, không cần bao.
         let target = self.roles.principal_on(&latest, tenant, user.id).await?;
@@ -115,8 +115,8 @@ impl OidcService {
     }
 
     /// Người cấu hình `user_id` và quyền LÂU DÀI của họ (bỏ role đủ điều kiện, kể cả đang kích hoạt): nhà cung cấp
-    /// đăng nhập gộp tài khoản và trao role mặc định mãi về sau, nên không dựa trên quyền tạm của người cấu hình
-    /// (như luật nhóm SCIM). Đọc bản vừa commit: quyết định dẫn tới lần ghi (gộp tài khoản, trao role) không dựa trên
+    /// đăng nhập gộp tài khoản và trao role mặc định mãi về sau, nên không dựa trên quyền tạm của người cấu hình.
+    /// Đọc bản vừa commit: quyết định dẫn tới lần ghi (gộp tài khoản, trao role) không dựa trên
     /// bản sao còn thấy người cấu hình giữ quyền vừa bị gỡ hay chưa bị khoá. Phần so phạm vi role ở bên gọi
     /// (`covers_all`, `grant_problems`) cũng đọc `read_latest()`.
     ///

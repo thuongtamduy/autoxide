@@ -97,7 +97,7 @@ impl RoleService {
     }
 
     /// Thay toàn bộ role ở nút gốc của người dùng `user_id`, do `principal` làm (REST, MCP): role được thêm hay bị
-    /// gỡ phải là role họ cấp được — cùng luật với membership, lời mời và SCIM (PT-9); không thì 403 `auth.role_beyond_you`.
+    /// gỡ phải là role họ cấp được — cùng luật với membership và lời mời (PT-9); không thì 403 `auth.role_beyond_you`.
     /// `expected`: phiên bản tài khoản (`auth_user.updated_at`) người gọi đã đọc trước danh sách role; khác thì 412. Trả
     /// kèm phiên bản mới.
     pub(crate) async fn replace_user_roles(
@@ -518,7 +518,7 @@ impl RoleService {
     }
 }
 
-/// Lúc trao từng (nút, role) đang giữ. Ghi lại cả danh sách tạo dòng mới (ID mới: dấu "do SCIM cấp" chỉ theo dòng SCIM tạo),
+/// Lúc trao từng (nút, role) đang giữ. Ghi lại cả danh sách tạo dòng mới (ID mới),
 /// nhưng role vẫn giữ thì ngày trao không đổi.
 fn given_times(held: &[UserRoleRow], root: Uuid) -> HashMap<(Uuid, Uuid), Timestamp> {
     held.iter().map(|row| ((row.org_id.unwrap_or(root), row.role_id), row.created_at)).collect()

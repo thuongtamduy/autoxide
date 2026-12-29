@@ -76,14 +76,14 @@ texts. A request or breach keeps the version in force on the day it was received
    complaints) is the tenant's own organisation; the processing impact dossier is prefilled with each purpose's basis.
 7. Consent must come freely from the person themselves (Law 91/2025, Article 9, clauses 1–2). When the account is
    locked out because someone else may have held it (reason `locked_out` of `auth.access_revoked`: the mailbox owner
-   claimed an account a stranger registered with their address, reported "this was not me", or SCIM changed the
-   email), every consent of the person in force at that moment is **voided** in the same transaction: the history gains a withdrawal
-   with `channel: "voided"` (recorded by the system, `evidence` naming the event), the current answer becomes `false`
-   and `privacy.consent_recorded` is emitted. No history entry is removed. Consents recorded after the lock-out stay, and so
-   does what a guardian answered, which never went through the account. A consent sent with a session, API key or OAuth grant
-   that the lock-out cut is refused (`401`), even when the server had already let the request in; a withdrawal is always
-   recorded. Locking out an account of another tenant (staff of a parent tenant) voids nothing here. Runs while the module is on (a turned-off module only
-   handles account deletion).
+   claimed an account a stranger registered with their address, or reported "this was not me"), every consent of the
+   person in force at that moment is **voided** in the same transaction: the history gains a withdrawal with
+   `channel: "voided"` (recorded by the system, `evidence` naming the event), the current answer becomes `false` and
+   `privacy.consent_recorded` is emitted. No history entry is removed. Consents recorded after the lock-out stay, and
+   so does what a guardian answered, which never went through the account. A consent sent with a session, API key or
+   OAuth grant that the lock-out cut is refused (`401`), even when the server had already let the request in; a
+   withdrawal is always recorded. Locking out an account of another tenant (staff of a parent tenant) voids nothing
+   here. Runs while the module is on (a turned-off module only handles account deletion).
 
 ## People without an account
 

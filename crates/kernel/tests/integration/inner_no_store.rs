@@ -1,4 +1,4 @@
-//! Lệnh chạy bên trong một request khác (lô ghi đồng bộ, field GraphQL, tool MCP) giữ nguyên lời hứa `no-store` của
+//! Lệnh chạy bên trong một request khác (lô ghi đồng bộ, tool MCP) giữ nguyên lời hứa `no-store` của
 //! route: giá trị chỉ trả một lần không vào kho idempotency qua response bao ngoài; lệnh thường vẫn được lưu và phát
 //! lại theo key riêng. Chạy trên cả SQLite và Postgres.
 
@@ -266,26 +266,11 @@ async fn chuyen_huong_no_store_khong_vao_kho() {
     .unwrap();
 }
 
-/// Hai đường khác chạy lệnh trong tiến trình: field GraphQL và tool MCP.
+/// Đường khác chạy lệnh trong tiến trình: tool MCP.
 #[tokio::test]
-async fn graphql_va_mcp_khong_vao_kho() {
+async fn mcp_khong_vao_kho() {
     TestDatabase::run(async |test| {
         let (app, store, runs) = app(test).await;
-        let field_key = Uuid::now_v7().to_string();
-        let query = "mutation($key: String) { safe_marked(idempotency_key: $key) }";
-        for shown in [true, false] {
-            let answer = app
-                .post("/api/v1/graphql")
-                .token("ann")
-                .header("idempotency-key", "outer-graphql")
-                .json(json!({"query": query, "variables": {"key": field_key}}))
-                .send()
-                .await
-                .unwrap();
-            assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
-            assert_eq!(answer.header("cache-control"), "no-store");
-            assert_eq!(answer.text().contains(ONCE), shown, "{}", answer.text());
-        }
         for status in [StatusCode::OK, StatusCode::CONFLICT] {
             let answer = app
                 .post("/mcp")

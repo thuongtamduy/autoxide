@@ -356,29 +356,6 @@ export type ApprovalRequest = {
   url: string;
 };
 
-/** Approving a member of a SCIM group. */
-export type ApproveScimMemberRequest = {
-  /**
-   * The account's email as you saw it when you decided to approve (`GET /api/v1/auth/users/{id}`):
-   * you vouch for it. Approving needs `auth.read_personal`, so that you saw it unmasked.
-   */
-  email: string;
-};
-
-/** A group member just approved. */
-export type ApprovedScimMemberResponse = {
-  /** You: the group's rules now judge this member by your rights. */
-  approved_by: string;
-  failure?: ScimSyncFailure | null;
-  group_id: string;
-  /**
-   * `true` when the member's roles were brought in line with the group's rules; `false` when that
-   * failed (see `failure`). The approval stays; the next sync that succeeds gives the roles.
-   */
-  synced: boolean;
-  user_id: string;
-};
-
 /** One attempt to send a delivery. */
 export type AttemptResponse = {
   /** Its number within the delivery: 1 for the first try, then 2, 3… (the delivery's `attempts` after it). */
@@ -1226,29 +1203,6 @@ export type CreateGroupRequest = {
   name: string;
 };
 
-/** A new mapping rule. */
-export type CreateScimGroupMappingRequest = {
-  /** A SCIM group of the tenant (`GET /api/v1/auth/scim/groups`). */
-  group_id: string;
-  /** The unit where members get the role; the tenant's id for the root unit. */
-  org_id: string;
-  /** The role members get there. */
-  role_id: string;
-};
-
-/** A new SCIM token. */
-export type CreateScimTokenRequest = {
-  /**
-   * Addresses or ranges (`203.0.113.0/24`) the identity provider calls from, at most 50; a call
-   * from elsewhere gets 401. Empty or left out: any address.
-   */
-  allowed_ips?: string[];
-  /** Days until the token stops working, 1 to 365 (default 365). Rotate before then. */
-  expires_in_days?: number | null;
-  /** 1–100 characters, e.g. the identity provider it is for. */
-  name: string;
-};
-
 /** An API key to create for a service account. */
 export type CreateServiceAccountKeyRequest = {
   /** IP addresses or ranges the key may be used from, at most 50. Omit for any address. */
@@ -1377,43 +1331,6 @@ export type CreatedEndpointResponse = EndpointResponse & {
    * Webhooks). Store it now: it cannot be shown again, only replaced.
    */
   secret: string;
-};
-
-/** A mapping rule just created, with what happened to each member of the group. */
-export type CreatedScimGroupMappingResponse = ScimGroupMappingResponse & {
-  /**
-   * Members who could not be given the role (e.g. the plan's staff limit is reached), with the
-   * error code. The rule stays; they get the role on the next sync that succeeds for them.
-   */
-  failed: ScimSyncFailure[];
-  /**
-   * Members of the group whose roles were brought in line with the rule: they hold the role at
-   * the unit now — through this rule, or because they already had it (by hand, or from another
-   * group).
-   */
-  granted_user_ids: string[];
-  /**
-   * Members waiting for approval: the SCIM token that added them to the group, or the account's
-   * voucher (whoever's SCIM token created it or last changed its email), could not give this role,
-   * so the rule does not give it to them — e.g. accounts or members a low-rights token created or
-   * added. Approve each one you vouch for with
-   * `POST /api/v1/auth/scim/groups/{group_id}/members/{user_id}/approve`.
-   */
-  waiting_user_ids: string[];
-};
-
-/** A SCIM token just created: the only time its secret is shown. */
-export type CreatedScimTokenResponse = ScimTokenResponse & {
-  /**
-   * Path of the SCIM endpoint on this server; put the server's public address in front of it
-   * for the identity provider's "tenant URL" / "base URL".
-   */
-  scim_base_path: string;
-  /**
-   * The token itself (`axscim1_…`). Paste it into the identity provider as the secret token /
-   * API token; it is not shown again.
-   */
-  token_secret: string;
 };
 
 /** ISO 4217 currency code in upper case, e.g. `USD`, `EUR`, `VND`. Only codes in circulation that have minor units are accepted. */
@@ -1670,23 +1587,6 @@ export type Data_ApprovalRequest = {
     summary: string;
     /** Where to look at it and decide. */
     url: string;
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_ApprovedScimMemberResponse = {
-  /** A group member just approved. */
-  data: {
-    /** You: the group's rules now judge this member by your rights. */
-    approved_by: string;
-    failure?: ScimSyncFailure | null;
-    group_id: string;
-    /**
-     * `true` when the member's roles were brought in line with the group's rules; `false` when that
-     * failed (see `failure`). The approval stays; the next sync that succeeds gives the roles.
-     */
-    synced: boolean;
-    user_id: string;
   };
 };
 
@@ -2008,49 +1908,6 @@ export type Data_CreatedEndpointResponse = {
      * Webhooks). Store it now: it cannot be shown again, only replaced.
      */
     secret: string;
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_CreatedScimGroupMappingResponse = {
-  /** A mapping rule just created, with what happened to each member of the group. */
-  data: ScimGroupMappingResponse & {
-    /**
-     * Members who could not be given the role (e.g. the plan's staff limit is reached), with the
-     * error code. The rule stays; they get the role on the next sync that succeeds for them.
-     */
-    failed: ScimSyncFailure[];
-    /**
-     * Members of the group whose roles were brought in line with the rule: they hold the role at
-     * the unit now — through this rule, or because they already had it (by hand, or from another
-     * group).
-     */
-    granted_user_ids: string[];
-    /**
-     * Members waiting for approval: the SCIM token that added them to the group, or the account's
-     * voucher (whoever's SCIM token created it or last changed its email), could not give this role,
-     * so the rule does not give it to them — e.g. accounts or members a low-rights token created or
-     * added. Approve each one you vouch for with
-     * `POST /api/v1/auth/scim/groups/{group_id}/members/{user_id}/approve`.
-     */
-    waiting_user_ids: string[];
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_CreatedScimTokenResponse = {
-  /** A SCIM token just created: the only time its secret is shown. */
-  data: ScimTokenResponse & {
-    /**
-     * Path of the SCIM endpoint on this server; put the server's public address in front of it
-     * for the identity provider's "tenant URL" / "base URL".
-     */
-    scim_base_path: string;
-    /**
-     * The token itself (`axscim1_…`). Paste it into the identity provider as the secret token /
-     * API token; it is not shown again.
-     */
-    token_secret: string;
   };
 };
 
@@ -5630,60 +5487,6 @@ export type FoundView = {
   title: string;
 };
 
-/** One error of a GraphQL response. */
-export type GraphqlError = {
-  /**
-   * `code`: the stable code (the REST `code` for a field error); `status`: the REST status; other members of
-   * the REST problem (`errors`, `current`…), `retry_after`, or `approval` for a command waiting for approval.
-   */
-  extensions?: Record<string, unknown> | null;
-  /** Where in the query (line, column). */
-  locations?: GraphqlLocation[];
-  /** What went wrong and what to change, in the language of `Accept-Language` for REST errors. */
-  message: string;
-  /** Which field failed: names and list indexes from the root. */
-  path?: GraphqlPathSegment[];
-};
-
-/** A position in a GraphQL document. */
-export type GraphqlLocation = {
-  column: number;
-  line: number;
-};
-
-/** One step of an error path: a field name (or alias), or an index in a list. */
-export type GraphqlPathSegment = string | number;
-
-/** A GraphQL request (GraphQL over HTTP, `application/json`). */
-export type GraphqlRequest = {
-  /** Protocol extensions some clients send (e.g. persisted query hashes); accepted and ignored. */
-  extensions?: Record<string, unknown> | null;
-  /** Which operation of `query` to run, when it holds several. */
-  operationName?: string | null;
-  /** The query or mutation document. */
-  query: string;
-  /** Values of the variables the operation declares. */
-  variables?: {
-    [key: string]: unknown;
-  } | null;
-};
-
-/**
- * A GraphQL response: `data` with what could be read, `errors` for each field (or the whole request) that
- * failed.
- */
-export type GraphqlResponse = {
-  /** The selected fields; a field that failed is `null`. Absent when the request failed before running. */
-  data?: unknown;
-  /** What failed. */
-  errors?: GraphqlError[];
-  /**
-   * `etags`: the `ETag` of each top-level field whose REST answer has one, by response key (alias or field
-   * name). Send it back in the field's `if_match` to change the record only if nobody changed it since.
-   */
-  extensions?: Record<string, unknown> | null;
-};
-
 /** A unit in a group. */
 export type GroupMemberResponse = {
   added_at: string;
@@ -6046,7 +5849,7 @@ export type LoggedRequest = {
    * one grant.
    */
   access_id?: string | null;
-  /** `user`, `agent`, `service`, `system`, `support`, `app` or `scim`. */
+  /** `user`, `agent`, `service`, `system`, `support` or `app`. */
   actor_kind: string;
   /** The API key used, when the call came with one; for an OAuth client, its grant. */
   api_key_id?: string | null;
@@ -8682,7 +8485,7 @@ export type Page_LoggedRequest = {
      * one grant.
      */
     access_id?: string | null;
-    /** `user`, `agent`, `service`, `system`, `support`, `app` or `scim`. */
+    /** `user`, `agent`, `service`, `system`, `support` or `app`. */
     actor_kind: string;
     /** The API key used, when the call came with one; for an OAuth client, its grant. */
     api_key_id?: string | null;
@@ -9623,73 +9426,6 @@ export type Page_SandboxMessage = {
     recipient?: string | null;
     /** Subject or short title. */
     subject?: string | null;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
-export type Page_ScimGroupMappingResponse = {
-  /** The items of this page, in the requested order. */
-  data: {
-    created_at: string;
-    created_by: string;
-    group_id: string;
-    id: string;
-    /** Organization unit; the tenant's id is the root unit. */
-    org_id: string;
-    role_id: string;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
-export type Page_ScimGroupSummaryResponse = {
-  /** The items of this page, in the requested order. */
-  data: {
-    display_name: string;
-    external_id?: string | null;
-    id: string;
-    /**
-     * How many mapping rules it has; `0`: its members get no roles from it (also listed in the
-     * work inbox as `auth.scim_unmapped_groups`).
-     */
-    mappings: number;
-    /** How many people are in it. */
-    members: number;
-    updated_at: string;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
-export type Page_ScimTokenResponse = {
-  /** The items of this page, in the requested order. */
-  data: {
-    /** Addresses or ranges the identity provider may call from; empty: any. */
-    allowed_ips: string[];
-    created_at: string;
-    /** The user who created it. */
-    created_by: string;
-    /**
-     * State of the token's creator. A SCIM token can do only what its creator can do now. In every
-     * case other than `active` (`disabled`, `deleted`, `missing_permission`: the creator lost
-     * `auth.scim.manage`), every request with the token is refused with 403, reads included: create a
-     * new token from an account with the needed roles and revoke this one. `active` does not mean the
-     * creator still holds every role your group mappings give.
-     */
-    creator_status: ScimTokenCreatorStatus;
-    /**
-     * When the token stops working; the identity provider then gets 401 until it holds a new
-     * token.
-     */
-    expires_at?: string | null;
-    id: string;
-    /** Last time the identity provider used it (to within 5 minutes); `null`: never. */
-    last_used_at?: string | null;
-    /** Name to recognise the token, e.g. the identity provider it is set up in. */
-    name: string;
-    /** Start and end of the token, to recognise it; never the whole token. */
-    prefix: string;
   }[];
   pagination: Pagination;
 };
@@ -11603,152 +11339,6 @@ export type SandboxMessage = {
   recipient?: string | null;
   /** Subject or short title. */
   subject?: string | null;
-};
-
-/** A SCIM error (`urn:ietf:params:scim:api:messages:2.0:Error`, RFC 7644 §3.12). */
-export type ScimErrorBody = {
-  /** What went wrong, for people. */
-  detail: string;
-  schemas: string[];
-  /**
-   * `invalidFilter`, `uniqueness`, `mutability`, `invalidSyntax`, `invalidPath`, `noTarget`
-   * or `invalidValue`, when one applies.
-   */
-  scimType?: string | null;
-  /** The HTTP status, as a string. */
-  status: string;
-};
-
-/**
- * A SCIM Group (RFC 7643 §4.2): a group of the identity provider. Mapping rules of the tenant
- * (`/api/v1/auth/scim/group-mappings`) turn its members into holders of roles at units.
- */
-export type ScimGroup = {
-  /** Name of the group, unique in the tenant (compared without case). Required. */
-  displayName: string;
-  /** Id of the group at the identity provider; unique in the tenant. */
-  externalId?: string | null;
-  /** Id given by Autoxide; read-only. */
-  id?: string | null;
-  /** Members: `value` is the id of a SCIM User of the tenant. */
-  members?: unknown[] | null;
-  schemas?: string[] | null;
-};
-
-/** A mapping rule: members of the group hold the role at the unit. */
-export type ScimGroupMappingResponse = {
-  created_at: string;
-  created_by: string;
-  group_id: string;
-  id: string;
-  /** Organization unit; the tenant's id is the root unit. */
-  org_id: string;
-  role_id: string;
-};
-
-/** A group pushed by the identity provider, for administrators. */
-export type ScimGroupSummaryResponse = {
-  display_name: string;
-  external_id?: string | null;
-  id: string;
-  /**
-   * How many mapping rules it has; `0`: its members get no roles from it (also listed in the
-   * work inbox as `auth.scim_unmapped_groups`).
-   */
-  mappings: number;
-  /** How many people are in it. */
-  members: number;
-  updated_at: string;
-};
-
-/** A SCIM list (`urn:ietf:params:scim:api:messages:2.0:ListResponse`, RFC 7644 §3.4.2). */
-export type ScimListResponse = {
-  /** The resources of this page. */
-  Resources: unknown[];
-  /** How many resources this page holds. */
-  itemsPerPage: number;
-  schemas: string[];
-  /** 1-based index of the first resource of this page. */
-  startIndex: number;
-  /** How many resources match the filter, on every page. */
-  totalResults: number;
-};
-
-/** A SCIM PATCH request (`urn:ietf:params:scim:api:messages:2.0:PatchOp`, RFC 7644 §3.5.2). */
-export type ScimPatch = {
-  /**
-   * `op` (`add`, `replace`, `remove`, any case), `path` (`attr`, `attr.sub`,
-   * `attr[filter]`, `attr[filter].sub`) and `value`. Without `path`, `value` is an object of
-   * attributes.
-   */
-  Operations: unknown[];
-  schemas: string[];
-};
-
-/** A member a SCIM sync could not update. */
-export type ScimSyncFailure = {
-  /** Stable error code, e.g. `limit_exceeded`. */
-  code: string;
-  /** What went wrong, in English. */
-  message: string;
-  user_id: string;
-};
-
-/** State of the person who created a SCIM token. */
-export type ScimTokenCreatorStatus = "active" | "disabled" | "deleted" | "missing_permission";
-
-/** A SCIM token of the tenant, without its secret. */
-export type ScimTokenResponse = {
-  /** Addresses or ranges the identity provider may call from; empty: any. */
-  allowed_ips: string[];
-  created_at: string;
-  /** The user who created it. */
-  created_by: string;
-  /**
-   * State of the token's creator. A SCIM token can do only what its creator can do now. In every
-   * case other than `active` (`disabled`, `deleted`, `missing_permission`: the creator lost
-   * `auth.scim.manage`), every request with the token is refused with 403, reads included: create a
-   * new token from an account with the needed roles and revoke this one. `active` does not mean the
-   * creator still holds every role your group mappings give.
-   */
-  creator_status: ScimTokenCreatorStatus;
-  /**
-   * When the token stops working; the identity provider then gets 401 until it holds a new
-   * token.
-   */
-  expires_at?: string | null;
-  id: string;
-  /** Last time the identity provider used it (to within 5 minutes); `null`: never. */
-  last_used_at?: string | null;
-  /** Name to recognise the token, e.g. the identity provider it is set up in. */
-  name: string;
-  /** Start and end of the token, to recognise it; never the whole token. */
-  prefix: string;
-};
-
-/** A SCIM User (RFC 7643 §4.1), as Autoxide stores it: the staff account of the tenant. */
-export type ScimUser = {
-  /**
-   * `false` disables the account at once: its sessions, refresh tokens and API keys are
-   * revoked in the same transaction. `"True"` / `"False"` strings are accepted.
-   */
-  active?: boolean | null;
-  /** Name shown in Autoxide; else `name.formatted`, else given and family name, else `userName`. */
-  displayName?: string | null;
-  /** Work email: the `primary` one, else the first; when absent, `userName` must be an email. */
-  emails?: unknown[] | null;
-  /** Id of the person at the identity provider; unique in the tenant, compared with case. */
-  externalId?: string | null;
-  /** Groups the user is in (read-only; change them through `/Groups`). */
-  groups?: unknown[] | null;
-  /** Id given by Autoxide (the account id); read-only. */
-  id?: string | null;
-  /** `givenName`, `familyName`, `formatted`. */
-  name?: unknown;
-  /** `urn:ietf:params:scim:schemas:core:2.0:User`. */
-  schemas?: string[] | null;
-  /** Unique sign-in name at the identity provider, compared without case. Required. */
-  userName: string;
 };
 
 /** A new signing secret, shown only once. */
@@ -15309,333 +14899,6 @@ export interface paths {
       };
     };
   };
-  "/api/v1/auth/scim/group-mappings": {
-    /** List the mapping rules from SCIM groups to roles. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_ScimGroupMappingResponse;
-        401: Problem;
-        403: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Map a SCIM group to a role at a unit. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
-      requestBody: CreateScimGroupMappingRequest;
-      responses: {
-        201: Data_CreatedScimGroupMappingResponse;
-        202: Record<string, unknown>;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        503: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/scim/group-mappings/{id}": {
-    /** Remove a mapping rule. */
-    delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      responses: {
-        202: Record<string, unknown>;
-        204: void;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        503: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/scim/groups": {
-    /** List the groups the identity provider pushed. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_ScimGroupSummaryResponse;
-        401: Problem;
-        403: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/scim/groups/{id}/members/{user_id}/approve": {
-    /** Approve a member of a SCIM group. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string; user_id: string }; };
-      requestBody: ApproveScimMemberRequest;
-      responses: {
-        200: Data_ApprovedScimMemberResponse;
-        202: Record<string, unknown>;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        503: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/scim/tokens": {
-    /** List the SCIM tokens of the tenant. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_ScimTokenResponse;
-        401: Problem;
-        403: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Create a SCIM token for the tenant's identity provider. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
-      requestBody: CreateScimTokenRequest;
-      responses: {
-        201: Data_CreatedScimTokenResponse;
-        401: Problem;
-        403: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/scim/tokens/{id}": {
-    /** Revoke a SCIM token. */
-    delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      responses: {
-        204: void;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/scim/v2/Groups": {
-    /** List or find SCIM Groups. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { filter?: string; startIndex?: number; count?: number; attributes?: string; excludedAttributes?: string }; };
-      responses: {
-        200: ScimListResponse;
-        400: ScimErrorBody;
-        401: ScimErrorBody;
-        403: ScimErrorBody;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Create a SCIM Group. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
-      requestBody: ScimGroup;
-      responses: {
-        201: ScimGroup;
-        400: ScimErrorBody;
-        401: ScimErrorBody;
-        403: ScimErrorBody;
-        409: ScimErrorBody;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/scim/v2/Groups/{id}": {
-    /** Get a SCIM Group. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; query: { filter?: string; startIndex?: number; count?: number; attributes?: string; excludedAttributes?: string }; };
-      responses: {
-        200: ScimGroup;
-        401: ScimErrorBody;
-        403: ScimErrorBody;
-        404: ScimErrorBody;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Replace a SCIM Group. */
-    put: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      requestBody: ScimGroup;
-      responses: {
-        200: ScimGroup;
-        400: ScimErrorBody;
-        401: ScimErrorBody;
-        403: ScimErrorBody;
-        404: ScimErrorBody;
-        409: ScimErrorBody;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Change a SCIM Group with PATCH operations. */
-    patch: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      requestBody: ScimPatch;
-      responses: {
-        200: ScimGroup;
-        400: ScimErrorBody;
-        401: ScimErrorBody;
-        403: ScimErrorBody;
-        404: ScimErrorBody;
-        409: ScimErrorBody;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Delete a SCIM Group. */
-    delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      responses: {
-        204: void;
-        401: ScimErrorBody;
-        403: ScimErrorBody;
-        404: ScimErrorBody;
-        409: ScimErrorBody;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/scim/v2/ResourceTypes": {
-    /** List the SCIM resource types (`User`, `Group`). */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; };
-      responses: {
-        200: ScimListResponse;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/scim/v2/Schemas": {
-    /** List the SCIM schemas, with the attributes Autoxide keeps. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; };
-      responses: {
-        200: ScimListResponse;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/scim/v2/ServiceProviderConfig": {
-    /** Describe what this SCIM server supports. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; };
-      responses: {
-        200: Record<string, unknown>;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/scim/v2/Users": {
-    /** List or find SCIM Users. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { filter?: string; startIndex?: number; count?: number; attributes?: string; excludedAttributes?: string }; };
-      responses: {
-        200: ScimListResponse;
-        400: ScimErrorBody;
-        401: ScimErrorBody;
-        403: ScimErrorBody;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Create a SCIM User (provision a staff account). */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
-      requestBody: ScimUser;
-      responses: {
-        201: ScimUser;
-        400: ScimErrorBody;
-        401: ScimErrorBody;
-        403: ScimErrorBody;
-        409: ScimErrorBody;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/scim/v2/Users/{id}": {
-    /** Get a SCIM User. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
-      responses: {
-        200: ScimUser;
-        401: ScimErrorBody;
-        403: ScimErrorBody;
-        404: ScimErrorBody;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Replace a SCIM User. */
-    put: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      requestBody: ScimUser;
-      responses: {
-        200: ScimUser;
-        400: ScimErrorBody;
-        401: ScimErrorBody;
-        403: ScimErrorBody;
-        404: ScimErrorBody;
-        409: ScimErrorBody;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Change a SCIM User with PATCH operations. */
-    patch: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      requestBody: ScimPatch;
-      responses: {
-        200: ScimUser;
-        400: ScimErrorBody;
-        401: ScimErrorBody;
-        403: ScimErrorBody;
-        404: ScimErrorBody;
-        409: ScimErrorBody;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Delete a SCIM User. */
-    delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      responses: {
-        204: void;
-        401: ScimErrorBody;
-        403: ScimErrorBody;
-        404: ScimErrorBody;
-        409: ScimErrorBody;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
   "/api/v1/auth/service-accounts": {
     /** List the service accounts. */
     get: {
@@ -16749,25 +16012,6 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/graphql": {
-    /** Run a GraphQL query or mutation. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
-      requestBody: GraphqlRequest;
-      responses: {
-        200: GraphqlResponse;
-        400: Problem;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        413: Problem;
-        415: Problem;
         422: Problem;
         429: Problem;
         default: Problem;

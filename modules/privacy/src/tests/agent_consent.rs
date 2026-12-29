@@ -1,4 +1,4 @@
-//! AI agent ghi "đồng ý" thay một người thì phải có người duyệt — như nhau ở REST, GraphQL, MCP, và sổ đồng ý ghi rõ agent nào,
+//! AI agent ghi "đồng ý" thay một người thì phải có người duyệt — như nhau ở REST, MCP, và sổ đồng ý ghi rõ agent nào,
 //! ai duyệt. Rút đồng ý không bao giờ chờ. Người tự làm thì không đổi. Chạy trên SQLite và Postgres.
 
 use autoxide_kernel::access::{ActorKind, Principal};
@@ -216,48 +216,6 @@ async fn mcp_chi_ghi_lan_rut() {
         }
         assert_eq!(history(&app, BOB).await.len(), 2);
         assert_eq!(asked(&app, "dpo").await, 0);
-    })
-    .await
-    .unwrap();
-}
-
-/// GraphQL chạy chính handler REST: cùng bước duyệt, cùng dòng sổ; rút thì ghi ngay.
-#[tokio::test]
-async fn graphql_cung_quy_tac() {
-    TestDatabase::run(async |test| {
-        let app = agents(test).await;
-        let purpose = purpose(&app, "offers").await["id"].as_str().unwrap().to_owned();
-        let command = "mutation($user: ID!, $purpose: ID!, $granted: Boolean!, $key: String, $approval: ID) { \
-             privacy_record_user_consent(user_id: $user, purpose_id: $purpose, idempotency_key: $key, \
-             approval: $approval, input: {granted: $granted, notice_version: 1, channel: \"paper\"}) { granted } }";
-        let run = async |granted: bool, key: &str, approval: Option<&str>| -> Value {
-            let variables = json!({
-                "user": Uuid::from_u128(BOB), "purpose": purpose, "granted": granted, "key": key,
-                "approval": approval,
-            });
-            app.post("/api/v1/graphql")
-                .token("robot")
-                .without_idempotency_key()
-                .json(json!({"query": command, "variables": variables}))
-                .send()
-                .await
-                .unwrap()
-                .json()
-        };
-        let key = Uuid::now_v7().to_string();
-        let waiting = run(true, &key, None).await;
-        let extensions = &waiting["errors"][0]["extensions"];
-        assert_eq!(extensions["code"], "approval_required", "{waiting}");
-        let approval = extensions["approval"]["id"].as_str().unwrap().to_owned();
-        assert!(history(&app, BOB).await.is_empty());
-        assert_eq!(decide(&app, "dpo", &approval).await.status_code(), StatusCode::OK);
-        let done = run(true, &key, Some(&approval)).await;
-        assert_eq!(done["data"]["privacy_record_user_consent"]["granted"], true, "{done}");
-        let entry = history(&app, BOB).await.remove(0);
-        assert_eq!(entry["agent"]["approval_id"], approval.as_str());
-        assert_eq!(entry["agent"]["approved_by"], json!(Uuid::from_u128(DPO)));
-        let out = run(false, &Uuid::now_v7().to_string(), None).await;
-        assert_eq!(out["data"]["privacy_record_user_consent"]["granted"], false, "{out}");
     })
     .await
     .unwrap();

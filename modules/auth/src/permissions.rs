@@ -185,20 +185,6 @@ pub(crate) const OIDC_MANAGE: Permission = Permission::new(
 )
 .with_risk(Risk::Destructive);
 
-pub(crate) const SCIM_READ: Permission = Permission::new(
-    "auth.scim.read",
-    "See the SCIM tokens (never the token itself), the groups the identity provider pushed and the rules that map \
-     them to roles.",
-);
-
-pub(crate) const SCIM_MANAGE: Permission = Permission::new(
-    "auth.scim.manage",
-    "Create and revoke the SCIM tokens the company's identity provider (Entra ID, Okta, Google \
-     Workspace) uses to create, change and disable staff accounts, and map its groups to roles. \
-     Whoever holds this lets an outside system manage who works here.",
-)
-.with_risk(Risk::Destructive);
-
 pub(crate) const OAUTH_GRANTS_READ: Permission = Permission::new(
     "auth.oauth_grants.read",
     "See every approval people gave to MCP / OAuth clients (Claude, ChatGPT, IDEs) to act for them.",
@@ -252,8 +238,6 @@ pub(crate) fn all() -> Vec<Permission> {
         VIEW_AS,
         OIDC_READ,
         OIDC_MANAGE,
-        SCIM_READ,
-        SCIM_MANAGE,
         OAUTH_GRANTS_READ,
         OAUTH_GRANTS_MANAGE,
     ]

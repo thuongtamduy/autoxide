@@ -2,7 +2,7 @@
 //! (`auth`), like [`crate::privacy::USER_DELETED`].
 //!
 //! [`ACCESS_REVOKED`]: every way into an account was cut — the account was locked out (a stranger may have had it,
-//! e.g. the owner said "this was not me", or the email changed through SCIM), recovered by email, had every session
+//! e.g. the owner said "this was not me"), recovered by email, had every session
 //! revoked with a password change, was disabled, or was deleted. Something the account set up to act on its behalf
 //! later (an automation rule, a token) must stop until a person checks it.
 //!

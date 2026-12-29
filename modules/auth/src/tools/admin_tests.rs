@@ -1,5 +1,5 @@
-//! Tool MCP quản trị của `auth` (người dùng, passkey, người dùng cuối, API key, tài khoản dịch vụ, OIDC, lời mời,
-//! SCIM) gọi qua app thật bằng `McpClient`: thành công, thiếu permission bị từ chối. Cả SQLite và Postgres.
+//! Tool MCP quản trị của `auth` (người dùng, passkey, người dùng cuối, API key, tài khoản dịch vụ, OIDC, lời mời)
+//! gọi qua app thật bằng `McpClient`: thành công, thiếu permission bị từ chối. Cả SQLite và Postgres.
 
 use autoxide_kernel::event::Actor;
 use autoxide_testkit::http::StatusCode;
@@ -10,7 +10,6 @@ use uuid::Uuid;
 
 use crate::http::test_support::{PASSWORD, app, bearer, bearer_home, call};
 use crate::passkey::testing::SoftAuthenticator;
-use crate::scim::tests::{scim, setup, user_body};
 use crate::testing::Services;
 use crate::user::NewUser;
 
@@ -145,10 +144,6 @@ async fn tool_quan_tri_tu_choi_khi_thieu_permission() {
             ("auth.list_all_api_keys", json!({})),
             ("auth.revoke_any_api_key", id.clone()),
             ("auth.delete_service_account", id.clone()),
-            ("auth.list_scim_tokens", json!({})),
-            ("auth.list_scim_groups", json!({})),
-            ("auth.list_scim_group_mappings", json!({})),
-            ("auth.revoke_scim_token", id.clone()),
             ("auth.list_guardrails", json!({})),
             ("auth.list_child_tenants", json!({})),
             ("auth.revoke_delegation", id.clone()),
@@ -238,65 +233,6 @@ async fn tool_quan_tri_api_key_tai_khoan_dich_vu_oidc_va_loi_moi() {
         let id = made["data"]["id"].as_str().unwrap().to_owned();
         let again = run(&client, "auth.resend_invitation", json!({"id": id})).await;
         assert_eq!(again["data"]["id"], json!(id));
-    })
-    .await
-    .unwrap();
-}
-
-#[tokio::test]
-async fn tool_quan_tri_scim() {
-    TestDatabase::run(async |test| {
-        let (app, services, admin, token) = setup(test).await;
-        let client = app.mcp(admin.trim_start_matches("Bearer ")).await.unwrap();
-        let (_, _, role) = call(
-            &app,
-            "POST",
-            "/roles",
-            Some(&admin),
-            Some(json!({"name": "editor", "permissions": ["notes.write"]})),
-        )
-        .await;
-        let role = role["data"]["id"].as_str().unwrap().to_owned();
-        let (status, member) =
-            scim(&app, "POST", "/Users", &token, Some(user_body("a@example.com", "a"))).await;
-        assert_eq!(status, StatusCode::CREATED, "{member}");
-        let member = member["id"].as_str().unwrap().to_owned();
-        let group = json!({
-            "schemas": ["urn:ietf:params:scim:schemas:core:2.0:Group"],
-            "displayName": "Editors",
-            "members": [{"value": member}],
-        });
-        let (status, group) = scim(&app, "POST", "/Groups", &token, Some(group)).await;
-        assert_eq!(status, StatusCode::CREATED, "{group}");
-        let group = group["id"].as_str().unwrap().to_owned();
-
-        let groups = run(&client, "auth.list_scim_groups", json!({})).await;
-        assert_eq!(groups["data"][0]["id"], json!(group));
-        assert_eq!(groups["data"][0]["members"], 1, "{groups}");
-
-        let root = services.tenant.id().as_uuid();
-        let rule = json!({"group_id": group, "org_id": root, "role_id": role});
-        let made = run(&client, "auth.create_scim_group_mapping", rule).await;
-        assert_eq!(made["data"]["granted_user_ids"], json!([member]), "{made}");
-        let mapping = made["data"]["id"].as_str().unwrap().to_owned();
-        let mappings = run(&client, "auth.list_scim_group_mappings", json!({})).await;
-        assert_eq!(mappings["data"][0]["id"], json!(mapping));
-
-        let approve = json!({"group_id": group, "user_id": member, "email": "a@example.com"});
-        let approved = run(&client, "auth.approve_scim_group_member", approve).await;
-        assert_eq!(approved["data"]["synced"], true, "{approved}");
-
-        run(&client, "auth.delete_scim_group_mapping", json!({"id": mapping})).await;
-        let mappings = run(&client, "auth.list_scim_group_mappings", json!({})).await;
-        assert!(mappings["data"].as_array().unwrap().is_empty(), "{mappings}");
-
-        let tokens = run(&client, "auth.list_scim_tokens", json!({})).await;
-        assert_eq!(tokens["data"][0]["creator_status"], "active", "{tokens}");
-        assert!(tokens["data"][0].get("token_secret").is_none(), "{tokens}");
-        let token_id = tokens["data"][0]["id"].as_str().unwrap().to_owned();
-        run(&client, "auth.revoke_scim_token", json!({"id": token_id})).await;
-        let (status, _) = scim(&app, "GET", "/Groups", &token, None).await;
-        assert_eq!(status, StatusCode::UNAUTHORIZED);
     })
     .await
     .unwrap();

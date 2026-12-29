@@ -29,7 +29,8 @@ pub(crate) struct Filter {
     pub request_id: Option<String>,
 }
 
-/// Loại bên làm hợp lệ trong bộ lọc `actor_kind` (giá trị `Actor::kind` của kernel).
+/// Loại bên làm hợp lệ trong bộ lọc `actor_kind` (giá trị `Actor::kind` của kernel). `scim`: không còn bên nào ghi, nhưng dòng của
+/// bản 0.9 trở về trước mang nó và audit không bao giờ viết lại, nên vẫn lọc được.
 const ACTOR_KINDS: [&str; 8] =
     ["user", "agent", "service", "support", "app", "scim", "system", "public"];
 

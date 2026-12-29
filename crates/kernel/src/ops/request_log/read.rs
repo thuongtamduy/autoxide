@@ -25,7 +25,7 @@ use crate::time::Timestamp;
 pub(crate) struct LoggedRequest {
     pub id: Uuid,
     pub at: Timestamp,
-    /// `user`, `agent`, `service`, `system`, `support`, `app` or `scim`.
+    /// `user`, `agent`, `service`, `system`, `support` or `app`.
     #[schema(example = "agent")]
     pub actor_kind: String,
     pub user_id: Option<Uuid>,
@@ -131,7 +131,7 @@ pub(crate) async fn list(
             None => problems.push(FieldError::new(
                 "actor_kind",
                 "invalid",
-                "must be `user`, `agent`, `service`, `system`, `support`, `app` or `scim`, comma-separated",
+                "must be `user`, `agent`, `service`, `system`, `support` or `app`, comma-separated",
             )),
         }
     }

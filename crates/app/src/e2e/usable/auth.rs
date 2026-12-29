@@ -1,11 +1,11 @@
 //! `auth` dùng được như quản trị viên thật (đăng nhập thật, không người dùng giả), cả SQLite và
 //! Postgres: role, lời mời qua thư, chỗ làm việc, đăng nhập bằng link, báo đổi email lạ, API key,
-//! nhà cung cấp đăng nhập, SCIM, tài khoản khách và nhật ký audit.
+//! nhà cung cấp đăng nhập, tài khoản khách và nhật ký audit.
 
 use autoxide_kernel::tenancy::root_of;
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::{TestApp, TestDatabase};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::kit::{
     ADMIN_PASSWORD, ANONYMOUS, call_tool, drain, expect, id, mail_param, mails_to, real_app,
@@ -26,21 +26,6 @@ async fn token_mailed(app: &TestApp, mail_dir: &std::path::Path, to: &str) -> St
     let mails = mails_to(mail_dir, to);
     let last = mails.last().unwrap_or_else(|| panic!("no mail to {to}"));
     mail_param(last, "token")
-}
-
-async fn scim(app: &TestApp, method: &str, path: &str, token: &str, body: Value) -> Value {
-    let method = autoxide_testkit::http::Method::from_name(method).unwrap();
-    let answer = app
-        .request(method, &format!("/api/v1/auth/scim/v2{path}"))
-        .token(token)
-        .header("content-type", "application/scim+json")
-        .bytes(body.to_string())
-        .send()
-        .await
-        .unwrap();
-    let json: Value = serde_json::from_slice(answer.body()).unwrap_or(Value::Null);
-    assert!(answer.status_code().is_success(), "{path}: {} {json}", answer.status_code());
-    json
 }
 
 #[tokio::test]
@@ -149,11 +134,10 @@ async fn role_loi_moi_cho_lam_viec_va_dang_nhap_bang_link() {
 }
 
 #[tokio::test]
-async fn api_key_nha_cung_cap_dang_nhap_scim_va_khach() {
+async fn api_key_nha_cung_cap_dang_nhap_va_khach() {
     TestDatabase::run(async |test| {
         let real = real_app(test, SETTINGS).await;
         let (app, admin) = (&real.app, real.admin.as_str());
-        let root = json!(root_of(DEFAULT_TENANT));
 
         // API key của chính mình: tạo, xoay, thu hồi bằng tool; một key khác bị quản trị viên thu hồi.
         let key = call_tool(
@@ -193,53 +177,6 @@ async fn api_key_nha_cung_cap_dang_nhap_scim_va_khach() {
         call_tool(app, admin, "auth.list_oidc_providers", json!({})).await;
         call_tool(app, admin, "auth.update_oidc_provider", json!({"id": provider_id, "name": "Google Workspace"})).await;
         call_tool(app, admin, "auth.delete_oidc_provider", json!({"id": provider_id})).await;
-
-        // SCIM: token, người dùng, nhóm, quy tắc nhóm → role.
-        let created = expect(app, "POST", "/api/v1/auth/scim/tokens", admin, Some(json!({"name": "Entra"})), 201).await;
-        let secret = created["data"]["token_secret"].as_str().unwrap().to_owned();
-        let user = scim(
-            app,
-            "POST",
-            "/Users",
-            &secret,
-            json!({"schemas": ["urn:ietf:params:scim:schemas:core:2.0:User"], "userName": "grace@example.com",
-                   "emails": [{"value": "grace@example.com", "primary": true}], "active": true}),
-        )
-        .await;
-        let user_id = user["id"].as_str().unwrap().to_owned();
-        scim(
-            app,
-            "PUT",
-            &format!("/Users/{user_id}"),
-            &secret,
-            json!({"schemas": ["urn:ietf:params:scim:schemas:core:2.0:User"], "userName": "grace@example.com",
-                   "displayName": "Grace Hopper", "emails": [{"value": "grace@example.com", "primary": true}],
-                   "active": true}),
-        )
-        .await;
-        let group = scim(
-            app,
-            "POST",
-            "/Groups",
-            &secret,
-            json!({"schemas": ["urn:ietf:params:scim:schemas:core:2.0:Group"], "displayName": "Editors"}),
-        )
-        .await;
-        let group_id = group["id"].as_str().unwrap().to_owned();
-        scim(
-            app,
-            "PUT",
-            &format!("/Groups/{group_id}"),
-            &secret,
-            json!({"schemas": ["urn:ietf:params:scim:schemas:core:2.0:Group"], "displayName": "Editors",
-                   "members": [{"value": user_id}]}),
-        )
-        .await;
-        let role = call_tool(app, admin, "auth.create_role", json!({"name": "editor", "permissions": ["files.upload"]})).await;
-        let mapping = json!({"group_id": group_id, "org_id": root, "role_id": role["id"]});
-        expect(app, "POST", "/api/v1/auth/scim/group-mappings", admin, Some(mapping), 201).await;
-        let mappings = expect(app, "GET", "/api/v1/auth/scim/group-mappings", admin, None, 200).await;
-        assert_eq!(mappings["data"].as_array().unwrap().len(), 1, "{mappings}");
 
         // Người dùng cuối tự đăng ký; nhân viên xem tài khoản người dùng cuối.
         let body = json!({"email": "ann@example.com", "name": "Ann", "password": "a long end-user password", "realm": "end_user"});

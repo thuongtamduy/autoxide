@@ -459,31 +459,6 @@ class ApprovalRequest(TypedDict):
     url: str
 
 
-class ApproveScimMemberRequest(TypedDict):
-    """Approving a member of a SCIM group."""
-
-    #: The account's email as you saw it when you decided to approve (`GET /api/v1/auth/users/{id}`):
-    #: you vouch for it. Approving needs `auth.read_personal`, so that you saw it unmasked.
-    email: str
-
-
-class ApprovedScimMemberResponse(TypedDict):
-    """A group member just approved."""
-
-    #: You: the group's rules now judge this member by your rights.
-    approved_by: str
-
-    failure: NotRequired[ScimSyncFailure | None]
-
-    group_id: str
-
-    #: `true` when the member's roles were brought in line with the group's rules; `false` when that
-    #: failed (see `failure`). The approval stays; the next sync that succeeds gives the roles.
-    synced: bool
-
-    user_id: str
-
-
 class AttemptResponse(TypedDict):
     """One attempt to send a delivery."""
 
@@ -1475,33 +1450,6 @@ class CreateGroupRequest(TypedDict):
     name: str
 
 
-class CreateScimGroupMappingRequest(TypedDict):
-    """A new mapping rule."""
-
-    #: A SCIM group of the tenant (`GET /api/v1/auth/scim/groups`).
-    group_id: str
-
-    #: The unit where members get the role; the tenant's id for the root unit.
-    org_id: str
-
-    #: The role members get there.
-    role_id: str
-
-
-class CreateScimTokenRequest(TypedDict):
-    """A new SCIM token."""
-
-    #: Addresses or ranges (`203.0.113.0/24`) the identity provider calls from, at most 50; a call
-    #: from elsewhere gets 401. Empty or left out: any address.
-    allowed_ips: NotRequired[list[str]]
-
-    #: Days until the token stops working, 1 to 365 (default 365). Rotate before then.
-    expires_in_days: NotRequired[int | None]
-
-    #: 1–100 characters, e.g. the identity provider it is for.
-    name: str
-
-
 class CreateServiceAccountKeyRequest(TypedDict):
     """An API key to create for a service account."""
 
@@ -1721,81 +1669,6 @@ class CreatedEndpointResponse(TypedDict):
     secret: str
 
 
-class CreatedScimGroupMappingResponse(TypedDict):
-    """A mapping rule just created, with what happened to each member of the group."""
-
-    created_at: str
-
-    created_by: str
-
-    group_id: str
-
-    id: str
-
-    #: Organization unit; the tenant's id is the root unit.
-    org_id: str
-
-    role_id: str
-
-    #: Members who could not be given the role (e.g. the plan's staff limit is reached), with the
-    #: error code. The rule stays; they get the role on the next sync that succeeds for them.
-    failed: list[ScimSyncFailure]
-
-    #: Members of the group whose roles were brought in line with the rule: they hold the role at
-    #: the unit now — through this rule, or because they already had it (by hand, or from another
-    #: group).
-    granted_user_ids: list[str]
-
-    #: Members waiting for approval: the SCIM token that added them to the group, or the account's
-    #: voucher (whoever's SCIM token created it or last changed its email), could not give this role,
-    #: so the rule does not give it to them — e.g. accounts or members a low-rights token created or
-    #: added. Approve each one you vouch for with
-    #: `POST /api/v1/auth/scim/groups/{group_id}/members/{user_id}/approve`.
-    waiting_user_ids: list[str]
-
-
-class CreatedScimTokenResponse(TypedDict):
-    """A SCIM token just created: the only time its secret is shown."""
-
-    #: Addresses or ranges the identity provider may call from; empty: any.
-    allowed_ips: list[str]
-
-    created_at: str
-
-    #: The user who created it.
-    created_by: str
-
-    #: State of the token's creator. A SCIM token can do only what its creator can do now. In every
-    #: case other than `active` (`disabled`, `deleted`, `missing_permission`: the creator lost
-    #: `auth.scim.manage`), every request with the token is refused with 403, reads included: create a
-    #: new token from an account with the needed roles and revoke this one. `active` does not mean the
-    #: creator still holds every role your group mappings give.
-    creator_status: ScimTokenCreatorStatus
-
-    #: When the token stops working; the identity provider then gets 401 until it holds a new
-    #: token.
-    expires_at: NotRequired[str | None]
-
-    id: str
-
-    #: Last time the identity provider used it (to within 5 minutes); `null`: never.
-    last_used_at: NotRequired[str | None]
-
-    #: Name to recognise the token, e.g. the identity provider it is set up in.
-    name: str
-
-    #: Start and end of the token, to recognise it; never the whole token.
-    prefix: str
-
-    #: Path of the SCIM endpoint on this server; put the server's public address in front of it
-    #: for the identity provider's "tenant URL" / "base URL".
-    scim_base_path: str
-
-    #: The token itself (`axscim1_…`). Paste it into the identity provider as the secret token /
-    #: API token; it is not shown again.
-    token_secret: str
-
-
 # ISO 4217 currency code in upper case, e.g. `USD`, `EUR`, `VND`. Only codes in circulation that have minor units are accepted.
 Currency: TypeAlias = 'str'
 
@@ -1910,13 +1783,6 @@ class Data_ApprovalRequest(TypedDict):
     data: ApprovalRequest
 
 
-class Data_ApprovedScimMemberResponse(TypedDict):
-    """Envelope of a single result."""
-
-    #: A group member just approved.
-    data: ApprovedScimMemberResponse
-
-
 class Data_AuditEntryResponse(TypedDict):
     """Envelope of a single result."""
 
@@ -2001,20 +1867,6 @@ class Data_CreatedEndpointResponse(TypedDict):
 
     #: A new endpoint and its signing secret, shown only once.
     data: CreatedEndpointResponse
-
-
-class Data_CreatedScimGroupMappingResponse(TypedDict):
-    """Envelope of a single result."""
-
-    #: A mapping rule just created, with what happened to each member of the group.
-    data: CreatedScimGroupMappingResponse
-
-
-class Data_CreatedScimTokenResponse(TypedDict):
-    """Envelope of a single result."""
-
-    #: A SCIM token just created: the only time its secret is shown.
-    data: CreatedScimTokenResponse
 
 
 class Data_CurrentTenant(TypedDict):
@@ -3765,67 +3617,6 @@ class FoundView(TypedDict):
     title: str
 
 
-class GraphqlError(TypedDict):
-    """One error of a GraphQL response."""
-
-    #: `code`: the stable code (the REST `code` for a field error); `status`: the REST status; other members of
-    #: the REST problem (`errors`, `current`…), `retry_after`, or `approval` for a command waiting for approval.
-    extensions: NotRequired[dict[str, Any] | None]
-
-    #: Where in the query (line, column).
-    locations: NotRequired[list[GraphqlLocation]]
-
-    #: What went wrong and what to change, in the language of `Accept-Language` for REST errors.
-    message: str
-
-    #: Which field failed: names and list indexes from the root.
-    path: NotRequired[list[GraphqlPathSegment]]
-
-
-class GraphqlLocation(TypedDict):
-    """A position in a GraphQL document."""
-
-    column: int
-
-    line: int
-
-
-# One step of an error path: a field name (or alias), or an index in a list.
-GraphqlPathSegment: TypeAlias = 'str | int'
-
-
-class GraphqlRequest(TypedDict):
-    """A GraphQL request (GraphQL over HTTP, `application/json`)."""
-
-    #: Protocol extensions some clients send (e.g. persisted query hashes); accepted and ignored.
-    extensions: NotRequired[dict[str, Any] | None]
-
-    #: Which operation of `query` to run, when it holds several.
-    operationName: NotRequired[str | None]
-
-    #: The query or mutation document.
-    query: str
-
-    #: Values of the variables the operation declares.
-    variables: NotRequired[dict[str, Any] | None]
-
-
-class GraphqlResponse(TypedDict):
-    """A GraphQL response: `data` with what could be read, `errors` for each field (or the whole request) that
-    failed.
-    """
-
-    #: The selected fields; a field that failed is `null`. Absent when the request failed before running.
-    data: NotRequired[Any]
-
-    #: What failed.
-    errors: NotRequired[list[GraphqlError]]
-
-    #: `etags`: the `ETag` of each top-level field whose REST answer has one, by response key (alias or field
-    #: name). Send it back in the field's `if_match` to change the record only if nobody changed it since.
-    extensions: NotRequired[dict[str, Any] | None]
-
-
 class GroupMemberResponse(TypedDict):
     """A unit in a group."""
 
@@ -4287,7 +4078,7 @@ class LoggedRequest(TypedDict):
     #: one grant.
     access_id: NotRequired[str | None]
 
-    #: `user`, `agent`, `service`, `system`, `support`, `app` or `scim`.
+    #: `user`, `agent`, `service`, `system`, `support` or `app`.
     actor_kind: str
 
     #: The API key used, when the call came with one; for an OAuth client, its grant.
@@ -6480,18 +6271,6 @@ Page_SandboxMessage: TypeAlias = 'Page[SandboxMessage]'
 
 
 # One page of a list.
-Page_ScimGroupMappingResponse: TypeAlias = 'Page[ScimGroupMappingResponse]'
-
-
-# One page of a list.
-Page_ScimGroupSummaryResponse: TypeAlias = 'Page[ScimGroupSummaryResponse]'
-
-
-# One page of a list.
-Page_ScimTokenResponse: TypeAlias = 'Page[ScimTokenResponse]'
-
-
-# One page of a list.
 Page_ServiceAccountResponse: TypeAlias = 'Page[ServiceAccountResponse]'
 
 
@@ -8044,189 +7823,6 @@ class SandboxMessage(TypedDict):
 
     #: Subject or short title.
     subject: NotRequired[str | None]
-
-
-class ScimErrorBody(TypedDict):
-    """A SCIM error (`urn:ietf:params:scim:api:messages:2.0:Error`, RFC 7644 §3.12)."""
-
-    #: What went wrong, for people.
-    detail: str
-
-    schemas: list[str]
-
-    #: `invalidFilter`, `uniqueness`, `mutability`, `invalidSyntax`, `invalidPath`, `noTarget`
-    #: or `invalidValue`, when one applies.
-    scimType: NotRequired[str | None]
-
-    #: The HTTP status, as a string.
-    status: str
-
-
-class ScimGroup(TypedDict):
-    """A SCIM Group (RFC 7643 §4.2): a group of the identity provider. Mapping rules of the tenant
-    (`/api/v1/auth/scim/group-mappings`) turn its members into holders of roles at units.
-    """
-
-    #: Name of the group, unique in the tenant (compared without case). Required.
-    displayName: str
-
-    #: Id of the group at the identity provider; unique in the tenant.
-    externalId: NotRequired[str | None]
-
-    #: Id given by Autoxide; read-only.
-    id: NotRequired[str | None]
-
-    #: Members: `value` is the id of a SCIM User of the tenant.
-    members: NotRequired[list[Any] | None]
-
-    schemas: NotRequired[list[str] | None]
-
-
-class ScimGroupMappingResponse(TypedDict):
-    """A mapping rule: members of the group hold the role at the unit."""
-
-    created_at: str
-
-    created_by: str
-
-    group_id: str
-
-    id: str
-
-    #: Organization unit; the tenant's id is the root unit.
-    org_id: str
-
-    role_id: str
-
-
-class ScimGroupSummaryResponse(TypedDict):
-    """A group pushed by the identity provider, for administrators."""
-
-    display_name: str
-
-    external_id: NotRequired[str | None]
-
-    id: str
-
-    #: How many mapping rules it has; `0`: its members get no roles from it (also listed in the
-    #: work inbox as `auth.scim_unmapped_groups`).
-    mappings: int
-
-    #: How many people are in it.
-    members: int
-
-    updated_at: str
-
-
-class ScimListResponse(TypedDict):
-    """A SCIM list (`urn:ietf:params:scim:api:messages:2.0:ListResponse`, RFC 7644 §3.4.2)."""
-
-    #: The resources of this page.
-    Resources: list[Any]
-
-    #: How many resources this page holds.
-    itemsPerPage: int
-
-    schemas: list[str]
-
-    #: 1-based index of the first resource of this page.
-    startIndex: int
-
-    #: How many resources match the filter, on every page.
-    totalResults: int
-
-
-class ScimPatch(TypedDict):
-    """A SCIM PATCH request (`urn:ietf:params:scim:api:messages:2.0:PatchOp`, RFC 7644 §3.5.2)."""
-
-    #: `op` (`add`, `replace`, `remove`, any case), `path` (`attr`, `attr.sub`,
-    #: `attr[filter]`, `attr[filter].sub`) and `value`. Without `path`, `value` is an object of
-    #: attributes.
-    Operations: list[Any]
-
-    schemas: list[str]
-
-
-class ScimSyncFailure(TypedDict):
-    """A member a SCIM sync could not update."""
-
-    #: Stable error code, e.g. `limit_exceeded`.
-    code: str
-
-    #: What went wrong, in English.
-    message: str
-
-    user_id: str
-
-
-# State of the person who created a SCIM token.
-ScimTokenCreatorStatus: TypeAlias = 'Literal["active", "disabled", "deleted", "missing_permission"]'
-
-
-class ScimTokenResponse(TypedDict):
-    """A SCIM token of the tenant, without its secret."""
-
-    #: Addresses or ranges the identity provider may call from; empty: any.
-    allowed_ips: list[str]
-
-    created_at: str
-
-    #: The user who created it.
-    created_by: str
-
-    #: State of the token's creator. A SCIM token can do only what its creator can do now. In every
-    #: case other than `active` (`disabled`, `deleted`, `missing_permission`: the creator lost
-    #: `auth.scim.manage`), every request with the token is refused with 403, reads included: create a
-    #: new token from an account with the needed roles and revoke this one. `active` does not mean the
-    #: creator still holds every role your group mappings give.
-    creator_status: ScimTokenCreatorStatus
-
-    #: When the token stops working; the identity provider then gets 401 until it holds a new
-    #: token.
-    expires_at: NotRequired[str | None]
-
-    id: str
-
-    #: Last time the identity provider used it (to within 5 minutes); `null`: never.
-    last_used_at: NotRequired[str | None]
-
-    #: Name to recognise the token, e.g. the identity provider it is set up in.
-    name: str
-
-    #: Start and end of the token, to recognise it; never the whole token.
-    prefix: str
-
-
-class ScimUser(TypedDict):
-    """A SCIM User (RFC 7643 §4.1), as Autoxide stores it: the staff account of the tenant."""
-
-    #: `false` disables the account at once: its sessions, refresh tokens and API keys are
-    #: revoked in the same transaction. `"True"` / `"False"` strings are accepted.
-    active: NotRequired[bool | None]
-
-    #: Name shown in Autoxide; else `name.formatted`, else given and family name, else `userName`.
-    displayName: NotRequired[str | None]
-
-    #: Work email: the `primary` one, else the first; when absent, `userName` must be an email.
-    emails: NotRequired[list[Any] | None]
-
-    #: Id of the person at the identity provider; unique in the tenant, compared with case.
-    externalId: NotRequired[str | None]
-
-    #: Groups the user is in (read-only; change them through `/Groups`).
-    groups: NotRequired[list[Any] | None]
-
-    #: Id given by Autoxide (the account id); read-only.
-    id: NotRequired[str | None]
-
-    #: `givenName`, `familyName`, `formatted`.
-    name: NotRequired[Any]
-
-    #: `urn:ietf:params:scim:schemas:core:2.0:User`.
-    schemas: NotRequired[list[str] | None]
-
-    #: Unique sign-in name at the identity provider, compared without case. Required.
-    userName: str
 
 
 class SecretResponse(TypedDict):

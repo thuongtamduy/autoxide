@@ -32,17 +32,6 @@ fn state(services: &crate::testing::Services) -> Arc<HttpState> {
             entitlements: Default::default(),
             self_registration: false,
         }),
-        scim: Arc::new(crate::scim::ScimService {
-            tenants: autoxide_testkit::tenant_directory(
-                &services.database,
-                &crate::testing::manifest(),
-            ),
-            outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
-            entitlements: Default::default(),
-            users: services.users.clone(),
-            roles: services.roles.clone(),
-            guardrails: guardrails.clone(),
-        }),
         sessions: services.sessions.clone(),
         users: services.users.clone(),
         roles: services.roles.clone(),

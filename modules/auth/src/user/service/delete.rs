@@ -149,9 +149,7 @@ impl UserService {
         crate::role::activation::forget_user_in(&transaction, id).await?;
         // Lần xác thực danh tính người này đã ghi cho người khác: ở lại, bỏ ID của họ.
         crate::identity_verification::forget_recorder_in(&transaction, id).await?;
-        // Liên kết SCIM: không có foreign key, xoá cùng transaction.
-        crate::scim::forget_user(&transaction, id).await?;
-        // Token SCIM và vai người cấu hình nhà cung cấp đăng nhập: không để lại thứ mồ côi.
+        // Vai người cấu hình nhà cung cấp đăng nhập: không để lại thứ mồ côi.
         revoke_durable_grants_in(&transaction, tenant, &self.outbox, actor, id, "deleted").await?;
         // Client OAuth đã duyệt: vừa thu hồi ở câu trên (kèm event), nay bỏ cả dòng.
         crate::oauth::forget_user_in(&transaction, id).await?;

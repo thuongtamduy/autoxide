@@ -60,7 +60,6 @@ mod endpoint;
 mod entitlement;
 mod extract;
 pub(crate) mod extras;
-mod graphql;
 mod headers;
 pub(crate) mod health;
 mod home;
@@ -101,10 +100,10 @@ mod timeout;
 pub(crate) mod upload;
 pub(crate) mod webhook;
 
+pub(crate) use timeout::CallDeadline;
 use timeout::timed_out;
-pub(crate) use timeout::{CallDeadline, not_started};
 
-pub(crate) use app::{API_PREFIX, Api, AppRouter};
+pub(crate) use app::{API_PREFIX, AppRouter};
 pub use autoxide_macros::{Params, Schema, Validate, endpoint};
 pub(crate) use body_limit::is_too_large;
 pub use client::ClientInfo;
@@ -120,7 +119,6 @@ pub use endpoint::{Endpoint, EndpointDoc, Routes};
 pub use extract::ValidJson;
 pub(crate) use extract::{contains_nul_escape, nul_refused, value_contains_nul};
 pub(crate) use extras::Extras;
-pub(crate) use graphql::GRAPHQL_PATH;
 pub use headers::Headers;
 pub(crate) use inner_call::kept_extensions;
 pub use input::{Body, Path, Query, State, Validate};

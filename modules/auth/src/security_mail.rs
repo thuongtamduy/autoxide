@@ -1,7 +1,7 @@
 //! Thư cảnh báo bảo mật tới chủ tài khoản khi một cửa vào tài khoản đổi: bật / tắt xác thực hai bước, thay mã dự
 //! phòng, dùng một mã dự phòng, thêm passkey, tạo API key, liên kết đăng nhập ngoài (OIDC), refresh token bị dùng lại hay
 //! token của phiên đã kết thúc bị gửi lại, refresh token của client OAuth bị dùng lại (kể cả sau khi đã thu hồi), duyệt
-//! client OAuth / MCP, khoá mã MFA vì sai nhiều, khoá đăng nhập vì sai mật khẩu nhiều, tạo token SCIM (tới người tạo),
+//! client OAuth / MCP, khoá mã MFA vì sai nhiều, khoá đăng nhập vì sai mật khẩu nhiều,
 //! đăng nhập từ quốc gia chưa từng thấy.
 //!
 //! Vì sao: kẻ chiếm được một phiên có thể âm thầm tự mở cửa riêng (passkey, API key, liên kết OIDC) hay gỡ MFA; thư báo
@@ -260,17 +260,6 @@ const LOGIN_THROTTLED: MailTemplate = MailTemplate::new(
     ),
 );
 
-const SCIM_TOKEN_CREATED: MailTemplate = MailTemplate::new(
-    "auth.mail.security_scim_token_created",
-    "You created a SCIM token",
-    concat!(
-        "At {at} UTC your account {email} created a SCIM token named \"{name}\". An identity provider holding it can \
-         create, change and disable accounts of your organization with your permissions, until it is revoked.",
-        sessions_hint!(),
-        not_you!()
-    ),
-);
-
 const NEW_COUNTRY: MailTemplate = MailTemplate::new(
     "auth.mail.security_new_country",
     "New sign-in to your account from {country}",
@@ -305,7 +294,7 @@ const VIEW_AS_BY_SUPPORT: MailTemplate = MailTemplate::new(
 );
 
 /// Event mà thư này nghe.
-const LISTENED: [&str; 18] = [
+const LISTENED: [&str; 17] = [
     <events::MfaEnabled as Event>::NAME,
     <events::MfaDisabled as Event>::NAME,
     <events::RecoveryCodesReplaced as Event>::NAME,
@@ -319,7 +308,6 @@ const LISTENED: [&str; 18] = [
     <events::OauthGranted as Event>::NAME,
     <events::MfaLocked as Event>::NAME,
     <events::LoginThrottled as Event>::NAME,
-    <events::ScimTokenCreated as Event>::NAME,
     <events::NewCountrySignIn as Event>::NAME,
     <events::ViewAsStarted as Event>::NAME,
     <events::PhoneVerified as Event>::NAME,
@@ -380,7 +368,7 @@ impl SecurityMail {
                 (subject_user(event), MFA_ENABLED, default_dedupe)
             }
             name if name == <events::MfaDisabled as Event>::NAME => {
-                // Gỡ trong lúc khoá mọi cửa vào (chủ hộp thư nhận tài khoản chưa xác minh, SCIM nhận / đổi địa chỉ):
+                // Gỡ trong lúc khoá mọi cửa vào (chủ hộp thư nhận tài khoản chưa xác minh):
                 // chủ không tự tắt và mật khẩu cũng đã bị gỡ; thư "đã tắt MFA" ở đây sai ngữ cảnh.
                 if payload["after"]["locked_out"].as_bool() == Some(true) {
                     return Ok(None);
@@ -489,11 +477,6 @@ impl SecurityMail {
                 let user = subject_user(event);
                 limit = user.map(|user| limit_key("login_throttled", user));
                 (user, LOGIN_THROTTLED, default_dedupe)
-            }
-            name if name == <events::ScimTokenCreated as Event>::NAME => {
-                // Token SCIM làm việc bằng quyền của người tạo: báo người tạo (không có thì người vận hành, bỏ qua).
-                params.push(("name", one_line(&payload["after"]["name"])));
-                (event.actor.user_id, SCIM_TOKEN_CREATED, default_dedupe)
             }
             name if name == <events::NewCountrySignIn as Event>::NAME => {
                 let country = payload["after"]["country"]

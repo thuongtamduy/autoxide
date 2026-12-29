@@ -1,5 +1,5 @@
 //! Nghe `auth.access_revoked` (hợp đồng `autoxide_kernel::unstable::accounts`): tài khoản bị khoá hết cửa vào vì có
-//! thể người lạ đã giữ nó (`locked_out`: chủ hộp thư nhận tài khoản tự đăng ký, báo "không phải tôi", SCIM đổi email;
+//! thể người lạ đã giữ nó (`locked_out`: chủ hộp thư nhận tài khoản tự đăng ký, báo "không phải tôi";
 //! `recovered`: lấy lại qua mail đặt lại mật khẩu) thì kênh đẩy người đó đã gắn — đăng ký web push của trình duyệt, token
 //! thiết bị di động — không còn đáng tin: xoá, chủ tài khoản gắn lại sau khi đăng nhập.
 //!

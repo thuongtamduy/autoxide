@@ -113,36 +113,6 @@ async fn khong_thoat_dieu_kien_cua_minh() {
     .unwrap();
 }
 
-/// Ánh xạ nhóm SCIM cấp role mãi: người chỉ giữ quyền tạm không đặt được, tự làm hay duyệt cho agent.
-#[tokio::test]
-async fn quyen_tam_khong_dat_anh_xa_scim() {
-    use crate::scim::tests::{scim, scim_token};
-    const ALL: [&str; 3] = ["auth.roles.manage", "auth.users.read", "auth.scim.manage"];
-    TestDatabase::run(async |test| {
-        let shop = shop(test).await;
-        let root = shop.root.as_uuid();
-        let temp = shop.role("temp", &ALL, json!([])).await;
-        let (_, own) = shop.temporary("eve", &temp).await;
-        let agent = shop.agent(&shop.admin, &ALL).await;
-        let token = scim_token(&shop.app, &shop.admin, None).await;
-        let group = json!({"schemas": ["urn:ietf:params:scim:schemas:core:2.0:Group"], "displayName": "Ops"});
-        let (status, group) = scim(&shop.app, "POST", "/Groups", &token, Some(group)).await;
-        assert_eq!(status, StatusCode::CREATED, "{group}");
-        let rule = json!({"group_id": group["id"], "org_id": root, "role_id": temp});
-        let path = "/scim/group-mappings";
-        let answer = shop.both_ways("", &agent, &own, "POST", path, Some(rule.clone())).await;
-        // 422: role trong thân không trao được bằng quyền tạm; người duyệt bị từ chối thì agent được bảo xin người khác.
-        let refused = StatusCode::UNPROCESSABLE_ENTITY;
-        assert_eq!(answer, (refused, StatusCode::OK, StatusCode::FORBIDDEN));
-        let (alone, decided, through) =
-            shop.both_ways("", &agent, &shop.admin, "POST", path, Some(rule)).await;
-        assert_eq!((alone, decided), (StatusCode::CREATED, StatusCode::OK));
-        assert_ne!(through, StatusCode::FORBIDDEN);
-    })
-    .await
-    .unwrap();
-}
-
 /// Hai người: người được vào khách không phải người duyệt lần cấp đó.
 #[tokio::test]
 async fn khong_duyet_cho_minh_vao_khach() {
@@ -344,7 +314,9 @@ async fn khong_duyet_loi_moi_cho_chinh_minh() {
                 call(&shop.app, "POST", "/invitations/accept", Some(session), Some(token)).await;
             assert_eq!(status.is_success(), taken, "{email}: {answer}");
             let tenant = &shop.services.tenant;
-            let lasting = shop.services.roles.lasting_principal(tenant, id).await.unwrap().unwrap();
+            let read = tenant.db().read_latest();
+            let lasting =
+                shop.services.roles.lasting_principal_on(&read, tenant, id).await.unwrap();
             assert_eq!(lasting.allows("auth.invitations.manage"), taken, "{email}");
         }
     })

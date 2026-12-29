@@ -93,9 +93,6 @@ pub struct Api {
     /// The tasks requests leave running (idempotent commands and their saved results); the server waits for them
     /// on shutdown before closing the database.
     pub detached: DetachedTasks,
-    // Endpoint GraphQL: giữ để lệnh `autoxide graphql-schema` in schema đã chiếu.
-    pub(super) graphql: Arc<graphql::GraphqlState>,
-    pub(super) graphql_problems: Vec<String>,
 }
 
 /// Assembles the whole HTTP application: `root` (routes outside `/api/v1`, such as `host::http::health_routes`) and the routes
@@ -173,21 +170,7 @@ pub fn build(
     let llms_base = llms_text.clone();
     let module_documents = openapi_modules::ModuleDocuments::default();
     let mut root = root;
-    // GraphQL: route có mặt luôn (hợp đồng OpenAPI không đổi theo cấu hình); schema và router con điền
-    // sau khi có tài liệu OpenAPI.
-    let graphql_setup = std::mem::take(&mut extras.graphql);
     let translations = Arc::new(extras.translations);
-    let graphql_state = Arc::new(graphql::GraphqlState {
-        config: graphql_setup.config.clone(),
-        request_timeout: config.request_timeout,
-        translations: translations.clone(),
-        schema: std::sync::OnceLock::new(),
-        router: std::sync::OnceLock::new(),
-        introspection: crate::graphql::IntrospectionCache::default(),
-        limiter: std::sync::OnceLock::new(),
-    });
-    root = root.merge(graphql::routes(graphql_state.clone()));
-    let mut graphql_routes = Vec::new();
     if extras.authenticator.is_some() {
         root = root.merge(oauth::routes(protected.clone()));
     }
@@ -304,7 +287,7 @@ pub fn build(
             let prefix = format!("{API_PREFIX}/{name}");
             marked.add(&prefix, &routes.get_openapi().paths, marks);
             // Route chạy cả khi khách chỉ đọc, hay chỉ đọc dù là `POST`: gắn dấu lên request TRƯỚC mọi lớp hỏi khách (thêm sau cùng = chạy trước),
-            // vì lớp gói và chỗ giải khách của request đều đọc nó. Trước `clone` cho GraphQL và đồng bộ.
+            // vì lớp gói và chỗ giải khách của request đều đọc nó. Trước `clone` cho đồng bộ.
             let mut own = route_marks::Marked::default();
             own.add(&prefix, &routes.get_openapi().paths, marks);
             if own.any_while_read_only() {
@@ -317,7 +300,6 @@ pub fn build(
         if sync_state.resources.iter().any(|(module, _)| *module == name) {
             sync_routes.push((name, routes.clone()));
         }
-        graphql_routes.push((name, routes.clone()));
         api = api.nest(&format!("/{name}"), routes);
     }
     let (router, mut openapi) = OpenApiRouter::with_openapi(openapi::base_document())
@@ -340,8 +322,6 @@ pub fn build(
         let full = discovery::render_full(&llms_base, &value, &extras.tools);
         let _ = discovery.full.set(full.into());
     }
-    let graphql_problems =
-        graphql::build(&graphql_state, &graphql_setup, &openapi, &graphql_routes);
     let document = axum::body::Bytes::from(json);
     let mut router = router.route(
         OPENAPI_PATH,
@@ -442,15 +422,6 @@ pub fn build(
     let limiter = rate_limit::RateLimiter::new(config.rate_limit).map(Arc::new);
     let _ = sync_state.router.set(sync::sync_router(
         sync_routes,
-        body_limits.clone(),
-        translations.clone(),
-        idempotency.clone(),
-        limiter.clone(),
-        request_log.clone(),
-    ));
-    let _ = graphql_state.limiter.set(limiter.clone());
-    let _ = graphql_state.router.set(graphql::sub_router(
-        graphql_routes,
         body_limits.clone(),
         translations.clone(),
         idempotency.clone(),
@@ -587,14 +558,7 @@ pub fn build(
         route_marks::apply(marked.clone(), request, next)
     }));
 
-    Api {
-        router: AppRouter(router),
-        openapi: OpenApiDocument(openapi),
-        schema_conflicts,
-        detached,
-        graphql: graphql_state,
-        graphql_problems,
-    }
+    Api { router: AppRouter(router), openapi: OpenApiDocument(openapi), schema_conflicts, detached }
 }
 
 /// Rejects a request with a NUL character (`%00`) in the path or query: that value reaching the database makes

@@ -137,12 +137,6 @@ enum Command {
     /// configuration and no database.
     CliManifest,
 
-    /// Print the GraphQL schema (SDL) projected from the OpenAPI document.
-    ///
-    /// The same schema is served at `/api/v1/graphql`; kept in `docs/schema.graphql`. Connects to
-    /// the database (modules build their services) but does not need migrations.
-    GraphqlSchema,
-
     /// Manage the placements: the databases that keep tenants' data (multi-tenant mode).
     ///
     /// `add` stores the connection URL encrypted; `check` compares each placement's migrations
@@ -364,7 +358,6 @@ fn dispatch(command: Command) -> ExitCode {
         Command::McpManifest => commands::mcp_manifest::run(),
         Command::EventsManifest => commands::events_manifest::run(),
         Command::CliManifest => commands::cli_manifest::run(cli_command()),
-        Command::GraphqlSchema => commands::graphql_schema::run(),
         Command::Placement(arguments) => commands::placement::run(&arguments),
         Command::Restore(arguments) => commands::backup::restore(&arguments),
         Command::Secrets(arguments) => commands::secrets::run(&arguments),

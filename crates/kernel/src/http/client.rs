@@ -318,7 +318,7 @@ pub(super) async fn attach(
         request.extensions_mut().insert(ForwardedHost(host));
     }
     // Nguồn request cho event ghi trong lúc xử lý (`Outbox::record`): id (lớp request id ngoài lớp này đã đặt), IP vừa
-    // giải, cổng nguồn. REST, GraphQL và MCP đều đi qua đây.
+    // giải, cổng nguồn. REST và MCP đều đi qua đây.
     let request_id = request
         .headers()
         .get(super::request_id::REQUEST_ID_HEADER)

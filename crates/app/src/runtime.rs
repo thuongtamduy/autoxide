@@ -24,7 +24,7 @@ const METRICS_WITHOUT_ADDRESS: &str = "AUTOXIDE_HTTP_METRICS is on but AUTOXIDE_
 
 /// `/metrics` không có xác thực: trên port công khai ai cũng đọc được, nên cấu hình bật nó mà không có port riêng bị
 /// từ chối (người vận hành chọn: port riêng hay tắt). Chỉ `serve` và `doctor` kiểm: lệnh CLI khác (`backup`,
-/// `graphql-schema`…) không phục vụ `/metrics` nên không có gì để chặn.
+/// `openapi`…) không phục vụ `/metrics` nên không có gì để chặn.
 pub fn check_metrics_address(config: &Config) -> Result<(), String> {
     if config.http.metrics && config.http.metrics_address.is_none() {
         return Err(METRICS_WITHOUT_ADDRESS.to_owned());
@@ -210,7 +210,6 @@ pub async fn start(settings: Settings, migrations: Migrations) -> Result<Runtime
         .experimental(modules.experimental())
         .entitlements(modules.entitlements())
         .sync(modules.sync_resources())
-        .graphql(modules.graphql())
         .tools(tools)
         .resources(resources)
         .prompts(prompts)
@@ -264,7 +263,7 @@ mod tests {
     }
 
     /// Chỉ `serve` và `doctor` hỏi `check_metrics_address`: bật `/metrics` mà thiếu port riêng thì lỗi, có port riêng
-    /// hay tắt thì qua. Lệnh CLI khác (`backup`, `graphql-schema`…) không gọi nó nên không bị chặn.
+    /// hay tắt thì qua. Lệnh CLI khác (`backup`, `openapi`…) không gọi nó nên không bị chặn.
     #[test]
     fn bat_so_do_thieu_port_rieng_chi_bi_kiem_o_ham_kiem() {
         use autoxide_kernel::unstable::config::ConfigSource;

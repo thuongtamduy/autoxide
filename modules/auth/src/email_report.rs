@@ -9,7 +9,7 @@
 //!    mới (che bớt), lúc nào, và cách báo "không phải tôi".
 //! 3. `report(token)` (`POST /api/v1/auth/email-change/report`, không cần đăng nhập), một
 //!    transaction: dùng token, khoá dòng người dùng, trả email về địa chỉ cũ khi chưa ai lấy,
-//!    khoá tài khoản (`UserService::lock_out_keeping_in`: bỏ mật khẩu, thu hồi phiên, API key,
+//!    khoá tài khoản (`UserService::lock_out_in`: bỏ mật khẩu, thu hồi phiên, API key,
 //!    passkey, token đang chờ — KHÔNG gỡ TOTP, hay passkey là yếu tố thứ hai duy nhất của role đòi MFA: gỡ thì người giữ hộp thư cũ báo, đặt lại mật khẩu rồi vào thẳng,
 //!    không cần mã), ghi event `auth.email_change_reported`, rồi — khi email đã về địa
 //!    chỉ cũ — xếp job gửi mail đặt lại mật khẩu tới đó. Địa chỉ cũ đã bị người khác lấy
@@ -217,7 +217,7 @@ impl EmailVerifications {
                 .await?;
         }
         let actor = Actor::user(user_id);
-        self.users.lock_out_keeping_in(tenant, &transaction, actor, user_id, true).await?;
+        self.users.lock_out_in(tenant, &transaction, actor, user_id, true).await?;
         // Mọi token báo khác của người này cũng hết dùng được.
         tokens().revoke(&transaction, tenant, PURPOSE, &user_id.to_string()).await?;
         let after = if restored { old_email.clone() } else { current.clone() };

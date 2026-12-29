@@ -1,5 +1,5 @@
-//! Mỗi lệnh trong lô ghi đồng bộ (`POST /api/v1/kernel/sync/batch`) có một dòng nhật ký request của riêng nó, như field
-//! GraphQL: đường dẫn mẫu của route, trạng thái, mã lỗi, `Idempotency-Key` của lệnh, và lần cấp quyền hỗ trợ đã dùng để
+//! Mỗi lệnh trong lô ghi đồng bộ (`POST /api/v1/kernel/sync/batch`) có một dòng nhật ký request của riêng nó:
+//! đường dẫn mẫu của route, trạng thái, mã lỗi, `Idempotency-Key` của lệnh, và lần cấp quyền hỗ trợ đã dùng để
 //! vào. Lệnh bị từ chối trước khi xác thực, hay không gửi được, ghi theo người gọi lô. Cả SQLite và Postgres.
 
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.

@@ -478,9 +478,9 @@ async fn merge_adds_no_way_into_an_account_of_the_receiving_tenant() {
     .unwrap();
 }
 
-/// Uỷ quyền xuống khách con, chia sẻ bản ghi và kết nối SCIM của khách bị gộp không sang.
+/// Uỷ quyền xuống khách con, và chia sẻ bản ghi của khách bị gộp không sang.
 #[tokio::test]
-async fn merge_brings_no_delegation_share_or_directory_connection() {
+async fn merge_brings_no_delegation_or_share() {
     TestDatabase::run(async |test| {
         let (pair, people, auditor) = pair(test, &["lan"]).await;
         let now = Timestamp::now();
@@ -504,19 +504,10 @@ async fn merge_brings_no_delegation_share_or_directory_connection() {
             ("created_at", now.into()),
         ]);
         insert(&pair.spare, "kernel_shares", share).await;
-        let (_, mut mapping) = row_of(pair.n);
-        mapping.extend([
-            ("group_id", Uuid::now_v7().into()),
-            ("org_id", pair.n.into()),
-            ("role_id", auditor.into()),
-            ("created_by", people[0].into()),
-            ("created_at", now.into()),
-        ]);
-        insert(&pair.spare, "auth_scim_group_mappings", mapping).await;
         let warnings = pair.warnings().await;
         pair.merge().await;
         let mut arrived = Vec::new();
-        for table in ["auth_delegation", "kernel_shares", "auth_scim_group_mappings"] {
+        for table in ["auth_delegation", "kernel_shares"] {
             if count(&pair.main, table, ("tenant_id", pair.root)).await > 0 {
                 arrived.push(table);
             }

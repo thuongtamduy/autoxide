@@ -1,5 +1,5 @@
 //! Lô ghi đồng bộ (`POST /api/v1/kernel/sync/batch`) tính MỖI lệnh ghi vào cả ba giới hạn request (theo địa chỉ,
-//! theo API key, theo khách), như mỗi field GraphQL: lô tới 100 lệnh không còn là một request. Lệnh vượt giới hạn
+//! theo API key, theo khách): lô tới 100 lệnh không còn là một request. Lệnh vượt giới hạn
 //! không chạy, trả 429 trong kết quả của nó; gửi lại cùng key sau đó thì chạy. Chạy trên cả SQLite và Postgres.
 
 use std::sync::atomic::{AtomicUsize, Ordering};

@@ -1,6 +1,5 @@
-//! Job định kỳ ghi event khi key của tài khoản dịch vụ hay token SCIM sắp hết hạn: không ai đăng nhập bằng chúng nên không ai
-//! thấy chúng sắp hết, tới lúc chương trình hay việc đồng bộ nhân viên dừng. Mỗi key / token một event
-//! (`auth.api_key_expiring`, `auth.scim_token_expiring`), ở chính khách của nó; module khác nghe để báo người có quyền.
+//! Job định kỳ ghi event khi key của tài khoản dịch vụ sắp hết hạn: không ai đăng nhập bằng nó nên không ai thấy nó sắp
+//! hết, tới lúc chương trình dùng nó dừng. Mỗi key một event (`auth.api_key_expiring`), ở chính khách của nó; module khác nghe để báo người có quyền.
 //! Key của người thật không nằm ở đây: chủ của nó thấy hạn trong danh sách key của mình.
 
 use std::collections::HashMap;
@@ -16,12 +15,11 @@ use uuid::Uuid;
 use crate::api_key::ACTIVE;
 use crate::api_key::entity::KeyRow;
 use crate::events;
-use crate::scim::entity::ScimTokenRow;
 
 /// Loại job (cũng là tên lịch).
 pub(crate) const KIND: &str = "auth.expiry_notices";
 
-/// Báo trước chừng này ngày; key / token sống ngắn hơn hai lần chừng đó thì báo khi đã qua nửa đời ([`due`]).
+/// Báo trước chừng này ngày; key sống ngắn hơn hai lần chừng đó thì báo khi đã qua nửa đời ([`due`]).
 const NOTICE_DAYS: i64 = 14;
 
 /// Số dòng đọc mỗi lượt.
@@ -74,22 +72,6 @@ impl JobHandler for ExpiryNotices {
                 {
                     self.key(&tenant, &row, now).await?;
                 }
-            }
-        }
-        // Mỗi khách nhiều nhất vài token, nên đọc hết một lượt. tenant-scope: như trên.
-        let tokens = sweep
-            .read_latest()
-            .find::<ScimTokenRow>()
-            .filter(ScimTokenRow::EXPIRES_AT.gt(Some(now)))
-            .filter(ScimTokenRow::EXPIRES_AT.lte(soon))
-            .filter(ScimTokenRow::EXPIRY_NOTICED_AT.is_null())
-            .all()
-            .await?;
-        for row in tokens {
-            if row.expires_at.is_some_and(|at| due(row.created_at, at, now))
-                && let Some(tenant) = self.open(&mut opened, row.tenant_id.as_uuid()).await?
-            {
-                self.token(&tenant, &row, now).await?;
             }
         }
         Ok(())
@@ -152,39 +134,6 @@ impl ExpiryNotices {
         self.outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
         transaction.commit().await?;
         tracing::info!(api_key_id = %seen.id, "service key expires soon");
-        Ok(())
-    }
-
-    /// Như [`key`](Self::key) cho token SCIM.
-    async fn token(
-        &self,
-        tenant: &TenantContext,
-        seen: &ScimTokenRow,
-        now: Timestamp,
-    ) -> Result<(), Error> {
-        let Some(expires_at) = seen.expires_at else { return Ok(()) };
-        let transaction = tenant.db().begin_write().await?;
-        let claimed = transaction
-            .update::<ScimTokenRow>()
-            .set(ScimTokenRow::EXPIRY_NOTICED_AT, Some(now))
-            .filter(ScimTokenRow::ID.eq(seen.id))
-            .filter(ScimTokenRow::EXPIRES_AT.eq(seen.expires_at))
-            .filter(ScimTokenRow::EXPIRY_NOTICED_AT.is_null())
-            .exec()
-            .await?;
-        if claimed == 0 {
-            return transaction.rollback().await;
-        }
-        let after = events::ExpiringScimToken {
-            token: crate::scim::token_snapshot(seen),
-            created_by: seen.created_by,
-            expires_at,
-        };
-        let subject = Some(format!("auth.scim_token:{}", seen.id));
-        let event = events::ScimTokenExpiring { after };
-        self.outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
-        transaction.commit().await?;
-        tracing::info!(scim_token_id = %seen.id, "SCIM token expires soon");
         Ok(())
     }
 }

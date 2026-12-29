@@ -242,7 +242,7 @@ async fn sync_batch(
     for operation in input.operations {
         results.push(run(router, &parts, operation, deadline).await?);
     }
-    // Response lô không bao giờ được lưu, cả ở lớp idempotency bao ngoài (như response GraphQL): nó gộp thân của từng
+    // Response lô không bao giờ được lưu, cả ở lớp idempotency bao ngoài: nó gộp thân của từng
     // lệnh, mà mỗi lệnh đã giữ kết quả theo key riêng và theo đúng luật của route đó (`no-store`, lỗi tạm, chờ duyệt).
     // Gửi lại cùng header thì từng lệnh tự trả lời: đã xong thì phát lại, chưa chạy hay lỗi tạm thì chạy.
     let mut response = NoStore(Data { data: results }).into_response();
@@ -378,7 +378,7 @@ async fn run(
             }
         }
     }
-    // Phần mở rộng theo danh sách trắng như field GraphQL (bộ xác thực, sổ database, địa chỉ client…): không mang kết
+    // Phần mở rộng theo danh sách trắng (bộ xác thực, sổ database, địa chỉ client…): không mang kết
     // quả xác thực hay dấu "đã đếm" của request lô, nên mỗi lệnh xác thực lại và được tính một lượt ở cả ba giới hạn
     // (theo địa chỉ ở router con, theo API key khi xác thực, theo khách ở route của module).
     *request.extensions_mut() = super::kept_extensions(&parts.extensions);
@@ -425,9 +425,9 @@ fn invalid_path() -> Error {
 /// `/api/v1/<module>`, wrapped in the layers a single command needs like a real REST request - idempotency,
 /// language, error normalization, panic catching, the command's deadline (inside idempotency: a command cut
 /// midway is stored as "outcome unknown"), body limit, the limit per client address, and the tenant's request log (one
-/// row per command, like a GraphQL field). The authenticator and
+/// row per command). The authenticator and
 /// database registry travel with the batch request's extensions (`kept_extensions`); each command is counted against
-/// the three rate limits like a request of its own, as a GraphQL field is.
+/// the three rate limits like a request of its own.
 pub(super) fn sync_router(
     routes: Vec<(&'static str, OpenApiRouter)>,
     body_limits: Arc<super::body_limit::BodyLimits>,
@@ -446,7 +446,7 @@ pub(super) fn sync_router(
         .layer(axum::middleware::from_fn(move |request: Request, next: Next| {
             super::body_limit::limit(body_limits.clone(), request, next)
         }))
-        // `%00` trong path / query của lệnh: như router chính và router GraphQL (Postgres lỗi 500, SQLite thì không).
+        // `%00` trong path / query của lệnh: như router chính (Postgres lỗi 500, SQLite thì không).
         .layer(axum::middleware::from_fn(super::app::refuse_nul_in_url))
         .layer(axum::middleware::from_fn(super::timeout::call_deadline))
         .layer(tower_http::catch_panic::CatchPanicLayer::custom(super::problem::PanicToProblem))

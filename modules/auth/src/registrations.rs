@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
+use autoxide_kernel::event::Outbox;
 use autoxide_kernel::job::JobRegistration;
 use autoxide_kernel::module::StartContext;
 
@@ -19,6 +20,7 @@ impl AuthModule {
         config: &AuthConfig,
         state: http::HttpState,
         administrator: Arc<doctor::Administrator>,
+        outbox: Outbox,
         oauth_issuer: Option<String>,
         login_links: Arc<login_link::LoginLinks>,
         invitations: Arc<invitation::Invitations>,
@@ -41,7 +43,7 @@ impl AuthModule {
             expiry_notice::KIND,
             Arc::new(expiry_notice::ExpiryNotices {
                 tenants: administrator.tenants.clone(),
-                outbox: state.scim.outbox.clone(),
+                outbox,
             }),
         ))?;
         context.export_handler(

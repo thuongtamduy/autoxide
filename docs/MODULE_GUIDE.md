@@ -72,7 +72,7 @@ impl Module for NotesModule {
 
 | Function | Holds |
 | --- | --- |
-| `manifest` | Plain data known before start, read without starting anything (migrations, `.env.example`, module selection, docs). One `Manifest` builder function per concept: `stability`, `essential`, `always_enabled`, `depends_on`, `migrations`, `upgrades`, `records`, `tenant_settings`, `org_settings`, `retained_tables`, `secret_columns`, `unexported_tables`, `retention`, `control_plane_tables`, `cross_tenant`, `features`, `limits`, `flags`, `importers`, `exporters`, `permissions`, `events`, `resource_events`, `schedules`, `deprecations`, `cors_request_headers`, `cors_response_headers`, `graphql`, `translation`, `error_docs`, `navigation`, `relocation`; experimental ones under `unstable(…)` (`sync_resources`) |
+| `manifest` | Plain data known before start, read without starting anything (migrations, `.env.example`, module selection, docs). One `Manifest` builder function per concept: `stability`, `essential`, `always_enabled`, `depends_on`, `migrations`, `upgrades`, `records`, `tenant_settings`, `org_settings`, `retained_tables`, `secret_columns`, `unexported_tables`, `retention`, `control_plane_tables`, `cross_tenant`, `features`, `limits`, `flags`, `importers`, `exporters`, `permissions`, `events`, `resource_events`, `schedules`, `deprecations`, `cors_request_headers`, `cors_response_headers`, `translation`, `error_docs`, `navigation`, `relocation`; experimental ones under `unstable(…)` (`sync_resources`) |
 | `configure` | Reads the module's settings (`ConfigReader`) |
 | `start` | Builds the services and registers on `StartContext` what needs them: `subscribe`, `routes`, `tools`, `job`, `task`, `check`, `prompt`, `mcp_resource`, `client_config`, `usage_counter`, `resource_type`, `badge_source`, `shareable`, `import_handler`, `export_handler`; `provide` / `require` traits between modules |
 | `dormant` | Personal-data duties of a module that is compiled in but turned off ([below](#personal-data)) |
@@ -92,14 +92,10 @@ about 1,000 lines go in a `tests/` folder, one file per feature.
 
 ### What `notes` leaves out
 
-`notes` is the template `cargo xtask new-module` copies, so it shows only what a module of personal notes needs. Two
-parts of the contract have no example in it; read them here.
-
-- **`context.require::<T>()`** (a kernel type, or a trait another module `provide`s): `modules/audit/src/lib.rs`
-  (`DataKeys`), `modules/auth/src/lib.rs` (`require::<dyn Mailer>`, a trait of another module).
-- **GraphQL relations** (`Manifest::graphql`): every operation is in the GraphQL schema without declaring anything;
-  a relation follows an id to another operation's records, so it needs a second module. The example is the doc of
-  `Relation` in `crates/kernel/src/graphql/relation.rs`.
+`notes` is the template `cargo xtask new-module` copies, so it shows only what a module of personal notes needs. One
+part of the contract has no example in it: **`context.require::<T>()`** (a kernel type, or a trait another module
+`provide`s). See `modules/audit/src/lib.rs` (`DataKeys`) and `modules/auth/src/lib.rs` (`require::<dyn Mailer>`, a trait
+of another module).
 
 ## Tables
 
@@ -168,7 +164,7 @@ module code is the same either way. Classify every table:
   once, through splits and merges ([how](guides/provider-adapters.md#4-receive-webhooks)).
 - **Check a new setting value against the tenant's data** ("the default section must exist"): contribute a
   `tenancy::SettingGuard` for settings your module declares, per tenant or per unit. It runs on every save and removal
-  (REST, GraphQL, MCP, platform staff), sees the value about to be stored and the tenant's other settings, and its
+  (REST, MCP, platform staff), sees the value about to be stored and the tenant's other settings, and its
   error (422 / 409, your code) reaches the caller; nothing is stored.
 
   ```rust
@@ -675,7 +671,7 @@ match checked.claim(&transaction, Some(&id.to_string())).await? { // INSIDE it: 
 - A person or an agent? `principal.via_mcp()` is true for every call through `/mcp`, the kernel's tools included, and
   in work that runs later from its snapshot (the rows of a bulk import started with `kernel.create_import`); a client
   cannot set or drop it. `principal.actor_kind()` tells the credential (`Agent`: an agent's API key or OAuth client),
-  over REST and GraphQL too. "A person did this directly" = `actor_kind() == ActorKind::Human && !via_mcp()`. Events
+  over REST too. "A person did this directly" = `actor_kind() == ActorKind::Human && !via_mcp()`. Events
   recorded with `Actor::from(&principal)` carry both (`event.actor.kind()`, `event.actor.via_mcp`). A subscriber that
   calls code taking a `&Principal` rebuilds it with `Principal::from_actor(&event.actor, event.tenant.id())`: same person,
   credential and MCP mark, no permission at all; use it only to say who acts, decide nothing from it. Work that needs the person's permissions keeps `principal.snapshot()`
@@ -686,8 +682,7 @@ match checked.claim(&transaction, Some(&id.to_string())).await? { // INSIDE it: 
   the server at start.
 - Breaking change: a new tool, the old one as `Deprecation::tool(…).successor(…)` in `Manifest::deprecations`.
 
-Everything a module declares is listed at `GET /api/v1/kernel/modules`; GraphQL fields come from the REST handlers
-([graphql](openapi.json)). After changing the API or settings run `cargo xtask regen` (this repository) —
+Everything a module declares is listed at `GET /api/v1/kernel/modules`. After changing the API or settings run `cargo xtask regen` (this repository) —
 `docs/openapi.json`, `docs/mcp-tools.json`, `docs/events.json`, `.env.example`.
 
 ## Input size and cost
@@ -1059,7 +1054,7 @@ Device batches go through `POST /api/v1/kernel/sync/batch` with no extra code. E
 - **Settings**: `Setting` read in `configure`; prefix `AUTOXIDE_<NAME>_` in this repository, your own prefix
   (`ACME_…`) elsewhere. A setting without a sensible default (a signing key, the address of a site) gets none: the server
   then refuses to start until it is set. Commands that only print what the program declares (`openapi`, `mcp-manifest`,
-  `events-manifest`, `graphql-schema`, and `cargo autoxide check` through them) read its `with_example(…)` instead, or a
+  `events-manifest`, and `cargo autoxide check` through them) read its `with_example(…)` instead, or a
   random text for a secret without one, so the example must be a value the setting accepts.
 - **Jobs**: handlers with `context.job`, recurring ones in `Manifest::schedules` ([schedules](#schedules)), enqueue with
   `JobQueue`. Handlers are retried, so they must be safe to run twice.

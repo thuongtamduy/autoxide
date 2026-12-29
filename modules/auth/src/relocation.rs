@@ -33,8 +33,6 @@ pub(crate) fn relocation() -> Relocation {
             "auth_user_role",
             "auth_invitation",
             "auth_delegation",
-            "auth_scim_group_mappings",
-            "auth_scim_grants",
             "auth_role_activations",
         ])
         .follow("auth_api_key_permission", "api_key_id", "auth_api_key")
@@ -58,16 +56,6 @@ pub(crate) fn relocation() -> Relocation {
         // gộp giữ chế độ của khách nhận — kể cả khi khách nhận chưa chọn: chế độ nới của khách bị gộp không mở cửa vào
         // khách nhận.
         .ephemeral(&["auth_support_policy"])
-        // Kết nối SCIM (token, liên kết tài khoản, luật nhóm → role) là của khách nguồn: token mang ID khách đó. Gộp
-        // không đưa luật nhóm sang, thư mục của khách nhận không được cấp role theo luật của khách bị gộp.
-        .ephemeral(&[
-            "auth_scim_tokens",
-            "auth_scim_users",
-            "auth_scim_groups",
-            "auth_scim_group_members",
-            "auth_scim_group_mappings",
-            "auth_scim_grants",
-        ])
         .ephemeral(&[
             "auth_throttle",
             // Nonce của token form chống spam: chỉ chặn gửi lại trong vài giờ.

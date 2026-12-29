@@ -16,7 +16,7 @@ Who may do what. Limits of what exists: [Known limits](#6-known-limits). Every e
 - The access token carries identity only: roles, denies, conditions and key limits load per request, so changes apply
   to the next request.
 - Every endpoint declares `x-permissions` or `x-public` in OpenAPI; a gate test checks it (no token → 401, no
-  permission → 403). REST, MCP and GraphQL run the **same service code** with the same `Principal`: an agent can never
+  permission → 403). REST and MCP run the **same service code** with the same `Principal`: an agent can never
   do what the same permission cannot do over REST.
 
 ### How a request is decided
@@ -55,7 +55,7 @@ Under `/api/v1/auth`: `GET /permissions`, `GET /roles[/{id}]` (`auth.roles.read`
 **Conditions** on a membership: `allowed_ips` (IPs / CIDRs, ≤ 50) and `hours` (`days` 1–7, `from`, `to`, IANA
 `time_zone`). All must hold on each request (sessions, the owner's API keys, OAuth); a failure just drops that
 membership's grants (`reason: missing`); an unknown client IP fails. An automation rule running as the user checks
-`hours` at run time, not `allowed_ips`. Checks *about* a user (an inviter, a SCIM token owner) count conditions as
+`hours` at run time, not `allowed_ips`. Checks *about* a user (an inviter) count conditions as
 met. Platform staff on a support grant must meet their own platform memberships' conditions. A user with conditional
 memberships cannot give themselves roles or change their conditions (403 `auth.own_conditions`).
 
@@ -65,8 +65,8 @@ A parent with `auth.guardrails.manage` sets a child's `max_permissions`: `PUT` /
 /api/v1/auth/guardrails/{tenant_id}`, `GET /guardrails`, `GET /guardrails/applied` (what applies to you). The
 effective guardrail is the intersection along the path from the root; nothing outside it can be used in the child,
 `admin` included (`reason: outside_guardrail`). Applies to sessions, API keys, OAuth clients, delegation, support
-access, a view-as viewer, background jobs and automations, and to whatever acts with a person's current permissions: a
-SCIM token (its creator), an invitation being accepted (its inviter), a sign-in provider linking accounts (its
+access, a view-as viewer, background jobs and automations, and to whatever acts with a person's current permissions: an
+invitation being accepted (its inviter), a sign-in provider linking accounts (its
 configurer) — re-checked on each use (a change applies from the next request; other servers see it within 30 s). When
 checking whether someone may give a role, delegate it, edit it, or act on another account (disable, delete, set a
 first password, change email, take a role away…), a permission the guardrail cuts from them counts as theirs only if
@@ -132,13 +132,12 @@ adding their permissions to `auth.step_up_permissions`.
 `destructive`, `money`, `sensitive_data` or tenant-marked permission (wider than for use: an accomplice always passes
 step-up in its own new session). Asked when a person gives such a role (`PUT /users/{id}/roles`,
 `PUT /users/{id}/memberships`, also as eligible or changing its conditions / eligibility) or invites with it; adds or
-widens such a permission in a role or lifts a ban on one (`PUT /roles/{id}`, even if nobody holds it: SCIM / OIDC
-rules may point at it); drops `requires_mfa` of such a role; deletes or removes a role banning such a permission; sets
+widens such a permission in a role or lifts a ban on one (`PUT /roles/{id}`, even if nobody holds it: an OIDC
+provider may point at it); drops `requires_mfa` of such a role; deletes or removes a role banning such a permission; sets
 its activation rule; shares a record with a relation carrying such a permission; changes a per-unit setting a module
-declares as loosening a control, or moves a unit while such settings exist. SCIM group mappings and tokens, OIDC
-providers, delegations, platform support grants and guardrails need a `destructive` permission, so always ask; SCIM
-syncs and OIDC sign-ins then follow saved rules. A SCIM group mapping gives its role for good: its author must be able
-to give the role with lasting permissions, not an activated eligible role (403 `auth.role_beyond_you`).
+declares as loosening a control, or moves a unit while such settings exist. OIDC providers,
+delegations, platform support grants and guardrails need a `destructive` permission, so always ask; OIDC sign-ins then
+follow saved rules.
 
 Tenant settings (`PUT /api/v1/kernel/settings/{name}`, `kernel.settings.manage` at the root): `auth.step_up` =
 `true` (default) / `multi_factor` (needs `acr = mfa`, TOTP or passkey) / `false` (nobody is asked;
@@ -151,7 +150,7 @@ session would pass step-up.
 ### Field-level access (personal data)
 
 OpenAPI marks fields `x-data-class` (`personal`, `sensitive`, `financial`). Without `<module>.read_personal` the
-**service** masks them (`a•••@example.com`, `090•••567`, `•••`), so REST, MCP and GraphQL agree; your own data is
+**service** masks them (`a•••@example.com`, `090•••567`, `•••`), so REST and MCP agree; your own data is
 never masked; filtering or sorting on such a field needs the permission. Among foundation modules only `auth` declares
 `read_personal`; yours may, also per unit. Held but session too old for a tenant that requires step-up → 401
 `step_up_required`, never a silently masked answer. A masked body has its own `ETag` (`"…-masked"`), valid in
