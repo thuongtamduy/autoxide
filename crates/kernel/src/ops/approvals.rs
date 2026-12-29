@@ -480,16 +480,16 @@ async fn checked(
         // duyệt thì lần gửi lại không rộng hơn, và thứ người duyệt không tự làm được thì handler từ chối. Handler đọc
         // `Principal` đã xác thực từ extension của request.
         // Người duyệt đã xác nhận lại lúc duyệt (`decide`): việc đòi xác nhận riêng trong service không chặn key của agent.
-        let (bounded, narrowed) =
+        let (agent, bounded) =
             within_approved(&tenant, principal, &requester, &approver, catalog).await?;
         let bounded = bounded.approved_by_person(approval);
-        parts.extensions.insert(crate::tenancy::request::Authenticated(bounded));
+        parts.extensions.insert(crate::tenancy::request::Authenticated(bounded.clone()));
         let response = next.run(Request::from_parts(parts, Body::from(bytes))).await;
         // Trả bằng `Err` để lớp idempotency không giữ: agent xin lại cùng `Idempotency-Key` thì không nhận lại câu này.
         let refused = response.extensions().get::<Arc<Error>>().map(Arc::as_ref);
-        if narrowed
-            && response.status() == StatusCode::FORBIDDEN
+        if response.status() == StatusCode::FORBIDDEN
             && !refused.is_some_and(crate::http::idempotency::is_retryable)
+            && approver_lacks(refused, &agent, &bounded)
         {
             let reason = refused.map_or("permission_denied", Error::code).to_owned();
             return Err(beyond_approver(reason));
@@ -534,16 +534,26 @@ fn beyond_approver(reason: String) -> Error {
     .with_param("reason", reason)
 }
 
+/// Whether the refusal of a command that ran as `bounded` (`agent` narrowed to its approver) comes from the approver: they
+/// narrowed the permission it names, or, when it names none, anything.
+//
+// Agent tự nó thiếu permission đó thì câu của handler đúng rồi: xin người khác duyệt cũng không chạy được.
+fn approver_lacks(refused: Option<&Error>, agent: &Principal, bounded: &Principal) -> bool {
+    match refused.and_then(|error| error.params().find(|(name, _)| *name == "permission")) {
+        Some((_, permission)) => !bounded.keeps_permission_of(agent, permission),
+        None => !bounded.covers_grants_of(agent),
+    }
+}
+
 /// `principal` (the agent resending an approved command) narrowed to what it could do when it asked (`requester`, see
-/// [`requester_snapshot`]; empty for a request recorded before that was kept) and to what `approver` may do. The flag:
-/// `approver` narrowed it.
+/// [`requester_snapshot`]; empty for a request recorded before that was kept), then also to what `approver` may do: both.
 async fn within_approved(
     tenant: &TenantContext,
     mut principal: Principal,
     requester: &str,
     approver: &Approver,
     catalog: Option<&crate::access::PermissionCatalog>,
-) -> Result<(Principal, bool), Error> {
+) -> Result<(Principal, Principal), Error> {
     // Chưa đặt catalog: catalog rỗng — `bounded_by` coi tên lạ là theo phạm vi, tức mọi permission đều bị cắt theo bản
     // chụp (đúng doc `Extras::permissions`).
     let empty;
@@ -564,9 +574,8 @@ async fn within_approved(
         principal = principal.bounded_by(&latest, &asked.restore(), catalog).await?;
     }
     let (Approver::Member(approver) | Approver::Outside(approver)) = approver else {
-        return Ok((principal, false));
+        return Ok((principal.clone(), principal));
     };
     let bounded = principal.clone().bounded_by(&latest, approver, catalog).await?;
-    let narrowed = !bounded.covers_grants_of(&principal);
-    Ok((bounded, narrowed))
+    Ok((principal, bounded))
 }
