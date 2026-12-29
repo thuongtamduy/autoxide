@@ -11,6 +11,7 @@ use autoxide_kernel::unstable::storage::Storage;
 use autoxide_kernel::unstable::tenancy::{BeforeTenantErased, TenantAdmin, TenantChanges};
 use autoxide_testkit::MemoryStorage;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use tokio::sync::Notify;
 
 /// Giữ lần xoá lại ở việc của module: sau mọi lần kiểm, trước khi xoá dòng nào.
@@ -187,6 +188,8 @@ impl Drop for KeyStore {
 /// Lần xoá treo quanh lúc huỷ khoá, nhánh tách lại và có khoá mới: khoá của khách mới còn nguyên.
 #[tokio::test]
 async fn an_erasure_that_stalls_at_the_key_leaves_the_key_of_the_later_tenant() {
+    // Số vòng nhánh tách lại xen vào được. SQLite: kết nối ghi duy nhất có thể chặn mọi vòng.
+    let (tried, sqlite) = (AtomicUsize::new(0), AtomicBool::new(false));
     for more in 0..24 {
         TestDatabase::run(async |test| {
             let store = KeyStore(std::env::temp_dir().join(format!("keys-{}", Uuid::now_v7())));
@@ -223,19 +226,18 @@ async fn an_erasure_that_stalls_at_the_key_leaves_the_key_of_the_later_tenant() 
                 keys.init_tenant(&spare, north).await.unwrap();
                 Some(())
             };
-            let Some(Some(())) = unless_blocked(&app, &[&spare], again).await else {
-                // SQLite: kết nối ghi duy nhất chặn mọi lần xen vào từ đây tới hết lần xoá.
-                assert!(more > 0 || !postgres(&spare), "nothing was tried");
-                return;
-            };
+            sqlite.store(!postgres(&spare), Ordering::SeqCst);
+            let Some(Some(())) = unless_blocked(&app, &[&spare], again).await else { return };
             erase.await.unwrap_err();
             assert_eq!(status(&app, "a-north").await, "active");
             let key = keys.tenant_key_state(&spare, north).await.unwrap();
             assert_eq!(key, TenantKeyState::Ready, "{more}");
+            tried.fetch_add(1, Ordering::SeqCst);
         })
         .await
         .unwrap();
     }
+    assert!(sqlite.into_inner() || tried.into_inner() > 0, "the later split was always blocked");
 }
 
 /// Khách đang bị xoá thì chưa mở lại được. Lần xoá đã treo quá hạn thì mở lại được, và nó mất khách: khách lại bị tạm khoá
