@@ -27,8 +27,9 @@ async fn luot_doi_hay_gop_khach_cua_ban_0_9() {
             ("AUTOXIDE_TENANCY_CACHE_SECONDS", "1"),
             ("AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS", "1"),
         ];
+        let port = free_port();
         let (old_environment, new_environment, old_version) =
-            environments(&binary, directory.path(), &database_url, free_port(), &extra);
+            environments(&binary, directory.path(), &database_url, port, &extra);
         if old_version >= (0, 10, 0) {
             eprintln!("skipped: the old release does not move or merge tenants either");
             return;
@@ -69,8 +70,14 @@ async fn luot_doi_hay_gop_khach_cua_ban_0_9() {
 
         // Gộp `north` vào `shop`: hai khách phải ở hai database.
         old(&["tenant", "move", "shop", "--to", "main"]);
+        // Hai khách cùng có role `admin`: 0.9 đòi đổi tên một bên trước.
+        let on_p1 = on_host(directory.path(), &placement_url);
+        execute(&on_p1, &["UPDATE auth_role SET name = 'north-admin' WHERE name = 'admin'"]).await;
         let shop = line_of(&old(&["tenant", "list"]), "shop");
         let root = shop.split_whitespace().next().unwrap();
+        // Lượt gộp chờ event của hai khách được giao hết: việc của máy chủ đang chạy.
+        let server = OldServer::start(&binary, directory.path(), &old_environment);
+        Api::new(port).wait_ready(|| server.logs()).await;
         old(&[
             "tenant",
             "merge",
@@ -83,6 +90,7 @@ async fn luot_doi_hay_gop_khach_cua_ban_0_9() {
             "test",
         ]);
         assert!(line_of(&old(&["tenant", "list"]), "north").contains("  merged  "));
+        server.stop().await;
 
         upgrade(directory.path(), &new_environment, &["--backup-dir", "data/upgrade-backup"]);
         let list = current(directory.path(), &new_environment, &["tenant", "list"]);
